@@ -22976,6 +22976,13 @@ function renderDashboard() {
   // Alguém digitando num campo do Painel (gramatura, meta, DRE…): o redesenho espera ele sair
   // do campo — senão o que foi digitado some (28/11/2026). Ver gnAdiarSeDigitando.
   if (window.gnAdiarSeDigitando && window.gnAdiarSeDigitando(el, renderDashboard)) return;
+  // Nota de disciplina: calcula (e grava a da semana) 1× por dia ao abrir o Painel, mesmo sem
+  // abrir a aba Nota — senão o histórico só teria semana quando alguém lembrasse de olhar.
+  if (!_notaAutoFeito && _dashFat && _dashManutParada !== null && !_notaDados && !_notaCarregando) {
+    _notaAutoFeito = true;
+    let feito = null; try { feito = localStorage.getItem('gn_nota_gravada'); } catch (e) {}
+    if (feito !== new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })) setTimeout(_loadNota, 1500);
+  }
   _loadMetas();
   // O Painel inteiro é UMA atribuição de innerHTML. Qualquer card que estourasse levava o
   // painel todo junto — a tela ficava vazia, sem título, sem erro visível, e só voltava com
@@ -23885,6 +23892,67 @@ const NOTA_REGRAS = [
   { k: 'emp',    rot: '⇄ Empréstimo com prazo vencido',            por: 5, max: 10 },
 ];
 let _notaDados = null, _notaCarregando = false, _notaAberta = null;
+// Histórico semanal (28/11/2026): gn_nota_disciplina, gravada pelo gn_nota_gravar (só a
+// semana corrente). A nota mistura bloqueios da semana com a situação do momento, que não
+// se reconstrói depois — o gráfico começa na semana em que o histórico começou a ser gravado.
+const NOTA_HIST_SEMANAS = 12;
+let _notaAutoFeito = false, _notaSel = null;
+// rows: [{semana_ini, loja, nota}] do banco; a semana corrente vem do cálculo de agora (rk).
+function _notaHistMontar(rows, seg, rk) {
+  const porSem = {};
+  (rows || []).forEach(r => { if (r.semana_ini === seg) return; (porSem[r.semana_ini] = porSem[r.semana_ini] || {})[_normLoja(r.loja)] = Number(r.nota); });
+  porSem[seg] = {}; (rk || []).forEach(x => { porSem[seg][x.k] = x.nota; });
+  const semanas = Object.keys(porSem).filter(d => d <= seg).sort().slice(-NOTA_HIST_SEMANAS);
+  const porLoja = {}; (rk || []).forEach(x => { porLoja[x.k] = semanas.map(d => porSem[d][x.k] == null ? null : porSem[d][x.k]); });
+  const media = semanas.map(d => { const v = Object.keys(porLoja).map(k => porSem[d][k]).filter(n => n != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; });
+  return { semanas, porLoja, media };
+}
+// Variação contra a semana anterior com dado (texto, sem cor de série).
+function _notaDelta(serie) {
+  const v = (serie || []).filter(n => n != null);
+  if (v.length < 2) return '';
+  const d = v[v.length - 1] - v[v.length - 2];
+  return d > 0 ? '▲' + d : d < 0 ? '▼' + (-d) : '=';
+}
+function _notaSpark(serie) {
+  const pts = (serie || []).map((n, i) => n == null ? null : [i, n]).filter(Boolean);
+  if (pts.length < 2) return '';
+  const W = 46, H = 16, n = serie.length - 1 || 1;
+  const xy = pts.map(([i, v]) => [(i / n * (W - 4) + 2).toFixed(1), (H - 2 - v / 100 * (H - 4)).toFixed(1)]);
+  return `<svg class="nota-spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true" style="flex:none"><polyline points="${xy.map(p => p.join(',')).join(' ')}" fill="none" stroke="var(--vz-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${xy[xy.length - 1][0]}" cy="${xy[xy.length - 1][1]}" r="2.2" fill="var(--vz-1)"/></svg>`;
+}
+function _notaSelSemana(i) { _notaSel = _notaSel === i ? null : i; renderDashboard(); }
+function _notaGraficoHtml(h) {
+  if (!h || !h.semanas.length) return '';
+  const N = h.semanas.length, W = 320, H = 120, L = 26, R = 10, T = 10, B = 22;
+  const x = i => N === 1 ? (L + (W - L - R) / 2) : L + i * (W - L - R) / (N - 1);
+  const y = v => T + (100 - v) / 100 * (H - T - B);
+  const grade = [0, 50, 100].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--b1)" stroke-width="1"/><text x="${L - 5}" y="${y(v) + 3}" text-anchor="end" font-size="9" fill="var(--t3)">${v}</text>`).join('');
+  const pts = h.media.map((v, i) => v == null ? null : [x(i), y(v), v, i]).filter(Boolean);
+  const linha = pts.length > 1 ? `<polyline points="${pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}" fill="none" stroke="var(--vz-1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : '';
+  const passo = Math.ceil(N / 6);
+  const rot = h.semanas.map((d, i) => (i % passo === 0 || i === N - 1) ? `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="var(--t3)">${_carnesDM(d)}</text>` : '').join('');
+  const marcas = pts.map(([px, py, v, i]) => `<g class="nota-pt" data-i="${i}" onclick="_notaSelSemana(${i})" style="cursor:pointer"><circle cx="${px}" cy="${py}" r="14" fill="transparent"/><circle cx="${px}" cy="${py}" r="${_notaSel === i ? 5.5 : 4}" fill="var(--vz-1)" stroke="var(--s2)" stroke-width="2"/><title>Semana de ${_carnesDM(h.semanas[i])}: média ${v}</title></g>`).join('');
+  const iSel = _notaSel != null && _notaSel < N ? _notaSel : N - 1;
+  const ult = h.media[iSel];
+  const detalhe = `Semana de <b>${_carnesDM(h.semanas[iSel])}</b>${iSel === N - 1 ? ' (atual, parcial)' : ''}: média da rede <b style="color:var(--t1)">${ult == null ? '—' : ult}</b>`;
+  const aviso = N === 1 ? `<div style="font-size:10.5px;color:var(--t3);margin-top:4px;line-height:1.45">O histórico começa nesta semana (${_carnesDM(h.semanas[0])}). A cada semana entra um ponto; vale a nota do último cálculo da semana. Semanas antes disso não dá pra refazer — parte da nota é a situação do momento.</div>` : '';
+  return `<div class="nota-evol" style="background:var(--s2);border:1px solid var(--b1);border-radius:14px;padding:12px 14px;margin-bottom:12px">
+      <div style="font-size:13px;font-weight:800;color:var(--t1)">📈 Evolução da média da rede</div>
+      <div style="font-size:10.5px;color:var(--t2);margin:2px 0 6px">Por semana, últimas ${NOTA_HIST_SEMANAS}. Toque num ponto pra ver a semana. A linha de cada loja está ao lado da nota dela, no ranking abaixo.</div>
+      <svg class="nota-graf" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Média semanal da nota de disciplina" style="display:block;max-width:520px">${grade}${linha}${marcas}${rot}</svg>
+      <div class="nota-sel" style="font-size:11px;color:var(--t2);margin-top:2px">${detalhe}</div>${aviso}
+    </div>`;
+}
+// Grava a nota da semana corrente (fica a do último cálculo). Falha não atrapalha a tela.
+async function _notaGravar(rk, hoje) {
+  const linhas = (rk || []).map(x => ({ loja: x.k, nota: x.nota, itens: x.itens }));
+  if (!linhas.length) return;
+  const r = await window.gnFetchJson(`${SB_URL}/rest/v1/rpc/gn_nota_gravar`,
+    { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' }, 'nota:gravar', null,
+    { method: 'POST', body: JSON.stringify({ p_linhas: linhas }) });
+  if (r !== null) { try { localStorage.setItem('gn_nota_gravada', hoje); } catch (e) {} }
+}
 // Loja que está devendo a confirmação de um empréstimo com o prazo de 3 dias vencido (ou null).
 function _emprestDevedorVencido(t, hoje) {
   if (!t || t.quitado || t.contestacao || t.pagDinheiroAvariaId || t.pagDinheiroOrigem || t.pagDinheiroDestino) return null;
@@ -23940,6 +24008,12 @@ async function _loadNota() {
     _notaDados = { em: Date.now(), hoje, seg, ok: bloqRows !== null && !!divOk,
       rk: _notaCalcular({ hoje, bloqRows: bloqRows || [], divRk: divOk ? _divRanking(_divDados.dados, hoje) : [],
         manutParada: _dashManutParada || {}, nfSemana: _dashNfSemana, emprest: (_emprestPainel && _emprestPainel.lista) || [] }) };
+    const desde = _isoMenosDias(seg, 7 * (NOTA_HIST_SEMANAS - 1));
+    const [hist] = await Promise.all([
+      window.gnFetchJson(`${SB_URL}/rest/v1/gn_nota_disciplina?semana_ini=gte.${desde}&select=semana_ini,loja,nota&order=semana_ini.asc`, H, 'nota:hist', null),
+      _notaDados.ok ? _notaGravar(_notaDados.rk, hoje) : null,
+    ]);
+    _notaDados.hist = _notaHistMontar(hist || [], seg, _notaDados.rk);
   } catch (e) { window.gnLogError && window.gnLogError('nota', e); _notaDados = { em: Date.now(), ok: false, rk: [] }; }
   finally { _notaCarregando = false; if (_dashTab === 'nota') renderDashboard(); }
 }
@@ -23961,7 +24035,7 @@ function _buildNotaPanel() {
         <div style="flex:1;min-width:0">
           <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
             <span style="font-size:12.5px;font-weight:800;color:var(--t1)">${window.escapeHtml(x.nome)}</span>
-            <span class="nota-val" style="font-size:16px;font-weight:900;color:${_notaCor(x.nota)}">${x.nota}</span>
+            <span style="display:flex;align-items:center;gap:6px;flex:none">${_notaSpark(_notaDados.hist && _notaDados.hist.porLoja[x.k])}${(() => { const d = _notaDelta(_notaDados.hist && _notaDados.hist.porLoja[x.k]); return d ? `<span class="nota-delta" style="font-size:10px;font-weight:800;color:var(--t3)">${d}</span>` : ''; })()}<span class="nota-val" style="font-size:16px;font-weight:900;color:${_notaCor(x.nota)}">${x.nota}</span></span>
           </div>
           <div style="height:6px;background:var(--fill-sutil);border-radius:4px;margin:4px 0 3px;overflow:hidden"><div style="height:100%;width:${x.nota}%;background:${_notaCor(x.nota)};border-radius:4px"></div></div>
           <div class="nota-resumo" style="font-size:10.5px;color:var(--t3)">${piores.length ? piores.slice(0, 2).map(([k, it]) => `${NOTA_REGRAS.find(r => r.k === k).rot.split(' ')[0]} ${window.escapeHtml(it.txt)} (−${it.pts})`).join(' · ') : '✓ nada a descontar'}</div>
@@ -23971,7 +24045,7 @@ function _buildNotaPanel() {
       ${ab ? `<div class="nota-itens" style="padding:0 4px 10px 36px">${NOTA_REGRAS.map(R => { const it = x.itens[R.k]; return `<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;padding:3px 0;border-bottom:1px dashed var(--b1)"><span style="color:var(--t1)">${R.rot}</span><span style="color:var(--t2);white-space:nowrap">${window.escapeHtml(it.txt)} · <b style="color:${it.pts ? 'var(--txt-red)' : 'var(--txt-green)'}">${it.pts ? '−' + it.pts : '0'}</b></span></div>`; }).join('')}</div>` : ''}
     </div>`;
   }).join('');
-  return _reportBtnsRowHtml('Nota') + `<div style="background:var(--s2);border:1px solid var(--b1);border-radius:14px;padding:12px 14px;margin-bottom:12px">
+  return _reportBtnsRowHtml('Nota') + _notaGraficoHtml(_notaDados.hist) + `<div style="background:var(--s2);border:1px solid var(--b1);border-radius:14px;padding:12px 14px;margin-bottom:12px">
       <div style="font-size:13px;font-weight:800;color:var(--t1)">🏆 Nota de disciplina operacional</div>
       <div style="font-size:10.5px;color:var(--t2);line-height:1.5;margin:2px 0 8px">Começa em 100 e desconta o que é da loja: ${NOTA_REGRAS.map(R => R.rot.replace(/^\S+\s/, '') + (R.por ? ` (−${R.por} cada, até −${R.max})` : ` (até −${R.max})`)).join(' · ')}. Bloqueios da semana (desde ${_carnesDM(_notaDados.seg)}); o resto é a situação de agora. Toque na loja pra ver a conta.</div>
       <div style="font-size:11.5px;color:var(--t2);margin-bottom:4px">Média da rede: <b style="color:${_notaCor(media)}">${media}</b></div>
