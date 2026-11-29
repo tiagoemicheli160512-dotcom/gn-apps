@@ -46,7 +46,8 @@ async function abrir(browser, data, libera) {
 const campos = page => page.evaluate(() => ({
   q: [...document.querySelectorAll('.gv-q')].map(i => i.dataset.id), qd: [...document.querySelectorAll('.gv-qd')].map(i => i.dataset.id),
   busca: !!document.getElementById('gv-busca'), cats: [...document.querySelectorAll('.gv-cat')].map(x => x.textContent.trim()),
-  secoes: [...document.querySelectorAll('.gv-sec')].map(s => s.dataset.grupo) }));
+  secoes: [...document.querySelectorAll('.gv-sec')].map(s => s.dataset.grupo),
+  nomes: [...document.querySelectorAll('.gv-linha')].map(l => l.querySelector('div div').firstChild.textContent.trim()) }));
 
 (async () => {
   const browser = await chromium.launch({ executablePath: CAMINHOS.CHROMIUM });
@@ -57,14 +58,16 @@ const campos = page => page.evaluate(() => ({
   // Dia antes do início (29/11, lançado atrasado com liberação): só o de sempre.
   const antes = await abrir(browser, '2026-11-29', { liberado_por: 'Supervisor' });
   const ca = await campos(antes.page);
-  check('29/11 (antes do início): o formulário é o de sempre — sem itens novos e sem busca', ca.q.join() === 'p_cs2,coca_lata,chopp_claro_350' && !ca.busca, ca);
+  check('29/11 (antes do início): o formulário é o de sempre — por grupo, sem itens novos e sem busca', ca.q.join() === 'p_cs2,coca_lata,chopp_claro_350' && ca.secoes.join() === 'prato,coca,chopp' && !ca.busca, ca);
   erros.push(...antes.erros); await antes.ctx.close();
 
   // A partir de 30/11: tudo.
   const a = await abrir(browser, '2026-11-30');
   const c = await campos(a.page);
-  check('30/11: carnes primeiro, depois o resto do cardápio, Coca, chopp e as bebidas', c.secoes.join() === 'prato,cardapio,coca,chopp,bebida', c);
-  check('o resto do cardápio vem separado por categoria (como no cardápio)', c.cats.join() === 'PASTÉIS,GUARNIÇÕES,SOBREMESAS', c.cats);
+  // 30/11/2026: "colocar na ordem alfabética, pois o relatório sai assim — facilita pra digitar".
+  check('30/11: uma lista só, de A a Z, com carnes, pratos e bebidas misturados (como o relatório)', c.secoes.join() === 'todos' &&
+    c.q.join() === 'card2_arroz_branco,p_cs2,card2_cartola,chopp_claro_350,coca_lata,beb_guarana_antarctica_lata,card2_pastel_de_cupim', c);
+  check('acento e maiúscula não bagunçam a ordem (ARROZ, Carne, CARTOLA, Chopp, Coca, GUARANÁ, PASTEL)', c.nomes.join('|') === 'ARROZ BRANCO|Carne de sol GIG P2|CARTOLA|Chopp claro 350 ml|Coca-Cola lata 350 ml|GUARANÁ ANTARCTICA LATA|PASTEL DE CUPIM', c.nomes);
   check('pratos novos e bebidas têm o campo do delivery; chopp continua sem', ['card2_pastel_de_cupim', 'card2_arroz_branco', 'beb_guarana_antarctica_lata', 'p_cs2', 'coca_lata'].every(x => c.qd.includes(x)) && !c.qd.includes('chopp_claro_350'), c.qd);
   check('com a lista longa, aparece a busca', c.busca);
 
@@ -77,7 +80,7 @@ const campos = page => page.evaluate(() => ({
   await a.page.fill('#gv-busca', 'carto');
   const b1 = await a.page.evaluate(() => ({ vis: [...document.querySelectorAll('.gv-linha')].filter(l => l.style.display !== 'none').map(l => l.querySelector('.gv-q').dataset.id),
     secVis: [...document.querySelectorAll('.gv-sec')].filter(s => s.style.display !== 'none').map(s => s.dataset.grupo) }));
-  check('buscar "carto" deixa só a Cartola (e só a seção dela)', b1.vis.join() === 'card2_cartola' && b1.secVis.join() === 'cardapio', b1);
+  check('buscar "carto" deixa só a Cartola', b1.vis.join() === 'card2_cartola' && b1.secVis.join() === 'todos', b1);
   await a.page.fill('.gv-q[data-id="card2_cartola"]', '2');
   await a.page.fill('#gv-busca', '');
   const b2 = await a.page.evaluate(() => ({ n: [...document.querySelectorAll('.gv-linha')].filter(l => l.style.display !== 'none').length, cupim: document.querySelector('.gv-q[data-id="card2_pastel_de_cupim"]').value }));

@@ -359,27 +359,33 @@
         return g.join(' + ') || 'sem gramatura cadastrada';
       }
       if (c.grupo === 'chopp') return (c.ml ? _num(c.ml) + ' ml' : '') + (c.chopp_tipo ? ' · barril ' + c.chopp_tipo.toLowerCase() : '');
-      if (c.grupo === 'cardapio' || c.grupo === 'bebida') return 'quantidade vendida';
+      if (c.grupo === 'cardapio' || c.grupo === 'bebida') return String(c.categoria || (c.grupo === 'bebida' ? 'bebida' : 'prato')).toLowerCase();
       return 'unidade';
     };
-    var secoes = ORDEM_FORM.map(_grupoDef).map(function (g) {
-      var arr = porGrupo[g.key] || [];
-      if (!arr.length) return '';
-      var catAnt = null;
-      return '<div class="gv-sec" data-grupo="' + g.key + '"><div class="gv-sec-tit" style="font-size:11px;font-weight:800;color:rgba(232,234,237,.6);letter-spacing:.4px;margin:14px 0 6px">' + g.label + '</div>' +
-        (GRUPOS_DELIVERY.indexOf(g.key) >= 0 ? '<div style="display:flex;justify-content:flex-end;gap:6px;font-size:9.5px;font-weight:800;color:rgba(232,234,237,.5);margin-bottom:2px"><span style="width:64px;text-align:center">SALÃO</span><span style="width:64px;text-align:center;white-space:nowrap">🛵 iFOOD+99</span></div>' : '') +
-        arr.map(function (c) {
-          var v = qtds[c.id], vd = qtdsD[c.id], comDlv = GRUPOS_DELIVERY.indexOf(c.grupo) >= 0;
-          var sub = '';
-          if (g.key === 'cardapio' && c.categoria && c.categoria !== catAnt) { catAnt = c.categoria; sub = '<div class="gv-cat" style="font-size:10px;font-weight:800;color:rgba(250,204,21,.75);margin:10px 0 2px">' + _esc(c.categoria) + '</div>'; }
-          return sub + '<div class="gv-linha" data-nome="' + _esc(String(c.nome || '').toUpperCase()) + '" style="display:flex;align-items:center;gap:6px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06)">' +
-            '<div style="flex:1;min-width:0"><div style="font-size:12.5px;font-weight:700">' + _esc(c.nome) + '</div>' +
-            '<div style="font-size:10.5px;color:rgba(232,234,237,.5)">' + _esc(desc(c)) + '</div></div>' +
-            '<input class="gv-q" data-id="' + _esc(c.id) + '" inputmode="numeric" placeholder="0" aria-label="Salão" value="' + (v ? _esc(v) : '') + '" style="' + CSS_IN + ';width:64px;text-align:center;font-weight:800;padding:9px 4px">' +
-            (comDlv ? '<input class="gv-qd" data-id="' + _esc(c.id) + '" inputmode="numeric" placeholder="0" aria-label="Delivery (iFood + 99)" value="' + (vd ? _esc(vd) : '') + '" style="' + CSS_IN + ';width:64px;text-align:center;font-weight:800;padding:9px 4px;border-color:rgba(250,204,21,.35)">' : '') +
-          '</div>';
-        }).join('') + '</div>';
-    }).join('');
+    var cabDlv = '<div style="display:flex;justify-content:flex-end;gap:6px;font-size:9.5px;font-weight:800;color:rgba(232,234,237,.5);margin-bottom:2px"><span style="width:64px;text-align:center">SALÃO</span><span style="width:64px;text-align:center;white-space:nowrap">🛵 iFOOD+99</span></div>';
+    var linha = function (c) {
+      var v = qtds[c.id], vd = qtdsD[c.id], comDlv = GRUPOS_DELIVERY.indexOf(c.grupo) >= 0;
+      return '<div class="gv-linha" data-grupo="' + _esc(c.grupo) + '" data-nome="' + _esc(String(c.nome || '').toUpperCase()) + '" style="display:flex;align-items:center;gap:6px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06)">' +
+        '<div style="flex:1;min-width:0"><div style="font-size:12.5px;font-weight:700">' + _esc(c.nome) + '</div>' +
+        '<div style="font-size:10.5px;color:rgba(232,234,237,.5)">' + _esc(desc(c)) + '</div></div>' +
+        '<input class="gv-q" data-id="' + _esc(c.id) + '" inputmode="numeric" placeholder="0" aria-label="Salão" value="' + (v ? _esc(v) : '') + '" style="' + CSS_IN + ';width:64px;text-align:center;font-weight:800;padding:9px 4px">' +
+        (comDlv ? '<input class="gv-qd" data-id="' + _esc(c.id) + '" inputmode="numeric" placeholder="0" aria-label="Delivery (iFood + 99)" value="' + (vd ? _esc(vd) : '') + '" style="' + CSS_IN + ';width:64px;text-align:center;font-weight:800;padding:9px 4px;border-color:rgba(250,204,21,.35)">'
+                : '<span style="width:64px;flex:0 0 64px;text-align:center;font-size:9.5px;color:rgba(232,234,237,.35)">—</span>') +
+      '</div>';
+    };
+    // Cardápio completo (a partir de 30/11): UMA lista em ordem alfabética, carnes, pratos e
+    // bebidas misturados — "o relatório sai assim, facilita pra digitar" (30/11/2026). Dia de
+    // antes continua no formato antigo, por grupo.
+    var completo = cad.some(function (c) { return c.grupo === 'cardapio' || c.grupo === 'bebida'; });
+    var secoes = completo
+      ? '<div class="gv-sec" data-grupo="todos"><div class="gv-sec-tit" style="font-size:11px;font-weight:800;color:rgba(232,234,237,.6);letter-spacing:.4px;margin:14px 0 6px">🔤 Todos os itens, de A a Z (como no relatório)</div>' + cabDlv +
+          cad.slice().sort(function (a, z) { return String(a.nome || '').localeCompare(String(z.nome || ''), 'pt-BR', { sensitivity: 'base', numeric: true }); }).map(linha).join('') + '</div>'
+      : ORDEM_FORM.map(_grupoDef).map(function (g) {
+          var arr = porGrupo[g.key] || [];
+          if (!arr.length) return '';
+          return '<div class="gv-sec" data-grupo="' + g.key + '"><div class="gv-sec-tit" style="font-size:11px;font-weight:800;color:rgba(232,234,237,.6);letter-spacing:.4px;margin:14px 0 6px">' + g.label + '</div>' +
+            (GRUPOS_DELIVERY.indexOf(g.key) >= 0 ? cabDlv : '') + arr.map(linha).join('') + '</div>';
+        }).join('');
     var aviso = libera.atrasado
       ? '<div style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.35);border-radius:10px;padding:9px 11px;font-size:11.5px;margin-bottom:10px">Lançamento atrasado, liberado por <b>' + _esc(libera.liberado_por) + '</b>. Fica marcado no Painel.</div>'
       : (lanc ? '<div style="background:rgba(250,204,21,.10);border:1px solid rgba(250,204,21,.3);border-radius:10px;padding:9px 11px;font-size:11.5px;margin-bottom:10px">Já lançado por <b>' + _esc(lanc.lancado_por) + '</b>. Dá pra corrigir até ' + _br(_addDias(dataISO, 1)) + ' às ' + PRAZO_H + 'h.</div>' : '');
@@ -431,7 +437,6 @@
       _overlay.querySelectorAll('.gv-sec').forEach(function (sec) {
         var vis = 0;
         sec.querySelectorAll('.gv-linha').forEach(function (l) { var ok = !b || l.dataset.nome.indexOf(b) >= 0; l.style.display = ok ? '' : 'none'; if (ok) vis++; });
-        sec.querySelectorAll('.gv-cat').forEach(function (h) { h.style.display = b ? 'none' : ''; });
         sec.style.display = vis ? '' : 'none';
       });
     };
