@@ -139,6 +139,50 @@
     });
   }
 
+  // ── Falta em R$ (29/11/2026, "CMV teórico × real") ───────────────────────────────
+  // A ficha técnica do app só tem a gramatura das 4 carnes (mais ml do chopp e a Coca): um
+  // CMV teórico completo não sai daqui sem inventar. O que sai é o preço da DIFERENÇA que o
+  // acompanhamento já mede — a parte do CMV que dá pra medir hoje. Custo do catálogo (RJ):
+  // carne por kg, barril ÷ canecas da meta, Coca pela caixa ÷ unidades. Só a FALTA vira R$;
+  // sobra é quase sempre contagem atrasada e não "devolve" dinheiro.
+  var BARRIL_ITEM = { CLARO: 10, VINHO: 52 };
+  var _custos = null;
+  function custos() {
+    if (_custos) return Promise.resolve(_custos);
+    var ids = Object.keys(CARNES_ITEM_ID_RJ).map(function (k) { return CARNES_ITEM_ID_RJ[k]; }).concat([BARRIL_ITEM.CLARO, BARRIL_ITEM.VINHO, 36, 37, 38, 39]);
+    return get('gn_catalogo?item_id=in.(' + ids.join(',') + ')&or=(regiao.is.null,regiao.neq.SP)&select=item_id,custo,und_por_caixa,atualizado_em&order=atualizado_em.desc', 'custos').then(function (rows) {
+      if (!rows) return null;
+      var porId = {};
+      rows.forEach(function (r) { if (porId[r.item_id] == null && Number(r.custo) > 0) porId[r.item_id] = Number(r.custo) / (Number(r.und_por_caixa) > 0 ? Number(r.und_por_caixa) : 1); });
+      var c = { carne: {}, caneca: {}, coca: {} };
+      Object.keys(CARNES_ITEM_ID_RJ).forEach(function (k) { if (porId[CARNES_ITEM_ID_RJ[k]]) c.carne[k] = porId[CARNES_ITEM_ID_RJ[k]]; });
+      Object.keys(BARRIL_ITEM).forEach(function (t) { if (porId[BARRIL_ITEM[t]]) c.caneca[t] = porId[BARRIL_ITEM[t]] / CANECAS(); });
+      [36, 37, 38, 39].forEach(function (id) { if (porId[id]) c.coca[id] = porId[id]; });
+      _custos = c;
+      return c;
+    });
+  }
+  // R$ das faltas de uma loja na semana: { carnes, chopp, coca, total, semCusto: [itens sem preço] }.
+  function valorFalta(res, p) {
+    var c = res.custos, out = { carnes: 0, chopp: 0, coca: 0, total: 0, semCusto: [] };
+    if (!c || !p) return out;
+    ITENS.forEach(function (it) {
+      var cel = celula(res, p, it);
+      if (cel.status !== 'falta') return;
+      if (it.tipo === 'carne') { if (c.carne[it.key]) out.carnes += Math.abs(cel.valor) * c.carne[it.key]; else out.semCusto.push(it.label); }
+      else if (it.tipo === 'chopp') { if (c.caneca[it.key]) out.chopp += Math.abs(cel.valor) * c.caneca[it.key]; else out.semCusto.push(it.label); }
+      else if (it.tipo === 'coca') {
+        Object.keys(p.coca || {}).forEach(function (b) {
+          var s = cocaStatus(p.coca[b]); if (s.status !== 'falta') return;
+          if (c.coca[b]) out.coca += Math.abs(s.dif) * c.coca[b]; else if (out.semCusto.indexOf('Coca ' + b) < 0) out.semCusto.push('Coca ' + b);
+        });
+      }
+    });
+    out.total = out.carnes + out.chopp + out.coca;
+    return out;
+  }
+  function brl(v) { return 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 }); }
+
   // Carrega a semana `off` (0 = a atual, -1 = a passada) pras lojas pedidas (userKeys;
   // vazio = as 11). Tudo numa ida só, como o Painel faz.
   function carregar(opts) {
@@ -164,8 +208,9 @@
       slugs.length ? get('gn_barris_semanal_contagem?loja_slug=in.(' + slugs.join(',') + ')&semana_inicio=in.(' + W1 + ',' + W + ',' + QUI + ')&tipo=in.(CLARO,VINHO)&select=loja_slug,semana_inicio,tipo,status,criado_em', 'choppCont') : Promise.resolve([]),
       slugs.length ? get('gn_barris_validade?loja_slug=in.(' + slugs.join(',') + ')&criado_em=gte.' + W1 + 'T00:00:00-03:00&select=loja_slug,catalogo_id,produto,criado_em', 'choppEnt') : Promise.resolve([]),
       catalogoCarnes(),
+      custos(),
     ]).then(function (r) {
-      var rows = r[0], vendAll = r[1], rodRows = r[2], cad = r[3], choppCont = r[4], choppEnt = r[5], cat = r[6];
+      var rows = r[0], vendAll = r[1], rodRows = r[2], cad = r[3], choppCont = r[4], choppEnt = r[5], cat = r[6], cst = r[7];
       var erros = [];
       if (!rows) erros.push('carnes');
       if (!vendAll) erros.push('vendidos');
@@ -229,7 +274,7 @@
           delete p.carnesRow;
         });
         return { iniISO: iniISO, fimISO: fimISO, diasISO: diasISO, off: off, hojeIdx: iniISO === W ? (agora.getDay() + 6) % 7 : 99, W: W, W1: W1, QUI: QUI, porLoja: porLoja, cocaNomes: cocaNomes, erros: erros,
-                 vigente: iniISO === W };
+                 vigente: iniISO === W, custos: cst };
       });
     });
   }
@@ -334,7 +379,8 @@
     var ks = Object.keys(res.porLoja).sort(function (a, b) { return res.porLoja[a].nome.localeCompare(res.porLoja[b].nome); });
     var th = 'padding:5px 3px;font-size:9.5px;font-weight:800;color:var(--t3,#64748b);text-align:center;white-space:nowrap';
     var cab = '<tr><th style="' + th + ';text-align:left;position:sticky;left:0;background:var(--s2,#fff);z-index:1">' + (so1 ? '' : 'Loja') + '</th>' +
-      ITENS.map(function (it) { return '<th style="' + th + '">' + esc(it.curto) + '</th>'; }).join('') + '</tr>';
+      ITENS.map(function (it) { return '<th style="' + th + '">' + esc(it.curto) + '</th>'; }).join('') + (res.custos ? '<th style="' + th + '" title="Falta em R$ pelo custo do catálogo">Falta R$</th>' : '') + '</tr>';
+    var faltaRede = 0;
     var cont = { falta: 0, sobra: 0, ok: 0 };
     var linhas = ks.map(function (k) {
       var p = res.porLoja[k];
@@ -345,7 +391,8 @@
           var sel = st.sel && st.sel.k === k && st.sel.i === i;
           return '<td style="padding:2px"><button class="acomp-cel" data-k="' + esc(k) + '" data-i="' + i + '" data-status="' + c.status + '" title="' + esc(c.motivo || '') + '" ' +
             'style="width:100%;min-width:52px;border:' + (sel ? '2px solid var(--t1,#111)' : '1px solid rgba(0,0,0,.06)') + ';border-radius:8px;padding:7px 2px;background:' + cor.bg + ';color:' + cor.fg + ';font-size:11px;font-weight:800;font-family:inherit;cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums;line-height:1.2">' + esc(c.texto) + (c.texto2 ? '<div class="acomp-t2" style="font-size:9px;font-weight:700;color:var(--t2,#334155)">' + esc(c.texto2) + '</div>' : '') + '</button></td>';
-        }).join('') + '</tr>';
+        }).join('') + (res.custos ? (function () { var v = valorFalta(res, p); faltaRede += v.total;
+          return '<td class="acomp-rs" data-k="' + esc(k) + '" style="padding:2px 4px;font-size:11px;font-weight:800;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;color:' + (v.total ? COR.falta.fg : 'var(--t3,#64748b)') + '">' + (v.total ? brl(v.total) : '—') + '</td>'; })() : '') + '</tr>';
     }).join('');
     var periodo = res.vigente ? 'Semana atual · ' + br(res.iniISO) + ' a hoje (em curso)' : 'Semana fechada · ' + br(res.iniISO) + ' a ' + br(res.fimISO);
     var resumoTxt = cont.falta || cont.sobra
@@ -366,13 +413,14 @@
           '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 10px;margin-top:4px;border:1px solid rgba(0,0,0,.08);border-radius:8px">' +
           ks.map(function (k) { return '<label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--t2,#334155);cursor:pointer"><input type="checkbox" class="acomp-rel-loja" value="' + esc(k) + '"' + ((st.filtro || []).indexOf(k) >= 0 ? ' checked' : '') + '>' + esc(res.porLoja[k].nome) + '</label>'; }).join('') +
           '</div></details>') +
-        '<div style="font-size:11px;color:var(--t2,#334155);margin-bottom:6px"><b>' + periodo + '</b> · <span class="acomp-resumo">' + resumoTxt + '</span></div>' +
+        '<div style="font-size:11px;color:var(--t2,#334155);margin-bottom:6px"><b>' + periodo + '</b> · <span class="acomp-resumo">' + resumoTxt + '</span>' +
+          (res.custos && (so1 ? valorFalta(res, res.porLoja[ks[0]]).total : faltaRede) ? ' · <span class="acomp-falta-rs">falta ≈ <b style="color:' + COR.falta.fg + '">' + brl(so1 ? valorFalta(res, res.porLoja[ks[0]]).total : faltaRede) + '</b></span>' : '') + '</div>' +
         '<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:10px;color:var(--t3,#64748b);margin-bottom:6px">' +
           ['ok:✓ bate', 'falta:− falta', 'sobra:+ sobra', 'sem_dado:— sem dado'].map(function (x) { var q = x.split(':'); return '<span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:' + COR[q[0]].bg + ';border:1px solid rgba(0,0,0,.1);vertical-align:-1px;margin-right:3px"></span>' + q[1] + '</span>'; }).join('') + '</div>' +
         (res.erros.length ? '<div style="font-size:10.5px;color:' + COR.falta.fg + ';margin-bottom:6px">Parte dos dados não carregou (' + esc(res.erros.join(', ')) + ') — o que falta aparece como "sem dado".</div>' : '') +
         (so1 ? gradeUmaLoja(res, ks[0], st) : '<div style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table style="border-collapse:collapse;width:100%">' + cab + linhas + '</table></div>') +
         '<div class="acomp-detalhe" style="margin-top:10px;max-width:100%;overflow-x:auto">' + (st.sel ? detalhe(res, res.porLoja[st.sel.k], ITENS[st.sel.i]) : '') + '</div>' +
-        '<div style="font-size:9.5px;color:var(--t3,#64748b);margin-top:8px;line-height:1.5">Carnes: o número grande é o saldo da semana (a soma das diferenças dos dias), com margem de ' + ((window.gnCarnesDiario || {}).MARGEM_KG || 1) + ' kg e entrada já sem a perda da salga; "dias −x · +y" embaixo = faltou num dia e sobrou no outro, quase sempre carne contada um dia depois. Chopp em canecas: canecas que os barris usados renderiam (' + CANECAS() + ' por barril) × canecas vendidas, tolerância de ¼ de barril (' + Math.round(CANECAS() / 4) + ' canecas). Coca: fecha na segunda, com a contagem nova (até 6 un ou 5% é "bate"). Os mesmos números das abas Carnes, Barris e Vendidos do Painel.</div>' +
+        '<div style="font-size:9.5px;color:var(--t3,#64748b);margin-top:8px;line-height:1.5">Carnes: o número grande é o saldo da semana (a soma das diferenças dos dias), com margem de ' + ((window.gnCarnesDiario || {}).MARGEM_KG || 1) + ' kg e entrada já sem a perda da salga; "dias −x · +y" embaixo = faltou num dia e sobrou no outro, quase sempre carne contada um dia depois. Chopp em canecas: canecas que os barris usados renderiam (' + CANECAS() + ' por barril) × canecas vendidas, tolerância de ¼ de barril (' + Math.round(CANECAS() / 4) + ' canecas). Coca: fecha na segunda, com a contagem nova (até 6 un ou 5% é "bate"). Os mesmos números das abas Carnes, Barris e Vendidos do Painel.' + (res.custos ? ' Falta em R$: só as faltas, pelo custo do catálogo (carne por kg, barril ÷ ' + CANECAS() + ' canecas, Coca pela caixa) — a parte do CMV que dá pra medir hoje (a ficha técnica do app só tem as carnes, o chopp e a Coca).' : '') + '</div>' +
       '</div>';
     var q = function (sel, fn) { var x = el.querySelector(sel); if (x) x.onclick = function () { fn(el); }; };
     q('.acomp-rel-wpp', relWpp); q('.acomp-rel-pdf', relPdf); q('.acomp-rel-pdfwpp', relPdfWpp);
@@ -482,7 +530,7 @@
     var ks = lojasDoRelatorio(res, filtro), b = function (t) { return wpp ? '*' + t + '*' : t; };
     var todas = Object.keys(res.porLoja).length, nomes = ks.map(function (k) { return res.porLoja[k].nome; });
     var alvo = ks.length === todas && todas > 1 ? 'Rede' : nomes.join(', ');
-    var cont = { falta: 0, sobra: 0, ok: 0 };
+    var cont = { falta: 0, sobra: 0, ok: 0 }, faltaTot = 0;
     var blocos = ks.map(function (k) {
       var p = res.porLoja[k], fal = [], sob = [], okk = [], sem = [];
       ITENS.forEach(function (it) {
@@ -492,7 +540,8 @@
         else if (c.status === 'ok') { cont.ok++; okk.push(it.label + (c.texto2 ? ' (' + c.texto2 + ')' : '')); }
         else sem.push(it.label + (c.status === 'futuro' ? ' (em curso)' : c.motivo ? ' (' + c.motivo + ')' : ''));
       });
-      var t = '\n' + (wpp ? '🏪 ' : '') + b(p.nome) + '\n';
+      var vf = res.custos ? valorFalta(res, p) : null; if (vf) faltaTot += vf.total;
+      var t = '\n' + (wpp ? '🏪 ' : '') + b(p.nome) + (vf && vf.total ? ' — falta ≈ ' + brl(vf.total) : '') + '\n';
       fal.forEach(function (x) { t += '  ' + (wpp ? '🔴 ' : 'FALTA · ') + x + '\n'; });
       sob.forEach(function (x) { t += '  ' + (wpp ? '🔵 ' : 'SOBRA · ') + x + '\n'; });
       if (okk.length) t += '  ' + (wpp ? '✅ ' : 'Bate: ') + (wpp ? 'Bate: ' : '') + okk.join(' · ') + '\n';
@@ -500,7 +549,7 @@
       return t;
     }).join('');
     var msg = (wpp ? '📊 ' : '') + b('ACOMPANHAMENTO — CARNES E BEBIDAS — ' + alvo.toUpperCase()) + '\n' + periodoTxt(res) + '\n' +
-      '\nResumo: ' + cont.falta + ' com falta · ' + cont.sobra + ' com sobra · ' + cont.ok + ' batendo\n' + blocos +
+      '\nResumo: ' + cont.falta + ' com falta · ' + cont.sobra + ' com sobra · ' + cont.ok + ' batendo' + (faltaTot ? ' · falta ≈ ' + brl(faltaTot) + ' (custo do catálogo)' : '') + '\n' + blocos +
       '\nComo ler: carnes = saldo da semana em kg (dias = faltou num dia e sobrou no outro, quase sempre contagem atrasada); chopp em canecas (' + CANECAS() + ' por barril); Coca em unidades, fecha na segunda.\n';
     return { msg: msg, titulo: 'Acompanhamento — ' + alvo, cont: cont, ks: ks };
   }
@@ -533,6 +582,6 @@
     if (window.gnRelatorioPDFCompartilhar) return window.gnRelatorioPDFCompartilhar(opcoesPdf(st.res, st.filtro));
     relPdf(el);
   }
-  window.gnAcomp = { carregar: carregar, celula: celula, cocaSemana: cocaSemana, cocaStatus: cocaStatus, tipoBarril: tipoBarril,
+  window.gnAcomp = { carregar: carregar, celula: celula, valorFalta: valorFalta, cocaSemana: cocaSemana, cocaStatus: cocaStatus, tipoBarril: tipoBarril,
     ITENS: ITENS, CARNES: CARNES, render: render, detalhe: detalhe, relatorio: relatorio, opcoesPdf: opcoesPdf, segunda: segunda, isoMais: isoMais, norm: norm, fmt: fmt, br: br, esc: esc, r1: r1 };
 })();
