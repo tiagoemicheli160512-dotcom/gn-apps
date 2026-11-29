@@ -48,6 +48,21 @@ async function abrir(browser, linhas) {
   const campos = await a.page.evaluate(() => ({ s: [...document.querySelectorAll('.gv-q')].map(i => i.dataset.id), d: [...document.querySelectorAll('.gv-qd')].map(i => i.dataset.id), txt: document.getElementById('gn-vend-overlay').innerText }));
   check('pratos e Coca têm o campo de delivery; chopp não', campos.d.join() === 'p_cs2,p_cam,coca_lata' && campos.s.includes('chopp_claro_350'), campos);
   check('o cabeçalho diz "SALÃO" e "iFOOD+99"', /SALÃO/.test(campos.txt) && /iFOOD\+99/.test(campos.txt), campos.txt.slice(0, 300));
+  // 29/11/2026: o CI perdeu o "4" do delivery — o login (sem sessão) joga o foco no usuário
+  // 200 ms depois de aparecer, e esse foco atrasado caía no meio do preenchimento, levando o
+  // texto pro login escondido atrás da tela. Agora ele não rouba de quem já está num campo.
+  const foco = await a.page.evaluate(() => new Promise(res => {
+    if (typeof showLogin !== 'function') return res({ semLogin: true });
+    showLogin(); const i = document.querySelector('.gv-qd'); i.focus();
+    setTimeout(() => res({ ativo: document.activeElement === i }), 400);
+  }));
+  check('o foco atrasado do login não rouba o campo do Vendidos', foco.ativo === true, foco);
+  const soLogin = await a.page.evaluate(() => new Promise(res => {
+    document.activeElement && document.activeElement.blur(); showLogin();
+    setTimeout(() => res((document.activeElement || {}).id), 400);
+  }));
+  check('…e sem ninguém num campo, o login continua recebendo o foco', soLogin === 'login-user', soLogin);
+  await a.page.evaluate(() => { document.activeElement && document.activeElement.blur(); });
   const f = (cls, id, v) => a.page.fill(`.${cls}[data-id="${id}"]`, v);
   await f('gv-q', 'p_cs2', '10'); await f('gv-qd', 'p_cs2', '4'); await f('gv-q', 'coca_lata', '30'); await f('gv-qd', 'coca_lata', '12'); await f('gv-q', 'chopp_claro_350', '20');
   await a.page.waitForFunction(() => /Coca 12 un/.test((document.getElementById('gv-tot') || {}).innerText || ''), null, { timeout: 5000 }).catch(() => {});

@@ -174,6 +174,32 @@ async function abrir(browser, app, { comOlho }) {
   check('campo escondido não ganha olho medido errado, e ganha quando aparece',
     escondido.antesDeAbrir === false && escondido.depois === true, JSON.stringify(escondido));
 
+  // ── 4b. O embrulho no foco não rouba o foco (29/11/2026) ──────────────────────────
+  // Mover o campo no DOM tira o foco dele. Quando o olho se pendurava NO foco (campo que
+  // nasceu escondido, ou tocado antes do próximo quadro), o teclado fechava e o que a pessoa
+  // digitava se perdia — o CI pegou: Vendidos assinou com a senha vazia.
+  const noFoco = await page.evaluate(() => {
+    const r = {};
+    for (const [nome, css] of [['escondido', 'display:none'], ['recem-criado', '']]) {
+      const caixa = document.createElement('div');
+      caixa.style.cssText = css + ';padding:12px;width:260px';
+      caixa.innerHTML = '<input type="password" id="campo-foco-' + nome + '" style="width:100%;box-sizing:border-box;padding:8px">';
+      document.body.appendChild(caixa);
+      caixa.style.display = 'block';
+      const i = caixa.querySelector('input');
+      i.focus();                                        // antes do quadro do observer
+      document.execCommand('insertText', false, 'S3nha');
+      r[nome] = { olho: !!i.closest('[data-gn-olho-wrap]'), foco: document.activeElement === i, valor: i.value };
+    }
+    return r;
+  });
+  check('campo que ganha o olho no foco continua focado e recebe o que se digita',
+    Object.values(noFoco).every(x => x.olho && x.foco && x.valor === 'S3nha'), JSON.stringify(noFoco));
+  await page.click('#campo-foco-escondido');
+  await page.keyboard.type('12');
+  check('e digitar de verdade (teclado) depois do toque também entra',
+    await page.inputValue('#campo-foco-escondido') === 'S3nha12');
+
   // ── 5. O olho se vê nos dois temas ────────────────────────────────────────────────
   const cores = await page.evaluate(async () => {
     const ler = () => {

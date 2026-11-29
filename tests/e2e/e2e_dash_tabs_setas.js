@@ -82,12 +82,13 @@ const estado = page => page.evaluate(() => {
     // 27/11/2026: + 'vinculos' (Operação › 🔗 conferência dos vínculos de nota) — 25.
     // 27/11/2026: + 'diverg' (Caixa › 🚨 divergências do Financeiro pendentes) — 26.
     // 28/11/2026: + 'nota' (Operação › 🏆 nota de disciplina por loja) — 27.
-    const esperadas = ['nota', 'fat', 'att', 'diverg', 'cancel', 'sem10', 'presenca', 'folgas', 'ocorr', 'ferias', 'xadrez', 'bi', 'acomp', 'bloqueios', 'vinculos', 'barris', 'carnes', 'vendidos', 'avarias', 'trios', 'semlanc', 'utensent', 'emprest', 'banco', 'extra', 'dre', 'metas'];
-    check('as 27 abas (26 de antes + Nota) estão nos grupos, cada uma uma vez só', ids.length === 27 && esperadas.every(x => ids.filter(y => y === x).length === 1), JSON.stringify(ids));
+    // 29/11/2026: + 'fichas' (DRE › 📒 fichas técnicas) — 28.
+    const esperadas = ['fichas', 'nota', 'fat', 'att', 'diverg', 'cancel', 'sem10', 'presenca', 'folgas', 'ocorr', 'ferias', 'xadrez', 'bi', 'acomp', 'bloqueios', 'vinculos', 'barris', 'carnes', 'vendidos', 'avarias', 'trios', 'semlanc', 'utensent', 'emprest', 'banco', 'extra', 'dre', 'metas'];
+    check('as 28 abas (27 de antes + Fichas) estão nos grupos, cada uma uma vez só', ids.length === 28 && esperadas.every(x => ids.filter(y => y === x).length === 1), JSON.stringify(ids));
     // Cada aba abre e marca o grupo certo.
     const r = await page.evaluate(esp => esp.map(t => { _setDashTab(t); const on = document.querySelector('.dash-grupo.on'); const aba = document.querySelector('#dash-tabs .dash-tab.on');
       return { t, grupo: on && on.dataset.grupo, abaOk: _dashGrupoDe(t).abas.length < 2 || !!aba }; }), esperadas);
-    check('abrir qualquer aba acende o grupo dela e marca a aba', r.every(x => x.grupo === (({ fat: 'vendas', att: 'vendas', bi: 'vendas', metas: 'vendas', nota: 'operacao', diverg: 'caixa', cancel: 'caixa', sem10: 'caixa', dre: 'dre', acomp: 'operacao', bloqueios: 'operacao', vinculos: 'operacao', barris: 'operacao', carnes: 'operacao', vendidos: 'operacao', avarias: 'operacao', trios: 'operacao', semlanc: 'operacao', utensent: 'operacao', emprest: 'operacao' })[x.t] || 'equipe') && x.abaOk), JSON.stringify(r));
+    check('abrir qualquer aba acende o grupo dela e marca a aba', r.every(x => x.grupo === (({ fat: 'vendas', att: 'vendas', bi: 'vendas', metas: 'vendas', nota: 'operacao', diverg: 'caixa', cancel: 'caixa', sem10: 'caixa', dre: 'dre', fichas: 'dre', acomp: 'operacao', bloqueios: 'operacao', vinculos: 'operacao', barris: 'operacao', carnes: 'operacao', vendidos: 'operacao', avarias: 'operacao', trios: 'operacao', semlanc: 'operacao', utensent: 'operacao', emprest: 'operacao' })[x.t] || 'equipe') && x.abaOk), JSON.stringify(r));
     await ctx.close();
   }
 
@@ -118,12 +119,13 @@ const estado = page => page.evaluate(() => {
     check('nenhum erro de JavaScript', erros.length === 0, erros.join(' | '));
     await ctx.close();
   }
-  // Grupo de uma aba só (DRE): a barra de baixo não aparece.
+  // Grupo DRE: desde 29/11/2026 tem duas abas (DRE e Fichas) — a barra aparece, com a DRE
+  // marcada (entrar no grupo continua abrindo nela).
   {
     const { ctx, page } = await abrir(browser, 390);
     await page.click('.dash-grupo[data-grupo="dre"]');
-    const barra = await page.evaluate(() => getComputedStyle(document.querySelector('.dash-tabs-wrap')).display);
-    check('grupo DRE (uma aba só): sem barra de abas embaixo', barra === 'none', barra);
+    const r = await page.evaluate(() => ({ barra: getComputedStyle(document.querySelector('.dash-tabs-wrap')).display, abas: [...document.querySelectorAll('.dash-tabs-wrap .dash-tab')].map(b => b.textContent.trim()), tab: _dashTab }));
+    check('grupo DRE: barra com DRE e Fichas, abrindo na DRE', r.barra !== 'none' && r.abas.some(x => /DRE/.test(x)) && r.abas.some(x => /Fichas/.test(x)) && r.tab === 'dre', r);
     await ctx.close();
   }
   // Monitor largo: nenhuma seta por cima das abas.
