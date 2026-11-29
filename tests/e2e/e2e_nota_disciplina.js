@@ -56,6 +56,31 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   check('linha da loja mostra a nota e os 2 maiores descontos', /Bangu 24/.test(r.resumoBangu) && /🔒 10 caso\(s\) \(−30\)/.test(r.resumoBangu) && /🚨 20 sem identificar \(−25\)/.test(r.resumoBangu), r.resumoBangu);
   check('tocar mostra a conta de todos os itens', /Bloqueios na semana 10 caso\(s\) · −30/.test(r.det) && /NF da semana fechada NF abaixo do recebido · −15/.test(r.det) && /Empréstimo com prazo vencido 0 vencido\(s\) · 0/.test(r.det), r.det);
   check('cabe em 360 px', r.largura[0] <= r.largura[1], r.largura);
+  // ── 29/11/2026: vendas sem 10% e falta de carne sem avaria (semana passada) ──
+  const n = await page.evaluate(() => {
+    // 5 lojas: % sem 10% = 2, 3, 4, 7, 9 → mediana 4 → 7% > 1,5× (−5), 9% > 2× (−10)
+    const s10 = { BANGU: { valor: 2000, fat: 100000 }, CAXIAS: { valor: 3000, fat: 100000 }, PEDREIRA: { valor: 4000, fat: 100000, top: 'mais: Ana (4)' },
+                  GUARULHOS: { valor: 7000, fat: 100000 }, ITAQUERA: { valor: 9000, fat: 100000 } };
+    const sx = _notaS10(s10);
+    // Falta de carne: celula do acompanhamento simulada; avaria de picanha explica parte.
+    const cel = { BANGU: { carne_sol: -5, picanha: -3 }, CAXIAS: { carne_sol: -0.5 } };
+    const acompOrig = window.gnAcomp;
+    window.gnAcomp = { celula: (res, p, it) => { const v = (cel[p.k] || {})[it.key]; return v === undefined ? { status: 'sem_dado' } : v < -1 ? { status: 'falta', valor: v } : { status: 'ok', valor: v }; } };
+    const avs = { BANGU: [{ insumo: 'PICANHA', qtd: 2.5, ts: '2026-12-08T12:00:00Z', status: 'pendente' }, { insumo: 'CARNE DE SOL', qtd: 9, ts: '2026-11-01T12:00:00Z' }] };
+    const mk = ini => _notaPerdaCarne({ iniISO: ini, fimISO: _isoMenosDias(ini, -6), porLoja: { BANGU: { k: 'BANGU' }, CAXIAS: { k: 'CAXIAS' }, GUARULHOS: { k: 'GUARULHOS' } } }, avs);
+    const antes = mk('2026-11-30'), depois = mk('2026-12-07');
+    window.gnAcomp = acompOrig;
+    const base = { hoje: '2026-12-09', bloqRows: [], divRk: [], manutParada: {}, nfSemana: null, emprest: [], s10 };
+    const rkA = _notaCalcular(Object.assign({}, base, { perdaCarne: antes })), rkD = _notaCalcular(Object.assign({}, base, { perdaCarne: depois }));
+    const de = (rk, k) => rk.find(x => x.k === k);
+    return { sx, antes, depois, bA: de(rkA, 'BANGU'), bD: de(rkD, 'BANGU'), cxD: de(rkD, 'CAXIAS'), gD: de(rkD, 'GUARULHOS'), itD: de(rkD, 'ITAQUERA'), pdD: de(rkD, 'PEDREIRA') };
+  });
+  check('sem 10%: mediana da rede 4% — 7% desconta 5, 9% desconta 10, até 6% nada', n.sx.GUARULHOS.pts === 5 && n.sx.ITAQUERA.pts === 10 && n.sx.PEDREIRA.pts === 0 && n.sx.BANGU.pts === 0 && n.sx.ITAQUERA.mediana === 4, n.sx);
+  check('…na nota: Itaquera −10, Guarulhos −5, com o texto da % e da rede (e o garçom com mais notas)', n.itD.itens.s10.pts === 10 && n.gD.itens.s10.pts === 5 && /9,0% das vendas \(rede 4,0%\)/.test(n.itD.itens.s10.txt) && /mais: Ana \(4\)/.test(n.pdD.itens.s10.txt), [n.itD.itens.s10, n.pdD.itens.s10]);
+  check('falta de carne: carne de sol −5 kg sem avaria conta; picanha −3 kg com 2,5 kg de avaria na semana não (0,5 dentro da margem); avaria de outra semana não explica', JSON.stringify(n.depois.BANGU.lista.map(x => x.key + ':' + x.kg)) === '["carne_sol:5"]', n.depois.BANGU);
+  check('falta dentro da margem (−0,5) não conta; loja sem contagem fica "sem dado", não "nenhuma"', n.depois.CAXIAS.dado && !n.depois.CAXIAS.lista.length && n.depois.GUARULHOS.dado === false && /sem dado/.test(n.gD.itens.perda.txt) && n.cxD.itens.perda.txt === 'nenhuma', [n.depois.CAXIAS, n.gD.itens.perda]);
+  check('antes de 07/12 a falta de carne aparece mas não desconta (informativo); a partir de 07/12 desconta 5', n.bA.itens.perda.pts === 0 && /informativo até 07\/12/.test(n.bA.itens.perda.txt) && n.bD.itens.perda.pts === 5 && /Carne de sol −5 kg/.test(n.bD.itens.perda.txt), [n.bA.itens.perda, n.bD.itens.perda]);
+
   check('nenhum erro de JavaScript', erros.length === 0, erros);
   console.log(`\n${ok} OK, ${falhou} falhou`); await browser.close(); process.exit(falhou ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

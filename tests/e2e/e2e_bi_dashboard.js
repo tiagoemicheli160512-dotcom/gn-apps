@@ -93,6 +93,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   check('REDE: CMV real = (30.000 + 13.000) ÷ 150.000 = 28,67%, "2/11 lojas lançaram"', /28,67%/.test(r.cmv) && /2\/11 lojas lançaram/.test(r.cmv) && /29,00%/.test(r.cmv), r.cmv);
   check('REDE: folha só da Bangu (25%, 1/11) e água/gás/luz R$ 4.000 = 4,00%', /25,00%/.test(r.folha) && /1\/11/.test(r.folha) && /4,00%/.test(r.util) && /R\$ 4\.000,00/.test(r.util), [r.folha, r.util]);
   check('REDE: cancelamentos 3 · R$ 175,00, 3 transferências, avarias R$ 40,00', /3 · R\$ 175,00/.test(r.txt) && /3 feitas/.test(r.txt) && /R\$ 40,00/.test(r.txt), r.txt);
+  check('avaria ainda sem valor (aguardando a Compras) aparece contada, não some no R$', /1 sem valor \(aguardando a Compras\)/.test(r.txt), r.txt.slice(r.txt.indexOf('AVARIAS'), r.txt.indexOf('AVARIAS') + 120));
   check('REDE: ocorrências da escala (1 falta, 1 atestado) lidas só das semanas do mês', /1\s?📄 Atestados/.test(r.txt) && /1\s?🚫 Faltas/.test(r.txt), r.txt.slice(r.txt.indexOf('Pessoas'), r.txt.indexOf('Pessoas') + 120));
   const comissoes = await page.evaluate(() => window.__urls.filter(u => /gn_comissoes/.test(u)));
   check('a escala é lida por semana (all_data->"N"), nunca o histórico inteiro', comissoes.length >= 10 && comissoes.every(u => /^bi:comissoes/.test(u) && /all_data->"\d+"/.test(u)), comissoes.slice(0, 2));
