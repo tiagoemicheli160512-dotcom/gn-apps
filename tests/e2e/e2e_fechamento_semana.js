@@ -76,6 +76,10 @@ async function abrir(browser, cen, respostasIniciais) {
     }
     if (/gn_lojas/.test(url) && /FECHAMENTO_SEMANAL/.test(url)) return j([{ all_data: respostas }]);
     if (/gn_lojas/.test(url) && /select=all_data/.test(url)) return j([{ all_data: cen.lojaAllData }]);
+    // Nota de disciplina gravada pelo Painel na semana (29/11/2026).
+    if (/gn_nota_disciplina/.test(url)) return j(/semana_ini=eq\.2026-10-12/.test(url) ? [
+      { loja: 'BANGU', nota: 72, itens: { bloq: { n: 2, pts: 8, txt: '2 caso(s)' }, s10: { n: 1, pts: 10, txt: '9,0% das vendas (rede 4,0%)' }, nf: { n: 0, pts: 0, txt: 'em dia' } } },
+      { loja: 'CAXIAS', nota: 90, itens: {} }, { loja: 'PEDREIRA', nota: 60, itens: {} }] : []);
     if (/checklist_carnes/.test(url)) return j([{ carnes: cen.carnes }]);
     if (/checklist_diario/.test(url)) {
       // a semana anterior vem com data_operacao=gte.2026-10-05
@@ -228,6 +232,10 @@ const desenhar = (page, loja) => page.evaluate(async (loja) => {
     check('depois de enviar, o relatório abre', /Resultado da semana/.test(r.depois), r.depois.slice(0,200));
     check('com 3 de 3 acertos', /3 de 3/.test(r.depois), (r.depois.match(/Suas respostas.*/)||[])[0]);
     check('e o relatório mostra a venda da semana', /94\.735/.test(r.depois), (r.depois.match(/Venda.*/)||[])[0]);
+    // A nota da semana fechada, que o Painel gravou: nota, posição, média e o que pesou (maior primeiro).
+    const notaTxt = (r.depois.match(/Nota de disciplina da semana[\s\S]*?Começa em 100/) || [''])[0].replace(/\s+/g, ' ');
+    check('o relatório traz a nota de disciplina da semana: 72, 2º de 3, média 74', /Nota de disciplina da semana 72/.test(notaTxt) && /2º de 3 lojas · média da rede 74/.test(notaTxt), notaTxt);
+    check('…com os descontos, o maior primeiro (vendas sem 10% −10, bloqueios −8)', notaTxt.indexOf('sem 10%') > 0 && notaTxt.indexOf('sem 10%') < notaTxt.indexOf('Bloqueios') && /−10/.test(notaTxt) && /−8/.test(notaTxt) && !/em dia ·/.test(notaTxt), notaTxt);
     // Loja que lançou tudo não tem lacuna nenhuma: o bloco só aparece quando falta algo
     // (a cobrança disso está no cenário com lacunas, acima).
     check('e sem bloco de lacuna, porque essa loja lançou tudo',
