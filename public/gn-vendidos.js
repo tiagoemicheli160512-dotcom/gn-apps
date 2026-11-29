@@ -42,6 +42,22 @@
     { key: 'coca',  label: '🥤 Coca-Cola' },
     { key: 'chopp', label: '🍺 Chopp' },
   ];
+  // ── Cardápio completo (30/11/2026) ─────────────────────────────────────────
+  // "Pode incluir todos os pratos a partir de segunda pra ser lançado pela gerência, inclusive
+  //  bebidas. O módulo das carnes continua igual, sem acrescentar outros itens."
+  // Dois grupos a mais, só no LANÇAMENTO: o resto do cardápio e as demais bebidas. Eles não
+  // entram em calcTotais (carnes, Coca, chopp), nem no cadastro de carnes do Painel, nem no
+  // estoque da Coca — servem ao CMV teórico (ficha/catálogo de cada item × quantidade).
+  // Cada item novo tem `desde`: só aparece no lançamento de dias a partir dele.
+  var GRUPOS_EXTRA = [
+    { key: 'cardapio', label: '🍽️ Demais pratos do cardápio' },
+    { key: 'bebida',   label: '🥤 Outras bebidas e drinks' },
+  ];
+  // Ordem no formulário: os pratos com carne primeiro (como sempre), o resto do cardápio, e
+  // as bebidas juntas no fim.
+  var ORDEM_FORM = ['prato', 'cardapio', 'coca', 'chopp', 'bebida'];
+  function _grupoDef(k) { return GRUPOS.concat(GRUPOS_EXTRA).filter(function (g) { return g.key === k; })[0]; }
+  function itensDoDia(cad, dataISO) { return (cad || []).filter(function (c) { return !c.desde || String(c.desde).slice(0, 10) <= dataISO; }); }
 
   function _log(t, e) { try { window.gnLogError && window.gnLogError(t, e); } catch (_) {} }
   function _esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -84,7 +100,7 @@
   // Cada item guarda `q` = TOTAL (salão + delivery) — é o que todo o resto já lê (carnes pela
   // gramatura, Coca × estoque, Painel, ranking) — e `qd` = a parte do delivery. Lançamento
   // antigo, sem `qd`, é todo salão. Chopp não tem delivery.
-  var GRUPOS_DELIVERY = ['prato', 'coca'];
+  var GRUPOS_DELIVERY = ['prato', 'coca', 'cardapio', 'bebida'];
 
   // A conta: quantidades × cadastro (foto gravada no lançamento).
   function calcTotais(itens) {
@@ -333,6 +349,7 @@
 
   function _telaForm(dataISO, cad, qtds, libera, lanc, qtdsD) {
     qtdsD = qtdsD || {};
+    cad = itensDoDia(cad, dataISO);
     var porGrupo = {};
     cad.forEach(function (c) { (porGrupo[c.grupo] = porGrupo[c.grupo] || []).push(c); });
     var desc = function (c) {
@@ -342,23 +359,33 @@
         return g.join(' + ') || 'sem gramatura cadastrada';
       }
       if (c.grupo === 'chopp') return (c.ml ? _num(c.ml) + ' ml' : '') + (c.chopp_tipo ? ' · barril ' + c.chopp_tipo.toLowerCase() : '');
+      if (c.grupo === 'cardapio' || c.grupo === 'bebida') return String(c.categoria || (c.grupo === 'bebida' ? 'bebida' : 'prato')).toLowerCase();
       return 'unidade';
     };
-    var secoes = GRUPOS.map(function (g) {
-      var arr = porGrupo[g.key] || [];
-      if (!arr.length) return '';
-      return '<div style="font-size:11px;font-weight:800;color:rgba(232,234,237,.6);letter-spacing:.4px;margin:14px 0 6px">' + g.label + '</div>' +
-        (GRUPOS_DELIVERY.indexOf(g.key) >= 0 ? '<div style="display:flex;justify-content:flex-end;gap:6px;font-size:9.5px;font-weight:800;color:rgba(232,234,237,.5);margin-bottom:2px"><span style="width:64px;text-align:center">SALÃO</span><span style="width:64px;text-align:center;white-space:nowrap">🛵 iFOOD+99</span></div>' : '') +
-        arr.map(function (c) {
-          var v = qtds[c.id], vd = qtdsD[c.id], comDlv = GRUPOS_DELIVERY.indexOf(c.grupo) >= 0;
-          return '<div style="display:flex;align-items:center;gap:6px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06)">' +
-            '<div style="flex:1;min-width:0"><div style="font-size:12.5px;font-weight:700">' + _esc(c.nome) + '</div>' +
-            '<div style="font-size:10.5px;color:rgba(232,234,237,.5)">' + _esc(desc(c)) + '</div></div>' +
-            '<input class="gv-q" data-id="' + _esc(c.id) + '" inputmode="numeric" placeholder="0" aria-label="Salão" value="' + (v ? _esc(v) : '') + '" style="' + CSS_IN + ';width:64px;text-align:center;font-weight:800;padding:9px 4px">' +
-            (comDlv ? '<input class="gv-qd" data-id="' + _esc(c.id) + '" inputmode="numeric" placeholder="0" aria-label="Delivery (iFood + 99)" value="' + (vd ? _esc(vd) : '') + '" style="' + CSS_IN + ';width:64px;text-align:center;font-weight:800;padding:9px 4px;border-color:rgba(250,204,21,.35)">' : '') +
-          '</div>';
+    var cabDlv = '<div style="display:flex;justify-content:flex-end;gap:6px;font-size:9.5px;font-weight:800;color:rgba(232,234,237,.5);margin-bottom:2px"><span style="width:64px;text-align:center">SALÃO</span><span style="width:64px;text-align:center;white-space:nowrap">🛵 iFOOD+99</span></div>';
+    var linha = function (c) {
+      var v = qtds[c.id], vd = qtdsD[c.id], comDlv = GRUPOS_DELIVERY.indexOf(c.grupo) >= 0;
+      return '<div class="gv-linha" data-grupo="' + _esc(c.grupo) + '" data-nome="' + _esc(String(c.nome || '').toUpperCase()) + '" style="display:flex;align-items:center;gap:6px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06)">' +
+        '<div style="flex:1;min-width:0"><div style="font-size:12.5px;font-weight:700">' + _esc(c.nome) + '</div>' +
+        '<div style="font-size:10.5px;color:rgba(232,234,237,.5)">' + _esc(desc(c)) + '</div></div>' +
+        '<input class="gv-q" data-id="' + _esc(c.id) + '" inputmode="numeric" placeholder="0" aria-label="Salão" value="' + (v ? _esc(v) : '') + '" style="' + CSS_IN + ';width:64px;text-align:center;font-weight:800;padding:9px 4px">' +
+        (comDlv ? '<input class="gv-qd" data-id="' + _esc(c.id) + '" inputmode="numeric" placeholder="0" aria-label="Delivery (iFood + 99)" value="' + (vd ? _esc(vd) : '') + '" style="' + CSS_IN + ';width:64px;text-align:center;font-weight:800;padding:9px 4px;border-color:rgba(250,204,21,.35)">'
+                : '<span style="width:64px;flex:0 0 64px;text-align:center;font-size:9.5px;color:rgba(232,234,237,.35)">—</span>') +
+      '</div>';
+    };
+    // Cardápio completo (a partir de 30/11): UMA lista em ordem alfabética, carnes, pratos e
+    // bebidas misturados — "o relatório sai assim, facilita pra digitar" (30/11/2026). Dia de
+    // antes continua no formato antigo, por grupo.
+    var completo = cad.some(function (c) { return c.grupo === 'cardapio' || c.grupo === 'bebida'; });
+    var secoes = completo
+      ? '<div class="gv-sec" data-grupo="todos"><div class="gv-sec-tit" style="font-size:11px;font-weight:800;color:rgba(232,234,237,.6);letter-spacing:.4px;margin:14px 0 6px">🔤 Todos os itens, de A a Z (como no relatório)</div>' + cabDlv +
+          cad.slice().sort(function (a, z) { return String(a.nome || '').localeCompare(String(z.nome || ''), 'pt-BR', { sensitivity: 'base', numeric: true }); }).map(linha).join('') + '</div>'
+      : ORDEM_FORM.map(_grupoDef).map(function (g) {
+          var arr = porGrupo[g.key] || [];
+          if (!arr.length) return '';
+          return '<div class="gv-sec" data-grupo="' + g.key + '"><div class="gv-sec-tit" style="font-size:11px;font-weight:800;color:rgba(232,234,237,.6);letter-spacing:.4px;margin:14px 0 6px">' + g.label + '</div>' +
+            (GRUPOS_DELIVERY.indexOf(g.key) >= 0 ? cabDlv : '') + arr.map(linha).join('') + '</div>';
         }).join('');
-    }).join('');
     var aviso = libera.atrasado
       ? '<div style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.35);border-radius:10px;padding:9px 11px;font-size:11.5px;margin-bottom:10px">Lançamento atrasado, liberado por <b>' + _esc(libera.liberado_por) + '</b>. Fica marcado no Painel.</div>'
       : (lanc ? '<div style="background:rgba(250,204,21,.10);border:1px solid rgba(250,204,21,.3);border-radius:10px;padding:9px 11px;font-size:11.5px;margin-bottom:10px">Já lançado por <b>' + _esc(lanc.lancado_por) + '</b>. Dá pra corrigir até ' + _br(_addDias(dataISO, 1)) + ' às ' + PRAZO_H + 'h.</div>' : '');
@@ -366,6 +393,8 @@
       '<div style="font-size:17px;font-weight:800;margin-bottom:2px">🧾 Vendidos — ' + _esc(_brDia(dataISO)) + '</div>' +
       '<div style="font-size:12px;color:rgba(232,234,237,.55);margin-bottom:10px">' + _esc(_estado.loja) + ' · quantidade vendida no dia (do relatório do caixa): no salão e no delivery (iFood + 99, juntos). Em branco conta como zero.</div>' +
       aviso +
+      (cad.some(function (c) { return c.grupo === 'cardapio' || c.grupo === 'bebida'; })
+        ? '<input id="gv-busca" type="search" autocomplete="off" placeholder="🔎 Procurar item (ex.: pastel, arroz, guaraná)" style="' + CSS_IN + ';margin-bottom:4px">' : '') +
       (cad.length ? secoes : '<div style="font-size:12.5px;color:#fbbf24;margin:10px 0">Nenhum item cadastrado ainda — o cadastro fica no Painel de Gestão › Vendidos.</div>') +
       '<div id="gv-tot" style="background:rgba(255,255,255,.05);border-radius:10px;padding:9px 11px;font-size:11.5px;line-height:1.6;margin:14px 0 10px"></div>' +
       '<div id="gv-err" style="font-size:11.5px;color:#f87171;min-height:14px;margin-bottom:6px"></div>' +
@@ -401,6 +430,16 @@
       _overlay.querySelector('#gv-tot').innerHTML = '<div style="font-size:10.5px;font-weight:800;color:rgba(232,234,237,.55);margin-bottom:2px">PELA GRAMATURA (salão + delivery)</div>' + resumoTot(calcTotais(montarItens(cad, l.qtds, l.qtdsD)));
     };
     _overlay.querySelectorAll('.gv-q, .gv-qd').forEach(function (i) { i.oninput = atualizar; });
+    // Busca: só esconde as linhas — o que já foi digitado continua no campo (e conta).
+    var busca = _overlay.querySelector('#gv-busca');
+    if (busca) busca.oninput = function () {
+      var b = String(busca.value || '').trim().toUpperCase();
+      _overlay.querySelectorAll('.gv-sec').forEach(function (sec) {
+        var vis = 0;
+        sec.querySelectorAll('.gv-linha').forEach(function (l) { var ok = !b || l.dataset.nome.indexOf(b) >= 0; l.style.display = ok ? '' : 'none'; if (ok) vis++; });
+        sec.style.display = vis ? '' : 'none';
+      });
+    };
     atualizar();
     _overlay.querySelector('#gv-voltar').onclick = function () { _voltarOrigem(); };
     _overlay.querySelector('#gv-seguir').onclick = function () {
@@ -594,7 +633,7 @@
   }
 
   window.gnVendidos = {
-    INICIO: INICIO, PRAZO_H: PRAZO_H, CARNES: CARNES, GRUPOS: GRUPOS,
+    INICIO: INICIO, PRAZO_H: PRAZO_H, CARNES: CARNES, GRUPOS: GRUPOS, GRUPOS_EXTRA: GRUPOS_EXTRA, itensDoDia: itensDoDia,
     prazoDe: prazoDe, dentroDoPrazo: dentroDoPrazo, calcularPendencias: calcularPendencias,
     calcTotais: calcTotais, montarItens: montarItens,
     buscarCadastro: buscarCadastro, buscarLancamentos: buscarLancamentos, salvar: salvar,
