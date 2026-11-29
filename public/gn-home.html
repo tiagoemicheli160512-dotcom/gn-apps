@@ -469,6 +469,7 @@
 <script src="gn-chopp-controle.js"></script>
 <script src="gn-acompanhamento.js"></script>
 <script src="gn-fichas.js"></script>
+<script src="gn-cmv-teorico.js"></script>
 <script src="gn-semlanc-acesso.js"></script>
 <script src="gn-avaliacoes-pesos.js"></script>
 <script src="gn-comissoes-calendario.js"></script>
@@ -23403,6 +23404,8 @@ function renderDashboard() {
   } else if (_dashTab==='dre') {
     content = _buildDreRedePanel();
 
+  } else if (_dashTab==='cmvteo') {
+    content = _buildCmvTeoPanel();
   } else if (_dashTab==='fichas') {
     content = _buildFichasPanel();
 
@@ -24303,6 +24306,42 @@ function _buildFichasPanel() {
   }, 0);
   return '<div id="fichas-ph"></div>';
 }
+// CMV teórico × real (gn-cmv-teorico.js, 30/11/2026): mesmo padrão do nó persistente. Usa o
+// período do Painel (Dia/Semana/Mês/Trimestre/Livre); o real é o CMV da DRE do mês.
+let _cmvTeoNode = null;
+function _buildCmvTeoPanel() {
+  if (!window.gnCmvTeorico || !window.gnFichas) return '<div style="padding:16px;font-size:12px;color:var(--t3)">CMV teórico indisponível (arquivo não carregou).</div>';
+  setTimeout(() => {
+    const ph = document.getElementById('cmvteo-ph'); if (!ph) return;
+    if (!_cmvTeoNode) { _cmvTeoNode = document.createElement('div'); _cmvTeoNode.id = 'cmvteo-painel'; }
+    ph.replaceWith(_cmvTeoNode);
+    window.gnCmvTeorico.render(_cmvTeoNode, {
+      periodo: () => _biPeriodo(),
+      lojas: () => _dreRedeLojas(),
+      podeEditar: () => _dreRedeMestreLogado(),
+      quem: () => (session && session.nome) || '',
+      // Faturamento por loja e dia (venda do salão + delivery do Check-list): o teórico usa
+      // só os dias que a loja lançou; o real pesa os meses pelo faturamento.
+      faturamento: async (ini, fim) => {
+        const de = ini.slice(0, 7) + '-01', ult = fim.slice(0, 7), ate = _dashIsoLocal(new Date(+ult.slice(0, 4), +ult.slice(5, 7), 0));
+        const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?data_operacao=gte.${de}&data_operacao=lte.${ate}&select=loja,data_operacao,venda_salao,venda_delivery`,
+          { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, 'cmvteo:fat', null);
+        if (!rows) return null;
+        const doChk = {}; Object.keys(LOJA_DB_KEY).forEach(u => { doChk[LOJA_DB_KEY[u]] = u; });
+        const out = {};
+        rows.forEach(r => { const u = doChk[r.loja] || r.loja; const d = String(r.data_operacao).slice(0, 10); (out[u] = out[u] || {})[d] = ((out[u] || {})[d] || 0) + (parseFloat(r.venda_salao) || 0) + (parseFloat(r.venda_delivery) || 0); });
+        return out;
+      },
+      cmvReal: async (lojas, meses) => {
+        await _dreCarregar();
+        const out = {};
+        lojas.forEach(l => { out[l] = {}; meses.forEach(m => { const v = _dreRealizado(l, m).cmv_pct; if (v != null && v !== '') out[l][m] = parseFloat(v); }); });
+        return out;
+      },
+    });
+  }, 0);
+  return '<div id="cmvteo-ph"></div>';
+}
 const DASH_GRUPOS = [
   { g: 'vendas',   rot: '📈 Vendas',   abas: [['fat', '↓ Faturamento'], ['att', '⚠ Atenção'], ['bi', '📊 BI'], ['metas', '⚙ Metas']] },
   { g: 'caixa',    rot: '🧾 Caixa',    abas: [['diverg', '🚨 Divergências'], ['cancel', '🧾 Cancel. e transf.'], ['sem10', '💸 Sem 10%']] },
@@ -24314,7 +24353,7 @@ const DASH_GRUPOS = [
     secoes: [['Cobrança e rotina', ['nota', 'bloqueios', 'semlanc', 'trios']], ['Estoque e mercadoria', ['acomp', 'barris', 'carnes', 'vendidos', 'avarias', 'utensent', 'emprest', 'vinculos']]] },
   // 29/11/2026: Fichas técnicas ao lado da DRE (custo de cada prato × preço = CMV teórico).
   // A DRE continua a primeira: entrar no grupo segue abrindo nela.
-  { g: 'dre',      rot: '💰 DRE',      abas: [['dre', '💰 DRE'], ['fichas', '📒 Fichas']] },
+  { g: 'dre',      rot: '💰 DRE',      abas: [['dre', '💰 DRE'], ['fichas', '📒 Fichas'], ['cmvteo', '🍽️ CMV teórico']] },
 ];
 const _dashGrupoUltima = {};
 function _dashGrupoDe(t) { return DASH_GRUPOS.find(x => x.abas.some(a => a[0] === t)) || DASH_GRUPOS[0]; }
