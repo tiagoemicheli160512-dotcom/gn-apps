@@ -13886,6 +13886,9 @@ function _biSomar(porLoja, lojas) {
     const d = porLoja[l]; if (!d) { z.faltando.push(l); return; }
     z.faturamento += d.faturamento || 0; z.faturamentoAnt += d.faturamentoAnt || 0;
     z.avariasQtd += (d.avariasMes || []).length; z.avariasValor += d.avariasValor || 0;
+    // Avaria nasce sem valor e só ganha valor quando a Compras confirma: o R$ sozinho parece
+    // perda pequena quando é valor que ninguém definiu (29/11: 59 paradas desde 02/10).
+    z.avariasSemValor = (z.avariasSemValor || 0) + (d.avariasMes || []).filter(a => a.status === 'pendente').length;
     z.extraQtd += d.extraQtd || 0; z.extraValor += d.extraValor || 0;
     Object.keys(z.ocor).forEach(k => { z.ocor[k] += (d.ocor || {})[k] || 0; });
     const o = d.oper || {};
@@ -13949,7 +13952,7 @@ function _buildBiDashboard() {
       <div style="grid-column:1/-1">${kpi('Faturamento · ' + escapeHtml(P.label) + (parcial ? ' (em andamento)' : ''), fR(z.faturamento), varTxt)}</div>
       ${kDre('cmv', 'CMV')}${kDre('folha', 'Folha (DP)')}${kDre('utilidades', 'Água, gás e luz')}
       ${kpi('Cancelamentos', z.oper.cancPct == null ? '—' : z.oper.cancPct.toFixed(2).replace('.', ',') + '%', `${z.oper.cancQtd} · ${fR(z.oper.cancValor)}`, z.oper.cancQtd ? '#dc2626' : undefined)}
-      ${kpi('Avarias/Desperdício', fR(z.avariasValor), `${z.avariasQtd} registro${z.avariasQtd === 1 ? '' : 's'}`)}
+      ${kpi('Avarias/Desperdício', fR(z.avariasValor), `${z.avariasQtd} registro${z.avariasQtd === 1 ? '' : 's'}${z.avariasSemValor ? ` · <b style="color:var(--txt-amber)">${z.avariasSemValor} sem valor</b> (aguardando a Compras)` : ''}`)}
       ${kpi('Funcionário extra', fR(z.extraValor), `${z.extraQtd} lançamento${z.extraQtd === 1 ? '' : 's'}`)}
     </div>`;
 
@@ -14017,7 +14020,7 @@ function _biRelatorioTexto() {
   dre.forEach(x => { m += `• ${x.c.label}: ideal ${fP(x.ideal)} · real ${x.real && x.real.pct != null ? fP(x.real.pct) + ' (' + fR(x.real.rs) + ')' : 'não lançado'}${_biEscopo === 'REDE' ? ` · ${x.lancadas}/${x.total} lojas` : ''}\n`; });
   m += `\n🧾 Cancelamentos: ${z.oper.cancQtd} · ${fR(z.oper.cancValor)}${z.oper.cancPct == null ? '' : ' (' + z.oper.cancPct.toFixed(2).replace('.', ',') + '%)'}\n`;
   m += `🔀 Transferências: ${z.oper.transfQtd}\n💸 Notas sem 10%: ${z.oper.s10Qtd} · ${fR(z.oper.s10Valor)}\n`;
-  m += `⚠️ Avarias/Desperdício: ${z.avariasQtd} · ${fR(z.avariasValor)}\n👷 Funcionário extra: ${z.extraQtd} · ${fR(z.extraValor)}\n`;
+  m += `⚠️ Avarias/Desperdício: ${z.avariasQtd} · ${fR(z.avariasValor)}${z.avariasSemValor ? ` (${z.avariasSemValor} sem valor, aguardando a Compras)` : ''}\n👷 Funcionário extra: ${z.extraQtd} · ${fR(z.extraValor)}\n`;
   if (!z.banco.semLancamento) m += `⏱ Banco de horas: +${_raioxHoras(z.banco.pos)} / -${_raioxHoras(z.banco.neg)}\n`;
   if (!z.couvert.semTrio) m += `🎵 Couvert − cachê: ${z.couvert.saldo < 0 ? '−' : '+'}${fR(Math.abs(z.couvert.saldo))}\n`;
   m += `👥 Atestados ${z.ocor.ATESTADO} · Faltas ${z.ocor.FALTA} · Suspensões ${z.ocor['SUSPENSÃO']} · Advertências ${z.ocor.ADVERTENCIA}\n`;
@@ -23961,7 +23964,60 @@ const NOTA_REGRAS = [
   { k: 'manut',  rot: '🔧 Manutenções paradas (+5 dias)',          por: 2, max: 20 },
   { k: 'nf',     rot: '🧾 NF da semana fechada',                   por: 0, max: 15 },
   { k: 'emp',    rot: '⇄ Empréstimo com prazo vencido',            por: 5, max: 10 },
+  // 29/11/2026 ("vamos fazer todos" — ganhos rápidos). Os dois são da SEMANA FECHADA:
+  //  · s10: % do faturamento que saiu sem os 10%, contra a mediana da rede. Registrar nota sem
+  //    10% é obrigação (o caixa não fecha sem); o que desconta é a loja muito acima das outras
+  //    — sinal de serviço não oferecido. Acima de 1,5× a mediana −5; de 2× −10.
+  //  · perda: carne que faltou na semana (acompanhamento: esperado × contado, além da margem)
+  //    sem avaria lançada daquela carne que explique — perda que não foi registrada. −5 por
+  //    carne.
+  { k: 's10',    rot: '💸 Vendas sem 10% (semana passada)',         por: 0, max: 10 },
+  { k: 'perda',  rot: '🥩 Falta de carne sem avaria (semana passada)', por: 5, max: 10 },
 ];
+// A falta de carne só DESCONTA a partir da semana de 07/12: na 1ª semana com Vendidos (23/11)
+// todas as 11 lojas tinham falta e várias tinham sobras de 15–33 kg ao mesmo tempo — contagem e
+// vendidos ainda se acertando. Antes disso o item aparece, com os quilos, como informativo.
+const NOTA_PERDA_DESDE = '2026-12-07';
+// Avaria de carne: o insumo lançado na avaria → a carne do acompanhamento.
+const NOTA_CARNE_AVARIA = [['carne_sol', /carne\s*de\s*sol/i], ['picanha', /picanha/i], ['carne_seca', /carne\s*seca/i], ['camarao', /camar[aã]o/i]];
+// % sem 10% por loja (s10: {k:{valor,fat}}) → {k:{pct, mediana, pts, txt}}.
+function _notaS10(s10) {
+  const pcts = Object.keys(s10 || {}).filter(k => (s10[k].fat || 0) > 0).map(k => s10[k].valor / s10[k].fat * 100).sort((a, b) => a - b);
+  if (pcts.length < 3) return {};
+  const med = pcts.length % 2 ? pcts[(pcts.length - 1) / 2] : (pcts[pcts.length / 2 - 1] + pcts[pcts.length / 2]) / 2;
+  const out = {};
+  Object.keys(s10).forEach(k => {
+    const x = s10[k]; if (!(x.fat > 0)) return;
+    const pct = x.valor / x.fat * 100;
+    const pts = med > 0 && pct > 2 * med ? 10 : med > 0 && pct > 1.5 * med ? 5 : 0;
+    out[k] = { pct, mediana: med, pts, txt: pct.toFixed(1).replace('.', ',') + '% das vendas (rede ' + med.toFixed(1).replace('.', ',') + '%)' + (x.top ? ' · ' + x.top : '') };
+  });
+  return out;
+}
+// Carnes com falta na semana sem avaria que explique. res = gnAcomp.carregar({off:-1});
+// avPorLoja = {k: [avarias]}. → {k: {dado: bool, lista: [{key, label, kg}]}} — dado=false quando
+// nenhuma carne da loja teve como comparar (sem contagem ou sem vendidos): aí não é "nenhuma".
+function _notaPerdaCarne(res, avPorLoja) {
+  const out = {};
+  if (!res || !window.gnAcomp) return out;
+  out._ini = res.iniISO;
+  const MG = (window.gnCarnesDiario || {}).MARGEM_KG || 1;
+  Object.keys(res.porLoja || {}).forEach(k => {
+    const p = res.porLoja[k];
+    const avs = (avPorLoja[k] || []).filter(a => a && a.status !== 'cancelado' && !a.tipo && a.ts && a.ts.slice(0, 10) >= res.iniISO && a.ts.slice(0, 10) <= res.fimISO);
+    const o = out[k] = { dado: false, lista: [] };
+    NOTA_CARNE_AVARIA.forEach(([key, re]) => {
+      const cel = window.gnAcomp.celula(res, p, { tipo: 'carne', key });
+      if (cel && cel.status !== 'sem_dado') o.dado = true;
+      if (!cel || cel.status !== 'falta') return;
+      const falta = Math.abs(cel.valor || 0);
+      const avKg = avs.filter(a => re.test(a.insumo || '')).reduce((t, a) => t + (parseFloat(a.qtd) || 0), 0);
+      const semExplicar = Math.round((falta - avKg) * 10) / 10;
+      if (semExplicar > MG) o.lista.push({ key, label: ({ carne_sol: 'Carne de sol', picanha: 'Picanha', carne_seca: 'Carne seca', camarao: 'Camarão' })[key], kg: semExplicar });
+    });
+  });
+  return out;
+}
 let _notaDados = null, _notaCarregando = false, _notaAberta = null;
 // Histórico semanal (28/11/2026): gn_nota_disciplina, gravada pelo gn_nota_gravar (só a
 // semana corrente). A nota mistura bloqueios da semana com a situação do momento, que não
@@ -24036,11 +24092,13 @@ function _emprestDevedorVencido(t, hoje) {
   return hoje > _isoMenosDias(ini, -3) ? _normLoja(devedor) : null;
 }
 // Cálculo puro (testável): entradas já carregadas → [{k, nome, nota, itens:{k:{n, pts, txt}}}], melhor primeiro.
+function _notaLojas() { return LOJAS_LISTA.filter(k => k !== 'MAGLIA' && k !== LOJA_TESTE); }
 function _notaCalcular(e) {
-  const lojas = LOJAS_LISTA.filter(k => k !== 'MAGLIA' && k !== LOJA_TESTE);
+  const lojas = _notaLojas();
   const bloq = {}; (e.bloqRows || []).forEach(r => { const k = _normLoja(r.loja); bloq[k] = (bloq[k] || 0) + 1; });
   const div = {}; (e.divRk || []).forEach(x => { div[x.k] = x.pend.filter(p => p.dias > DIV_ALERTA_DIAS).length; });
   const emp = {}; (e.emprest || []).forEach(t => { const k = _emprestDevedorVencido(t, e.hoje); if (k) emp[k] = (emp[k] || 0) + 1; });
+  const s10 = _notaS10(e.s10);
   return lojas.map(k => {
     const itens = {};
     const conta = (key, n, txt) => { const R = NOTA_REGRAS.find(r => r.k === key); itens[key] = { n, pts: Math.min(R.max, n * R.por), txt }; };
@@ -24059,6 +24117,11 @@ function _notaCalcular(e) {
     } else nfTxt = 'sem dado';
     itens.nf = { n: nfPts ? 1 : 0, pts: nfPts, txt: nfTxt };
     conta('emp', emp[k] || 0, (emp[k] || 0) + ' vencido(s)');
+    const sx = s10[k];
+    itens.s10 = sx ? { n: sx.pts ? 1 : 0, pts: sx.pts, txt: sx.txt } : { n: 0, pts: 0, txt: e.s10 ? 'sem venda na semana' : 'sem dado' };
+    const pcl = (e.perdaCarne || {})[k], pc = (pcl && pcl.lista) || [];
+    conta('perda', pc.length, pc.length ? pc.map(x => x.label + ' −' + String(x.kg).replace('.', ',') + ' kg').join(', ') : (pcl && pcl.dado ? 'nenhuma' : 'sem dado (contagem ou vendidos)'));
+    if (pc.length && !(e.perdaCarne._ini >= NOTA_PERDA_DESDE)) { itens.perda.pts = 0; itens.perda.txt += ' · informativo até ' + _carnesDM(NOTA_PERDA_DESDE); }
     const desconto = Object.values(itens).reduce((s, i) => s + i.pts, 0);
     return { k, nome: LOJA_DISPLAY[k] || k, nota: Math.max(0, 100 - desconto), itens };
   }).sort((a, b) => b.nota - a.nota || a.nome.localeCompare(b.nome));
@@ -24070,15 +24133,32 @@ async function _loadNota() {
   try {
     const hoje = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }), seg = _notaSemanaIni(hoje);
     const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
-    const [bloqRows] = await Promise.all([
+    const segAnt = _isoMenosDias(seg, 7), domAnt = _isoMenosDias(seg, 1);
+    const [bloqRows, s10Rows, fatRows, acompRes] = await Promise.all([
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_travas_registro?dia=gte.${seg}&dia=lte.${hoje}&select=loja,tipo,dia`, H, 'nota:bloqueios', null),
+      window.gnFetchJson(`${SB_URL}/rest/v1/gn_caixa_fechamento?data=gte.${segAnt}&data=lte.${domAnt}&select=loja,gn_caixa_gorjeta(valor,garcom)`, H, 'nota:s10', null),
+      window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?data_operacao=gte.${segAnt}&data_operacao=lte.${domAnt}&select=loja,venda_salao,venda_delivery`, H, 'nota:fat', null),
+      window.gnAcomp ? window.gnAcomp.carregar({ off: -1 }).catch(e => { window.gnLogError && window.gnLogError('nota:acomp', e); return null; }) : null,
       (!_divDados || !_divDados.dados) ? _loadDivergencias() : null,
       (!_emprestPainel || !_emprestPainel.lista) ? _loadEmprestPainel() : null,
     ]);
     const divOk = _divDados && _divDados.dados;
+    // Sem 10% da semana passada: valor das notas e faturamento por loja (+ o garçom com mais).
+    let s10 = null;
+    if (s10Rows && fatRows) {
+      s10 = {};
+      _notaLojas().forEach(k => { s10[k] = { valor: 0, fat: 0, gar: {} }; });
+      fatRows.forEach(r => { const x = s10[_normLoja(r.loja)]; if (x) x.fat += (parseFloat(r.venda_salao) || 0) + (parseFloat(r.venda_delivery) || 0); });
+      s10Rows.forEach(f => { const x = s10[_normLoja(f.loja)]; if (!x) return;
+        (Array.isArray(f.gn_caixa_gorjeta) ? f.gn_caixa_gorjeta : []).forEach(g => { const v = parseFloat(g.valor) || 0; x.valor += v;
+          const gn = String(g.garcom || '').trim(); if (gn) { const kk = gn.toUpperCase(); x.gar[kk] = x.gar[kk] || { nome: gn, n: 0 }; x.gar[kk].n++; } }); });
+      Object.values(s10).forEach(x => { const t = Object.values(x.gar).sort((a, b) => b.n - a.n)[0]; if (t && t.n >= 3) x.top = 'mais: ' + t.nome + ' (' + t.n + ')'; delete x.gar; });
+    }
+    const avPorLoja = {}; _notaLojas().forEach(k => { avPorLoja[k] = _avariasDaLoja(_dashLojasAll || [], k); });
     _notaDados = { em: Date.now(), hoje, seg, ok: bloqRows !== null && !!divOk,
       rk: _notaCalcular({ hoje, bloqRows: bloqRows || [], divRk: divOk ? _divRanking(_divDados.dados, hoje) : [],
-        manutParada: _dashManutParada || {}, nfSemana: _dashNfSemana, emprest: (_emprestPainel && _emprestPainel.lista) || [] }) };
+        manutParada: _dashManutParada || {}, nfSemana: _dashNfSemana, emprest: (_emprestPainel && _emprestPainel.lista) || [],
+        s10, perdaCarne: acompRes && !(acompRes.erros || []).includes('carnes') ? _notaPerdaCarne(acompRes, avPorLoja) : null }) };
     const desde = _isoMenosDias(seg, 7 * (NOTA_HIST_SEMANAS - 1));
     const [hist] = await Promise.all([
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_nota_disciplina?semana_ini=gte.${desde}&select=semana_ini,loja,nota&order=semana_ini.asc`, H, 'nota:hist', null),
@@ -24118,7 +24198,7 @@ function _buildNotaPanel() {
   }).join('');
   return _reportBtnsRowHtml('Nota') + _notaGraficoHtml(_notaDados.hist) + `<div style="background:var(--s2);border:1px solid var(--b1);border-radius:14px;padding:12px 14px;margin-bottom:12px">
       <div style="font-size:13px;font-weight:800;color:var(--t1)">🏆 Nota de disciplina operacional</div>
-      <div style="font-size:10.5px;color:var(--t2);line-height:1.5;margin:2px 0 8px">Começa em 100 e desconta o que é da loja: ${NOTA_REGRAS.map(R => R.rot.replace(/^\S+\s/, '') + (R.por ? ` (−${R.por} cada, até −${R.max})` : ` (até −${R.max})`)).join(' · ')}. Bloqueios da semana (desde ${_carnesDM(_notaDados.seg)}); o resto é a situação de agora. Toque na loja pra ver a conta.</div>
+      <div style="font-size:10.5px;color:var(--t2);line-height:1.5;margin:2px 0 8px">Começa em 100 e desconta o que é da loja: ${NOTA_REGRAS.map(R => R.rot.replace(/^\S+\s/, '') + (R.por ? ` (−${R.por} cada, até −${R.max})` : ` (até −${R.max})`)).join(' · ')}. Bloqueios da semana (desde ${_carnesDM(_notaDados.seg)}); vendas sem 10% e falta de carne, da semana passada (${_carnesDM(_isoMenosDias(_notaDados.seg, 7))} a ${_carnesDM(_isoMenosDias(_notaDados.seg, 1))}); o resto é a situação de agora. Toque na loja pra ver a conta.</div>
       <div style="font-size:11.5px;color:var(--t2);margin-bottom:4px">Média da rede: <b style="color:${_notaCor(media)}">${media}</b></div>
       ${linhas}
     </div>`;
