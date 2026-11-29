@@ -1,0 +1,75 @@
+-- Nomes do lançamento de Vendidos = nomes do relatório de vendas do PDV (foto de 29/11/2026).
+-- "Colocar na ordem alfabética, pois o relatório sai assim — facilita pra digitar." A lista do
+-- Check-list ordena pelo nome; com o nome igual ao do relatório, a gerência digita de cima pra
+-- baixo. Só o NOME muda (as contas usam o id e as gramas). As linhas "I …" do relatório são
+-- o delivery do mesmo item (coluna 🛵). Itens do relatório que faltavam entram a partir de 30/11.
+-- Aplicado pela API em 29/11/2026; este arquivo é o registro.
+update gn_vendidos_itens set nome='AGUA 300 ML' where id='beb_agua_sem_gas';
+update gn_vendidos_itens set nome='AGUA COM GAS' where id='beb_agua_com_gas';
+update gn_vendidos_itens set nome='AGUA TONICA' where id='beb_agua_tonica_lata';
+update gn_vendidos_itens set nome='BAIAO COM PICANHA INDIVID' where id='prato_mwyz8hkn';
+update gn_vendidos_itens set nome='BAIAO DE DOIS INDIVIDUAL' where id='card_baiao_pf';
+update gn_vendidos_itens set nome='BOI BUMBA 2UND' where id='card2_boi_bumba';
+update gn_vendidos_itens set nome='CAFE EXPRESSO' where id='beb_cafe_espresso';
+update gn_vendidos_itens set nome='CAIPIVODKA' where id='beb_caipivodka_com_frutas_da_epoca';
+update gn_vendidos_itens set nome='CAJUINA LATA 350ML' where id='beb_guarana_de_caju_sao_geraldo';
+update gn_vendidos_itens set nome='CHAPA ENLOQUECIDO' where id='card_chapa_enlouquecido';
+update gn_vendidos_itens set nome='CHAPA MISTAO' where id='prato_50007';
+update gn_vendidos_itens set nome='CHOPP BRAHMA CLARO' where id='chopp_claro_350';
+update gn_vendidos_itens set nome='CHOPP VINHO DUDUGOMES' where id='chopp_vinho_350';
+update gn_vendidos_itens set nome='CHURRASCO MISTO 2' where id='card_churrasco_misto_p2';
+update gn_vendidos_itens set nome='COALHO DE JAQUETA 5UND' where id='card2_coalho_de_jaqueta';
+update gn_vendidos_itens set nome='COCA COLA 350 ML' where id='coca_lata';
+update gn_vendidos_itens set nome='COCA COLA KS 290ML' where id='coca_ks';
+update gn_vendidos_itens set nome='COCA COLA KS ZERO 290ML' where id='coca_zero_ks';
+update gn_vendidos_itens set nome='COCA COLA ZERO 350ML' where id='coca_zero_lata';
+update gn_vendidos_itens set nome='COCADA CREMOSA' where id='card2_cocada_cremosa_100g';
+update gn_vendidos_itens set nome='COCADA CREMOSA C/ SORVETE' where id='card2_cocada_cremosa_com_sorvete_de_creme';
+update gn_vendidos_itens set nome='CORONA ZERO LONG NECK' where id='beb_corona_zero_alcool_350ml';
+update gn_vendidos_itens set nome='CUSCUZ CARNE DE SOL' where id='card_cuscuz_carne_sol';
+update gn_vendidos_itens set nome='CUSCUZ CARNE SECA' where id='card_cuscuz_carne_seca';
+update gn_vendidos_itens set nome='CUSCUZ DE CAMARAO' where id='prato_30024';
+update gn_vendidos_itens set nome='DEL VALE (UVA e outros sabores)' where id='beb_del_valle_sabores';
+update gn_vendidos_itens set nome='FANTA LARANJA 350 ML' where id='beb_fanta_uva_ou_laranja_lata';
+update gn_vendidos_itens set nome='GIGANTE ORGANIZA P2' where id='card_gigante_organizado';
+update gn_vendidos_itens set nome='GUARANA 350 ML' where id='beb_guarana_antarctica_lata';
+update gn_vendidos_itens set nome='GUARANA ZERO 350 ML' where id='beb_guarana_antarctica_zero_lata';
+update gn_vendidos_itens set nome='H2O' where id='beb_h2oh_limao_ou_limoneto';
+update gn_vendidos_itens set nome='BAIAO COM PICANHA EXE' where id='prato_mwug17u5';
+update gn_vendidos_itens set nome='BAIAO EXECUTIVO' where id='prato_mx0bv83h';
+update gn_vendidos_itens set nome='BARATINHO DA PESTE FRANGO' where id='card2_baratinho_da_peste_frango_exe';
+update gn_vendidos_itens set nome='BARATINHO DA PESTE CALABRESA' where id='card2_baratinho_da_peste_calabresa_exe';
+update gn_vendidos_itens set nome='MACAXEIRA ARREPIADA 10UND' where id='card2_macaxeira_arrepiada';
+update gn_vendidos_itens set nome='MIGUE NORDESTINO' where id='card2_migue_nordestino_batata_frita';
+update gn_vendidos_itens set nome='ORIGINAL 600 ML' where id='beb_antarctica_original_600ml';
+update gn_vendidos_itens set nome='PASTEL CARNE SECA' where id='card_pastel_carne_seca';
+update gn_vendidos_itens set nome='PASTEL CARNE SECA COM BAN(ANA)' where id='card_pastel_seca_banana';
+update gn_vendidos_itens set nome='PASTEL DE CAMARAO' where id='card_pastel_camarao';
+update gn_vendidos_itens set nome='PASTEL QUEIJO COALHO MELA(DO)' where id='card2_pastel_de_queijo_coalho_com_melado';
+update gn_vendidos_itens set nome='PICANHA A CAMP P2' where id='card_picanha_campanha';
+update gn_vendidos_itens set nome='POLPAS DO NORDESTE' where id='beb_suco_de_polpa';
+update gn_vendidos_itens set nome='PORCAO TORRESMO' where id='card2_torresmo';
+update gn_vendidos_itens set nome='PRATO KIDS - CARNE' where id='card2_prato_kids_carne';
+update gn_vendidos_itens set nome='PRATO KIDS - FRANGO' where id='card2_prato_kids_frango';
+update gn_vendidos_itens set nome='PUDIM DE TAPIOCA C/ SORVE(TE)' where id='card2_pudim_de_tapioca_com_sorvete_de_creme';
+update gn_vendidos_itens set nome='RISOTO DE C SECA INDIVIDU(AL)' where id='card_risoto_seca_pf';
+update gn_vendidos_itens set nome='RISOTO DE CAMARAO INDIVID(UAL)' where id='prato_100031';
+update gn_vendidos_itens set nome='SERTANEGIN' where id='beb_sertanegin_taca';
+update gn_vendidos_itens set nome='SPATEN 600ML' where id='beb_spaten_600ml';
+update gn_vendidos_itens set nome='STELLA 600 ML' where id='beb_stella_artois_600ml';
+update gn_vendidos_itens set nome='SUCO NATURAL LARANJA' where id='beb_suco_natural_de_laranja_420ml';
+update gn_vendidos_itens set nome='SUCO NATURAL LIMAO' where id='beb_suco_natural_de_limao_420ml';
+update gn_vendidos_itens set nome='TACA DE VINHO SUAVE' where id='beb_vinho_tinto_suave_taca';
+update gn_vendidos_itens set nome='TILAPIA COM BAIAO DE DOIS' where id='card2_baiao_de_dois_com_tilapia_crocante_p_2';
+update gn_vendidos_itens set nome='XIQUE XIQUE CARNE SOL' where id='card_xique_carne_sol';
+update gn_vendidos_itens set custo_obs=null where id='beb_guarana_de_caju_sao_geraldo';
+insert into gn_vendidos_itens (id,grupo,nome,ativo,gramas,ordem,categoria,ficha_num,custo_item_id,custo_fator,preco,custo_obs,desde,atualizado_por) values ('card2_arroz_branco_meia','cardapio','ARROZ BRANCO - MEIA POR(ÇÃO)',true,'{}'::jsonb,200,'RELATÓRIO PDV',164,null,null,8.99,'sem custo: a ficha 164 é do lote — falta a meia porção vendida (fator)','2026-11-30','relatório PDV 29/11/2026') on conflict (id) do nothing;
+insert into gn_vendidos_itens (id,grupo,nome,ativo,gramas,ordem,categoria,ficha_num,custo_item_id,custo_fator,preco,custo_obs,desde,atualizado_por) values ('card2_cortesia_bolo_rolo_doce_leite','cardapio','CORTESIA BOLO ROLO DOCE L(EITE)',true,'{}'::jsonb,201,'RELATÓRIO PDV',112,null,1,0.01,null,'2026-11-30','relatório PDV 29/11/2026') on conflict (id) do nothing;
+insert into gn_vendidos_itens (id,grupo,nome,ativo,gramas,ordem,categoria,ficha_num,custo_item_id,custo_fator,preco,custo_obs,desde,atualizado_por) values ('beb_fanta_uva_350','bebida','FANTA UVA 350 ML',true,'{}'::jsonb,202,'BEBIDAS',null,43,1,8.99,null,'2026-11-30','relatório PDV 29/11/2026') on conflict (id) do nothing;
+insert into gn_vendidos_itens (id,grupo,nome,ativo,gramas,ordem,categoria,ficha_num,custo_item_id,custo_fator,preco,custo_obs,desde,atualizado_por) values ('card2_guarnicao_baiao_de_2','cardapio','GUARNICAO BAIAO DE 2',true,'{}'::jsonb,203,'RELATÓRIO PDV',165,null,null,48.99,'sem custo: a ficha 165 é do lote — falta a porção vendida (fator)','2026-11-30','relatório PDV 29/11/2026') on conflict (id) do nothing;
+insert into gn_vendidos_itens (id,grupo,nome,ativo,gramas,ordem,categoria,ficha_num,custo_item_id,custo_fator,preco,custo_obs,desde,atualizado_por) values ('beb_h2o_limoneto','bebida','H2O LIMONETO',true,'{}'::jsonb,204,'BEBIDAS',null,23,1,8.99,null,'2026-11-30','relatório PDV 29/11/2026') on conflict (id) do nothing;
+insert into gn_vendidos_itens (id,grupo,nome,ativo,gramas,ordem,categoria,ficha_num,custo_item_id,custo_fator,preco,custo_obs,desde,atualizado_por) values ('card2_molho_pimenta_calabresa','cardapio','MOLHO PIMENTA CALABRESA G',true,'{}'::jsonb,205,'RELATÓRIO PDV',null,null,null,16.9,'sem custo: não achei no catálogo','2026-11-30','relatório PDV 29/11/2026') on conflict (id) do nothing;
+insert into gn_vendidos_itens (id,grupo,nome,ativo,gramas,ordem,categoria,ficha_num,custo_item_id,custo_fator,preco,custo_obs,desde,atualizado_por) values ('card2_picole_baton','cardapio','PICOLE BATON AO LEITE 45G',true,'{}'::jsonb,206,'RELATÓRIO PDV',null,null,null,8.9,'sem custo: não achei no catálogo','2026-11-30','relatório PDV 29/11/2026') on conflict (id) do nothing;
+insert into gn_vendidos_itens (id,grupo,nome,ativo,gramas,ordem,categoria,ficha_num,custo_item_id,custo_fator,preco,custo_obs,desde,atualizado_por) values ('card2_picole_bombom','cardapio','PICOLE BOMBOM 68G',true,'{}'::jsonb,207,'RELATÓRIO PDV',null,null,null,12.9,'sem custo: não achei no catálogo','2026-11-30','relatório PDV 29/11/2026') on conflict (id) do nothing;
+insert into gn_vendidos_itens (id,grupo,nome,ativo,gramas,ordem,categoria,ficha_num,custo_item_id,custo_fator,preco,custo_obs,desde,atualizado_por) values ('card2_rodizio_gn','cardapio','RODIZIO GN SEX A DOM E FE(RIADO)',true,'{}'::jsonb,208,'RELATÓRIO PDV',null,null,null,89.9,'sem ficha: rodízio','2026-11-30','relatório PDV 29/11/2026') on conflict (id) do nothing;
+insert into gn_vendidos_itens (id,grupo,nome,ativo,gramas,ordem,categoria,ficha_num,custo_item_id,custo_fator,preco,custo_obs,desde,atualizado_por) values ('beb_stella_pure_gold','bebida','STELLA ARTOIS PURE GOLD L(ONG NECK)',true,'{}'::jsonb,209,'BEBIDAS',null,512,24,9.99,'confirmar: o catálogo (Estella Pure Gold) parece ter o preço da UNIDADE no lugar da caixa — usei × 24','2026-11-30','relatório PDV 29/11/2026') on conflict (id) do nothing;
