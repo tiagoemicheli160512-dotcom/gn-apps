@@ -26,6 +26,7 @@
   var MARCA = 'data-gn-olho';        // no input já tratado
   var MARCA_WRAP = 'data-gn-olho-wrap';
   var LARGURA = 34;                  // px que o botão ocupa dentro do campo
+  var devolvendo = false;            // o foco devolvido pelo próprio embrulho não reabre a tentativa
   var TOLER = 1.5;                   // px de folga na medição (arredondamento de subpixel)
 
   function medir(el) {
@@ -88,6 +89,21 @@
     var antes = medir(inp);
     if (antes.w < 40 || antes.h < 12) return;   // escondido ou estreito demais: tenta no foco
 
+    /* Mover um campo de lugar no DOM tira o foco dele. Quando o embrulho acontece NO foco
+       (campo que nasceu escondido, ou tocado antes do próximo quadro), o toque da pessoa era
+       perdido: o teclado fechava e o que ela digitava ia pra lugar nenhum — no CI, o teste do
+       Vendidos assinava com a senha vazia ("Preencha nome e senha", 29/11/2026). Então quem
+       estava com o foco recebe ele de volta, com o cursor onde estava. */
+    var tinhaFoco = doc.activeElement === inp, selIni = null, selFim = null;
+    try { selIni = inp.selectionStart; selFim = inp.selectionEnd; } catch (e) {}
+    function devolverFoco() {
+      if (!tinhaFoco || doc.activeElement === inp) return;
+      devolvendo = true;
+      try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); }
+      finally { devolvendo = false; }
+      try { if (selIni !== null) inp.setSelectionRange(selIni, selFim); } catch (e) {}
+    }
+
     var estiloOriginal = inp.getAttribute('style');
     var cs = raiz.getComputedStyle(inp);
     var paiCS = raiz.getComputedStyle(pai);
@@ -140,7 +156,7 @@
     // A prova: o campo continua exatamente onde estava, do mesmo tamanho?
     if (!montar(1)) {
       desmontar();
-      if (!montar(2)) { desmontar(); inp.setAttribute(MARCA, 'nao-coube'); return; }
+      if (!montar(2)) { desmontar(); inp.setAttribute(MARCA, 'nao-coube'); devolverFoco(); return; }
     }
 
     var btn = doc.createElement('button');
@@ -155,6 +171,7 @@
     pintar(btn, inp);
     wrap.appendChild(btn);
     inp.setAttribute(MARCA, '1');
+    devolverFoco();
 
     btn.addEventListener('mouseenter', function () { btn.style.opacity = '.9'; });
     btn.addEventListener('mouseleave', function () { btn.style.opacity = '.5'; });
@@ -207,6 +224,7 @@
      3. os que estavam escondidos e só agora foram medidos — o foco, que é o momento em que
         o campo está garantidamente visível, e é justo quando a pessoa precisa do olho.   */
   doc.addEventListener('focusin', function (ev) {
+    if (devolvendo) return;
     var a = ev.target;
     if (a && a.tagName === 'INPUT' && a.type === 'password' && a.getAttribute(MARCA) !== '1') {
       a.removeAttribute(MARCA);   // escondido antes, visível agora: vale uma nova tentativa
