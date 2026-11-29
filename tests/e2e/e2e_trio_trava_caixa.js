@@ -81,7 +81,9 @@ const linha = o => Object.assign({ artista: 'Trio Remelexo', horario_inicio: '13
     return { txt: el.textContent, href: a ? a.getAttribute('href') : null };
   });
   check('fechar o caixa: a lista de obrigatórios cobra o trio', /Trio: confirme se a apresentação/.test(f.txt) && /Trio: lance a quantidade de couvert/.test(f.txt), f.txt.slice(0, 600));
-  check('e traz o botão pro Check-list › Banda', f.href === 'gn-checklist.html?tab=banda', f);
+  // 29/11/2026 (Nova América): fechando de manhã o caixa de sábado, o botão abria a Banda de
+  // HOJE e o couvert ia pro dia errado. O link leva a data do caixa.
+  check('e traz o botão pro Check-list › Banda NA DATA DO CAIXA (28/11)', f.href === 'gn-checklist.html?tab=banda&data=2026-11-28' && /Banda de 28\/11/.test(f.txt), f);
   await p.ctx.close();
 
   const cedo = await abrir('2026-11-28T13:30:00');
@@ -94,6 +96,7 @@ const linha = o => Object.assign({ artista: 'Trio Remelexo', horario_inicio: '13
   const madrugada = await abrir('2026-11-29T01:00:00');
   r = await pend(madrugada, [linha({ horario_inicio: '19:00:00', horario_fim: '23:59:00' })], '2026-11-28');
   check('caixa de ontem fechado de madrugada: todas as apresentações já terminaram, cobra', r.length === 2, r);
+  check('caixa de ontem: a mensagem diz o dia (28/11), não "de hoje"', /de 28\/11 aconteceu/.test(r[0] || '') && /arrecadada em 28\/11/.test(r[1] || '') && !/de hoje/.test(r.join(' ')), r);
   await madrugada.ctx.close();
 
   check('nenhum erro de JavaScript', erros.length === 0, erros);
