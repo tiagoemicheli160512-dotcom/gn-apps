@@ -27,7 +27,9 @@ const BANCO_JS = `
     'acomp:estoqueCat': [{ id: CAT_LATA, item_id: 37, origem_item_id: null, und_por_caixa: 12 }],
     'acomp:estoqueCont': [{ loja_slug: 'pedreira', catalogo_id: CAT_LATA, atual: 100, data_contagem: '2026-11-23', criado_em: '2026-11-23T13:00:00Z' }],
     'acomp:estoqueRec': [], 'acomp:estoquePend': [],
-    'acomp:custos': [{ item_id: 207, custo: 50, und_por_caixa: 1, atualizado_em: '2026-11-20' }],
+    // (picanha e camarão com preço também: na Pedreira batem, então a falta segue R$ 70;
+    //  o custo fica em cache no módulo, por isso já entra aqui pro teste do destaque.)
+    'acomp:custos': [{ item_id: 207, custo: 50, und_por_caixa: 1, atualizado_em: '2026-11-20' }, { item_id: 392, custo: 80, und_por_caixa: 1, atualizado_em: '2026-11-20' }, { item_id: 237, custo: 60, und_por_caixa: 1, atualizado_em: '2026-11-20' }],
   };
   window.gnFetchJson = async (url, h, nome, fb) => nome in window.__BANCO ? JSON.parse(JSON.stringify(window.__BANCO[nome])) : (fb === undefined ? [] : fb);
 `;
@@ -101,7 +103,7 @@ const BANCO_JS = `
     out.scroll = document.documentElement.scrollWidth - document.documentElement.clientWidth;
     return out;
   });
-  const ped = (r.wppRede || '').split('🏪').find(x => /Pedreira/.test(x)) || '';
+  const ped = (r.wppRede || '').split('🏪').slice(1).find(x => /Pedreira/.test(x)) || '';
   check('seletor "Relatório: Completo | Simples", começa no Completo', r.fmts.join('|') === 'completo|simples' && r.padrao.join() === 'completo', r);
   check('no Completo o WhatsApp continua o de antes', /\*ACOMPANHAMENTO — CARNES E BEBIDAS — REDE\*/.test(r.wppCompleto), (r.wppCompleto || '').slice(0, 120));
   check('ao tocar em Simples ele fica marcado', r.depois.join() === 'simples', r.depois);
@@ -127,6 +129,31 @@ const BANCO_JS = `
     r.quebra && r.quebra.ini === 15 && r.quebra.real === 12 && Math.abs(r.quebra.dif - (12 - (15 - 3))) < 1e-9 && /a partir de Qua/.test(r.quebra.nota || ''), r.quebra);
   check('Home da loja: o mesmo seletor e o relatório simples só da loja', r.homeFmt && /ESTOQUE DA SEMANA — PEDREIRA\*/.test(r.wppHome) && (r.wppHome.match(/🏪/g) || []).length === 1, (r.wppHome || '').slice(0, 160));
   check('sem rolagem de lado em 390 px', r.scroll <= 0, r.scroll);
+  // Destaque "Onde mais faltou" (03/12/2026): os 3 itens que mais custaram em falta na
+  // rede, do maior pro menor — só item e valor, sem citar loja.
+  const t = await page.evaluate(async () => {
+    const B = window.__BANCO;
+    B['acomp:carnes'] = B['acomp:carnes'].concat([{ loja: 'Caxias', semana_inicio: '2026-11-23', updated_at: '2026-11-25T14:00:00Z',
+      carnes: { carne_sol: { inicial: 30, ter: 25 }, picanha: { inicial: 20, ter: 10 }, carne_seca: { inicial: 5, ter: 5 }, camarao: { inicial: 10, ter: 7 } } }]);
+    B['acomp:vendidos'] = B['acomp:vendidos'].concat([{ loja: 'CAXIAS', data: '2026-11-23', totais: { carne_sol: 3, picanha: 3, carne_seca: 0, camarao: 1, coca_un: 0, chopp_l_claro: 0, chopp_l_vinho: 0 }, itens: {} }]);
+    B['acomp:carnesCat'] = B['acomp:carnesCat'].concat([{ id: 'cat-pc', item_id: 392, origem_item_id: null, regiao: 'RJ' }, { id: 'cat-cam', item_id: 237, origem_item_id: null, regiao: 'RJ' }]);
+    const res = await gnAcomp.carregar({ off: 0 });
+    const tot = gnAcomp.faltaRs(res, Object.keys(res.porLoja));
+    const ped = gnAcomp.faltaRs(res, ['PEDREIRA']);
+    return { top: tot.top.map(e => ({ l: e.label, t: Math.round(e.total), lojas: e.lojas.map(x => x.nome + ':' + Math.round(x.v)) })), total: Math.round(tot.total),
+      wpp: gnAcomp.relSimplesTexto(res, [], true).msg, wppPed: gnAcomp.relSimplesTexto(res, ['PEDREIRA'], true).msg,
+      pdf: gnAcomp.opcoesPdfSimples(res, []).html, pedTop: ped.top.length };
+  });
+  check('Onde mais faltou: os itens do maior pro menor R$', t.top.length >= 2 && t.top.every((e, i) => i === 0 || t.top[i - 1].t >= e.t), t.top);
+  check('conta exata: Picanha R$ 560 (Caxias 7 kg × R$ 80) · Carne de sol R$ 170 (Caxias 100 + Pedreira 70) · Camarão R$ 120',
+    JSON.stringify(t.top) === JSON.stringify([{ l: 'Picanha', t: 560, lojas: ['Caxias:560'] }, { l: 'Carne de sol', t: 170, lojas: ['Caxias:100', 'Pedreira:70'] }, { l: 'Camarão', t: 120, lojas: ['Caxias:120'] }]) && t.total === 850, [t.top, t.total]);
+  check('no máximo 3 itens', t.top.length <= 3, t.top);
+  check('a soma do destaque não passa da falta total', t.top.reduce((a, e) => a + e.t, 0) <= t.total + 1, [t.top, t.total]);
+  check('WhatsApp da rede: bloco "Onde mais faltou" logo abaixo da falta total, só item e valor (sem loja)',
+    /Falta total ≈ \*R\$ 850\* \(custo do catálogo\)\n🎯 \*Onde mais faltou:\*\n  1\. Picanha ≈ \*R\$ 560\*\n  2\. Carne de sol ≈ \*R\$ 170\*\n  3\. Camarão ≈ \*R\$ 120\*\nConta:/.test(t.wpp), t.wpp.slice(0, 500));
+  check('PDF da rede: o quadro não cita loja', !/Caxias|Pedreira/.test((t.pdf.match(/acomp-top-falta[\s\S]*?<\/div><\/div>/) || [''])[0]), (t.pdf.match(/acomp-top-falta[\s\S]{0,800}/) || [''])[0]);
+  check('PDF da rede: quadro "Onde mais faltou" com os itens', /acomp-top-falta/.test(t.pdf) && t.pdf.indexOf(t.top[0].l) > 0 && /por onde começar a cobrar/.test(t.pdf), (t.pdf.match(/acomp-top-falta[\s\S]{0,600}/) || [''])[0]);
+  check('relatório de uma loja só: destaque sem repetir o nome da loja', /Onde mais faltou:\*\n  1\. Carne de sol ≈ \*R\$ 70\*\n/.test(t.wppPed) && t.pedTop === 1, t.wppPed.slice(0, 400));
   check('nenhum erro de JavaScript', erros.length === 0, erros);
   console.log(`\n${ok} OK, ${falhou} falhou`);
   await browser.close();

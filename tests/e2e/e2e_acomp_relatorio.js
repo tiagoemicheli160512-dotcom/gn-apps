@@ -60,10 +60,14 @@ const BANCO_JS = `
     const el = document.getElementById('acomp-painel');
     out.botoes = [...el.querySelectorAll('.acomp-rel button')].map(b => b.textContent.trim());
     out.temFiltro = !!el.querySelector('.acomp-rel-filtro') && el.querySelectorAll('.acomp-rel-loja').length === 11;
+    // Seletor aberto, igual ao dos Barris (03/12/2026): as 11 caixas visíveis sem tocar em nada.
+    out.filtroAberto = [...el.querySelectorAll('.acomp-rel-loja')].filter(c => !c.closest('details:not([open])') && c.getBoundingClientRect().height > 0).length;
+    out.filtroAntesDosBotoes = !!(el.querySelector('.acomp-rel-filtro').compareDocumentPosition(el.querySelector('.acomp-rel-wpp')) & Node.DOCUMENT_POSITION_FOLLOWING);
+    out.filtroNomes = [...el.querySelectorAll('.acomp-rel-filtro label')].map(l => l.textContent.trim());
     el.querySelector('.acomp-rel-wpp').click(); out.wppRede = abertos.pop();
     // Marca Pedreira → relatório individual.
     const cb = el.querySelector('.acomp-rel-loja[value="PEDREIRA"]'); cb.checked = true; cb.onchange();
-    out.resumoFiltro = el.querySelector('.acomp-rel-filtro summary').textContent;
+    out.resumoFiltro = (el.querySelector('.acomp-rel-filtro-tit') || el.querySelector('.acomp-rel-filtro summary') || {}).textContent || '';
     el.querySelector('.acomp-rel-wpp').click(); out.wppPed = abertos.pop();
     el.querySelector('.acomp-rel-pdf').click(); out.pdf = pdfs.pop();
     el.querySelector('.acomp-rel-pdfwpp').click(); await new Promise(r => setTimeout(r, 50)); out.compart = compart.pop();
@@ -80,6 +84,8 @@ const BANCO_JS = `
   check('lista das 11 lojas pra marcar (nenhuma marcada = rede)', r.temFiltro);
   check('WhatsApp da rede: título REDE, período, resumo e um bloco por loja', /\*ACOMPANHAMENTO — CARNES E BEBIDAS — REDE\*/.test(r.wppRede) && /Semana atual · 23\/11 a hoje/.test(r.wppRede) && /Resumo: \d+ com falta/.test(r.wppRede) && (r.wppRede.match(/🏪/g) || []).length === 11, r.wppRede.slice(0, 300));
   check('Pedreira: falta de carne de sol (−1,4 kg), o resto com o status certo', /🔴 Carne de sol: −1,4 kg/.test(r.wppRede) && /✅ Bate: Picanha · Carne seca · Camarão/.test(r.wppRede) && /⚪ Sem dado: .*Coca-Cola \(em curso\)/.test(r.wppRede), r.wppRede.split('🏪').find(x => /Pedreira/.test(x)));
+  check('seletor de lojas aberto como nos Barris: as 11 caixas visíveis, acima dos botões', r.filtroAberto === 11 && r.filtroAntesDosBotoes, [r.filtroAberto, r.filtroAntesDosBotoes]);
+  check('seletor sem a Maglia', !r.filtroNomes.some(n => /maglia/i.test(n)), r.filtroNomes);
   check('loja marcada → relatório individual (título com a loja, só ela)', /PEDREIRA/.test(r.resumoFiltro.toUpperCase()) && /— PEDREIRA\*/.test(r.wppPed) && (r.wppPed.match(/🏪/g) || []).length === 1, r.wppPed.slice(0, 200));
   check('PDF: título, números no topo (período, com falta, com sobra), grade colorida e o texto sem repetir o título',
     r.pdf && r.pdf.titulo === 'Acompanhamento — Pedreira' && r.pdf.kpis.length === 3 && r.pdf.kpis[1].label === 'Com falta' && r.pdf.kpis[1].valor === '1' &&

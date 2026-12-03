@@ -164,17 +164,18 @@
   }
   // R$ das faltas de uma loja na semana: { carnes, chopp, coca, total, semCusto: [itens sem preço] }.
   function valorFalta(res, p) {
-    var c = res.custos, out = { carnes: 0, chopp: 0, coca: 0, total: 0, semCusto: [] };
+    var c = res.custos, out = { carnes: 0, chopp: 0, coca: 0, total: 0, semCusto: [], porItem: {} };
     if (!c || !p) return out;
+    var soma = function (lb, v) { out.porItem[lb] = (out.porItem[lb] || 0) + v; return v; };
     ITENS.forEach(function (it) {
       var cel = celula(res, p, it);
       if (cel.status !== 'falta') return;
-      if (it.tipo === 'carne') { if (c.carne[it.key]) out.carnes += Math.abs(cel.valor) * c.carne[it.key]; else out.semCusto.push(it.label); }
-      else if (it.tipo === 'chopp') { if (c.caneca[it.key]) out.chopp += Math.abs(cel.valor) * c.caneca[it.key]; else out.semCusto.push(it.label); }
+      if (it.tipo === 'carne') { if (c.carne[it.key]) out.carnes += soma(it.label, Math.abs(cel.valor) * c.carne[it.key]); else out.semCusto.push(it.label); }
+      else if (it.tipo === 'chopp') { if (c.caneca[it.key]) out.chopp += soma(it.label, Math.abs(cel.valor) * c.caneca[it.key]); else out.semCusto.push(it.label); }
       else if (it.tipo === 'coca') {
         Object.keys(p.coca || {}).forEach(function (b) {
           var s = cocaStatus(p.coca[b]); if (s.status !== 'falta') return;
-          if (c.coca[b]) out.coca += Math.abs(s.dif) * c.coca[b]; else if (out.semCusto.indexOf('Coca ' + b) < 0) out.semCusto.push('Coca ' + b);
+          if (c.coca[b]) out.coca += soma('Coca ' + String((res.cocaNomes || {})[b] || b).replace(/^coca[\s-]*cola\s*/i, ''), Math.abs(s.dif) * c.coca[b]); else if (out.semCusto.indexOf('Coca ' + b) < 0) out.semCusto.push('Coca ' + b);
         });
       }
     });
@@ -409,6 +410,13 @@
         '<div style="font-size:14px;font-weight:800;color:var(--t1,#111)">' + esc(st.opts.titulo || '📊 Acompanhamento diário — carnes e bebidas') + '</div>' +
         '<div style="font-size:10.5px;color:var(--t3,#64748b);margin:2px 0 8px;line-height:1.45">Só consulta. Contado × o que deveria ter (estoque inicial + entradas − vendidos). Toque num quadradinho pra ver o dia a dia.</div>' +
         '<div style="display:flex;gap:6px;margin-bottom:8px">' + bt(0, 'Semana atual') + bt(-1, 'Semana passada') + '</div>' +
+        // Seletor de lojas aberto, igual ao dos Barris/Chopp (03/12/2026: "colocar a opção de
+        // selecionar por loja igual temos no chopp") — antes ficava escondido numa linha recolhida.
+        (so1 ? '' : '<div class="acomp-rel-filtro" style="margin-bottom:8px">' +
+          '<div class="acomp-rel-filtro-tit" style="font-size:10px;color:var(--t3,#64748b);font-weight:700;margin-bottom:4px">' + filtroTit(res, st) + '</div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 10px;background:var(--s1,#f8fafc);border:1px solid rgba(0,0,0,.08);border-radius:8px">' +
+          ks.map(function (k) { return '<label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--t2,#334155);cursor:pointer"><input type="checkbox" class="acomp-rel-loja" value="' + esc(k) + '"' + ((st.filtro || []).indexOf(k) >= 0 ? ' checked' : '') + '>' + esc(res.porLoja[k].nome) + '</label>'; }).join('') +
+          '</div></div>') +
         '<div class="acomp-fmt" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;font-size:10.5px;color:var(--t3,#64748b);font-weight:700">Relatório:' +
           [['completo', 'Completo'], ['simples', 'Simples (inicial + entrada − saída = teórico · real · diferença)']].map(function (f) { var on = (st.formato || 'completo') === f[0];
             return '<button class="acomp-fmt-b" data-fmt="' + f[0] + '" style="border:1px solid ' + (on ? 'var(--t1,#111)' : 'rgba(0,0,0,.12)') + ';background:' + (on ? 'var(--t1,#111)' : 'transparent') + ';color:' + (on ? 'var(--s2,#fff)' : 'var(--t2,#334155)') + ';border-radius:12px;padding:3px 9px;font-size:10.5px;font-weight:700;font-family:inherit;cursor:pointer;text-align:left">' + f[1] + '</button>'; }).join('') + '</div>' +
@@ -417,10 +425,6 @@
           '<button class="acomp-rel-pdf" style="background:rgba(192,57,43,.12);border:1px solid rgba(192,57,43,.3);border-radius:6px;padding:5px 10px;color:var(--txt-red,#b91c1c);font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">📄 PDF</button>' +
           '<button class="acomp-rel-pdfwpp" title="Enviar PDF pelo WhatsApp" style="background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.3);border-radius:6px;padding:5px 10px;color:var(--txt-green,#15803d);font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">📄📲 PDF no Whats</button>' +
         '</div>' +
-        (so1 ? '' : '<details class="acomp-rel-filtro" style="margin-bottom:8px"' + ((st.filtro || []).length ? ' open' : '') + '><summary style="font-size:10.5px;color:var(--t3,#64748b);font-weight:700;cursor:pointer">Relatório de: ' + ((st.filtro || []).length ? esc((st.filtro || []).map(function (k) { return (res.porLoja[k] || {}).nome || k; }).join(', ')) : 'todas as lojas') + ' (marque 1+ pro individual)</summary>' +
-          '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 10px;margin-top:4px;border:1px solid rgba(0,0,0,.08);border-radius:8px">' +
-          ks.map(function (k) { return '<label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--t2,#334155);cursor:pointer"><input type="checkbox" class="acomp-rel-loja" value="' + esc(k) + '"' + ((st.filtro || []).indexOf(k) >= 0 ? ' checked' : '') + '>' + esc(res.porLoja[k].nome) + '</label>'; }).join('') +
-          '</div></details>') +
         '<div style="font-size:11px;color:var(--t2,#334155);margin-bottom:6px"><b>' + periodo + '</b> · <span class="acomp-resumo">' + resumoTxt + '</span>' +
           (res.custos && (so1 ? valorFalta(res, res.porLoja[ks[0]]).total : faltaRede) ? ' · <span class="acomp-falta-rs">falta ≈ <b style="color:' + COR.falta.fg + '">' + brl(so1 ? valorFalta(res, res.porLoja[ks[0]]).total : faltaRede) + '</b></span>' : '') + '</div>' +
         '<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:10px;color:var(--t3,#64748b);margin-bottom:6px">' +
@@ -435,8 +439,8 @@
     el.querySelectorAll('.acomp-fmt-b').forEach(function (b) { b.onclick = function () { st.formato = b.dataset.fmt; try { localStorage.setItem('gn_acomp_rel_fmt', st.formato); } catch (_) {} desenhar(el); }; });
     el.querySelectorAll('.acomp-rel-loja').forEach(function (c) { c.onchange = function () {
       st.filtro = (st.filtro || []).filter(function (k) { return k !== c.value; }); if (c.checked) st.filtro.push(c.value);
-      var sm = el.querySelector('.acomp-rel-filtro summary');
-      if (sm) sm.textContent = 'Relatório de: ' + (st.filtro.length ? st.filtro.map(function (k) { return (res.porLoja[k] || {}).nome || k; }).join(', ') : 'todas as lojas') + ' (marque 1+ pro individual)';
+      var sm = el.querySelector('.acomp-rel-filtro-tit');
+      if (sm) sm.innerHTML = filtroTit(res, st);
     }; });
     el.querySelectorAll('.acomp-per').forEach(function (b) { b.onclick = function () { st.off = +b.dataset.off; st.sel = null; render(el); }; });
     el.querySelectorAll('.acomp-cel').forEach(function (b) { b.onclick = function () {
@@ -655,11 +659,26 @@
     if (r.dif === null || r.dif === undefined) return '—';
     return (r.status === 'ok' ? '✓ ' : '') + (r.dif > 0 ? '+' : r.dif < 0 ? '−' : '') + fmt(Math.abs(r.dif), r.casas);
   }
+  function filtroTit(res, st) {
+    var f = st.filtro || [];
+    return 'Relatório de (marque 1+ lojas; nenhuma marcada = todas): ' + (f.length ? '<span style="color:var(--t1,#111)">' + esc(f.map(function (k) { return (res.porLoja[k] || {}).nome || k; }).join(', ')) + '</span>' : 'todas');
+  }
   // Falta em R$ por loja e somada — o mesmo valorFalta() da coluna "Falta R$" da tela.
   function faltaRs(res, ks) {
-    var out = { total: 0, porLoja: {} };
+    var out = { total: 0, porLoja: {}, top: [] }, itens = {};
     if (!res.custos) return out;
-    ks.forEach(function (k) { var v = valorFalta(res, res.porLoja[k]).total; out.porLoja[k] = v; out.total += v; });
+    ks.forEach(function (k) {
+      var vf = valorFalta(res, res.porLoja[k]); out.porLoja[k] = vf.total; out.total += vf.total;
+      Object.keys(vf.porItem).forEach(function (lb) {
+        var v = vf.porItem[lb]; if (!(v > 0)) return;
+        var e = itens[lb] || (itens[lb] = { label: lb, total: 0, lojas: [] });
+        e.total += v; e.lojas.push({ nome: res.porLoja[k].nome, v: v });
+      });
+    });
+    // Destaque: os 3 itens que mais custaram em falta (maior → menor) — por onde a gerência
+    // começa a cobrar. Só item e valor (sem citar loja: o detalhe por loja vem logo abaixo).
+    out.top = Object.keys(itens).map(function (lb) { var e = itens[lb]; e.lojas.sort(function (a, b) { return b.v - a.v; }); return e; })
+      .sort(function (a, b) { return b.total - a.total; }).slice(0, 3);
     return out;
   }
   function relSimplesTexto(res, filtro, wpp) {
@@ -670,6 +689,9 @@
     var tot = faltaRs(res, ks);
     var t = (wpp ? '📊 ' : '') + b('ESTOQUE DA SEMANA — ' + alvo.toUpperCase()) + '\n' + periodoTxt(res) + '\n' +
       (tot.total ? (ks.length > 1 ? 'Falta total' : 'Falta') + ' ≈ ' + b(brl(tot.total)) + ' (custo do catálogo)\n' : '') +
+      (tot.top.length ? (wpp ? '🎯 ' : '') + b('Onde mais faltou:') + '\n' + tot.top.map(function (e, i) {
+        return '  ' + (i + 1) + '. ' + e.label + ' ≈ ' + b(brl(e.total));
+      }).join('\n') + '\n' : '') +
       'Conta: Inicial + Entrada − Saída (vendido) = Teórico. Diferença = Real − Teórico (negativo = faltou).\n';
     ks.forEach(function (k) {
       var p = res.porLoja[k], v = tot.porLoja[k];
@@ -715,12 +737,17 @@
         '<b>Inicial + Entrada − Saída = Teórico</b> (o que deveria ter). <b>Real</b> = o que foi contado. <b>Diferença = Real − Teórico</b>: ' +
         '<span style="color:#b91c1c;font-weight:800">negativo = faltou</span>, <span style="color:#1d4ed8;font-weight:800">positivo = sobrou</span>, ' +
         '<span style="color:#166534;font-weight:800">✓ = bate</span>.</div>' +
-        (function () { var tot = faltaRs(res, r.ks); return tot.total ? '<div class="acomp-falta-total" style="font-size:11pt;font-weight:800;margin:0 0 10px">' + (r.ks.length > 1 ? 'Falta total' : 'Falta') + ' ≈ <span style="color:#b91c1c">' + brl(tot.total) + '</span> <span style="font-size:8pt;font-weight:400;color:#6b7280">(só as faltas, pelo custo do catálogo)</span></div>' : ''; })() +
+        (function () { var tot = faltaRs(res, r.ks); return (tot.total ? '<div class="acomp-falta-total" style="font-size:11pt;font-weight:800;margin:0 0 10px">' + (r.ks.length > 1 ? 'Falta total' : 'Falta') + ' ≈ <span style="color:#b91c1c">' + brl(tot.total) + '</span> <span style="font-size:8pt;font-weight:400;color:#6b7280">(só as faltas, pelo custo do catálogo)</span></div>' : '') +
+          (tot.top.length ? '<div class="acomp-top-falta" style="margin:0 0 12px;padding:7px 9px;border:1px solid #fecaca;border-left:4px solid #b91c1c;border-radius:6px;background:#fef2f2;break-inside:avoid;page-break-inside:avoid">' +
+            '<div style="font-size:9.5pt;font-weight:800;margin:0 0 4px">🎯 Onde mais faltou — por onde começar a cobrar</div>' +
+            tot.top.map(function (e, i) {
+              return '<div style="font-size:9.5pt;margin:2px 0;display:flex;gap:6px;align-items:baseline"><b style="min-width:14px">' + (i + 1) + '.</b><span><b>' + esc(e.label) + '</b> ≈ <b style="color:#b91c1c">' + brl(e.total) + '</b></span></div>';
+            }).join('') + '</div>' : ''); })() +
         relSimplesHtml(res, r.ks) +
         '<div style="font-size:7.5pt;color:#6b7280;margin-top:6px;line-height:1.4">Carnes em kg: inicial = contagem de segunda; entrada já sem a perda da salga (carne de sol 6%, carne seca 30%); saída = vendidos; real = a última contagem; até ' + mg + ' kg é "bate". ' +
         'Chopp em canecas (' + CANECAS() + ' por barril; até ' + Math.round(CANECAS() / 4) + ' canecas é "bate"). Coca em unidades: fecha na segunda, com a contagem nova (até 6 un ou 5% é "bate").</div>' };
   }
 
-  window.gnAcomp = { simplesItens: simplesItens, relSimplesTexto: relSimplesTexto, opcoesPdfSimples: opcoesPdfSimples, lojasRede: lojasRede, carregar: carregar, celula: celula, valorFalta: valorFalta, cocaSemana: cocaSemana, cocaStatus: cocaStatus, tipoBarril: tipoBarril,
+  window.gnAcomp = { simplesItens: simplesItens, relSimplesTexto: relSimplesTexto, faltaRs: faltaRs, opcoesPdfSimples: opcoesPdfSimples, lojasRede: lojasRede, carregar: carregar, celula: celula, valorFalta: valorFalta, cocaSemana: cocaSemana, cocaStatus: cocaStatus, tipoBarril: tipoBarril,
     ITENS: ITENS, CARNES: CARNES, render: render, detalhe: detalhe, relatorio: relatorio, opcoesPdf: opcoesPdf, segunda: segunda, isoMais: isoMais, norm: norm, fmt: fmt, br: br, esc: esc, r1: r1 };
 })();
