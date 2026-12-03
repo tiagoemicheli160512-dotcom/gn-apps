@@ -164,17 +164,18 @@
   }
   // R$ das faltas de uma loja na semana: { carnes, chopp, coca, total, semCusto: [itens sem preço] }.
   function valorFalta(res, p) {
-    var c = res.custos, out = { carnes: 0, chopp: 0, coca: 0, total: 0, semCusto: [] };
+    var c = res.custos, out = { carnes: 0, chopp: 0, coca: 0, total: 0, semCusto: [], porItem: {} };
     if (!c || !p) return out;
+    var soma = function (lb, v) { out.porItem[lb] = (out.porItem[lb] || 0) + v; return v; };
     ITENS.forEach(function (it) {
       var cel = celula(res, p, it);
       if (cel.status !== 'falta') return;
-      if (it.tipo === 'carne') { if (c.carne[it.key]) out.carnes += Math.abs(cel.valor) * c.carne[it.key]; else out.semCusto.push(it.label); }
-      else if (it.tipo === 'chopp') { if (c.caneca[it.key]) out.chopp += Math.abs(cel.valor) * c.caneca[it.key]; else out.semCusto.push(it.label); }
+      if (it.tipo === 'carne') { if (c.carne[it.key]) out.carnes += soma(it.label, Math.abs(cel.valor) * c.carne[it.key]); else out.semCusto.push(it.label); }
+      else if (it.tipo === 'chopp') { if (c.caneca[it.key]) out.chopp += soma(it.label, Math.abs(cel.valor) * c.caneca[it.key]); else out.semCusto.push(it.label); }
       else if (it.tipo === 'coca') {
         Object.keys(p.coca || {}).forEach(function (b) {
           var s = cocaStatus(p.coca[b]); if (s.status !== 'falta') return;
-          if (c.coca[b]) out.coca += Math.abs(s.dif) * c.coca[b]; else if (out.semCusto.indexOf('Coca ' + b) < 0) out.semCusto.push('Coca ' + b);
+          if (c.coca[b]) out.coca += soma('Coca ' + String((res.cocaNomes || {})[b] || b).replace(/^coca[\s-]*cola\s*/i, ''), Math.abs(s.dif) * c.coca[b]); else if (out.semCusto.indexOf('Coca ' + b) < 0) out.semCusto.push('Coca ' + b);
         });
       }
     });
@@ -657,9 +658,20 @@
   }
   // Falta em R$ por loja e somada — o mesmo valorFalta() da coluna "Falta R$" da tela.
   function faltaRs(res, ks) {
-    var out = { total: 0, porLoja: {} };
+    var out = { total: 0, porLoja: {}, top: [] }, itens = {};
     if (!res.custos) return out;
-    ks.forEach(function (k) { var v = valorFalta(res, res.porLoja[k]).total; out.porLoja[k] = v; out.total += v; });
+    ks.forEach(function (k) {
+      var vf = valorFalta(res, res.porLoja[k]); out.porLoja[k] = vf.total; out.total += vf.total;
+      Object.keys(vf.porItem).forEach(function (lb) {
+        var v = vf.porItem[lb]; if (!(v > 0)) return;
+        var e = itens[lb] || (itens[lb] = { label: lb, total: 0, lojas: [] });
+        e.total += v; e.lojas.push({ nome: res.porLoja[k].nome, v: v });
+      });
+    });
+    // Destaque: os 3 itens que mais custaram em falta (maior → menor) — por onde a gerência
+    // começa a cobrar. Só item e valor (sem citar loja: o detalhe por loja vem logo abaixo).
+    out.top = Object.keys(itens).map(function (lb) { var e = itens[lb]; e.lojas.sort(function (a, b) { return b.v - a.v; }); return e; })
+      .sort(function (a, b) { return b.total - a.total; }).slice(0, 3);
     return out;
   }
   function relSimplesTexto(res, filtro, wpp) {
@@ -670,6 +682,9 @@
     var tot = faltaRs(res, ks);
     var t = (wpp ? '📊 ' : '') + b('ESTOQUE DA SEMANA — ' + alvo.toUpperCase()) + '\n' + periodoTxt(res) + '\n' +
       (tot.total ? (ks.length > 1 ? 'Falta total' : 'Falta') + ' ≈ ' + b(brl(tot.total)) + ' (custo do catálogo)\n' : '') +
+      (tot.top.length ? (wpp ? '🎯 ' : '') + b('Onde mais faltou:') + '\n' + tot.top.map(function (e, i) {
+        return '  ' + (i + 1) + '. ' + e.label + ' ≈ ' + b(brl(e.total));
+      }).join('\n') + '\n' : '') +
       'Conta: Inicial + Entrada − Saída (vendido) = Teórico. Diferença = Real − Teórico (negativo = faltou).\n';
     ks.forEach(function (k) {
       var p = res.porLoja[k], v = tot.porLoja[k];
@@ -715,12 +730,17 @@
         '<b>Inicial + Entrada − Saída = Teórico</b> (o que deveria ter). <b>Real</b> = o que foi contado. <b>Diferença = Real − Teórico</b>: ' +
         '<span style="color:#b91c1c;font-weight:800">negativo = faltou</span>, <span style="color:#1d4ed8;font-weight:800">positivo = sobrou</span>, ' +
         '<span style="color:#166534;font-weight:800">✓ = bate</span>.</div>' +
-        (function () { var tot = faltaRs(res, r.ks); return tot.total ? '<div class="acomp-falta-total" style="font-size:11pt;font-weight:800;margin:0 0 10px">' + (r.ks.length > 1 ? 'Falta total' : 'Falta') + ' ≈ <span style="color:#b91c1c">' + brl(tot.total) + '</span> <span style="font-size:8pt;font-weight:400;color:#6b7280">(só as faltas, pelo custo do catálogo)</span></div>' : ''; })() +
+        (function () { var tot = faltaRs(res, r.ks); return (tot.total ? '<div class="acomp-falta-total" style="font-size:11pt;font-weight:800;margin:0 0 10px">' + (r.ks.length > 1 ? 'Falta total' : 'Falta') + ' ≈ <span style="color:#b91c1c">' + brl(tot.total) + '</span> <span style="font-size:8pt;font-weight:400;color:#6b7280">(só as faltas, pelo custo do catálogo)</span></div>' : '') +
+          (tot.top.length ? '<div class="acomp-top-falta" style="margin:0 0 12px;padding:7px 9px;border:1px solid #fecaca;border-left:4px solid #b91c1c;border-radius:6px;background:#fef2f2;break-inside:avoid;page-break-inside:avoid">' +
+            '<div style="font-size:9.5pt;font-weight:800;margin:0 0 4px">🎯 Onde mais faltou — por onde começar a cobrar</div>' +
+            tot.top.map(function (e, i) {
+              return '<div style="font-size:9.5pt;margin:2px 0;display:flex;gap:6px;align-items:baseline"><b style="min-width:14px">' + (i + 1) + '.</b><span><b>' + esc(e.label) + '</b> ≈ <b style="color:#b91c1c">' + brl(e.total) + '</b></span></div>';
+            }).join('') + '</div>' : ''); })() +
         relSimplesHtml(res, r.ks) +
         '<div style="font-size:7.5pt;color:#6b7280;margin-top:6px;line-height:1.4">Carnes em kg: inicial = contagem de segunda; entrada já sem a perda da salga (carne de sol 6%, carne seca 30%); saída = vendidos; real = a última contagem; até ' + mg + ' kg é "bate". ' +
         'Chopp em canecas (' + CANECAS() + ' por barril; até ' + Math.round(CANECAS() / 4) + ' canecas é "bate"). Coca em unidades: fecha na segunda, com a contagem nova (até 6 un ou 5% é "bate").</div>' };
   }
 
-  window.gnAcomp = { simplesItens: simplesItens, relSimplesTexto: relSimplesTexto, opcoesPdfSimples: opcoesPdfSimples, lojasRede: lojasRede, carregar: carregar, celula: celula, valorFalta: valorFalta, cocaSemana: cocaSemana, cocaStatus: cocaStatus, tipoBarril: tipoBarril,
+  window.gnAcomp = { simplesItens: simplesItens, relSimplesTexto: relSimplesTexto, faltaRs: faltaRs, opcoesPdfSimples: opcoesPdfSimples, lojasRede: lojasRede, carregar: carregar, celula: celula, valorFalta: valorFalta, cocaSemana: cocaSemana, cocaStatus: cocaStatus, tipoBarril: tipoBarril,
     ITENS: ITENS, CARNES: CARNES, render: render, detalhe: detalhe, relatorio: relatorio, opcoesPdf: opcoesPdf, segunda: segunda, isoMais: isoMais, norm: norm, fmt: fmt, br: br, esc: esc, r1: r1 };
 })();
