@@ -173,13 +173,15 @@ window.gnLojaPorChave = function (chave) {
       location.href = 'gn-home.html';
     };
   }
-  window.addEventListener('gn-lojas-status', function () { window.gnBloqueioLojaInativa(); });
-  if (typeof document !== 'undefined') {
+  // Só num navegador de verdade: algumas suítes carregam este arquivo no Node (window = {}),
+  // sem eventos, sem tela e sem por que ir ao banco.
+  if (typeof document !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('gn-lojas-status', function () { window.gnBloqueioLojaInativa(); });
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { window.gnBloqueioLojaInativa(); });
     else setTimeout(function () { window.gnBloqueioLojaInativa(); }, 0);
+    // GN_SB_URL é definido mais abaixo neste arquivo — a leitura sai no próximo ciclo.
+    setTimeout(function () { window.gnLojasStatusCarregar(); }, 0);
   }
-  // GN_SB_URL é definido mais abaixo neste arquivo — a leitura sai no próximo ciclo.
-  setTimeout(function () { window.gnLojasStatusCarregar(); }, 0);
 })();
 
 // ── Entrada de carne que na verdade é contagem ─────────────────────────────
