@@ -312,7 +312,11 @@
       // Em CANECAS (26/11, pedido do dono: "o número do barril é confuso, tem como
       // transformar em caneca?"): a diferença em barris × 128 canecas da meta.
       // perda: usou mais barril do que as vendas explicam = falta de chopp.
-      var can = Math.round(Math.abs(x.dif) * CANECAS());
+      // A mesma conta do detalhe e do relatório simples (contagens e entradas em canecas
+      // inteiras): barris × 128 direto arredondava diferente e a grade dava +70 onde o
+      // relatório simples, que mostra a conta, dava +71 (Bangu, 03/12/2026).
+      var rs = (window.gnChoppControle || {}).resumo ? window.gnChoppControle.resumo(x) : null;
+      var can = rs ? Math.abs(rs.dif) : Math.round(Math.abs(x.dif) * CANECAS());
       return x.status === 'perda' ? { status: 'falta', valor: -can, un: 'caneca', texto: '−' + fmt(can, 0) + ' can.' }
                                   : { status: 'sobra', valor: can, un: 'caneca', texto: '+' + fmt(can, 0) + ' can.' };
     }
@@ -367,7 +371,7 @@
   var _estado = new WeakMap();
   function render(el, opts) {
     if (!el) return Promise.resolve();
-    var st = _estado.get(el) || { off: 0, sel: null };
+    var st = _estado.get(el) || { off: 0, sel: null, formato: (function () { try { return localStorage.getItem('gn_acomp_rel_fmt') === 'simples' ? 'simples' : 'completo'; } catch (_) { return 'completo'; } })() };
     st.opts = opts || st.opts || {};
     _estado.set(el, st);
     el.innerHTML = '<div style="padding:16px;text-align:center;font-size:12px;color:var(--t3,#64748b)">Carregando o acompanhamento…</div>';
@@ -404,6 +408,9 @@
         '<div style="font-size:14px;font-weight:800;color:var(--t1,#111)">' + esc(st.opts.titulo || '📊 Acompanhamento diário — carnes e bebidas') + '</div>' +
         '<div style="font-size:10.5px;color:var(--t3,#64748b);margin:2px 0 8px;line-height:1.45">Só consulta. Contado × o que deveria ter (estoque inicial + entradas − vendidos). Toque num quadradinho pra ver o dia a dia.</div>' +
         '<div style="display:flex;gap:6px;margin-bottom:8px">' + bt(0, 'Semana atual') + bt(-1, 'Semana passada') + '</div>' +
+        '<div class="acomp-fmt" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;font-size:10.5px;color:var(--t3,#64748b);font-weight:700">Relatório:' +
+          [['completo', 'Completo'], ['simples', 'Simples (inicial + entrada − saída = teórico · real · diferença)']].map(function (f) { var on = (st.formato || 'completo') === f[0];
+            return '<button class="acomp-fmt-b" data-fmt="' + f[0] + '" style="border:1px solid ' + (on ? 'var(--t1,#111)' : 'rgba(0,0,0,.12)') + ';background:' + (on ? 'var(--t1,#111)' : 'transparent') + ';color:' + (on ? 'var(--s2,#fff)' : 'var(--t2,#334155)') + ';border-radius:12px;padding:3px 9px;font-size:10.5px;font-weight:700;font-family:inherit;cursor:pointer;text-align:left">' + f[1] + '</button>'; }).join('') + '</div>' +
         '<div class="acomp-rel" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
           '<button class="acomp-rel-wpp" style="background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.3);border-radius:6px;padding:5px 10px;color:var(--txt-green,#15803d);font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">📲 WhatsApp</button>' +
           '<button class="acomp-rel-pdf" style="background:rgba(192,57,43,.12);border:1px solid rgba(192,57,43,.3);border-radius:6px;padding:5px 10px;color:var(--txt-red,#b91c1c);font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">📄 PDF</button>' +
@@ -424,6 +431,7 @@
       '</div>';
     var q = function (sel, fn) { var x = el.querySelector(sel); if (x) x.onclick = function () { fn(el); }; };
     q('.acomp-rel-wpp', relWpp); q('.acomp-rel-pdf', relPdf); q('.acomp-rel-pdfwpp', relPdfWpp);
+    el.querySelectorAll('.acomp-fmt-b').forEach(function (b) { b.onclick = function () { st.formato = b.dataset.fmt; try { localStorage.setItem('gn_acomp_rel_fmt', st.formato); } catch (_) {} desenhar(el); }; });
     el.querySelectorAll('.acomp-rel-loja').forEach(function (c) { c.onchange = function () {
       st.filtro = (st.filtro || []).filter(function (k) { return k !== c.value; }); if (c.checked) st.filtro.push(c.value);
       var sm = el.querySelector('.acomp-rel-filtro summary');
@@ -575,13 +583,129 @@
              { label: 'Com sobra', valor: String(r.cont.sobra), sub: r.cont.ok + ' batendo' }],
       visual: '<div class="pdf-vis">' + gradePdf(res, r.ks) + '</div>' };
   }
-  function relWpp(el) { var st = _estado.get(el); if (!st || !st.res) return; window.open('https://wa.me/?text=' + encodeURIComponent(relatorio(st.res, st.filtro, true).msg), '_blank'); }
-  function relPdf(el) { var st = _estado.get(el); if (!st || !st.res || !window.gnRelatorioPDF) return; window.gnRelatorioPDF(opcoesPdf(st.res, st.filtro)); }
+  // O formato escolhido na tela (Completo | Simples) vale pros três botões.
+  function simples(st) { return st.formato === 'simples'; }
+  function pdfOpts(st) { return simples(st) ? opcoesPdfSimples(st.res, st.filtro) : opcoesPdf(st.res, st.filtro); }
+  function relWpp(el) { var st = _estado.get(el); if (!st || !st.res) return; window.open('https://wa.me/?text=' + encodeURIComponent((simples(st) ? relSimplesTexto(st.res, st.filtro, true) : relatorio(st.res, st.filtro, true)).msg), '_blank'); }
+  function relPdf(el) { var st = _estado.get(el); if (!st || !st.res || !window.gnRelatorioPDF) return; window.gnRelatorioPDF(pdfOpts(st)); }
   function relPdfWpp(el) {
     var st = _estado.get(el); if (!st || !st.res) return;
-    if (window.gnRelatorioPDFCompartilhar) return window.gnRelatorioPDFCompartilhar(opcoesPdf(st.res, st.filtro));
+    if (window.gnRelatorioPDFCompartilhar) return window.gnRelatorioPDFCompartilhar(pdfOpts(st));
     relPdf(el);
   }
-  window.gnAcomp = { lojasRede: lojasRede, carregar: carregar, celula: celula, valorFalta: valorFalta, cocaSemana: cocaSemana, cocaStatus: cocaStatus, tipoBarril: tipoBarril,
+  // ── Relatório simples (03/12/2026) ──────────────────────────────────────────────────
+  // "Uma opção de gerar um que só tivesse inicial + entrada − saída = teórico, o real e a
+  //  diferença. Quero algo que só de olhar a gerência entenda sem ter dúvidas."
+  // Uma linha por item, a conta escrita por extenso. Os números são os MESMOS da grade:
+  //  • Carnes: a semana telescopa — a soma das diferenças dos dias é a última contagem contra
+  //    a primeira, com o que chegou (já sem a perda da salga) e o vendido no meio. Se um dia
+  //    ficou sem vendidos a corrente quebra ali; a conta então é a partir dessa quebra, e a
+  //    linha avisa (a grade soma os dois pedaços, o simples só consegue mostrar um).
+  //  • Chopp: a janela da grade (fechada, ou seg → qui na semana atual), em canecas.
+  //  • Coca: uma linha por embalagem; na semana atual não há "real" ainda (fecha na segunda).
+  function simplesCarne(p, it) {
+    var c = p.carnes[it.key];
+    if (!c) return { sem: 'sem contagem de carnes na semana' };
+    var usados = c.dias.filter(function (x) { return x.dif !== null && x.dif !== undefined; });
+    if (!usados.length) return { sem: 'sem contagem ou vendidos pra comparar' };
+    var ini0 = 0;
+    for (var k = 1; k < usados.length; k++) if (usados[k].base !== usados[k - 1].i) ini0 = k;
+    var seg = usados.slice(ini0), a = seg[0], z = seg[seg.length - 1];
+    var ent = seg.reduce(function (s, x) { return s + (x.entLiq || 0); }, 0);
+    var sai = seg.reduce(function (s, x) { return s + (x.vend || 0); }, 0);
+    var teo = r3(a.baseValor + ent - sai), dif = r3(z.contado - teo);
+    var mg = (window.gnCarnesDiario || {}).MARGEM_KG || 1;
+    var L = (window.gnCarnesDiario || {}).DIAS_LABEL || [];
+    return { un: 'kg', casas: 1, ini: a.baseValor, ent: r3(ent), sai: r3(sai), teo: teo, real: z.contado, dif: dif,
+             status: Math.abs(dif) <= mg ? 'ok' : dif < 0 ? 'falta' : 'sobra',
+             de: L[a.base], ate: L[z.i], nota: ini0 ? 'conta a partir de ' + L[a.base] + ' — antes disso faltou lançar vendidos' : '' };
+  }
+  function r3(x) { return Math.round(x * 1000) / 1000; }
+  function simplesItens(res, p) {
+    var out = [];
+    CARNES.forEach(function (c) { out.push({ label: c.label, r: simplesCarne(p, { key: c.key }) }); });
+    ['CLARO', 'VINHO'].forEach(function (t) {
+      var label = t === 'CLARO' ? 'Chopp claro' : 'Chopp de vinho';
+      var j = p.chopp ? (res.vigente ? p.chopp.acomp : p.chopp.fechada) : null;
+      var cel = celula(res, p, { tipo: 'chopp', key: t });
+      var x = j && !j.semContagem && !j.antesDosVendidos ? j[t] : null;
+      if (!x || x.status === 'parcial' || !window.gnChoppControle) { out.push({ label: label, r: { sem: cel.motivo || 'sem dado' } }); return; }
+      var s = window.gnChoppControle.resumo(x);
+      out.push({ label: label, r: { un: 'canecas', casas: 0, ini: s.ini, ent: s.ent, sai: x.canecas, teo: s.deve, real: s.fim, dif: s.dif,
+        status: cel.status === 'sem_dado' ? 'ok' : cel.status } });
+    });
+    var bases = Object.keys(p.coca || {});
+    if (!bases.length) out.push({ label: 'Coca-Cola', r: { sem: 'sem a contagem de segunda' } });
+    bases.forEach(function (b) {
+      var x = p.coca[b], label = 'Coca ' + String(res.cocaNomes[b] || b).replace(/^coca[\s-]*cola\s*/i, '');
+      if (x.ini === null) { out.push({ label: label, r: { sem: 'sem a contagem de segunda' } }); return; }
+      if (res.vigente) {
+        out.push({ label: label, r: { un: 'un', casas: 0, ini: x.ini, ent: x.entAgora || 0, sai: x.vendido || 0, teo: x.ini + (x.entAgora || 0) - (x.vendido || 0),
+          real: null, dif: null, status: 'futuro', nota: 'o real sai na segunda, com a contagem nova' } });
+        return;
+      }
+      var s = cocaStatus(x);
+      if (s.dif === undefined) { out.push({ label: label, r: { sem: s.motivo || 'sem dado' } }); return; }
+      out.push({ label: label, r: { un: 'un', casas: 0, ini: x.ini, ent: x.ent, sai: x.vendido, teo: x.ini + x.ent - x.vendido, real: x.fim, dif: s.dif, status: s.status } });
+    });
+    return out;
+  }
+  function difTxt(r) {
+    if (r.dif === null || r.dif === undefined) return '—';
+    return (r.status === 'ok' ? '✓ ' : '') + (r.dif > 0 ? '+' : r.dif < 0 ? '−' : '') + fmt(Math.abs(r.dif), r.casas);
+  }
+  function relSimplesTexto(res, filtro, wpp) {
+    var ks = lojasDoRelatorio(res, filtro), b = function (t) { return wpp ? '*' + t + '*' : t; };
+    var todas = Object.keys(res.porLoja).length;
+    var alvo = ks.length === todas && todas > 1 ? 'Rede' : ks.map(function (k) { return res.porLoja[k].nome; }).join(', ');
+    var ic = { ok: '✅', falta: '🔴', sobra: '🔵', futuro: '⏳' };
+    var t = (wpp ? '📊 ' : '') + b('ESTOQUE DA SEMANA — ' + alvo.toUpperCase()) + '\n' + periodoTxt(res) + '\n' +
+      'Conta: Inicial + Entrada − Saída (vendido) = Teórico. Diferença = Real − Teórico (negativo = faltou).\n';
+    ks.forEach(function (k) {
+      var p = res.porLoja[k];
+      t += '\n' + (wpp ? '🏪 ' : '') + b(p.nome) + '\n';
+      simplesItens(res, p).forEach(function (l) {
+        var r = l.r;
+        if (r.sem) { t += '  ' + (wpp ? '⚪ ' : '') + l.label + ': sem dado (' + r.sem + ')\n'; return; }
+        var f = function (v) { return fmt(v, r.casas); };
+        t += '  ' + (wpp ? (ic[r.status] || '⚪') + ' ' : '') + l.label + ' (' + r.un + '): ' + f(r.ini) + ' + ' + f(r.ent) + ' − ' + f(r.sai) + ' = ' + f(r.teo) +
+          ' · real ' + (r.real === null ? '—' : f(r.real)) + ' · dif. ' + difTxt(r) + (r.nota ? ' (' + r.nota + ')' : '') + '\n';
+      });
+    });
+    return { msg: t, titulo: 'Estoque da semana — ' + alvo, ks: ks };
+  }
+  function relSimplesHtml(res, ks) {
+    var th = 'padding:4px 5px;font-size:8pt;font-weight:800;color:#555;text-align:right;border-bottom:2px solid #c8a14a;white-space:nowrap';
+    var td = 'padding:4px 5px;font-size:9pt;text-align:right;border-bottom:1px solid #eee;white-space:nowrap;font-variant-numeric:tabular-nums';
+    return ks.map(function (k) {
+      var p = res.porLoja[k];
+      var linhas = simplesItens(res, p).map(function (l) {
+        var r = l.r;
+        if (r.sem) return '<tr><td style="' + td + ';text-align:left;font-weight:800">' + esc(l.label) + '</td><td colspan="6" style="' + td + ';text-align:center;color:#6b7280">sem dado — ' + esc(r.sem) + '</td></tr>';
+        var cor = COR_PDF[r.status] || COR_PDF.sem_dado, f = function (v) { return v === null ? '—' : fmt(v, r.casas); };
+        return '<tr><td style="' + td + ';text-align:left;font-weight:800">' + esc(l.label) + ' <span style="font-weight:400;color:#6b7280;font-size:7.5pt">' + esc(r.un) + '</span>' +
+            (r.nota ? '<div style="font-size:7pt;font-weight:400;color:#6b7280;white-space:normal">' + esc(r.nota) + '</div>' : '') + '</td>' +
+          '<td style="' + td + '">' + f(r.ini) + '</td><td style="' + td + ';color:#166534">+ ' + f(r.ent) + '</td><td style="' + td + '">− ' + f(r.sai) + '</td>' +
+          '<td style="' + td + ';font-weight:800">= ' + f(r.teo) + '</td><td style="' + td + ';font-weight:800">' + f(r.real) + '</td>' +
+          '<td style="' + td + ';font-weight:800;background:' + cor[0] + ';color:' + cor[1] + '">' + esc(difTxt(r)) + '</td></tr>';
+      }).join('');
+      return '<div style="margin:0 0 12px;break-inside:avoid;page-break-inside:avoid"><div style="font-size:11pt;font-weight:800;margin:0 0 3px">' + esc(p.nome) + '</div>' +
+        '<table style="border-collapse:collapse;width:100%"><tr><th style="' + th + ';text-align:left">Item</th><th style="' + th + '">Inicial</th><th style="' + th + '">Entrada</th><th style="' + th + '">Saída</th><th style="' + th + '">Teórico</th><th style="' + th + '">Real</th><th style="' + th + '">Diferença</th></tr>' +
+        linhas + '</table></div>';
+    }).join('');
+  }
+  function opcoesPdfSimples(res, filtro) {
+    var r = relSimplesTexto(res, filtro, false);
+    var mg = (window.gnCarnesDiario || {}).MARGEM_KG || 1;
+    return { titulo: r.titulo, tituloDoc: r.titulo + ' — ' + br(res.iniISO), subtitulo: periodoTxt(res) + ' · gerado em ' + window.gnPdfAgora(),
+      html: '<div style="font-size:9.5pt;margin:0 0 10px;padding:7px 9px;border:1px solid #e5e7eb;border-radius:6px;background:#fafafa">' +
+        '<b>Inicial + Entrada − Saída = Teórico</b> (o que deveria ter). <b>Real</b> = o que foi contado. <b>Diferença = Real − Teórico</b>: ' +
+        '<span style="color:#b91c1c;font-weight:800">negativo = faltou</span>, <span style="color:#1d4ed8;font-weight:800">positivo = sobrou</span>, ' +
+        '<span style="color:#166534;font-weight:800">✓ = bate</span>.</div>' + relSimplesHtml(res, r.ks) +
+        '<div style="font-size:7.5pt;color:#6b7280;margin-top:6px;line-height:1.4">Carnes em kg: inicial = contagem de segunda; entrada já sem a perda da salga (carne de sol 6%, carne seca 30%); saída = vendidos; real = a última contagem; até ' + mg + ' kg é "bate". ' +
+        'Chopp em canecas (' + CANECAS() + ' por barril; até ' + Math.round(CANECAS() / 4) + ' canecas é "bate"). Coca em unidades: fecha na segunda, com a contagem nova (até 6 un ou 5% é "bate").</div>' };
+  }
+
+  window.gnAcomp = { simplesItens: simplesItens, relSimplesTexto: relSimplesTexto, opcoesPdfSimples: opcoesPdfSimples, lojasRede: lojasRede, carregar: carregar, celula: celula, valorFalta: valorFalta, cocaSemana: cocaSemana, cocaStatus: cocaStatus, tipoBarril: tipoBarril,
     ITENS: ITENS, CARNES: CARNES, render: render, detalhe: detalhe, relatorio: relatorio, opcoesPdf: opcoesPdf, segunda: segunda, isoMais: isoMais, norm: norm, fmt: fmt, br: br, esc: esc, r1: r1 };
 })();
