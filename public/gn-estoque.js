@@ -677,9 +677,10 @@
     return { label: label, de: de, ate: ate, semanas: ss, antes: semanaIni(de) < INICIO_MOTOR, futura: s0 > atual ? s0 : null };
   }
   function vRel(el, st) {
-    var r = st.rel = st.rel || { tipo: 'semana', off: 0, loja: '' }, P = periodoRel(r, st.d.hoje);
+    var r = st.rel = st.rel || { tipo: 'semana', off: 0, loja: '', qual: 'estoque' }, P = periodoRel(r, st.d.hoje);
     var tipos = [['semana', 'Semana'], ['mes', 'Mês'], ['tri', 'Trimestre'], ['livre', 'Livre']];
-    var cab = '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">' + tipos.map(function (t) { return chip(r.tipo === t[0], 'data-rel-tipo="' + t[0] + '"', t[1]); }).join('') + '</div>' +
+    var cab = '<div class="rel-qual" style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">' + [['estoque', '📦 Estoque'], ['fichas', '📋 Fichas']].map(function (q) { return chip((r.qual || 'estoque') === q[0], 'data-rel-qual="' + q[0] + '"', q[1]); }).join('') + '</div>' +
+      '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">' + tipos.map(function (t) { return chip(r.tipo === t[0], 'data-rel-tipo="' + t[0] + '"', t[1]); }).join('') + '</div>' +
       (r.tipo === 'livre' ? '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:11px;color:' + C.mut + '">de <input type="date" class="rel-de" value="' + P.de + '" style="' + inp + '"> até <input type="date" class="rel-ate" value="' + P.ate + '" style="' + inp + '"></div>'
         : '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><button type="button" data-rel-nav="-1" style="border:1px solid ' + C.b1 + ';background:transparent;border-radius:8px;padding:3px 10px;cursor:pointer;color:inherit">‹</button><div class="rel-periodo" style="font-size:12px;font-weight:800;color:' + C.t1 + '">' + esc(P.label) + '</div><button type="button" data-rel-nav="1" ' + ((r.off || 0) >= 0 ? 'disabled' : '') + ' style="border:1px solid ' + C.b1 + ';background:transparent;border-radius:8px;padding:3px 10px;cursor:pointer;color:inherit' + ((r.off || 0) >= 0 ? ';opacity:.35;cursor:default' : '') + '">›</button></div>') +
       '<select class="rel-loja" style="' + inp + ';width:100%;margin-bottom:6px"><option value="">Rede — todas as lojas</option>' + lojas().map(function (l) { return '<option value="' + l.lojaSlug + '"' + (r.loja === l.lojaSlug ? ' selected' : '') + '>' + esc(l.display) + '</option>'; }).join('') + '</select>';
@@ -698,7 +699,7 @@
       }
       return cab + expl + '<div style="padding:12px;text-align:center;font-size:12px;color:' + C.mut + '">Calculando ' + P.semanas.length + ' semana(s)…</div>';
     }
-    var R = montarRel(st, P, r.loja);
+    var R = (r.qual === 'fichas' ? montarRelFichas : montarRel)(st, P, r.loja);
     return cab + btns + expl + '<div class="rel-previa" style="border:1px solid ' + C.b1 + ';border-radius:10px;padding:8px;font-size:11px;line-height:1.5;white-space:pre-wrap;color:' + C.t2 + '">' + esc(R.texto) + '</div>';
   }
   // Junta as semanas do período → {titulo, sub, texto (WhatsApp/prévia), kpis, html (PDF)}.
@@ -783,7 +784,70 @@
       kpis: [{ label: 'Estoque', valor: rs(agg.est), sub: 'contagem mais recente' }, { label: 'Consumo teórico', valor: rs(agg.cons), sub: 'entradas dos mesmos itens ' + rs(agg.entC) }, { label: 'Divergência', valor: difTxt, sub: agg.nFech ? agg.nFech + ' loja-semana(s) fechada(s)' : 'sem contagem que fecha ainda' }],
       html: html, agg: agg, porSem: porSem, rank: rank, topC: topC, topF: topF };
   }
+  // Relatório 📋 Fichas: o que falta nas fichas pra o consumo teórico ficar completo. Mesma
+  // base do 📊 Painel (cobertura = vendidos com ficha ÷ vendidos; itens calculados ÷
+  // calculados + pendentes), somada nas semanas do período. Semana 🔒 vem da foto gravada.
+  function montarRelFichas(st, P, slug) {
+    var Ws = P.semanas.map(function (w) { return { ini: w, S: st.sem[w] }; });
+    var nomeL = slug ? (lojas().filter(function (l) { return l.lojaSlug === slug; })[0] || {}).display : 'Rede';
+    var nV = 0, nSF = 0, calc = 0, pend = 0, sf = {}, ing = {}, pe = {}, nc = {}, porLoja = {}, nLS = 0, semC = [];
+    Ws.forEach(function (W) {
+      if (!W.S || W.S.erro) return;
+      (W.S.lojas || []).filter(function (x) { return !slug || x.loja.lojaSlug === slug; }).forEach(function (x) {
+        var nm = x.loja.display, pl = porLoja[nm] = porLoja[nm] || { nome: nm, nV: 0, nSF: 0, calc: 0, pend: 0, sem: 0 };
+        if (!x.res) { pl.sem++; if (semC.indexOf(nm) < 0) semC.push(nm); return; }
+        var r = x.res, R = r.resumo || {};
+        nLS++; nV += R.nVendido || 0; nSF += R.vendSemFicha || 0; calc += R.calculados || 0; pend += R.pendentes || 0;
+        pl.nV += R.nVendido || 0; pl.nSF += R.vendSemFicha || 0; pl.calc += R.calculados || 0; pl.pend += R.pendentes || 0;
+        (r.semFicha || []).forEach(function (p) { var o = sf[p.nome] = sf[p.nome] || { nome: p.nome, q: 0, lojas: {} }; o.q += +p.q || 0; o.lojas[nm] = 1; });
+        Object.keys((r.naoCalc || {}).vendas || {}).forEach(function (k) { if (!(r.naoCalc.vendas[k] > 0)) return; var o = ing[k] = ing[k] || { nome: k, lojas: {} }; o.lojas[nm] = 1; });
+        (r.itens || []).forEach(function (i) {
+          if (!i.calculado && !i.naoContado) { var o = pe[i.item_id] = pe[i.item_id] || { nome: i.produto, motivos: {}, lojas: {} }; Object.keys(i.motivos || {}).forEach(function (m) { o.motivos[m] = 1; }); o.lojas[nm] = 1; }
+          if (i.naoContado && i.cons > 0) { var c = nc[i.item_id] = nc[i.item_id] || { nome: i.produto, base: i.base, q: 0, v: 0, lojas: {} }; c.q += i.cons; c.v += (i.v && i.v.cons) || 0; c.lojas[nm] = 1; }
+        });
+      });
+    });
+    var pct = function (a, b) { return b ? Math.round(100 * a / b) + '%' : '—'; };
+    var nl = function (o) { return Object.keys(o.lojas).length; };
+    var SF = Object.keys(sf).map(function (k) { return sf[k]; }).sort(function (a, z) { return z.q - a.q; });
+    var ING = Object.keys(ing).map(function (k) { return ing[k]; }).sort(function (a, z) { return nl(z) - nl(a) || a.nome.localeCompare(z.nome, 'pt-BR'); });
+    var PE = Object.keys(pe).map(function (k) { return pe[k]; }).sort(function (a, z) { return nl(z) - nl(a) || a.nome.localeCompare(z.nome, 'pt-BR'); });
+    var NC = Object.keys(nc).map(function (k) { return nc[k]; }).sort(function (a, z) { return z.v - a.v; });
+    var mot = function (o) { return Object.keys(o.motivos).map(function (m) { return MOTIVOS[m] || m; }).join(', '); };
+    var emL = function (o) { return slug ? '' : ' · ' + nl(o) + ' loja(s)'; };
+    var titulo = 'Fichas — ' + nomeL, sub = P.label + ' · ' + Ws.length + ' semana(s) · gerado em ' + (window.gnPdfAgora ? window.gnPdfAgora() : '');
+    var T = ['📋 *Fichas — ' + nomeL + '*', P.label + (Ws.length > 1 ? ' (' + Ws.length + ' semanas que começam no período)' : /^Semana/.test(P.label) ? '' : ' (só a semana de ' + dm(Ws[0].ini) + ')'), '',
+      'Vendidos com ficha: ' + pct(nV - nSF, nV) + ' (' + (nV - nSF) + ' de ' + nV + ')',
+      'Itens do estoque calculados: ' + pct(calc, calc + pend) + ' (' + calc + ' de ' + (calc + pend) + (slug ? '' : ', somando as lojas') + ')'];
+    if (semC.length) T.push('Sem a contagem que abre (fora daqui): ' + semC.join(', '));
+    T.push('', SF.length ? 'Vendidos SEM ficha — não descontam nada do estoque:' : 'Todos os vendidos têm ficha.');
+    SF.slice(0, 15).forEach(function (o, i) { T.push('  ' + (i + 1) + '. ' + o.nome + ' — ' + o.q + emL(o)); });
+    if (SF.length > 15) T.push('  … e mais ' + (SF.length - 15));
+    if (ING.length) { T.push('', 'Ingredientes de ficha sem vínculo com o catálogo (ligue em 📋 Fichas):'); T.push('  ' + ING.slice(0, 20).map(function (o) { return o.nome; }).join(' · ') + (ING.length > 20 ? ' … e mais ' + (ING.length - 20) : '')); }
+    if (PE.length) { T.push('', 'Itens que o motor não calcula (' + PE.length + '):'); PE.slice(0, 10).forEach(function (o) { T.push('  • ' + o.nome + ' — ' + mot(o) + emL(o)); }); if (PE.length > 10) T.push('  … e mais ' + (PE.length - 10)); }
+    T.push('', 'Vendido sem ficha fica fora do consumo teórico: no fechamento ele aparece como sobra, não é sobra.');
+    var E = window.gnPdfEsc || esc, tdp = 'padding:6px 8px;border-bottom:1px solid #eee;font-size:9pt;text-align:right;white-space:nowrap', tdl = tdp.replace('text-align:right', 'text-align:left') + ';white-space:normal';
+    var html = '';
+    if (!slug) {
+      var PL = Object.keys(porLoja).map(function (k) { return porLoja[k]; }).sort(function (a, z) { return (z.nV ? z.nSF / z.nV : -1) - (a.nV ? a.nSF / a.nV : -1); });
+      html += '<h2 class="sec">Lojas — mais vendido sem ficha primeiro</h2><table><thead><tr><th style="text-align:left">Loja</th><th>Vendidos</th><th>Sem ficha</th><th>% com ficha</th><th>Itens calc.</th><th>Pendentes</th></tr></thead><tbody>' +
+        PL.map(function (o) { return '<tr><td style="' + tdl + ';font-weight:700">' + E(o.nome) + '</td>' + (o.nV || o.calc || o.pend ? '<td style="' + tdp + '">' + o.nV + '</td><td style="' + tdp + ';color:' + (o.nSF ? '#b91c1c' : '#15803d') + ';font-weight:700">' + o.nSF + '</td><td style="' + tdp + '">' + pct(o.nV - o.nSF, o.nV) + '</td><td style="' + tdp + '">' + pct(o.calc, o.calc + o.pend) + '</td><td style="' + tdp + '">' + o.pend + '</td>' : '<td style="' + tdp + ';color:#888" colspan="5">sem a contagem que abre</td>') + '</tr>'; }).join('') + '</tbody></table>';
+    }
+    html += '<h2 class="sec">Vendidos sem ficha (' + SF.length + ')</h2>' + (SF.length ? '<table><thead><tr><th style="text-align:left">#</th><th style="text-align:left">Item do cardápio</th><th>Vendidos</th><th>% do total</th>' + (slug ? '' : '<th>Lojas</th>') + '</tr></thead><tbody>' +
+      SF.map(function (o, i) { return '<tr><td style="' + tdl + '">' + (i + 1) + '</td><td style="' + tdl + '">' + E(o.nome) + '</td><td style="' + tdp + ';font-weight:700">' + o.q + '</td><td style="' + tdp + '">' + pct(o.q, nV) + '</td>' + (slug ? '' : '<td style="' + tdp + '">' + nl(o) + '</td>') + '</tr>'; }).join('') + '</tbody></table>' : '<div class="det">Todos os vendidos do período têm ficha.</div>');
+    if (ING.length) html += '<h2 class="sec">Ingredientes de ficha sem vínculo com o catálogo (' + ING.length + ')</h2><div class="det">A ficha existe, mas o ingrediente não está ligado a um item do catálogo — o consumo dele não chega no estoque. Ligue em Painel › 📋 Fichas.</div><table><thead><tr><th style="text-align:left">Ingrediente</th>' + (slug ? '' : '<th>Lojas</th>') + '</tr></thead><tbody>' +
+      ING.map(function (o) { return '<tr><td style="' + tdl + '">' + E(o.nome) + '</td>' + (slug ? '' : '<td style="' + tdp + '">' + nl(o) + '</td>') + '</tr>'; }).join('') + '</tbody></table>';
+    if (PE.length) html += '<h2 class="sec">Itens que o motor não calcula (' + PE.length + ')</h2><table><thead><tr><th style="text-align:left">Item</th><th style="text-align:left">Motivo</th>' + (slug ? '' : '<th>Lojas</th>') + '</tr></thead><tbody>' +
+      PE.map(function (o) { return '<tr><td style="' + tdl + '">' + E(o.nome) + '</td><td style="' + tdl + '">' + E(mot(o)) + '</td>' + (slug ? '' : '<td style="' + tdp + '">' + nl(o) + '</td>') + '</tr>'; }).join('') + '</tbody></table>';
+    if (NC.length) html += '<h2 class="sec">A ficha usa, mas a loja não conta na segunda (' + NC.length + ')</h2><div class="det">Não é erro: só não dá pra fechar a diferença. Consumo teórico do período: ' + NC.slice(0, 15).map(function (o) { return E(o.nome) + ' ' + f1(o.q) + ' ' + E(o.base || '') + (o.v ? ' (' + rs(o.v) + ')' : ''); }).join(' · ') + (NC.length > 15 ? ' … e mais ' + (NC.length - 15) : '') + '.</div>';
+    html += '<div class="det">Vendidos = soma das quantidades lançadas no Vendidos nas semanas do período' + (slug ? '' : ', em ' + nLS + ' loja-semana(s)') + '. Vendido sem ficha não entra no consumo teórico: no fechamento ele aparece como sobra, e não é.</div>';
+    return { titulo: titulo, tituloDoc: titulo + ' — ' + P.label, subtitulo: sub, texto: T.join('\n'),
+      kpis: [{ label: 'Vendidos com ficha', valor: pct(nV - nSF, nV), sub: (nV - nSF) + ' de ' + nV }, { label: 'Sem ficha', valor: String(SF.length), sub: nSF + ' vendido(s)' }, { label: 'Itens calculados', valor: pct(calc, calc + pend), sub: pend + ' pendente(s)' }],
+      html: html, sf: SF, ing: ING, pe: PE, nV: nV, nSF: nSF };
+  }
+
   function ligarRel(el, st) {
+    el.querySelectorAll('[data-rel-qual]').forEach(function (b) { b.onclick = function () { st.rel.qual = b.getAttribute('data-rel-qual'); desenhar(el); }; });
     el.querySelectorAll('[data-rel-tipo]').forEach(function (b) { b.onclick = function () { st.rel.tipo = b.getAttribute('data-rel-tipo'); st.rel.off = 0; desenhar(el); }; });
     el.querySelectorAll('[data-rel-nav]').forEach(function (b) { b.onclick = function () { st.rel.off = (st.rel.off || 0) + (+b.getAttribute('data-rel-nav')); desenhar(el); }; });
     var lj = el.querySelector('.rel-loja'); if (lj) lj.onchange = function () { st.rel.loja = lj.value; desenhar(el); };
@@ -793,7 +857,7 @@
     if (ate) ate.onchange = function () { if (!ate.value) return; st.rel.ate = ate.value; st.rel.de = de.value > ate.value ? ate.value : de.value; desenhar(el); };
     el.querySelectorAll('[data-rel-acao]').forEach(function (b) {
       b.onclick = function () {
-        var R = montarRel(st, periodoRel(st.rel, st.d.hoje), st.rel.loja), ac = b.getAttribute('data-rel-acao');
+        var R = (st.rel.qual === 'fichas' ? montarRelFichas : montarRel)(st, periodoRel(st.rel, st.d.hoje), st.rel.loja), ac = b.getAttribute('data-rel-acao');
         var op = { titulo: R.titulo, tituloDoc: R.tituloDoc, subtitulo: R.subtitulo, kpis: R.kpis, html: R.html };
         if (ac === 'wpp') window.open('https://wa.me/?text=' + encodeURIComponent(R.texto), '_blank');
         else if (ac === 'pdfwpp' && window.gnRelatorioPDFCompartilhar) window.gnRelatorioPDFCompartilhar(op);
@@ -978,5 +1042,5 @@
       .catch(function (e) { window.gnLogError && window.gnLogError('estoque:nome', e); btn.disabled = false; btn.textContent = 'Salvar'; alert('Não gravou: ' + (e.message || 'conexão')); });
   }
 
-  window.gnEstoque = { CONTAGEM_MIN: CONTAGEM_MIN, semanaIni: semanaIni, contagemOficial: contagemOficial, converter: converter, carregar: carregar, render: render, calcularSemana: calcularSemana, carregarSemana: carregarSemana, fotoSemana: fotoSemana, conferir: conferir, periodoRel: periodoRel, montarRel: montarRel, expandirFicha: expandirFicha, feriadoDaLoja: feriadoDaLoja };
+  window.gnEstoque = { CONTAGEM_MIN: CONTAGEM_MIN, semanaIni: semanaIni, contagemOficial: contagemOficial, converter: converter, carregar: carregar, render: render, calcularSemana: calcularSemana, carregarSemana: carregarSemana, fotoSemana: fotoSemana, conferir: conferir, periodoRel: periodoRel, montarRel: montarRel, montarRelFichas: montarRelFichas, expandirFicha: expandirFicha, feriadoDaLoja: feriadoDaLoja };
 })();

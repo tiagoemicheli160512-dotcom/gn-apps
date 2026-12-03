@@ -156,6 +156,23 @@ CONT.push({ loja_slug: 'guarulhos', data_contagem: '2026-12-08', catalogo_id: 'u
   await p.click('[data-rel-acao="pdf"]'); r = await ultimo(p);
   check('PDF da loja traz o item por item com Dif. R$ (Coca −R$ 25 após contado) e os pendentes', r && /Item por item/.test(r.pdf.html) && /<th>Dif\. R\$<\/th>/.test(r.pdf.html) && /Pendentes — o motor não calcula/.test(r.pdf.html), r && r.pdf && r.pdf.html.slice(0, 300));
 
+  // ── 📋 Fichas (mesma semana 30/11, rede) ──
+  await p.selectOption('.rel-loja', ''); await p.waitForFunction(() => /Estoque — Rede/.test((document.querySelector('.rel-previa') || {}).innerText || ''));
+  await p.click('[data-rel-qual="fichas"]'); await espera(p, 'Fichas — Rede');
+  t = await previa(p);
+  check('📋 Fichas (rede, 30/11): 92% dos vendidos com ficha (45 de 49) e 80% dos itens calculados — igual ao 📊 Painel', /Vendidos com ficha: 92% \(45 de 49\)/.test(t) && /Itens do estoque calculados: 80% \(4 de 5, somando as lojas\)/.test(t), t);
+  check('lista os vendidos sem ficha com quantidade e lojas (SUCO NATURAL — 4 · 1 loja)', /Vendidos SEM ficha — não descontam nada do estoque: 1\. SUCO NATURAL — 4 · 1 loja\(s\)/.test(t), t);
+  check('ingrediente de ficha sem vínculo (SAL) e item que o motor não calcula (Maionese: conversão a confirmar)', /sem vínculo com o catálogo .*SAL/.test(t) && /Maionese Balde — conversão a confirmar/.test(t), t);
+  check('loja sem a contagem que abre é dita (Campo Grande)', /Sem a contagem que abre \(fora daqui\):.*Campo Grande/.test(t), t);
+  await p.click('[data-rel-acao="pdf"]'); r = await ultimo(p);
+  check('📄 PDF de fichas: título, KPIs (92% · 1 sem ficha · 80%) e as seções (lojas, sem ficha, sem vínculo, pendentes, não contados)', r && r.pdf && r.pdf.titulo === 'Fichas — Rede' && r.pdf.kpis.map(k => k.valor).join('|') === '92%|1|80%' && /Lojas — mais vendido sem ficha primeiro/.test(r.pdf.html) && /Vendidos sem ficha \(1\)/.test(r.pdf.html) && /sem vínculo com o catálogo \(1\)/.test(r.pdf.html) && /Itens que o motor não calcula \(1\)/.test(r.pdf.html) && /Cebola/.test(r.pdf.html), r && r.pdf && { k: r.pdf.kpis });
+  await p.click('[data-rel-acao="pdfwpp"]'); r = await ultimo(p);
+  check('📄📲 PDF de fichas no Whats e 📲 texto também saem do relatório de fichas', r && r.pdfwpp && r.pdfwpp.titulo === 'Fichas — Rede');
+  await p.selectOption('.rel-loja', 'guarulhos'); await espera(p, 'Fichas — Guarulhos');
+  t = await previa(p);
+  check('por loja (Guarulhos): todos os vendidos com ficha, sem coluna de lojas', /Vendidos com ficha: 100% \(3 de 3\)/.test(t) && /Todos os vendidos têm ficha\./.test(t) && !/loja\(s\)/.test(t.split('Todos')[1] || ''), t);
+  await p.click('[data-rel-qual="estoque"]'); await espera(p, 'Estoque — Guarulhos');
+  check('voltar pra 📦 Estoque mantém loja e período', /Estoque — Guarulhos/.test(await previa(p)) && /30\/11/.test(await tx(p, '.rel-periodo')));
   await p.selectOption('.rel-loja', ''); await p.click('[data-rel-tipo="mes"]'); await espera(p, 'Dez/2026');
   t = await previa(p);
   check('Mês Dez/2026 = só a semana que começa em dezembro (07/12); 30/11 fica no mês de novembro', /Dez\/2026/.test(await tx(p, '.rel-periodo')) && /^📦 \*Estoque — Rede\* Dez\/2026 \(só a semana de 07\/12\) Estoque/.test(t), t.slice(0, 200));
