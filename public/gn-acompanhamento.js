@@ -43,7 +43,7 @@
   function norm(n) { if (n === 'SAO_GONCALO') return 'SÃO GONÇALO'; return String(n || '').toUpperCase().replace('AMÉRICA', 'AMERICA'); }
   function lojaDeSlug(slug) { var i = window.gnLojaPorChave ? window.gnLojaPorChave(slug) : null; return i ? norm(i.userKey) : null; }
   function lojasRede() {
-    return (window.GN_LOJAS || []).filter(function (l) { return LOJAS_FORA.indexOf(l.userKey) < 0; })
+    return (window.GN_LOJAS || []).filter(function (l) { return LOJAS_FORA.indexOf(l.userKey) < 0 && !l.inativa; }) // loja inativa não é acompanhada
       .map(function (l) { return { k: norm(l.userKey), slug: l.lojaSlug, nome: l.display || l.userKey }; });
   }
   function get(url, ctx) { return window.gnFetchJson(SB_URL + '/rest/v1/' + url, H, 'acomp:' + ctx, null); }
@@ -582,6 +582,6 @@
     if (window.gnRelatorioPDFCompartilhar) return window.gnRelatorioPDFCompartilhar(opcoesPdf(st.res, st.filtro));
     relPdf(el);
   }
-  window.gnAcomp = { carregar: carregar, celula: celula, valorFalta: valorFalta, cocaSemana: cocaSemana, cocaStatus: cocaStatus, tipoBarril: tipoBarril,
+  window.gnAcomp = { lojasRede: lojasRede, carregar: carregar, celula: celula, valorFalta: valorFalta, cocaSemana: cocaSemana, cocaStatus: cocaStatus, tipoBarril: tipoBarril,
     ITENS: ITENS, CARNES: CARNES, render: render, detalhe: detalhe, relatorio: relatorio, opcoesPdf: opcoesPdf, segunda: segunda, isoMais: isoMais, norm: norm, fmt: fmt, br: br, esc: esc, r1: r1 };
 })();

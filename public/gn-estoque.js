@@ -393,7 +393,7 @@
   function chip(on, attr, txt) {
     return '<button type="button" ' + attr + ' style="border:1px solid ' + (on ? 'var(--accent,#2563eb)' : C.b1) + ';background:' + (on ? 'var(--accent,#2563eb)' : 'transparent') + ';color:' + (on ? '#fff' : C.t2) + ';border-radius:999px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap">' + txt + '</button>';
   }
-  function lojas() { return (window.GN_LOJAS || []).filter(function (l) { return l.lojaSlug && l.userKey !== 'MAGLIA'; }); }
+  function lojas() { return (window.GN_LOJAS || []).filter(function (l) { return l.lojaSlug && l.userKey !== 'MAGLIA' && !l.inativa; }); } // inativa: sem cobrança de contagem/fechamento
 
   function render(el, opts) {
     var st = _est.get(el) || { vista: 'painel', filtro: 'confirmar', busca: '' };
@@ -1042,5 +1042,5 @@
       .catch(function (e) { window.gnLogError && window.gnLogError('estoque:nome', e); btn.disabled = false; btn.textContent = 'Salvar'; alert('Não gravou: ' + (e.message || 'conexão')); });
   }
 
-  window.gnEstoque = { CONTAGEM_MIN: CONTAGEM_MIN, semanaIni: semanaIni, contagemOficial: contagemOficial, converter: converter, carregar: carregar, render: render, calcularSemana: calcularSemana, carregarSemana: carregarSemana, fotoSemana: fotoSemana, conferir: conferir, periodoRel: periodoRel, montarRel: montarRel, montarRelFichas: montarRelFichas, expandirFicha: expandirFicha, feriadoDaLoja: feriadoDaLoja };
+  window.gnEstoque = { lojas: lojas, CONTAGEM_MIN: CONTAGEM_MIN, semanaIni: semanaIni, contagemOficial: contagemOficial, converter: converter, carregar: carregar, render: render, calcularSemana: calcularSemana, carregarSemana: carregarSemana, fotoSemana: fotoSemana, conferir: conferir, periodoRel: periodoRel, montarRel: montarRel, montarRelFichas: montarRelFichas, expandirFicha: expandirFicha, feriadoDaLoja: feriadoDaLoja };
 })();

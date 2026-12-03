@@ -62,6 +62,126 @@ window.gnLojaPorChave = function (chave) {
     l.userKey === k || l.chkKey === k || l.comKey === k || l.lojaSlug === k || l.display === k) || null;
 };
 
+// ── LOJA INATIVA (03/12/2026) ───────────────────────────────────────────────
+// Duas unidades encerraram a operação. Inativar NÃO apaga nada: a loja continua aqui em
+// GN_LOJAS (o histórico dela — vendas, estoque, check-lists, avaliações — segue legível),
+// só ganha `inativa: true` e deixa de ser COBRADA: sai das listas de pendência, atraso,
+// acompanhamento e comparação entre lojas (use gnLojasOperando() nesses lugares).
+//
+// O status mora em gn_lojas_status (sem linha = ativa) e só muda pela RPC
+// gn_loja_status_definir, que exige nome + senha de um usuário com cargo mestre.
+// Cópia local em gn_lojas_status_v1: a página já abre com o status certo, sem esperar a
+// rede; a leitura do banco vem logo depois e, se algo mudou, avisa com o evento
+// 'gn-lojas-status' (quem desenha lista de lojas escuta e redesenha).
+(function () {
+  var CACHE = 'gn_lojas_status_v1';
+  function assinatura() {
+    return (window.GN_LOJAS || []).filter(function (l) { return l.inativa; })
+      .map(function (l) { return l.lojaSlug + '@' + l.inativaDesde; }).join(',');
+  }
+  function aplicar(rows) {
+    var por = {};
+    (rows || []).forEach(function (r) { if (r && r.loja_slug) por[r.loja_slug] = r; });
+    (window.GN_LOJAS || []).forEach(function (l) {
+      var r = por[l.lojaSlug];
+      if (r && r.ativa === false) {
+        l.inativa = true; l.inativaDesde = r.desde || null; l.inativaMotivo = r.motivo || '';
+        l.inativaPor = r.alterado_por || '';
+      } else {
+        delete l.inativa; delete l.inativaDesde; delete l.inativaMotivo; delete l.inativaPor;
+      }
+    });
+  }
+  try { aplicar(JSON.parse(localStorage.getItem(CACHE) || '[]')); } catch (e) {}
+
+  window.gnLojaInativa = function (chave) { var l = window.gnLojaPorChave(chave); return !!(l && l.inativa); };
+  // As lojas que operam — é a lista de quem pode ser cobrado.
+  window.gnLojasOperando = function () { return (window.GN_LOJAS || []).filter(function (l) { return !l.inativa; }); };
+  window.gnLojasInativas = function () { return (window.GN_LOJAS || []).filter(function (l) { return l.inativa; }); };
+  window.gnDataBR = window.gnDataBR || function (iso) { var p = String(iso || '').slice(0, 10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; };
+  window.gnLojaInativaTexto = function (chave) {
+    var l = window.gnLojaPorChave(chave);
+    if (!l || !l.inativa) return '';
+    return 'INATIVA' + (l.inativaDesde ? ' desde ' + window.gnDataBR(l.inativaDesde) : '');
+  };
+
+  function novo(rows) {
+    var antes = assinatura();
+    aplicar(rows);
+    try { localStorage.setItem(CACHE, JSON.stringify(rows || [])); } catch (e) {}
+    if (assinatura() !== antes) {
+      try { window.dispatchEvent(new CustomEvent('gn-lojas-status')); } catch (e) {}
+    }
+  }
+  // Lê do banco. Falha de rede fica calada (vale a cópia local) — este arquivo é carregado
+  // por todos os apps, e um erro no console aqui viraria ruído em todos eles.
+  window.gnLojasStatusCarregar = function () {
+    if (!window.GN_SB_URL || typeof fetch !== 'function') return Promise.resolve(false);
+    var H = { apikey: window.GN_SB_KEY, Authorization: 'Bearer ' + window.GN_SB_KEY };
+    return fetch(window.GN_SB_URL + '/rest/v1/gn_lojas_status?select=loja_slug,ativa,desde,motivo,alterado_por,alterado_em', { headers: H })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (rows) { if (!Array.isArray(rows)) return false; novo(rows); return true; })
+      .catch(function () { return false; });
+  };
+  // Inativa (ativa=false) ou reativa (ativa=true). Quem confere a senha é o banco.
+  window.gnLojaStatusDefinir = function (nome, senha, slug, ativa, motivo) {
+    var H = { apikey: window.GN_SB_KEY, Authorization: 'Bearer ' + window.GN_SB_KEY, 'Content-Type': 'application/json' };
+    return fetch(window.GN_SB_URL + '/rest/v1/rpc/gn_loja_status_definir', {
+      method: 'POST', headers: H,
+      body: JSON.stringify({ p_nome: nome, p_senha: senha, p_loja: slug, p_ativa: !!ativa, p_motivo: motivo || null })
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (b) {
+        if (!r.ok) throw new Error((b && (b.message || b.hint)) || ('HTTP ' + r.status));
+        return b;
+      });
+    }).then(function (row) {
+      return window.gnLojasStatusCarregar().then(function () { return row; });
+    });
+  };
+
+  // Quem é DA loja inativa (gerente, caixa, estoquista…) não lança mais nada: a tela avisa
+  // e para por aí. Mestre e supervisão (loja GERAL) continuam entrando — é por eles que o
+  // histórico da loja segue consultável.
+  function sessaoDaLojaInativa() {
+    try {
+      var s = JSON.parse(localStorage.getItem('gn_session_v1') || 'null');
+      if (!s || !s.loja || s.loja === 'GERAL' || (s.permissoes && s.permissoes.master)) return null;
+      var l = window.gnLojaPorChave(s.loja);
+      return l && l.inativa ? l : null;
+    } catch (e) { return null; }
+  }
+  window.gnBloqueioLojaInativa = function () {
+    if (typeof document === 'undefined' || !document.body) return;
+    var l = sessaoDaLojaInativa(), velho = document.getElementById('gn-loja-inativa-bloqueio');
+    if (!l) { if (velho) velho.remove(); return; }
+    if (velho) return;
+    var d = document.createElement('div');
+    d.id = 'gn-loja-inativa-bloqueio';
+    d.setAttribute('role', 'alertdialog');
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.92);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,-apple-system,sans-serif';
+    var esc = function (t) { return String(t || '').replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+    d.innerHTML = '<div style="background:#fff;color:#0f172a;border-radius:14px;max-width:420px;width:100%;padding:22px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.4)">' +
+      '<div style="font-size:34px">🔒</div>' +
+      '<div style="font-size:18px;font-weight:800;margin:6px 0 2px">' + esc(l.display) + '</div>' +
+      '<div style="display:inline-block;background:#fee2e2;color:#991b1b;font-weight:800;font-size:12px;letter-spacing:.5px;border-radius:999px;padding:3px 10px;margin:4px 0 10px">' + esc(window.gnLojaInativaTexto(l.userKey)) + '</div>' +
+      '<div style="font-size:14px;line-height:1.45;color:#334155">Esta loja encerrou a operação no GN Gestão. Os lançamentos estão suspensos.<br>Todo o histórico foi mantido e continua disponível para a gestão.</div>' +
+      '<button type="button" id="gn-loja-inativa-sair" style="margin-top:16px;background:#0f172a;color:#fff;border:0;border-radius:10px;padding:11px 18px;font-weight:700;font-size:14px;cursor:pointer;width:100%">Sair</button></div>';
+    document.body.appendChild(d);
+    var b = document.getElementById('gn-loja-inativa-sair');
+    if (b) b.onclick = function () {
+      try { localStorage.removeItem('gn_session_v1'); } catch (e) {}
+      location.href = 'gn-home.html';
+    };
+  }
+  window.addEventListener('gn-lojas-status', function () { window.gnBloqueioLojaInativa(); });
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { window.gnBloqueioLojaInativa(); });
+    else setTimeout(function () { window.gnBloqueioLojaInativa(); }, 0);
+  }
+  // GN_SB_URL é definido mais abaixo neste arquivo — a leitura sai no próximo ciclo.
+  setTimeout(function () { window.gnLojasStatusCarregar(); }, 0);
+})();
+
 // ── Entrada de carne que na verdade é contagem ─────────────────────────────
 // Caso real (Norte Shopping, semana de 28/09): a loja contou o estoque na terça e lançou o
 // mesmo número em três campos — estoque inicial, contagem do dia e ENTRADA do dia. As quatro

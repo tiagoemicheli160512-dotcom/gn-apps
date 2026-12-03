@@ -34,6 +34,24 @@ Diferenças já confirmadas da Maglia em relação às 11 lojas:
 - Cor de identidade: verde (`#059669`).
 - Abas do app Check-list: não usa Banda nem Carnes.
 
+## Loja inativa — status, não exclusão
+
+Loja que encerrou a operação é **inativada**, nunca apagada (Painel › Trocar loja › 🏬 Ativar /
+inativar loja; só com nome + senha de um usuário cargo mestre, conferidos no banco pela RPC
+`gn_loja_status_definir`). O status mora em `gn_lojas_status` (sem linha = ativa) e é lido por
+`gn-lojas-config.js`, que marca `inativa: true` na entrada de `GN_LOJAS` — a loja **continua**
+em `GN_LOJAS`, então nome, cor e todo o histórico seguem legíveis.
+
+- Tudo que **cobra, compara ou conta** lojas (pendência, atraso, acompanhamento, ranking,
+  consolidado, metas de visita) usa só as que operam: `gnLojasOperando()` / `!l.inativa`. No
+  Painel isso já vem de `LOJAS_TODAS`/`LOJAS_LISTA`. Lista nova que itere `GN_LOJAS` pra cobrar
+  alguma coisa precisa do mesmo filtro.
+- O que é **histórico/soma do que aconteceu** (ex.: total já pedido da semana em Pedidos) NÃO
+  filtra — senão some dado real.
+- Usuário da loja inativa (sessão com a loja dela) vê o bloqueio de tela inteira
+  (`gnBloqueioLojaInativa`) em todos os apps; mestre/supervisão (GERAL) seguem entrando e abrem
+  a loja pelo grupo "Inativas · só histórico" do seletor.
+
 ## Calendário de semanas — regra que não se quebra
 
 A comissão fecha por semana. O índice da semana é a **chave** de `gn_comissoes.all_data`, e

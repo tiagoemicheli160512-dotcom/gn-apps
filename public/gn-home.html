@@ -584,6 +584,7 @@
   <!-- Fase 1 do redesenho (06/11/2026): o que pede ação vira lista aqui em cima, e o que está
        em dia vai pra uma linha só lá embaixo. Ver _homeOrganizar. -->
   <div id="home-sec-acao" style="display:none"></div>
+  <div id="loja-inativa-card"></div>
   <div id="pra-hoje-card"></div>
   <!-- Fase 2: os números da loja em quadradinhos. Ver _homeOrganizarResultado. -->
   <div id="home-sec-resultado" style="display:none"></div>
@@ -766,6 +767,18 @@
     <div class="picker-title">Selecionar loja</div>
     <div class="picker-grid" id="picker-grid"></div>
     <button class="pick-cancel" onclick="closeLojaPicker()">Cancelar</button>
+  </div>
+</div>
+
+<!-- ATIVAR / INATIVAR LOJA (mestre, senha mestra) -->
+<div class="picker-overlay" id="status-lojas-overlay" onclick="if(event.target===this)fecharStatusLojas()">
+  <div class="picker-sheet" style="max-width:560px;max-height:90vh;overflow-y:auto">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+      <div class="picker-title" style="margin:0">🏬 Ativar / inativar loja</div>
+      <button onclick="fecharStatusLojas()" aria-label="Fechar" style="background:none;border:none;color:var(--t3);font-size:26px;cursor:pointer;line-height:1;padding:0 4px">×</button>
+    </div>
+    <div style="font-size:12px;color:var(--t3);line-height:1.45;margin-bottom:12px">Inativar <b>não apaga nada</b>: vendas, estoque, check-lists, avaliações e relatórios continuam guardados e consultáveis. A loja só deixa de ser cobrada (pendências, atrasos, acompanhamento) e os usuários dela não lançam mais. Reativar devolve tudo como estava. Exige a senha mestra.</div>
+    <div id="status-lojas-content"></div>
   </div>
 </div>
 
@@ -962,7 +975,14 @@ function _ehCargoModuloUnico(sess){
   return !!_moduloUnicoId(sess);
 }
 
-const LOJAS_TODAS = GN_LOJAS.map(l=>l.userKey);
+// LOJAS_TODAS = as lojas que OPERAM. Loja inativa (gn-lojas-config.js, 03/12/2026) sai daqui
+// — e com isso sai de tudo que cobra, compara ou conta lojas no Painel (pendências, atraso,
+// ranking, consolidado). Ela continua em GN_LOJAS, então o nome, a cor e o histórico seguem
+// legíveis; abre-se pelo seletor de loja, no grupo "Inativas".
+function _lojasOperandoKeys() { return (window.gnLojasOperando ? window.gnLojasOperando() : GN_LOJAS).map(l => l.userKey); }
+function _lojasInativasKeys() { return (window.gnLojasInativas ? window.gnLojasInativas() : []).map(l => l.userKey); }
+function _lojaEstaInativa(k) { return !!(k && window.gnLojaInativa && window.gnLojaInativa(k)); }
+let LOJAS_TODAS = _lojasOperandoKeys();
 let LOJAS_LISTA = LOJAS_TODAS;
 let _lojasRestritas = false; // true quando a sessão é de um supervisor com rota de lojas cadastrada
 
@@ -979,6 +999,7 @@ function _lojasFatConsolidado(lista) { return (lista || LOJAS_LISTA).filter(k =>
 function _lbTodasLojas() { return _lojasRestritas ? 'Todas as lojas (rota)' : 'Todas as lojas'; }
 
 function _computeLojasVisiveis(sess) {
+  LOJAS_TODAS = _lojasOperandoKeys(); // o status de loja pode ter mudado desde a última vez
   if (!sess) { _lojasRestritas = false; return LOJAS_TODAS; }
   const cargo = (sess.cargo || '').toLowerCase();
   if (CARGOS_SUPERVISAO.includes(cargo)) {
@@ -990,6 +1011,18 @@ function _computeLojasVisiveis(sess) {
   }
   _lojasRestritas = false;
   return LOJAS_TODAS;
+}
+
+// Lojas inativas que esta sessão pode abrir pra consultar o histórico: as da rota (supervisor
+// com rota) ou todas (mestre / sem rota).
+function _lojasInativasVisiveis(sess) {
+  const inat = _lojasInativasKeys();
+  if (!sess || !_lojasRestritas) return inat;
+  const rota = Array.isArray((sess.permissoes||{}).lojas_supervisor) ? sess.permissoes.lojas_supervisor : [];
+  return inat.filter(k => rota.includes(k));
+}
+function _masterLojaPermitida(k, sess) {
+  return k === LOJA_TESTE || LOJAS_LISTA.includes(k) || _lojasInativasVisiveis(sess).includes(k);
 }
 
 // geralOnly: só aparece no Painel de Gestão (masterLoja vazio) para sessões
@@ -4811,7 +4844,7 @@ function _computePendenciasEssenciais(ctx) {
   // bhPorLoja (mesma linha mes='CONFIG' já buscada pra Banco de Horas/Escala do
   // topo do painel), exigência estrutural sem data de corte.
   GN_LOJAS.forEach(l => {
-    if (l.userKey === 'MAGLIA') return;
+    if (l.userKey === 'MAGLIA' || l.inativa) return; // loja inativa não é cobrada
     const cfg = (bhPorLoja || {})[l.chkKey] || {};
     const qtd = Object.keys(cfg.salariosSetor || {}).length;
     if (qtd < SALARIO_MIN_SETORES_HOME) add(l.userKey, 'salario', 'Salários por Setor incompletos (' + qtd + '/' + SALARIO_MIN_SETORES_HOME + ')');
@@ -4867,7 +4900,7 @@ async function _loadVendaFalta() {
 
 // Puro: recebe as linhas do caixa e do Check-list e devolve os dias com venda faltando.
 function _vendaFaltaCalcular(cxRows, chkRows) {
-  const lojas = (window.GN_LOJAS || []).filter(l => l.userKey !== 'MAGLIA');
+  const lojas = (window.GN_LOJAS || []).filter(l => l.userKey !== 'MAGLIA' && !l.inativa);
   const porChk = {}; lojas.forEach(l => { porChk[l.chkKey] = l; });
   const porUser = {}; lojas.forEach(l => { porUser[l.userKey] = l; });
   const caixa = {};    // 'USERKEY|data' → total (soma os turnos)
@@ -8957,7 +8990,7 @@ if (session) {
 function _refreshPermUI(sess) {
   if (!document.getElementById('home-screen') || document.getElementById('home-screen').style.display === 'none') return;
   LOJAS_LISTA = _computeLojasVisiveis(sess);
-  if (masterLoja && masterLoja !== LOJA_TESTE && !LOJAS_LISTA.includes(masterLoja)) masterLoja = null;
+  if (masterLoja && !_masterLojaPermitida(masterLoja, sess)) masterLoja = null;
   const isMaster = sess.loja === 'GERAL' || !!(sess.permissoes||{}).master;
   // Header / sidebar user info
   const nameStr = sess.nome + (sess.cargo ? ' · ' + sess.cargo : '');
@@ -8977,7 +9010,11 @@ function _refreshPermUI(sess) {
   // Re-render module list and reload badges (permissions may have changed)
   renderModules(sess, isMaster);
   loadBadges(sess, isMaster);
-  const _mostrarCards = (!isMaster || !!masterLoja) && !_ehCargoModuloUnico(sess);
+  // Loja inativa: nenhum card de cobrança (pendência, atraso, "pra hoje"). Fica só o aviso
+  // de que ela está inativa e os módulos, pra consultar o histórico.
+  const _lojaInativaAberta = _lojaEstaInativa(masterLoja || sess.loja);
+  _renderLojaInativaHome(_lojaInativaAberta ? (masterLoja || sess.loja) : null);
+  const _mostrarCards = (!isMaster || !!masterLoja) && !_ehCargoModuloUnico(sess) && !_lojaInativaAberta;
   _renderPraHojeHome(_mostrarCards, sess, isMaster);
   _renderCancelamentosOntemHome(_mostrarCards, sess, isMaster);
   _renderCancelRedeHome(_mostrarCards, sess, isMaster);
@@ -9158,13 +9195,14 @@ function fecharAvisoGuia() {
 
 function showHome(sess) {
   document.getElementById('login-screen').style.display = 'none';
+  if (window.gnBloqueioLojaInativa) window.gnBloqueioLojaInativa(); // usuário de loja inativa não lança
   document.getElementById('home-screen').style.display  = 'flex';
   mostrarAvisoGuiaSeNecessario();
   const verEl = document.getElementById('hdr-ver');
   if (verEl) verEl.textContent = APP_VERSION;
 
   LOJAS_LISTA = _computeLojasVisiveis(sess);
-  if (masterLoja && masterLoja !== LOJA_TESTE && !LOJAS_LISTA.includes(masterLoja)) masterLoja = null; // loja fora da rota atual (ex.: rota editada pelo mestre)
+  if (masterLoja && !_masterLojaPermitida(masterLoja, sess)) masterLoja = null; // loja fora da rota atual (ex.: rota editada pelo mestre)
 
   const isMaster = sess.loja === 'GERAL' || !!(sess.permissoes||{}).master;
   const lojaEfetiva = masterLoja || sess.loja;
@@ -9224,7 +9262,13 @@ function showHome(sess) {
       lojaChipEl.style.cssText = 'margin-top:6px;display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:20px;font-size:11px;font-weight:700;letter-spacing:.5px';
       document.getElementById('hero-inner').insertBefore(lojaChipEl, document.getElementById('hero-date'));
     }
-    if (masterLoja) {
+    if (masterLoja && _lojaEstaInativa(masterLoja)) {
+      lojaChipEl.style.background = '#fee2e2';
+      lojaChipEl.style.border = '1px solid #fca5a5';
+      lojaChipEl.style.color = '#991b1b';
+      lojaChipEl.innerHTML = `<span style="width:7px;height:7px;border-radius:50%;background:#dc2626;display:inline-block"></span> LOJA ${_escH(window.gnLojaInativaTexto(masterLoja))}`;
+      lojaChipEl.style.display = 'inline-flex';
+    } else if (masterLoja) {
       const cor = COR_LOJA[masterLoja] || '#FACC15';
       lojaChipEl.style.background = cor + '22';
       lojaChipEl.style.border = '1px solid ' + cor + '55';
@@ -9235,7 +9279,7 @@ function showHome(sess) {
       lojaChipEl.style.display = 'none';
     }
     document.getElementById('hero-sub').textContent = masterLoja
-      ? 'Navegando como mestre na loja selecionada'
+      ? (_lojaEstaInativa(masterLoja) ? 'Consulta de histórico — loja inativa, sem cobranças' : 'Navegando como mestre na loja selecionada')
       : 'Acesso mestre — selecione uma loja ou acesse a Mestra';
     renderLojaPickerGrid();
     if (!masterLoja) _renderHealthChips();
@@ -9247,7 +9291,11 @@ function showHome(sess) {
 
   renderModules(sess, isMaster);
   loadBadges(sess, isMaster);
-  const _mostrarCards = (!isMaster || !!masterLoja) && !_ehCargoModuloUnico(sess);
+  // Loja inativa: nenhum card de cobrança (pendência, atraso, "pra hoje"). Fica só o aviso
+  // de que ela está inativa e os módulos, pra consultar o histórico.
+  const _lojaInativaAberta = _lojaEstaInativa(masterLoja || sess.loja);
+  _renderLojaInativaHome(_lojaInativaAberta ? (masterLoja || sess.loja) : null);
+  const _mostrarCards = (!isMaster || !!masterLoja) && !_ehCargoModuloUnico(sess) && !_lojaInativaAberta;
   _renderPraHojeHome(_mostrarCards, sess, isMaster);
   _renderCancelamentosOntemHome(_mostrarCards, sess, isMaster);
   _renderCancelRedeHome(_mostrarCards, sess, isMaster);
@@ -9283,7 +9331,7 @@ function showHome(sess) {
   if (hcEl) hcEl.innerHTML = '';
   const acEl = document.getElementById('acessos-hoje');
   if (acEl) acEl.style.display = 'none';
-  if (isMaster && masterLoja) { _loadLojaHealthChips(masterLoja); _renderAcessosHoje(masterLoja); }
+  if (isMaster && masterLoja && !_lojaEstaInativa(masterLoja)) { _loadLojaHealthChips(masterLoja); _renderAcessosHoje(masterLoja); }
 
   // Dashboard: visible for master users when "Todas as lojas" is selected — e
   // só pra cargo supervisor/mestre, já que agora tem dados sensíveis de RH.
@@ -9559,6 +9607,8 @@ function renderLojaPickerGrid() {
   // Loja Teste só aparece pra quem não está restrito a uma rota (mestre/sem rota) —
   // deliberadamente fora de LOJAS_LISTA, então nunca entra nos KPIs/contagens do painel.
   const opcoes = _lojasRestritas ? LOJAS_LISTA : [...LOJAS_LISTA, LOJA_TESTE];
+  const inativas = _lojasInativasVisiveis(session);
+  const ehMestre = !!session && (session.cargo || '').toLowerCase() === 'mestre';
   document.getElementById('picker-grid').innerHTML = opcoes.map(k => {
     const cor = COR_LOJA[k] || '#444';
     const nome = LOJA_DISPLAY[k] || k;
@@ -9571,7 +9621,15 @@ function renderLojaPickerGrid() {
     <button class="pick-btn${masterLoja === null ? ' active' : ''}" onclick="selecionarLojaMestre(null)" style="grid-column:1/-1;--gi-cor:#FACC15">
       <span class="pick-dot" style="background:#FACC15"></span>
       <span class="pick-name">${_lojasRestritas ? 'Todas as lojas (rota)' : 'Todas as lojas (padrão mestre)'}</span>
-    </button>`;
+    </button>` + (inativas.length ? `
+    <div class="pick-inativas-tit" style="grid-column:1/-1;font-size:10.5px;font-weight:800;letter-spacing:.6px;color:var(--t3);text-transform:uppercase;margin-top:8px">Inativas · só histórico</div>` +
+    inativas.map(k => `<button class="pick-btn pick-inativa${k === masterLoja ? ' active' : ''}" style="--gi-cor:#94a3b8;opacity:.85" onclick="selecionarLojaMestre('${k}')" title="${_escH(window.gnLojaInativaTexto(k))}">
+      <span class="pick-dot" style="background:#94a3b8"></span>
+      <span class="pick-name">${_escH(LOJA_DISPLAY[k] || k)} <span style="font-size:9px;font-weight:800;color:#991b1b;background:#fee2e2;border-radius:999px;padding:1px 6px;margin-left:2px">INATIVA</span></span>
+    </button>`).join('') : '') + (ehMestre ? `
+    <button class="pick-btn pick-status-btn" onclick="abrirStatusLojas()" style="grid-column:1/-1;--gi-cor:#64748b;justify-content:center">
+      <span class="pick-name">🏬 Ativar / inativar loja</span>
+    </button>` : '');
 }
 
 function openLojaPicker() {
@@ -9582,6 +9640,104 @@ function openLojaPicker() {
 function closeLojaPicker() {
   document.getElementById('picker-overlay').classList.remove('open');
 }
+
+// ── LOJA INATIVA (03/12/2026) ────────────────────────────────────────────────
+function _escH(t) { const v = String(t == null ? '' : t); return window.escapeHtml ? window.escapeHtml(v) : v.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+// Aviso no topo da Home quando a loja aberta está inativa: no lugar dos cards de cobrança.
+function _renderLojaInativaHome(k) {
+  const el = document.getElementById('loja-inativa-card');
+  if (!el) return;
+  const l = k && window.gnLojaPorChave ? window.gnLojaPorChave(k) : null;
+  if (!l || !l.inativa) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="loja-inativa-aviso" style="margin:0 0 12px;background:#fef2f2;border:1px solid #fecaca;border-left:4px solid #dc2626;border-radius:12px;padding:12px 14px;color:#7f1d1d">
+    <div style="font-size:13px;font-weight:800">🔒 ${_escH(l.display)} — ${_escH(window.gnLojaInativaTexto(l.userKey))}</div>
+    <div style="font-size:12px;line-height:1.45;margin-top:4px;color:#991b1b">Sem cobranças: a loja não aparece em pendências, atrasos nem no acompanhamento. O histórico está preservado — abra os módulos abaixo pra consultar.${l.inativaMotivo ? `<br><span style="color:#7f1d1d">Motivo: ${_escH(l.inativaMotivo)}${l.inativaPor ? ' · por ' + _escH(l.inativaPor) : ''}</span>` : ''}</div>
+  </div>`;
+}
+
+let _stLojasAberta = null; // slug com o formulário aberto
+// Lojas que aparecem na tela de status: as 11 originais (regra do projeto — a Maglia só
+// entra quando o pedido a cita) mais qualquer uma que já esteja inativa.
+function _stLojasLista() { return (window.GN_LOJAS || []).filter(l => l.userKey !== 'MAGLIA' || l.inativa); }
+function abrirStatusLojas() {
+  closeLojaPicker();
+  _stLojasAberta = null;
+  _stLojasRender();
+  document.getElementById('status-lojas-overlay').classList.add('open');
+  if (window.gnLojasStatusCarregar) window.gnLojasStatusCarregar().then(() => _stLojasRender());
+}
+function fecharStatusLojas() { document.getElementById('status-lojas-overlay').classList.remove('open'); _stLojasAberta = null; }
+function _stLojasRender() {
+  const el = document.getElementById('status-lojas-content');
+  if (!el) return;
+  const inp = 'border:1px solid var(--bd,#cbd5e1);border-radius:8px;padding:9px 10px;font-size:14px;background:var(--s1,#fff);color:var(--t1);min-width:0;box-sizing:border-box';
+  el.innerHTML = _stLojasLista().map(l => {
+    const inat = !!l.inativa, aberta = _stLojasAberta === l.lojaSlug;
+    const selo = inat
+      ? `<span style="font-size:10px;font-weight:800;color:#991b1b;background:#fee2e2;border-radius:999px;padding:2px 8px;white-space:nowrap">${_escH(window.gnLojaInativaTexto(l.userKey))}</span>`
+      : `<span style="font-size:10px;font-weight:800;color:#166534;background:#dcfce7;border-radius:999px;padding:2px 8px">ATIVA</span>`;
+    const form = !aberta ? '' : `<div class="st-loja-form" data-st-form="${l.lojaSlug}" style="display:flex;flex-direction:column;gap:8px;margin-top:10px;padding-top:10px;border-top:1px dashed var(--bd,#cbd5e1)">
+      ${inat ? `<div style="font-size:12px;color:var(--t2)">Reativar devolve a loja às cobranças e libera os lançamentos de novo. O histórico continua o mesmo.</div>`
+             : `<textarea class="st-motivo" rows="2" placeholder="Motivo (ex.: encerrou a operação em 30/11)" style="${inp};resize:vertical;font-family:inherit"></textarea>`}
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input class="st-nome" placeholder="Nome do mestre" autocomplete="username" style="${inp};flex:1 1 140px">
+        <input class="st-senha" type="password" placeholder="Senha mestra" autocomplete="current-password" style="${inp};flex:1 1 120px">
+      </div>
+      <div class="st-erro" style="font-size:12px;color:#b91c1c;min-height:0"></div>
+      <div style="display:flex;gap:8px">
+        <button type="button" class="st-confirmar" data-st-confirmar="${l.lojaSlug}" style="flex:1;border:0;border-radius:9px;padding:11px;font-weight:800;font-size:13px;cursor:pointer;color:#fff;background:${inat ? '#16a34a' : '#dc2626'}">${inat ? 'Reativar' : 'Inativar'} ${_escH(l.display)}</button>
+        <button type="button" onclick="_stLojasAbrir(null)" style="border:1px solid var(--bd,#cbd5e1);background:none;border-radius:9px;padding:11px 14px;font-size:13px;cursor:pointer;color:var(--t2)">Cancelar</button>
+      </div>
+    </div>`;
+    return `<div class="st-loja" data-st-loja="${l.lojaSlug}" style="border:1px solid ${inat ? '#fecaca' : 'var(--bd,#e2e8f0)'};background:${inat ? '#fef2f2' : 'transparent'};border-radius:12px;padding:10px 12px;margin-bottom:8px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span style="width:9px;height:9px;border-radius:50%;background:${inat ? '#94a3b8' : (l.cor || '#64748b')};flex:none"></span>
+        <span style="font-weight:800;font-size:14px;color:var(--t1);flex:1 1 auto;min-width:0">${_escH(l.display)}</span>
+        ${selo}
+        ${aberta ? '' : `<button type="button" data-st-abrir="${l.lojaSlug}" onclick="_stLojasAbrir('${l.lojaSlug}')" style="border:1px solid ${inat ? '#16a34a' : '#dc2626'};color:${inat ? '#15803d' : '#b91c1c'};background:none;border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer">${inat ? 'Reativar' : 'Inativar'}</button>`}
+      </div>
+      ${inat && (l.inativaMotivo || l.inativaPor) ? `<div style="font-size:11.5px;color:#7f1d1d;margin-top:4px">${l.inativaMotivo ? 'Motivo: ' + _escH(l.inativaMotivo) : ''}${l.inativaPor ? ' · por ' + _escH(l.inativaPor) : ''}</div>` : ''}
+      ${form}
+    </div>`;
+  }).join('');
+  el.querySelectorAll('[data-st-confirmar]').forEach(b => { b.onclick = () => _stLojasConfirmar(b.getAttribute('data-st-confirmar'), b); });
+}
+function _stLojasAbrir(slug) { _stLojasAberta = slug; _stLojasRender(); const f = slug && document.querySelector(`[data-st-form="${slug}"] .st-motivo, [data-st-form="${slug}"] .st-nome`); if (f) f.focus(); }
+async function _stLojasConfirmar(slug, btn) {
+  const l = (window.GN_LOJAS || []).find(x => x.lojaSlug === slug);
+  const box = btn.closest('.st-loja-form');
+  if (!l || !box) return;
+  const erro = box.querySelector('.st-erro');
+  const ativar = !!l.inativa;
+  const motivo = ativar ? null : (box.querySelector('.st-motivo').value || '').trim();
+  const nome = (box.querySelector('.st-nome').value || '').trim(), senha = box.querySelector('.st-senha').value || '';
+  erro.textContent = '';
+  if (!ativar && motivo.length < 5) { erro.textContent = 'Escreva o motivo da inativação.'; return; }
+  if (!nome || !senha) { erro.textContent = 'Nome e senha mestra.'; return; }
+  const pergunta = ativar
+    ? `Reativar ${l.display}? Ela volta às cobranças e os lançamentos são liberados.`
+    : `Inativar ${l.display}? Nada é apagado — a loja só deixa de ser cobrada e os usuários dela param de lançar.`;
+  if (!confirm(pergunta)) return;
+  btn.disabled = true; btn.textContent = ativar ? 'Reativando…' : 'Inativando…';
+  try {
+    await window.gnLojaStatusDefinir(nome, senha, slug, ativar, motivo);
+  } catch (e) {
+    btn.disabled = false; btn.textContent = (ativar ? 'Reativar ' : 'Inativar ') + l.display;
+    erro.textContent = 'Não mudou: ' + ((e && e.message) || 'conexão');
+    return;
+  }
+  _stLojasAberta = null;
+  _stLojasRender(); // a Home redesenha pelo evento 'gn-lojas-status' (gn-lojas-config.js)
+}
+// O status mudou (aqui ou noutro aparelho): as listas de loja são refeitas e a Home redesenha.
+function _lojasStatusMudou() {
+  if (!session) return;
+  LOJAS_LISTA = _computeLojasVisiveis(session);
+  if (document.getElementById('home-screen') && document.getElementById('home-screen').style.display !== 'none') showHome(session);
+  if (document.getElementById('status-lojas-overlay') && document.getElementById('status-lojas-overlay').classList.contains('open')) _stLojasRender();
+}
+window.addEventListener('gn-lojas-status', () => { try { _lojasStatusMudou(); } catch (e) { window.gnLogError && window.gnLogError('lojas-status', e); } });
 
 function selecionarLojaMestre(loja) {
   masterLoja = loja;
@@ -10390,7 +10546,7 @@ function _vckRegistrosRede(forcar) {
   return p;
 }
 // As 11 lojas do ranking (Maglia fora — regra do projeto), na chave do Check-list.
-function _vckLojasRanking() { return GN_LOJAS.filter(l => l.userKey !== LOJA_FORA_CONSOLIDADO).map(l => l.chkKey); }
+function _vckLojasRanking() { return GN_LOJAS.filter(l => l.userKey !== LOJA_FORA_CONSOLIDADO && !l.inativa).map(l => l.chkKey); }
 
 // ── Ranking das lojas nas visitas (13/11/2026) ──
 // Nota da loja = média das notas dos check-lists finalizados nos 90 dias (salão /100,
@@ -11664,7 +11820,7 @@ function _visCalDetalheHtml(dataStr) {
   // ausência já marcada nesse dia (folga/férias/viagem já ocupam o dia inteiro do
   // supervisor).
   if (!ausencia) {
-    const lojasDisponiveis = GN_LOJAS.map(l => l.chkKey).filter(l => !planos.some(p => p.loja === l));
+    const lojasDisponiveis = GN_LOJAS.filter(l => !l.inativa).map(l => l.chkKey).filter(l => !planos.some(p => p.loja === l));
     if (lojasDisponiveis.length > 0) {
       const pickerBtns = lojasDisponiveis.map(l =>
         `<button onclick="_visConfirmarPlano('${dataStr}','${l.replace(/'/g,"\\'")}')" style="background:${COR_LOJA[_normLoja(l)]||'#888'}22;border:1px solid ${COR_LOJA[_normLoja(l)]||'#888'}66;border-radius:8px;padding:5px 9px;color:var(--t1);font-size:11px;font-weight:700;cursor:pointer">${l}</button>`
@@ -11681,7 +11837,7 @@ function _visCalDetalheHtml(dataStr) {
     // "Planejar visita" (só uma provisão, sem hora nem GPS) e das ausências rápidas abaixo
     // (dia inteiro, sem horário nem localização).
     const destinoOpts = [
-      ...GN_LOJAS.map(l => `<option value="${l.chkKey}">${l.chkKey}</option>`),
+      ...GN_LOJAS.filter(l => !l.inativa).map(l => `<option value="${l.chkKey}">${l.chkKey}</option>`),
       `<option value="VIAGEM_SP">🧳 Viagem SP</option>`,
     ].join('');
     html += `<button onclick="_visRegistrarToggle('${dataStr}')" style="width:100%;background:rgba(34,197,94,.1);border:1px dashed rgba(34,197,94,.4);border-radius:10px;padding:8px;color:var(--t1);font-size:11px;font-weight:700;cursor:pointer;margin-top:6px">📍 Registrar Chegada (GPS)</button>
@@ -11711,7 +11867,7 @@ function _visCalDetalheHtml(dataStr) {
           </div>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px">
-          ${GN_LOJAS.map(l => `<label style="display:inline-flex;align-items:center;gap:5px;background:${l.cor}14;border:1px solid ${l.cor}55;border-radius:999px;padding:4px 9px;font-size:10.5px;color:var(--t1);cursor:pointer">
+          ${GN_LOJAS.filter(l => !l.inativa).map(l => `<label style="display:inline-flex;align-items:center;gap:5px;background:${l.cor}14;border:1px solid ${l.cor}55;border-radius:999px;padding:4px 9px;font-size:10.5px;color:var(--t1);cursor:pointer">
             <input type="checkbox" class="_visreg-multi-${dataStr}" data-maglia="${l.chkKey === 'Maglia' ? '1' : '0'}" value="${l.chkKey}" style="margin:0;width:13px;height:13px;accent-color:${l.cor}">
             ${l.display}</label>`).join('')}
         </div>
@@ -12387,7 +12543,7 @@ function _renderVisCoberturaTab() {
   const _cobPresenciais = _coberturaVisData.filter(v => !_visEhRemoto(v));
   const porLoja = {};
   _cobPresenciais.forEach(v => { const k = _normLoja(v.loja); if (!porLoja[k]) porLoja[k] = v; });
-  const linhas = GN_LOJAS.map(l => l.userKey).map(loja => {
+  const linhas = GN_LOJAS.filter(l => !l.inativa).map(l => l.userKey).map(loja => {
     const ultima = porLoja[loja];
     const dias = ultima ? Math.round((new Date(hojeStr+'T12:00') - new Date(ultima.data+'T12:00')) / 86400000) : null;
     return { loja, ultima, dias };
@@ -12482,7 +12638,7 @@ function _renderVisProvisaoTab() {
   const meses = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
   // As 11 lojas originais — Maglia fica de fora dessa meta de cobertura semanal por
   // padrão (regra combinada: só entra se o pedido citar "Maglia" explicitamente).
-  const lojasProvisao = GN_LOJAS.filter(l => l.userKey !== 'MAGLIA').map(l => l.chkKey);
+  const lojasProvisao = GN_LOJAS.filter(l => l.userKey !== 'MAGLIA' && !l.inativa).map(l => l.chkKey);
 
   const porLojaSemana = {};
   _visProvData.forEach(v => {
@@ -19702,7 +19858,7 @@ function _triosAgNav(d) {
   _triosAgEditando = null; _triosAgMsg = {}; _triosAgAviso = null;
   _loadTriosAgenda();
 }
-const _triosAgLojas = () => (window.GN_LOJAS || []).filter(l => l.trioSlug && l.userKey !== 'MAGLIA');
+const _triosAgLojas = () => (window.GN_LOJAS || []).filter(l => l.trioSlug && l.userKey !== 'MAGLIA' && !l.inativa);
 const _triosAgLojaNome = slug => { const l = (window.GN_LOJAS || []).find(x => x.trioSlug === slug); return l ? l.display : slug; };
 
 async function _loadTriosAgenda() {
