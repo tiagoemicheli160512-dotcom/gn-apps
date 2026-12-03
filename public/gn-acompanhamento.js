@@ -315,8 +315,9 @@
       // A mesma conta do detalhe e do relatório simples (contagens e entradas em canecas
       // inteiras): barris × 128 direto arredondava diferente e a grade dava +70 onde o
       // relatório simples, que mostra a conta, dava +71 (Bangu, 03/12/2026).
-      var rs = (window.gnChoppControle || {}).resumo ? window.gnChoppControle.resumo(x) : null;
-      var can = rs ? Math.abs(rs.dif) : Math.round(Math.abs(x.dif) * CANECAS());
+      // Sem as contagens (só a diferença em barris), fica a conta direta em barris × 128.
+      var rs = (window.gnChoppControle || {}).resumo && isFinite(x.iniEq) && isFinite(x.fimEq) ? window.gnChoppControle.resumo(x) : null;
+      var can = rs && isFinite(rs.dif) ? Math.abs(rs.dif) : Math.round(Math.abs(x.dif) * CANECAS());
       return x.status === 'perda' ? { status: 'falta', valor: -can, un: 'caneca', texto: '−' + fmt(can, 0) + ' can.' }
                                   : { status: 'sobra', valor: can, un: 'caneca', texto: '+' + fmt(can, 0) + ' can.' };
     }
