@@ -27,6 +27,7 @@ const BANCO_JS = `
     'acomp:estoqueCat': [{ id: CAT_LATA, item_id: 37, origem_item_id: null, und_por_caixa: 12 }],
     'acomp:estoqueCont': [{ loja_slug: 'pedreira', catalogo_id: CAT_LATA, atual: 100, data_contagem: '2026-11-23', criado_em: '2026-11-23T13:00:00Z' }],
     'acomp:estoqueRec': [], 'acomp:estoquePend': [],
+    'acomp:custos': [{ item_id: 207, custo: 50, und_por_caixa: 1, atualizado_em: '2026-11-20' }],
   };
   window.gnFetchJson = async (url, h, nome, fb) => nome in window.__BANCO ? JSON.parse(JSON.stringify(window.__BANCO[nome])) : (fb === undefined ? [] : fb);
 `;
@@ -110,6 +111,9 @@ const BANCO_JS = `
   check('Pedreira picanha bate: 20,0 + 0,0 − 4,8 = 15,2 · real 15,2 · ✓', /✅ Picanha \(kg\): 20,0 \+ 0,0 − 4,8 = 15,2 · real 15,2 · dif\. ✓ 0,0/.test(ped), ped);
   check('Coca na semana em curso: a conta até hoje, real "—" e o aviso de que fecha na segunda', /⏳ Coca lata 350 ml \(un\): 100 \+ 0 − 30 = 70 · real — · dif\. — \(o real sai na segunda/.test(ped), ped);
   check('item sem dado diz o porquê (chopp sem contagem)', /⚪ Chopp claro: sem dado \(sem a contagem de barris/.test(ped), ped);
+  check('falta em R$ no topo e na loja: carne de sol 1,4 kg × R$ 50 = R$ 70 (lojas sem falta dizem "sem falta")',
+    /Falta total ≈ \*R\$ 70\* \(custo do catálogo\)/.test(r.wppRede) && /\*Pedreira\* — falta ≈ R\$ 70/.test(r.wppRede) && /\*Bangu\* — sem falta/.test(r.wppRede), (r.wppRede || '').slice(0, 400));
+  check('PDF simples: falta ≈ R$ 70 no topo e no nome da loja', /acomp-falta-total[^>]*>Falta ≈ <span style="color:#b91c1c">R\$ 70/.test(r.pdf.html) && /Pedreira<\/span><span[^>]*#b91c1c">falta ≈ R\$ 70/.test(r.pdf.html), (r.pdf.html || '').slice(0, 900));
   check('loja marcada → só ela', /— PEDREIRA\*/.test(r.wppPed) && (r.wppPed.match(/🏪/g) || []).length === 1, (r.wppPed || '').slice(0, 160));
   check('PDF simples: título, tabela Inicial | Entrada | Saída | Teórico | Real | Diferença, falta em vermelho',
     r.pdf && r.pdf.titulo === 'Estoque da semana — Pedreira' && /Inicial<\/th><th[^>]*>Entrada<\/th><th[^>]*>Saída<\/th><th[^>]*>Teórico<\/th><th[^>]*>Real<\/th><th[^>]*>Diferença/.test(r.pdf.html) &&
