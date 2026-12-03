@@ -99,6 +99,9 @@ const confirmar = (page, tipo, u, p) => page.evaluate(([tipo, u, p]) => {
   let t = await a.page.evaluate(() => (document.getElementById('sem-lanc-trava') || {}).textContent || '');
   check('confirma avarias na trava: a trava continua só com os utensílios', /Utensílios da semana/.test(t) && !/Avarias da semana/.test(t), t.slice(0, 200));
   await confirmar(a.page, 'utensilios', 'Carol', '1234');
+  // A trava sai na releitura que _semLancConfirmar agenda (setTimeout + fetch), não no mesmo
+  // instante da confirmação: ler logo em seguida dava falso "travou" sob carga (CI, 30/11/2026).
+  await a.page.waitForFunction(() => !document.getElementById('sem-lanc-trava'), null, { timeout: 5000 }).catch(() => {});
   t = await a.page.evaluate(() => !!document.getElementById('sem-lanc-trava'));
   check('confirma utensílios: a trava sai e o app libera', t === false && cen2.conf.UTENSILIOS_SEM_SEMANA && cen2.conf.UTENSILIOS_SEM_SEMANA['2026-11-09'].BANGU, cen2.conf);
 
