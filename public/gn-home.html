@@ -1316,19 +1316,50 @@ async function _renderDataComemorativaHome(mostrar, sess, isMasterAtivo) {
   </div>`;
 }
 
-// Card de lembrete "Contagem de segunda" — aparece só às segundas-feiras (toda
-// semana, sem precisar de ajuste), lembrando de fazer a Contagem na aba
-// Contagem do app Lojas, resolvendo antes as urgências do Pedido. Puramente
-// informativo, sem dado nenhum do Supabase — só olha o dia da semana.
-function _renderContagemSegundaHome(mostrar) {
+// Card de lembrete "Contagem de segunda" — às segundas, lembra de fazer a Contagem na aba
+// Contagem do app Lojas, resolvendo antes as urgências do Pedido.
+// 03/12/2026 (Estoque inteligente, Etapa C): a contagem de segunda fecha a semana anterior e
+// abre a seguinte — sem ela a semana da loja não fecha. Por isso o card também COBRA: na
+// terça e na quarta, se a loja ainda não contou (≥ gnEstoque.CONTAGEM_MIN itens), vira
+// urgente. Exceção combinada com o dono: segunda-feriado da loja (o estoquista não trabalha)
+// — aí a contagem da terça é a normal, e o card só lembra. Contou → some.
+async function _renderContagemSegundaHome(mostrar, sess, isMasterAtivo) {
   const el = document.getElementById('contagem-segunda-home-card');
   if (!el) return;
-  if (!mostrar || new Date().getDay() !== 1) { el.innerHTML = ''; return; }
-  _homeMarcar(el, 'acao', { icone: '📋', titulo: 'Contagem de segunda', urgente: false, resumo: 'resolver as urgências do Pedido e contar' });
-  el.innerHTML = `<div onclick="navTo('gn-lojas.html?tab=contagem')" style="background:rgba(245,158,11,.06);border:1px solid rgba(245,158,11,.2);border-left:3px solid #f59e0b;border-radius:18px;padding:14px 16px;margin:0 14px 14px;box-shadow:0 1px 10px rgba(0,0,0,.05);cursor:pointer">
-    <div style="font-size:12px;font-weight:800;color:var(--t1);margin-bottom:4px">📋 Contagem de hoje (segunda-feira)</div>
-    <div style="font-size:11px;color:var(--t2)">Antes de contar, resolva as urgências do Pedido — depois faça a Contagem na aba Contagem do app Lojas. Toque aqui pra abrir direto.</div>
+  const dow = new Date().getDay();
+  const loja = sess ? ((isMasterAtivo && masterLoja) ? masterLoja : sess.loja) : null;
+  const info = loja && window.gnLojaPorChave ? window.gnLojaPorChave(loja) : null;
+  const E = window.gnEstoque;
+  if (!mostrar || dow < 1 || dow > 3) { el.innerHTML = ''; return; }
+  const card = (cor, titulo, texto, urgente, resumo) => {
+    _homeMarcar(el, 'acao', { icone: '📋', titulo: titulo, urgente: urgente, resumo: resumo });
+    el.innerHTML = `<div onclick="navTo('gn-lojas.html?tab=contagem')" style="background:rgba(${cor},.06);border:1px solid rgba(${cor},.2);border-left:3px solid rgb(${cor});border-radius:18px;padding:14px 16px;margin:0 14px 14px;box-shadow:0 1px 10px rgba(0,0,0,.05);cursor:pointer">
+    <div style="font-size:12px;font-weight:800;color:var(--t1);margin-bottom:4px">📋 ${titulo}</div>
+    <div style="font-size:11px;color:var(--t2);line-height:1.5">${texto}</div>
   </div>`;
+  };
+  const lembrete = (titulo) => card('245,158,11', titulo, 'Antes de contar, resolva as urgências do Pedido — depois faça a Contagem na aba Contagem do app Lojas. Toque aqui pra abrir direto.', false, 'resolver as urgências do Pedido e contar');
+  // Sem loja da rede (Maglia, login sem loja) ou sem o módulo: só o lembrete de segunda.
+  if (!info || !info.lojaSlug || info.userKey === 'MAGLIA' || !E || !E.contagemOficial) {
+    if (dow === 1) lembrete('Contagem de hoje (segunda-feira)'); else el.innerHTML = '';
+    return;
+  }
+  const hj = new Date(), seg = E.semanaIni(hj.getFullYear() + '-' + String(hj.getMonth() + 1).padStart(2, '0') + '-' + String(hj.getDate()).padStart(2, '0'));
+  const ferSeg = E.feriadoDaLoja(info.lojaSlug, seg);
+  if (dow === 1 && ferSeg) {   // segunda-feriado: a contagem é amanhã, sem cobrança
+    card('59,130,246', 'Contagem da semana: amanhã', `Hoje é feriado (${ferSeg}) — a contagem da semana fica pra terça, antes de abrir.`, false, 'contagem na terça (feriado)');
+    return;
+  }
+  let feita = null;
+  try {
+    const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
+    const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/gn_contagens_resumo?loja_slug=eq.${info.lojaSlug}&data_contagem=gte.${seg}&select=loja_slug,data_contagem,itens`, H, 'contagemSegunda:resumo', null);
+    if (rows) feita = E.contagemOficial(rows, seg)[info.lojaSlug] || false;
+  } catch (e) {}
+  if (feita) { el.innerHTML = ''; _homeMarcar(el, '', {}); return; }
+  if (dow === 1 || feita === null) { if (dow === 1) lembrete('Contagem de hoje (segunda-feira)'); else el.innerHTML = ''; return; }
+  if (dow === 2 && ferSeg) { lembrete('Contagem de hoje (segunda foi feriado)'); return; }
+  card('220,38,38', 'Contagem de segunda atrasada', `A contagem desta semana ainda não foi feita. É ela que fecha a semana passada e abre esta no controle de estoque — sem ela, a semana da loja não fecha. Faça hoje, antes de abrir. Toque aqui pra abrir direto.`, true, 'a contagem de segunda não foi feita');
 }
 
 // Aviso temporário: a partir de agora, a Contagem de 2ª e as Entradas da aba Carnes (app
@@ -8963,7 +8994,7 @@ function _refreshPermUI(sess) {
   _renderMesAnteriorHome(_mostrarCards, sess, isMaster);
   _renderDocsRHHome(_mostrarCards, sess, isMaster);
   _renderDataComemorativaHome(_mostrarCards, sess, isMaster);
-  _renderContagemSegundaHome(_mostrarCards);
+  _renderContagemSegundaHome(_mostrarCards, sess, isMaster);
   _renderCarnesAutoAvisoHome(_mostrarCards, sess, isMaster);
   _renderBancoHorasFechaHome(_mostrarCards, sess, isMaster);
   _renderDatasEspeciaisHome(_mostrarCards, sess, isMaster);
@@ -9233,7 +9264,7 @@ function showHome(sess) {
   _renderMesAnteriorHome(_mostrarCards, sess, isMaster);
   _renderDocsRHHome(_mostrarCards, sess, isMaster);
   _renderDataComemorativaHome(_mostrarCards, sess, isMaster);
-  _renderContagemSegundaHome(_mostrarCards);
+  _renderContagemSegundaHome(_mostrarCards, sess, isMaster);
   _renderCarnesAutoAvisoHome(_mostrarCards, sess, isMaster);
   _renderBancoHorasFechaHome(_mostrarCards, sess, isMaster);
   _renderDatasEspeciaisHome(_mostrarCards, sess, isMaster);
