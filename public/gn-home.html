@@ -470,6 +470,7 @@
 <script src="gn-acompanhamento.js"></script>
 <script src="gn-fichas.js"></script>
 <script src="gn-cmv-teorico.js"></script>
+<script src="gn-estoque.js"></script>
 <script src="gn-semlanc-acesso.js"></script>
 <script src="gn-avaliacoes-pesos.js"></script>
 <script src="gn-comissoes-calendario.js"></script>
@@ -23404,6 +23405,8 @@ function renderDashboard() {
   } else if (_dashTab==='dre') {
     content = _buildDreRedePanel();
 
+  } else if (_dashTab==='estoque') {
+    content = _buildEstoquePanel();
   } else if (_dashTab==='cmvteo') {
     content = _buildCmvTeoPanel();
   } else if (_dashTab==='fichas') {
@@ -23459,7 +23462,7 @@ function renderDashboard() {
       </div>
       <button type="button" class="dash-tabs-seta dir off" id="dash-tabs-dir" aria-label="Mais abas" onclick="_dashTabsRolar(1)"><span>›</span></button>
       </div>
-      ${(_dashTab!=='metas'&&_dashTab!=='folgas'&&_dashTab!=='semlanc'&&_dashTab!=='utensent'&&_dashTab!=='emprest'&&_dashTab!=='ferias'&&_dashTab!=='xadrez'&&_dashTab!=='barris'&&_dashTab!=='carnes'&&_dashTab!=='acomp'&&_dashTab!=='vendidos'&&!(_dashTab==='bi'&&_biVista==='graf')&&_dashTab!=='trios'&&_dashTab!=='banco'&&_dashTab!=='extra'&&_dashTab!=='dre'&&_dashTab!=='fichas')?periodRow:''}
+      ${(_dashTab!=='metas'&&_dashTab!=='folgas'&&_dashTab!=='semlanc'&&_dashTab!=='utensent'&&_dashTab!=='emprest'&&_dashTab!=='ferias'&&_dashTab!=='xadrez'&&_dashTab!=='barris'&&_dashTab!=='carnes'&&_dashTab!=='acomp'&&_dashTab!=='vendidos'&&!(_dashTab==='bi'&&_biVista==='graf')&&_dashTab!=='trios'&&_dashTab!=='banco'&&_dashTab!=='extra'&&_dashTab!=='dre'&&_dashTab!=='fichas'&&_dashTab!=='estoque')?periodRow:''}
       ${content}
     </div>`;
   // Redesenho sem atropelar quem está usando (28/11/2026): carga que termina no fundo,
@@ -24306,6 +24309,20 @@ function _buildFichasPanel() {
   }, 0);
   return '<div id="fichas-ph"></div>';
 }
+// Estoque inteligente (gn-estoque.js, 03/12/2026) — Etapa B: a base (contagem da semana,
+// entregas sem conferência, conversões e nomes). Nó persistente, edição só do mestre.
+let _estoqueNode = null;
+function _buildEstoquePanel() {
+  if (!window.gnEstoque) return '<div style="padding:16px;font-size:12px;color:var(--t3)">Estoque indisponível (arquivo não carregou).</div>';
+  setTimeout(() => {
+    const ph = document.getElementById('estoque-ph'); if (!ph) return;
+    const novo = !_estoqueNode;
+    if (novo) { _estoqueNode = document.createElement('div'); _estoqueNode.id = 'estoque-painel'; }
+    ph.replaceWith(_estoqueNode);
+    if (novo) window.gnEstoque.render(_estoqueNode, { podeEditar: () => _dreRedeMestreLogado(), quem: () => (session && session.nome) || '' });
+  }, 0);
+  return '<div id="estoque-ph"></div>';
+}
 // CMV teórico × real (gn-cmv-teorico.js, 30/11/2026): mesmo padrão do nó persistente. Usa o
 // período do Painel (Dia/Semana/Mês/Trimestre/Livre); o real é o CMV da DRE do mês.
 let _cmvTeoNode = null;
@@ -24353,7 +24370,7 @@ const DASH_GRUPOS = [
     secoes: [['Cobrança e rotina', ['nota', 'bloqueios', 'semlanc', 'trios']], ['Estoque e mercadoria', ['acomp', 'barris', 'carnes', 'vendidos', 'avarias', 'utensent', 'emprest', 'vinculos']]] },
   // 29/11/2026: Fichas técnicas ao lado da DRE (custo de cada prato × preço = CMV teórico).
   // A DRE continua a primeira: entrar no grupo segue abrindo nela.
-  { g: 'dre',      rot: '💰 DRE',      abas: [['dre', '💰 DRE'], ['fichas', '📒 Fichas'], ['cmvteo', '🍽️ CMV teórico']] },
+  { g: 'dre',      rot: '💰 DRE',      abas: [['dre', '💰 DRE'], ['fichas', '📒 Fichas'], ['cmvteo', '🍽️ CMV teórico'], ['estoque', '📦 Estoque']] },
 ];
 const _dashGrupoUltima = {};
 function _dashGrupoDe(t) { return DASH_GRUPOS.find(x => x.abas.some(a => a[0] === t)) || DASH_GRUPOS[0]; }
@@ -24661,9 +24678,14 @@ async function _relCarregarPeriodo(per) {
   let total = 0;
   const lojasDados = [];
   const lojasFiltro = _dashRelSel.size > 0 ? [..._dashRelSel] : LOJAS_LISTA;
+  // 30/11/2026: "como iniciamos agora, não tem como ter essa comparação de crescimento" — o
+  // trimestre Set–Nov contra Jun–Ago dava +192%, +2026%: o anterior é de antes de os dados
+  // existirem no app. Mesma regra do BI (BI_G_DESDE): período anterior que começa antes
+  // disso não compara — a coluna sai "—" e o relatório diz por quê.
+  const semBase = (prevRange.dates[0] || '') < BI_G_DESDE;
   lojasFiltro.forEach(k => {
     const v     = fat[k]||0;
-    const vP    = fatPrev?.[k]||0;
+    const vP    = semBase ? 0 : (fatPrev?.[k]||0);
     const meta  = _metaMensalPara(_dashMetas[k]||0, range.dates);   // mensal → proporcional ao período do relatório
     const manut = _dashManut?(_dashManut[k]||0):0;
     const chkOk = _dashChk?_dashChk.has(k):null;
@@ -24687,7 +24709,7 @@ async function _relCarregarPeriodo(per) {
   const mesesLabels = per === 'tri3' ? range.meses.map(m => m.label) : null;
   const now = new Date();
   const dtGer = `${String(now.getDate()).padStart(2,'0')}/${String(now.getMonth()+1).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-  const data = { per, off, range, perTipo, total, lojasDados, dtGer, metaFunc, metaFuncAtencao, mesesLabels, totaisMes, cancelPorLoja };
+  const data = { per, off, range, perTipo, total, lojasDados, dtGer, metaFunc, metaFuncAtencao, mesesLabels, totaisMes, cancelPorLoja, semBase };
   window._relCache = window._relCache || {};
   window._relCache[cacheKey] = data;
   window._relData = data;
@@ -24956,7 +24978,7 @@ function _relPDF() {
     : window._relRecorte === 'rx'  ? rxHtml
     : `<table><thead><tr><th>Loja</th><th>Faturamento</th><th>Δ vs Ant.</th><th>% Meta</th><th>Func.</th><th>R$/Func</th><th>🍖 Rodízio</th><th>🍲 Feijoada</th><th>CHK</th><th>Manut.</th></tr></thead>
       <tbody>${rows}</tbody>${bufFoot}</table>
-      <div style="font-size:8pt;color:#888;margin:-10px 0 16px">🍖 rodízio e 🍲 feijoada: quantidade vendida · valor — já incluído no faturamento da loja.</div>
+      <div style="font-size:8pt;color:#888;margin:-10px 0 16px">🍖 rodízio e 🍲 feijoada: quantidade vendida · valor — já incluído no faturamento da loja.${(window._relData || {}).semBase ? `<br>Δ vs Ant.: sem comparação — o período anterior é de antes de ${_carnesDM(BI_G_DESDE)}, quando os dados começam no app.` : ''}</div>
       ${mesesHtml}`;
   const nomeRecorte = ehBuf ? 'GN Rodízio e Feijoada'
     : window._relRecorte === 'rx' ? 'GN Raio-X' : 'GN Gestão';
@@ -25213,7 +25235,9 @@ function _relTexto(wpp) {
   const comManut  = lojasDados.filter(l => l.manut > 0);
   let txt = `📊 ${b(`GN Gestão — ${perTipo} ${range.label}`)}\n\n`;
   txt += `💰 ${b(`Total: ${_fmtBRL(total)}`)}\n`;
-  txt += `${comDados.length} de ${lojasDados.length} lojas com dados\n\n`;
+  txt += `${comDados.length} de ${lojasDados.length} lojas com dados\n`;
+  if ((window._relData || {}).semBase) txt += `${i(`Sem comparação com o período anterior — os dados começam em ${_carnesDM(BI_G_DESDE)}.`)}\n`;
+  txt += '\n';
   if (comDados.length) {
     // 🏪 no título e 📍 em cada loja: o alfinete passa a significar uma coisa só, "aqui
     // começa uma loja". Com os dois usando 📍 não dava pra saber onde a lista começava.
