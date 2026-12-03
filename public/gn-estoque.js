@@ -633,10 +633,11 @@
       if (x.res.fechada) return ['✅', C.warn, 'pronta pra fechar (contagem de ' + dm(x.F.data) + ')'];
       return ['⏳', C.mut, 'aberta — teórico até ' + dm(x.res.fimVendas)];
     };
+    var cf = conferir(S);
     var fch = '<div class="pn-card pn-fech"><div class="pn-tit">Fechamento da semana</div><div class="pn-sub">🔒 fechada (foto gravada) · ✅ já tem a contagem que fecha — falta o mestre fechar · ⏳ aberta · ✗ não abriu.</div>' +
       S.lojas.map(function (x) {
         var s2 = stt(x), r = x.res, av = [];
-        if (r) { if (r.faltamDias.length) av.push(r.faltamDias.length + ' dia(s) sem Vendidos'); if (r.resumo.pendentes) av.push(r.resumo.pendentes + ' pendente(s)'); if (r.resumo.entPend) av.push(r.resumo.entPend + ' entrega(s) s/ conf.'); }
+        if (r) { if (r.faltamDias.length) av.push(r.faltamDias.length + ' dia(s) sem Vendidos'); if (r.resumo.pendentes) av.push(r.resumo.pendentes + ' pendente(s)'); if (r.resumo.entPend) av.push(r.resumo.entPend + ' entrega(s) s/ conf.'); if ((cf[x.loja.lojaSlug] || []).length) av.push('🔎 ' + cf[x.loja.lojaSlug].length + ' na conferência'); }
         return '<div class="pn-row" data-pn-loja="' + x.loja.lojaSlug + '" style="grid-template-columns:84px 1fr"><div class="pn-nome">' + esc(x.loja.display) + '</div><div style="font-size:10.5px;color:' + s2[1] + ';font-weight:700">' + s2[0] + ' ' + esc(s2[2]) + (av.length ? '<span style="color:' + C.bad + ';font-weight:600"> · ' + av.join(' · ') + '</span>' : '') + '</div></div>';
       }).join('') + '</div>';
     // Movimentações (quantos lançamentos na semana).
@@ -801,11 +802,63 @@
     });
   }
 
+  // ── Conferência (Etapa I) ─────────────────────────────────────────────────────────
+  // A validação loja a loja de 03/12 com dados reais achou erro que nenhuma conta pega
+  // sozinha: utilidade com conversão 1:1 (guardanapo contado por unidade e vendido por caixa
+  // de 2 mil = R$ 3,2 mi de "estoque"), 200 fardos de bandeja onde as outras lojas contam 1,
+  // 105 entregas sem quantidade. Esta conferência repete aquilo toda semana e aponta ONDE
+  // olhar — não corrige nada e não bloqueia o fechamento.
+  var CONF = { RAZAO: 6, RAZAO_SEM_CUSTO: 10, MIN_LOJAS: 4, MIN_RS: 300, DOMINA: 0.25, DOMINA_MIN: 5000, NEG_RS: 20, SEM_FICHA: 0.05 };
+  function mediana(a) { a = a.slice().sort(function (x, y) { return x - y; }); var m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; }
+  function conferir(S) {
+    var L = (S.lojas || []).filter(function (x) { return x.res && !x.fechamento; }), por = {}, out = {};
+    // Contagens de cada item em cada loja (a que abre e, se houver, a que fecha).
+    ['ini', 'fim'].forEach(function (k) {
+      por[k] = {};
+      L.forEach(function (x) { x.res.itens.forEach(function (i) { if ((k === 'ini' ? i.contA : i.contF) && i[k] > 0) (por[k][i.item_id] = por[k][i.item_id] || {})[x.loja.lojaSlug] = i[k]; }); });
+    });
+    L.forEach(function (x) {
+      var r = x.res, R = r.resumo, a = [], slug = x.loja.lojaSlug;
+      ['ini', 'fim'].forEach(function (k) {
+        if (k === 'fim' && !r.fechada) return;
+        r.itens.forEach(function (i) {
+          var q = i[k]; if (!(q > 0)) return;
+          var outras = Object.keys(por[k][i.item_id] || {}).filter(function (s2) { return s2 !== slug; }).map(function (s2) { return por[k][i.item_id][s2]; });
+          if (outras.length < CONF.MIN_LOJAS) return;
+          var m = mediana(outras), razao = m > 0 ? q / m : 0, val = i.custo != null ? q * i.custo : null;
+          if (razao >= (val == null ? CONF.RAZAO_SEM_CUSTO : CONF.RAZAO) && (val == null || val >= CONF.MIN_RS))
+            a.push({ tipo: 'contagem', item_id: i.item_id, peso: val || 0, txt: '<b>' + esc(i.produto) + '</b>: ' + f1(q) + ' ' + esc(i.base || '') + ' na contagem ' + (k === 'ini' ? 'que abre' : 'que fecha') + ' — as outras lojas contam ~' + f1(m) + (val != null ? ' (vale ' + rs(val) + ')' : '') + '. Contou em caixa/fardo em vez de unidade, ou ao contrário?' });
+        });
+      });
+      if (R.vEstoqueA > CONF.DOMINA_MIN) r.itens.forEach(function (i) {
+        if (i.contA && i.v && i.v.ini > CONF.DOMINA * R.vEstoqueA && !a.some(function (o) { return o.item_id === i.item_id; }))
+          a.push({ tipo: 'domina', item_id: i.item_id, peso: i.v.ini, txt: '<b>' + esc(i.produto) + '</b> vale ' + rs(i.v.ini) + ' = ' + Math.round(100 * i.v.ini / R.vEstoqueA) + '% do estoque da loja (' + f1(i.ini) + ' ' + esc(i.base || '') + ' × R$ ' + i.custo.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '). Confira a conversão em ⚖️ Conversões.' });
+      });
+      r.itens.filter(function (i) { return i.calculado && i.coberto && i.teo < -0.05 && (i.custo != null ? -i.teo * i.custo >= CONF.NEG_RS : i.teo < -1); })
+        .sort(function (p, q) { return p.teo * (p.custo || 1) - q.teo * (q.custo || 1); }).slice(0, 5)
+        .forEach(function (i) { a.push({ tipo: 'negativo', item_id: i.item_id, peso: i.custo != null ? -i.teo * i.custo : 0, txt: '<b>' + esc(i.produto) + '</b>: teórico ' + f1(i.teo) + ' ' + esc(i.base || '') + ' — vendeu ' + f1(i.cons) + ' com ' + f1(i.ini) + ' contado(s) e ' + f1(i.ent) + ' de entrada. Falta entrega conferida, contagem ou a ficha está alta.' }); });
+      if (R.nEnt > 0 && !(R.vEnt > 0) && !r.itens.some(function (i) { return i.ent > 0; }))
+        a.push({ tipo: 'entregas', peso: 0, txt: R.nEnt + ' entrega(s) conferida(s) na semana, todas com quantidade 0 — nada entrou no estoque. Confira o recebimento no app Lojas.' });
+      if (R.nVendido > 0 && R.vendSemFicha / R.nVendido >= CONF.SEM_FICHA) {
+        var top = r.semFicha.slice().sort(function (p, q) { return q.q - p.q; }).slice(0, 3);
+        a.push({ tipo: 'semFicha', peso: 0, txt: R.vendSemFicha + ' de ' + R.nVendido + ' vendidos (' + Math.round(100 * R.vendSemFicha / R.nVendido) + '%) sem ficha — não descontam nada do estoque: ' + top.map(function (p) { return esc(p.nome) + ' (' + p.q + ')'; }).join(', ') + '. Cadastre em 📋 Fichas.' });
+      }
+      out[slug] = a;
+    });
+    return out;
+  }
+  function vConferencia(lista) {
+    if (!lista || !lista.length) return '<div class="est-conf" style="margin-top:8px;font-size:11px;color:' + C.ok + ';font-weight:700">🔎 Conferência: nada fora do padrão.</div>';
+    return '<div class="est-conf" style="margin-top:8px;border:1px solid ' + C.warn + ';border-radius:8px;padding:6px 8px"><div style="font-size:11.5px;font-weight:800;color:' + C.warn + ';margin-bottom:3px">🔎 Conferência — ' + lista.length + ' ponto(s) pra olhar antes de fechar</div>' +
+      '<ul style="margin:0;padding-left:16px;font-size:11px;color:' + C.t2 + ';line-height:1.5">' + lista.map(function (o) { return '<li data-conf-tipo="' + o.tipo + '">' + o.txt + '</li>'; }).join('') + '</ul></div>';
+  }
+
   function vSemanaLoja(S, slug, st) {
     var x = S.lojas.filter(function (y) { return y.loja.lojaSlug === slug; })[0];
     var volta = '<button type="button" data-sem-volta style="border:0;background:none;color:var(--accent,#2563eb);font-weight:700;font-size:12px;cursor:pointer;padding:0;margin-bottom:6px">‹ todas as lojas</button>';
     if (!x || !x.res) return volta + '<div style="font-size:12px;color:' + C.bad + '">' + esc(x ? x.loja.display + ': ' + x.motivo : 'loja') + '</div>';
     var r = x.res, fech = r.fechada, R = r.resumo || {}, pode = !!(st && st.opts && st.opts.podeEditar && st.opts.podeEditar());
+    var conf = x.fechamento ? null : (conferir(S)[slug] || []);
     var quando = function (t) { var d = new Date(t); return isNaN(d) ? '' : String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
     var banner = x.fechamento ? '<div class="est-congelada" style="border:1px solid ' + C.b1 + ';background:' + C.fill + ';border-radius:8px;padding:7px 9px;margin-bottom:8px;font-size:11px;color:' + C.t2 + ';line-height:1.45">🔒 <b>Semana fechada</b> em ' + quando(x.fechamento.fechado_em) + ' por <b>' + esc(x.fechamento.fechado_por) + '</b>. Os números abaixo são a foto daquele momento — corrigir um lançamento agora não muda esta semana.</div>' : '';
     var kpi = function (rot, v, cor) { return '<div style="flex:1 1 92px;border:1px solid ' + C.b1 + ';border-radius:8px;padding:5px 7px"><div style="font-size:9.5px;color:' + C.mut + ';font-weight:700">' + rot + '</div><div style="font-size:12.5px;font-weight:800;color:' + (cor || C.t1) + '">' + rs(v) + '</div></div>'; };
@@ -834,7 +887,7 @@
     var ing = Object.keys(r.naoCalc.vendas || {}).filter(function (k) { return r.naoCalc.vendas[k] > 0; }).sort();
     var outrosNomes = Object.keys(r.naoCalc.avarias || {}).concat(Object.keys(r.naoCalc.transf || {}));
     var ajs = []; r.itens.forEach(function (i) { (i.ajustes || []).forEach(function (a) { ajs.push(Object.assign({ produto: i.produto, base: i.base }, a, { qtd: num(a.qtd) })); }); });
-    return volta + cab + kpis +
+    return volta + cab + kpis + (conf ? vConferencia(conf) : '') +
       '<div style="font-size:11.5px;font-weight:800;color:' + C.t1 + ';margin:4px 0">✅ Calculados (' + calc.length + ')' + (fech ? ' — maior diferença primeiro' : '') + '</div>' +
       (neg ? '<div style="font-size:10.5px;color:' + C.bad + ';margin-bottom:4px">' + neg + ' item(ns) com teórico negativo: saiu mais do que tinha — quase sempre entrega sem conferência ou ficha errada, não furo.</div>' : '') +
       (calc.length ? t : '<div style="font-size:12px;color:' + C.mut + '">Nenhum item calculado.</div>') +
@@ -846,7 +899,7 @@
       sec('📦 Com contagem e entrada, sem consumo pelas fichas (' + semCons.length + ')', semCons.map(function (i) { return esc(i.produto); }).join(' · ') + (semCons.length ? '<div style="color:' + C.mut + '">Aqui só dá a saída real (inicial + entradas − contado), sem teórico pra comparar.</div>' : ''), C.mut) +
       (r.trSemConf ? sec('🔁 Transferências sem confirmação das duas lojas: ' + r.trSemConf, 'Entraram na conta mesmo assim (foram registradas).', C.warn) : '') +
       sec('✍️ Ajustes autorizados (' + ajs.length + ')', ajs.map(function (a) { return '<b>' + esc(a.produto) + '</b> ' + (a.qtd > 0 ? '+' : '') + f1(a.qtd) + ' ' + esc(a.base || '') + ' — “' + esc(a.motivo) + '” · ' + esc(a.autorizado_por) + (a.criado_em ? ' em ' + quando(a.criado_em) : ''); }).join('<br>'), C.warn) +
-      (x.fechamento || !pode ? '' : formAjuste(r, st) + (fech ? formFechar(x, r, st) : '<div style="font-size:10.5px;color:' + C.mut + ';margin-top:10px">🔒 O fechamento fica disponível quando sair a contagem da segunda seguinte.</div>'));
+      (x.fechamento || !pode ? '' : formAjuste(r, st) + (fech ? formFechar(x, r, st, conf) : '<div style="font-size:10.5px;color:' + C.mut + ';margin-top:10px">🔒 O fechamento fica disponível quando sair a contagem da segunda seguinte.</div>'));
   }
   var inp = 'padding:5px 7px;border:1px solid ' + C.b1 + ';border-radius:7px;background:transparent;color:inherit;font-size:12px;box-sizing:border-box';
   function campoSenha(st) {
@@ -863,11 +916,12 @@
       '<input class="aj-motivo" placeholder="motivo (obrigatório)" style="' + inp + ';flex:1 1 160px;min-width:0">' + campoSenha(st) +
       '<button type="button" data-aj-salvar style="border:0;background:var(--accent,#2563eb);color:#fff;border-radius:8px;padding:5px 12px;font-size:11.5px;font-weight:700;cursor:pointer">Registrar ajuste</button></div></div>';
   }
-  function formFechar(x, r, st) {
+  function formFechar(x, r, st, conf) {
     var av = [];
     if (r.faltamDias.length) av.push('sem Vendidos em ' + r.faltamDias.map(dm).join(', '));
     if (r.resumo.pendentes) av.push(r.resumo.pendentes + ' item(ns) pendente(s) sem cálculo');
     if (r.resumo.entPend) av.push(r.resumo.entPend + ' entrega(s) sem conferência');
+    if (conf && conf.length) av.push(conf.length + ' ponto(s) da 🔎 Conferência (lá em cima)');
     return '<div class="est-fech" style="margin-top:12px;border-top:1px solid ' + C.b1 + ';padding-top:8px"><div style="font-size:11.5px;font-weight:800;color:' + C.t1 + '">🔒 Fechar a semana de ' + esc(x.loja.display) + '</div>' +
       '<div style="font-size:10.5px;color:' + C.mut + ';margin:2px 0 5px;line-height:1.45">Grava a foto desta tela (itens, diferenças e R$). Depois de fechada não aceita ajuste nem muda se alguém corrigir um lançamento — é o histórico.</div>' +
       (av.length ? '<div class="est-fech-aviso" style="font-size:10.5px;color:' + C.bad + ';font-weight:700;margin-bottom:5px">Atenção: ' + av.join(' · ') + '. Se fechar assim, fica gravado assim.</div>' : '') +
@@ -924,5 +978,5 @@
       .catch(function (e) { window.gnLogError && window.gnLogError('estoque:nome', e); btn.disabled = false; btn.textContent = 'Salvar'; alert('Não gravou: ' + (e.message || 'conexão')); });
   }
 
-  window.gnEstoque = { CONTAGEM_MIN: CONTAGEM_MIN, semanaIni: semanaIni, contagemOficial: contagemOficial, converter: converter, carregar: carregar, render: render, calcularSemana: calcularSemana, carregarSemana: carregarSemana, fotoSemana: fotoSemana, periodoRel: periodoRel, montarRel: montarRel, expandirFicha: expandirFicha, feriadoDaLoja: feriadoDaLoja };
+  window.gnEstoque = { CONTAGEM_MIN: CONTAGEM_MIN, semanaIni: semanaIni, contagemOficial: contagemOficial, converter: converter, carregar: carregar, render: render, calcularSemana: calcularSemana, carregarSemana: carregarSemana, fotoSemana: fotoSemana, conferir: conferir, periodoRel: periodoRel, montarRel: montarRel, expandirFicha: expandirFicha, feriadoDaLoja: feriadoDaLoja };
 })();
