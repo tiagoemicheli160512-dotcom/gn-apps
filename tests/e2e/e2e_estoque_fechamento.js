@@ -89,7 +89,7 @@ CONT.push({ loja_slug: 'guarulhos', data_contagem: '2026-12-01', catalogo_id: 'u
 (async () => {
   const browser = await chromium.launch(CAMINHOS.CHROMIUM ? { executablePath: CAMINHOS.CHROMIUM } : {});
   const banco = { aj: [], fech: [], rpcs: [] };
-  const abrir = async (mestre) => {
+  const abrir = async (mestre, painel) => {
     const ctx = await browser.newContext({ viewport: { width: 380, height: 900 }, timezoneId: 'America/Sao_Paulo' });
     await CAMINHOS.fixarRelogio(ctx, '2026-12-08T10:00:00');
     await ctx.route('**/rest/v1/**', r => {
@@ -135,8 +135,12 @@ CONT.push({ loja_slug: 'guarulhos', data_contagem: '2026-12-01', catalogo_id: 'u
       _setDashTab('estoque');
     }, mestre);
     await page.waitForFunction(() => { const n = document.getElementById('estoque-painel'); return n && /Semana de 07\/12/.test(n.innerText) && !/Calculando/.test(n.innerText); }, null, { timeout: 15000 });
+    if (!painel) {
+      await page.click('[data-est-vista="semana"]');
+      await page.waitForFunction(() => /Itens calc/.test(document.getElementById('estoque-painel').innerText), null, { timeout: 15000 });
+    }
     await page.click('[data-sem-nav="-7"]');
-    await page.waitForFunction(() => { const n = document.getElementById('estoque-painel'); return /Semana de 30\/11/.test(n.innerText) && /Itens calc/.test(n.innerText); }, null, { timeout: 15000 });
+    await page.waitForFunction((p) => { const n = document.getElementById('estoque-painel'); return /Semana de 30\/11/.test(n.innerText) && new RegExp(p ? 'Movimentações da semana' : 'Itens calc').test(n.innerText); }, !!painel, { timeout: 15000 });
     return { ctx, page, erros };
   };
   const tx = (p) => p.evaluate(() => document.getElementById('estoque-painel').innerText.replace(/\s+/g, ' '));

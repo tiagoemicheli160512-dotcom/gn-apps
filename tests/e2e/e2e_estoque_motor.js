@@ -150,8 +150,10 @@ const LOJAS_ROWS = [
     document.getElementById('home-screen').style.display = 'block'; document.getElementById('dash-section').style.display = 'block';
     _setDashTab('estoque');
   });
-  // Abre na semana de HOJE (08/12, ainda sem a contagem que fecha); volta uma (‹) pra 30/11.
+  // Abre na semana de HOJE (08/12, ainda sem a contagem que fecha); vai pra 🧮 Semana e volta uma (‹) pra 30/11.
   await a.page.waitForFunction(() => { const n = document.getElementById('estoque-painel'); return n && /Semana de 07\/12/.test(n.innerText) && !/Calculando/.test(n.innerText); }, null, { timeout: 15000 });
+  await a.page.click('[data-est-vista="semana"]');   // desde a Etapa G o Estoque abre no 📊 Painel
+  await a.page.waitForFunction(() => /Itens calc/.test(document.getElementById('estoque-painel').innerText), null, { timeout: 15000 });
   await a.page.click('[data-sem-nav="-7"]');
   await a.page.waitForFunction(() => { const n = document.getElementById('estoque-painel'); return /Semana de 30\/11/.test(n.innerText) && /Itens calc/.test(n.innerText); }, null, { timeout: 15000 });
   const tx = () => a.page.evaluate(() => document.getElementById('estoque-painel').innerText.replace(/\s+/g, ' '));
