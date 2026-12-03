@@ -96,7 +96,7 @@ const DRE = { pct: {}, real: { 'BANGU|2026-11': { cmv_pct: 31 } } };
 
   // 2. A tela (semana de 30/11, período do Painel).
   const t1 = await txt(a.page);
-  check('aba no grupo DRE ao lado de DRE e Fichas', await a.page.evaluate(() => JSON.stringify(_dashGrupoDe('cmvteo').abas.map(x => x[0]))) === '["dre","fichas","cmvteo"]');
+  check('aba no grupo DRE ao lado de DRE e Fichas (e Estoque depois)', await a.page.evaluate(() => JSON.stringify(_dashGrupoDe('cmvteo').abas.map(x => x[0]))) === '["dre","fichas","cmvteo","estoque"]');
   check('o Painel mostra o seletor de período (Dia/Semana/Mês…) nessa aba', await a.page.evaluate(() => !!document.querySelector('#dash-section .period-row')));
   check('KPIs da rede: custo R$ 117 · teórico 14,6% · real fecha no mês', /R\$ 117/.test(t1) && /14,6%/.test(t1) && /fecha no mês/.test(t1), t1.slice(0, 500));
   check('avisa os dias sem lançamento e os vendidos sem custo', /dias? sem lançamento/.test(t1) && /4 unidades vendidas sem custo/.test(t1), t1.slice(0, 800));
