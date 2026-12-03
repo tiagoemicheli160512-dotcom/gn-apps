@@ -410,6 +410,13 @@
         '<div style="font-size:14px;font-weight:800;color:var(--t1,#111)">' + esc(st.opts.titulo || '📊 Acompanhamento diário — carnes e bebidas') + '</div>' +
         '<div style="font-size:10.5px;color:var(--t3,#64748b);margin:2px 0 8px;line-height:1.45">Só consulta. Contado × o que deveria ter (estoque inicial + entradas − vendidos). Toque num quadradinho pra ver o dia a dia.</div>' +
         '<div style="display:flex;gap:6px;margin-bottom:8px">' + bt(0, 'Semana atual') + bt(-1, 'Semana passada') + '</div>' +
+        // Seletor de lojas aberto, igual ao dos Barris/Chopp (03/12/2026: "colocar a opção de
+        // selecionar por loja igual temos no chopp") — antes ficava escondido numa linha recolhida.
+        (so1 ? '' : '<div class="acomp-rel-filtro" style="margin-bottom:8px">' +
+          '<div class="acomp-rel-filtro-tit" style="font-size:10px;color:var(--t3,#64748b);font-weight:700;margin-bottom:4px">' + filtroTit(res, st) + '</div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 10px;background:var(--s1,#f8fafc);border:1px solid rgba(0,0,0,.08);border-radius:8px">' +
+          ks.map(function (k) { return '<label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--t2,#334155);cursor:pointer"><input type="checkbox" class="acomp-rel-loja" value="' + esc(k) + '"' + ((st.filtro || []).indexOf(k) >= 0 ? ' checked' : '') + '>' + esc(res.porLoja[k].nome) + '</label>'; }).join('') +
+          '</div></div>') +
         '<div class="acomp-fmt" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;font-size:10.5px;color:var(--t3,#64748b);font-weight:700">Relatório:' +
           [['completo', 'Completo'], ['simples', 'Simples (inicial + entrada − saída = teórico · real · diferença)']].map(function (f) { var on = (st.formato || 'completo') === f[0];
             return '<button class="acomp-fmt-b" data-fmt="' + f[0] + '" style="border:1px solid ' + (on ? 'var(--t1,#111)' : 'rgba(0,0,0,.12)') + ';background:' + (on ? 'var(--t1,#111)' : 'transparent') + ';color:' + (on ? 'var(--s2,#fff)' : 'var(--t2,#334155)') + ';border-radius:12px;padding:3px 9px;font-size:10.5px;font-weight:700;font-family:inherit;cursor:pointer;text-align:left">' + f[1] + '</button>'; }).join('') + '</div>' +
@@ -418,10 +425,6 @@
           '<button class="acomp-rel-pdf" style="background:rgba(192,57,43,.12);border:1px solid rgba(192,57,43,.3);border-radius:6px;padding:5px 10px;color:var(--txt-red,#b91c1c);font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">📄 PDF</button>' +
           '<button class="acomp-rel-pdfwpp" title="Enviar PDF pelo WhatsApp" style="background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.3);border-radius:6px;padding:5px 10px;color:var(--txt-green,#15803d);font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">📄📲 PDF no Whats</button>' +
         '</div>' +
-        (so1 ? '' : '<details class="acomp-rel-filtro" style="margin-bottom:8px"' + ((st.filtro || []).length ? ' open' : '') + '><summary style="font-size:10.5px;color:var(--t3,#64748b);font-weight:700;cursor:pointer">Relatório de: ' + ((st.filtro || []).length ? esc((st.filtro || []).map(function (k) { return (res.porLoja[k] || {}).nome || k; }).join(', ')) : 'todas as lojas') + ' (marque 1+ pro individual)</summary>' +
-          '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 10px;margin-top:4px;border:1px solid rgba(0,0,0,.08);border-radius:8px">' +
-          ks.map(function (k) { return '<label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--t2,#334155);cursor:pointer"><input type="checkbox" class="acomp-rel-loja" value="' + esc(k) + '"' + ((st.filtro || []).indexOf(k) >= 0 ? ' checked' : '') + '>' + esc(res.porLoja[k].nome) + '</label>'; }).join('') +
-          '</div></details>') +
         '<div style="font-size:11px;color:var(--t2,#334155);margin-bottom:6px"><b>' + periodo + '</b> · <span class="acomp-resumo">' + resumoTxt + '</span>' +
           (res.custos && (so1 ? valorFalta(res, res.porLoja[ks[0]]).total : faltaRede) ? ' · <span class="acomp-falta-rs">falta ≈ <b style="color:' + COR.falta.fg + '">' + brl(so1 ? valorFalta(res, res.porLoja[ks[0]]).total : faltaRede) + '</b></span>' : '') + '</div>' +
         '<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:10px;color:var(--t3,#64748b);margin-bottom:6px">' +
@@ -436,8 +439,8 @@
     el.querySelectorAll('.acomp-fmt-b').forEach(function (b) { b.onclick = function () { st.formato = b.dataset.fmt; try { localStorage.setItem('gn_acomp_rel_fmt', st.formato); } catch (_) {} desenhar(el); }; });
     el.querySelectorAll('.acomp-rel-loja').forEach(function (c) { c.onchange = function () {
       st.filtro = (st.filtro || []).filter(function (k) { return k !== c.value; }); if (c.checked) st.filtro.push(c.value);
-      var sm = el.querySelector('.acomp-rel-filtro summary');
-      if (sm) sm.textContent = 'Relatório de: ' + (st.filtro.length ? st.filtro.map(function (k) { return (res.porLoja[k] || {}).nome || k; }).join(', ') : 'todas as lojas') + ' (marque 1+ pro individual)';
+      var sm = el.querySelector('.acomp-rel-filtro-tit');
+      if (sm) sm.innerHTML = filtroTit(res, st);
     }; });
     el.querySelectorAll('.acomp-per').forEach(function (b) { b.onclick = function () { st.off = +b.dataset.off; st.sel = null; render(el); }; });
     el.querySelectorAll('.acomp-cel').forEach(function (b) { b.onclick = function () {
@@ -655,6 +658,10 @@
   function difTxt(r) {
     if (r.dif === null || r.dif === undefined) return '—';
     return (r.status === 'ok' ? '✓ ' : '') + (r.dif > 0 ? '+' : r.dif < 0 ? '−' : '') + fmt(Math.abs(r.dif), r.casas);
+  }
+  function filtroTit(res, st) {
+    var f = st.filtro || [];
+    return 'Relatório de (marque 1+ lojas; nenhuma marcada = todas): ' + (f.length ? '<span style="color:var(--t1,#111)">' + esc(f.map(function (k) { return (res.porLoja[k] || {}).nome || k; }).join(', ')) + '</span>' : 'todas');
   }
   // Falta em R$ por loja e somada — o mesmo valorFalta() da coluna "Falta R$" da tela.
   function faltaRs(res, ks) {
