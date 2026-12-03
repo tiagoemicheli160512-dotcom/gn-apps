@@ -162,7 +162,7 @@
     var cadPor = {}; (e.cad || []).forEach(function (c) { cadPor[c.id] = c; });
     var fimVendas = e.F ? addDias(e.F.data, -1) : e.ate;
     var I = {};   // item_id → linha
-    var linha = function (id) { return I[id] = I[id] || { item_id: +id, ini: 0, ent: 0, trIn: 0, trOut: 0, av: 0, cons: 0, fim: 0, contA: false, contF: false, motivos: {}, entPend: 0 }; };
+    var linha = function (id) { return I[id] = I[id] || { item_id: +id, ini: 0, ent: 0, trIn: 0, trOut: 0, av: 0, aj: 0, ajustes: [], cons: 0, fim: 0, contA: false, contF: false, motivos: {}, entPend: 0 }; };
     // Janela: do dia da contagem que abre (inclusive — contada antes de abrir, então o que
     // chega na segunda já é da semana nova) até o dia da que fecha (exclusive). Dia pelo
     // horário de Brasília, não pelo UTC gravado.
@@ -215,6 +215,27 @@
     // é zero de verdade ou "não calculado".
     var cob = novoAcc(); (e.cad || []).forEach(function (c) { if (c.ativo !== false) consumoVenda(fd, c, 1, cob); });
     Object.keys(cons.itens).forEach(function (id) { linha(id).cons += cons.itens[id]; });
+    // Ajustes autorizados (Etapa F): entram no teórico como linha à parte, com o motivo.
+    (e.ajustes || []).forEach(function (a) { var L = linha(a.item_id); L.aj += num(a.qtd) || 0; L.ajustes.push(a); });
+    // Custo (Etapa E): o preço do catálogo da região da loja (atualizado toda semana pelo
+    // Compras), por unidade-base: custo da embalagem ÷ quanto ela vale na base. É o mesmo
+    // preço que as fichas usam. O "valor recebido" dos recebimentos não serve: é o preço do
+    // catálogo × quantidade, não o da nota por item.
+    var custoBase = function (id) {
+      var row = (e.catReg || {})[id] || e.catBase[id], cv = convPor[id];
+      if (!row || !cv || cv.status === 'confirmar' || !(num(row.custo) > 0)) return null;
+      var f = fatorCat({ item: +id, und: row.und, upc: num(row.und_por_caixa) || 0, regiao: row.regiao }, cv);
+      return f > 0 ? num(row.custo) / f : null;
+    };
+    var vEstA = 0, vEstF = 0, semCustoEst = 0;
+    Object.keys(I).forEach(function (id) {
+      var L = I[id]; L.custo = custoBase(id);
+      // Utilidades (sem controle) ficam fora do R$: a conversão delas nunca foi conferida — a
+      // loja conta saquinho e o catálogo vende caixa de 3 mil; com 1:1, cada saquinho valeria a
+      // caixa (dados reais 30/11: R$ 1 mi de "estoque" em Bangu).
+      if ((convPor[id] || {}).status === 'sem_controle') { L.custo = null; return; }
+      if (L.contA || L.contF) { if (L.custo == null) semCustoEst++; else { vEstA += L.ini * L.custo; vEstF += L.fim * L.custo; } }
+    });
     var diasEsperados = []; for (var dd = e.A.data; dd <= fimVendas; dd = addDias(dd, 1)) diasEsperados.push(dd);
     var faltamDias = diasEsperados.filter(function (x) { return !dias[x]; });
     var itens = Object.keys(I).map(function (id) {
@@ -236,10 +257,14 @@
       else if (!L.contA) L.motivos.semContA = 1;
       if (e.F && !L.contF) L.motivos.semContF = 1;
       L.calculado = !Object.keys(L.motivos).length && !L.naoContado;
-      L.teo = L.ini + L.ent + L.trIn - L.trOut - L.av - L.cons;
-      if (e.F) { L.real = L.ini + L.ent + L.trIn - L.trOut - L.av - L.fim; L.dif = L.coberto ? L.fim - L.teo : null; }
+      L.teo = L.ini + L.ent + L.trIn - L.trOut - L.av + L.aj - L.cons;
+      if (e.F) { L.real = L.ini + L.ent + L.trIn - L.trOut - L.av + L.aj - L.fim; L.dif = L.coberto ? L.fim - L.teo : null; }
+      var c = L.custo;
+      L.v = c == null ? null : { ini: L.ini * c, ent: L.ent * c, av: L.av * c, cons: L.cons * c, teo: L.teo * c, fim: L.fim * c, dif: L.dif == null ? null : L.dif * c, aj: L.aj * c };
       return L;
     }).filter(Boolean).sort(function (a, z) { return String(a.produto).localeCompare(String(z.produto), 'pt-BR'); });
+    var calcs = itens.filter(function (x) { return x.calculado && x.coberto; });
+    function soma(lista, k, sinal) { return lista.reduce(function (s, x) { var v = x.v && x.v[k]; if (v == null) return s; if (sinal === -1) return s + (v < 0 ? v : 0); if (sinal === 1) return s + (v > 0 ? v : 0); return s + v; }, 0); }
     return {
       loja: e.loja, A: e.A, F: e.F || null, fechada: !!e.F, fimVendas: fimVendas, itens: itens,
       diasVenda: Object.keys(dias).sort(), faltamDias: faltamDias, nVendido: nVend,
@@ -252,8 +277,40 @@
         naoContados: itens.filter(function (x) { return x.naoContado; }).length,
         pendentes: itens.filter(function (x) { return !x.calculado && !x.naoContado; }).length,
         entPend: itens.reduce(function (s, x) { return s + x.entPend; }, 0),
+        // R$ — só dos itens com custo; o que não tem custo é contado à parte, não vira zero.
+        vEstoqueA: vEstA, vEstoqueF: e.F ? vEstF : null, semCustoEstoque: semCustoEst,
+        vEnt: soma(itens, 'ent'), vAv: soma(itens, 'av'), vAj: soma(calcs, 'aj'),
+        vCons: soma(calcs, 'cons'),
+        vFalta: e.F ? soma(calcs, 'dif', -1) : null, vSobra: e.F ? soma(calcs, 'dif', 1) : null,
+        semCustoCalc: calcs.filter(function (x) { return x.v == null; }).length,
       },
     };
+  }
+
+  // Fechamento (Etapa F): a foto da semana de uma loja. Guarda TODOS os itens (com os números
+  // arredondados) e o que a tela precisa das pendências, pra reabrir igual ao que foi fechado.
+  var r4 = function (v) { return v == null ? null : Math.round(v * 1e4) / 1e4; };
+  var r2 = function (v) { return v == null ? null : Math.round(v * 100) / 100; };
+  function fotoSemana(res) {
+    var v2 = function (v) { if (!v) return null; var o = {}; Object.keys(v).forEach(function (k) { o[k] = r2(v[k]); }); return o; };
+    return {
+      itens: res.itens.map(function (i) {
+        return { item_id: i.item_id, produto: i.produto, base: i.base, ini: r4(i.ini), ent: r4(i.ent), trIn: r4(i.trIn), trOut: r4(i.trOut), av: r4(i.av), aj: r4(i.aj),
+          ajustes: (i.ajustes || []).map(function (a) { return { id: a.id, qtd: num(a.qtd), motivo: a.motivo, autorizado_por: a.autorizado_por, criado_em: a.criado_em }; }),
+          cons: r4(i.cons), teo: r4(i.teo), fim: r4(i.fim), dif: r4(i.dif), custo: r4(i.custo), v: v2(i.v), calculado: !!i.calculado, coberto: !!i.coberto,
+          naoContado: !!i.naoContado, motivos: i.motivos, entPend: i.entPend };
+      }),
+      resumo: (function () { var o = {}; Object.keys(res.resumo).forEach(function (k) { o[k] = typeof res.resumo[k] === 'number' && /^v/.test(k) ? r2(res.resumo[k]) : res.resumo[k]; }); return o; })(),
+      pendencias: { A: res.A, F: res.F, fimVendas: res.fimVendas, diasVenda: res.diasVenda, faltamDias: res.faltamDias, nVendido: res.nVendido, semFicha: res.semFicha, naoCalc: res.naoCalc, trSemConf: res.trSemConf },
+    };
+  }
+  function doFechamento(l, f) {
+    var diaSem = function (d) { return ['seg', 'ter', 'qua', 'qui', 'sex', 'sab', 'dom'][((new Date(d + 'T12:00:00').getDay()) + 6) % 7]; };
+    var p = f.pendencias || {}, A = Object.assign({ data: f.contagem_abre, dia: diaSem(f.contagem_abre) }, p.A || {}), F = Object.assign({ data: f.contagem_fecha, dia: diaSem(f.contagem_fecha) }, p.F || {});
+    return { loja: l, A: A, F: F, fechamento: f, res: {
+      loja: { slug: l.lojaSlug, userKey: l.userKey }, A: A, F: F, fechada: true, congelada: true, itens: f.itens || [], resumo: f.resumo || {},
+      fimVendas: p.fimVendas, diasVenda: p.diasVenda || [], faltamDias: p.faltamDias || [], nVendido: p.nVendido, semFicha: p.semFicha || [],
+      naoCalc: p.naoCalc || { vendas: {}, avarias: {}, transf: {} }, trSemConf: p.trSemConf || 0 } };
   }
 
   // Carrega a semana que começa na segunda `ini` pra todas as lojas (Maglia fora) e roda o
@@ -272,16 +329,24 @@
     return Promise.all([
       get('gn_contagens_resumo?data_contagem=gte.' + ini + '&data_contagem=lte.' + addDias(W1, 2) + '&select=loja_slug,data_contagem,itens', 'semResumo'),
       get('gn_estoque_conversao?select=*', 'semConv'),
-      get('gn_catalogo?select=id,item_id,origem_item_id,produto,und,und_por_caixa,regiao', 'semCat'),
+      get('gn_catalogo?select=id,item_id,origem_item_id,produto,und,und_por_caixa,regiao,custo,ativo', 'semCat'),
       get('gn_vendidos_itens?select=*', 'semCad'),
       get('gn_vendidos_diario?data=gte.' + ini + '&data=lte.' + addDias(W1, 1) + '&select=loja,data,itens', 'semVend'),
       get('gn_lojas?loja=in.(' + ls.map(function (l) { return '"' + l.userKey + '"'; }).join(',') + ')&select=loja,av:all_data->avariasAll,tr:all_data->transferAll', 'semLojas'),
       window.gnFichas.carregar(),
+      get('gn_estoque_ajustes?semana_ini=eq.' + ini + '&select=*&order=id.asc', 'semAj'),
+      get('gn_estoque_fechamentos?semana_ini=eq.' + ini + '&select=*', 'semFech'),
     ]).then(function (r) {
-      if (!r[0] || !r[1] || !r[2] || !r[3] || !r[4] || !r[5] || !r[6] || r[6].erro) return { erro: true };
+      if (!r[0] || !r[1] || !r[2] || !r[3] || !r[4] || !r[5] || !r[6] || r[6].erro || !r[7] || !r[8]) return { erro: true };
       var A = contagemOficial(r[0], ini), Fx = contagemOficial(r[0], W1);
       var catPorId = {}, catBase = {};
-      r[2].forEach(function (c) { var b = c.origem_item_id || c.item_id; catPorId[c.id] = { item: b, und: c.und, upc: num(c.und_por_caixa) || 0, regiao: c.regiao }; if (!catBase[b] || c.regiao !== 'SP') catBase[b] = c; });
+      var catReg = { RJ: {}, SP: {} };   // preço por região: a linha ativa daquela região
+      r[2].forEach(function (c) {
+        var b = c.origem_item_id || c.item_id; catPorId[c.id] = { item: b, und: c.und, upc: num(c.und_por_caixa) || 0, regiao: c.regiao };
+        if (!catBase[b] || c.regiao !== 'SP') catBase[b] = c;
+        var g = catReg[c.regiao === 'SP' ? 'SP' : 'RJ']; if (!g[b] || (c.ativo !== false && g[b].ativo === false)) g[b] = c;
+      });
+      var fechPor = {}; r[8].forEach(function (f) { fechPor[f.loja_slug] = f; });
       var avarias = {}, transf = {}, vistos = {};
       r[5].forEach(function (row) {
         Object.keys(row.av || {}).forEach(function (k) { (row.av[k] || []).forEach(function (a) { (avarias[upN(k)] = avarias[upN(k)] || []).push(a); }); });
@@ -289,6 +354,9 @@
       });
       return Promise.all(ls.map(function (l) {
         var a = A[l.lojaSlug], f = Fx[l.lojaSlug] && Fx[l.lojaSlug].data <= hoje ? Fx[l.lojaSlug] : null;
+        // Semana já fechada: mostra a FOTO gravada no fechamento, não recalcula — corrigir um
+        // lançamento depois não muda o que foi fechado.
+        if (fechPor[l.lojaSlug]) return doFechamento(l, fechPor[l.lojaSlug]);
         if (!a) return { loja: l, motivo: 'sem a contagem que abre a semana' };
         // Semana aberta: até ONTEM (a venda de hoje só é lançada no fechamento do dia).
         var datas = [a.data].concat(f ? [f.data] : []), ate = f ? addDias(f.data, -1) : addDias(hoje, -1);
@@ -299,7 +367,8 @@
         ]).then(function (x) {
           if (!x[0] || !x[1] || !x[2]) return { loja: l, A: a, F: f, motivo: 'não deu pra carregar' };
           var res = calcularSemana({
-            loja: { slug: l.lojaSlug, userKey: l.userKey }, A: a, F: f, ate: ate, conv: r[1], catPorId: catPorId, catBase: catBase, fd: r[6], cad: r[3],
+            loja: { slug: l.lojaSlug, userKey: l.userKey }, A: a, F: f, ate: ate, conv: r[1], catPorId: catPorId, catBase: catBase, catReg: catReg[l.regiao === 'SP' ? 'SP' : 'RJ'], fd: r[6], cad: r[3],
+            ajustes: r[7].filter(function (j) { return j.loja_slug === l.lojaSlug; }),
             contA: x[0].filter(function (c) { return c.data_contagem === a.data; }), contF: f ? x[0].filter(function (c) { return c.data_contagem === f.data; }) : [],
             rec: x[1].map(function (c) { return { catalogo_id: c.gn_provisoes.catalogo_id, qtd: c.qtd_recebida, ts: c.validado_em }; }),
             pend: x[2].map(function (p) { return { catalogo_id: p.catalogo_id, status: p.status, data: String(p.data_entrega).slice(0, 10) }; }),
@@ -358,6 +427,8 @@
     }
     el.querySelectorAll('[data-conv-salvar]').forEach(function (b) { b.onclick = function () { salvarConv(el, b); }; });
     el.querySelectorAll('[data-nome-salvar]').forEach(function (b) { b.onclick = function () { salvarNome(el, b); }; });
+    el.querySelectorAll('[data-aj-salvar]').forEach(function (b) { b.onclick = function () { salvarAjuste(el, b); }; });
+    el.querySelectorAll('[data-fech-salvar]').forEach(function (b) { b.onclick = function () { salvarFechamento(el, b); }; });
   }
 
   function wrap(t) { return '<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%">' + t + '</table></div>'; }
@@ -441,6 +512,7 @@
   }
 
   // ── Vista "🧮 Semana" (Etapa C): o motor rodando, por loja e por item ────────────────
+  function rs(v) { return v == null ? '—' : (v < -0.5 ? '−' : '') + 'R$ ' + Math.abs(Math.round(v)).toLocaleString('pt-BR'); }
   function f1(v) { return v == null ? '—' : (Math.abs(v) < 0.05 ? '0' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })); }
   var MOTIVOS = { semConv: 'sem conversão da embalagem', convConfirmar: 'conversão a confirmar', convSP: 'embalagem de SP diferente da do Rio', unidade: 'a ficha usa outra unidade', semContA: 'não estava na contagem que abriu', semContF: 'não estava na contagem que fechou' };
   function vSemana(el, st) {
@@ -450,42 +522,56 @@
       '<button type="button" data-sem-nav="-7" ' + (ini <= INICIO_MOTOR ? 'disabled' : '') + ' style="border:1px solid ' + C.b1 + ';background:transparent;border-radius:8px;padding:3px 10px;cursor:pointer;color:inherit">‹</button>' +
       '<div style="font-size:12px;font-weight:800;color:' + C.t1 + '">Semana de ' + dm(ini) + ' a ' + dm(addDias(ini, 6)) + '</div>' +
       '<button type="button" data-sem-nav="7" ' + (ini >= atual ? 'disabled' : '') + ' style="border:1px solid ' + C.b1 + ';background:transparent;border-radius:8px;padding:3px 10px;cursor:pointer;color:inherit">›</button></div>';
-    var expl = '<div style="font-size:10.5px;color:' + C.mut + ';margin-bottom:6px;line-height:1.45">Teórico = contagem que abriu + entradas conferidas ± transferências − avarias − consumo (vendas lançadas × ficha). Com a contagem da segunda seguinte, a semana fecha: contado − teórico = diferença. A contagem é antes de abrir, então as vendas do dia da contagem já são da semana nova. Nada é gravado aqui — é calculado das fontes, então corrigir um lançamento corrige a conta.</div>';
+    var expl = '<div style="font-size:10.5px;color:' + C.mut + ';margin-bottom:6px;line-height:1.45">Teórico = contagem que abriu + entradas conferidas ± transferências − avarias − consumo (vendas lançadas × ficha). Com a contagem da segunda seguinte, a semana fecha: contado − teórico = diferença. A contagem é antes de abrir, então as vendas do dia da contagem já são da semana nova. O teórico é calculado das fontes (corrigir um lançamento corrige a conta) até o mestre fechar a semana da loja (🔒): aí fica gravada a foto, com os valores em R$ pelo custo do catálogo da região daquela semana.</div>';
     var S = st.sem && st.sem[ini];
     if (!S) return nav + expl + '<div style="padding:12px;text-align:center;font-size:12px;color:' + C.mut + '">Calculando a semana das lojas…</div>';
     if (S.erro) return nav + '<div style="font-size:12px;color:' + C.bad + '">Não deu pra calcular agora. Troque de aba e volte.</div>';
-    if (st.semLoja) return nav + vSemanaLoja(S, st.semLoja);
+    if (st.semLoja) return nav + vSemanaLoja(S, st.semLoja, st);
+    var tot = { est: 0, dif: 0, nDif: 0 };
     var linhas = S.lojas.map(function (x) {
       var nome = '<td style="' + td + ';text-align:left;font-weight:700">' + esc(x.loja.display) + '</td>';
-      if (!x.res) return '<tr>' + nome + '<td colspan="6" style="' + td + ';text-align:left;color:' + C.bad + ';font-weight:700">✗ ' + esc(x.motivo) + '</td></tr>';
+      if (!x.res) return '<tr>' + nome + '<td colspan="8" style="' + td + ';text-align:left;color:' + C.bad + ';font-weight:700">✗ ' + esc(x.motivo) + '</td></tr>';
       var r = x.res, R = r.resumo, nd = Math.max(0, (new Date(r.fimVendas + 'T12:00:00') - new Date(x.A.data + 'T12:00:00')) / 864e5 + 1);
-      var ab = (x.A.atrasada ? '<span style="color:' + C.warn + '">⚠ ' : x.A.feriado ? '<span style="color:' + C.ok + '">🎌 ' : '<span style="color:' + C.ok + '">✓ ') + x.A.dia + ' ' + dm(x.A.data) + '</span>' + (x.F ? ' → ' + dm(x.F.data) : '');
+      var vEst = R.vEstoqueF != null ? R.vEstoqueF : R.vEstoqueA, vDif = r.fechada && R.vFalta != null ? R.vFalta + R.vSobra : null;
+      tot.est += vEst || 0; if (vDif != null) { tot.dif += vDif; tot.nDif++; }
+      var ab = (x.fechamento ? '🔒 ' : '') + (x.A.atrasada ? '<span style="color:' + C.warn + '">⚠ ' : x.A.feriado ? '<span style="color:' + C.ok + '">🎌 ' : '<span style="color:' + C.ok + '">✓ ') + x.A.dia + ' ' + dm(x.A.data) + '</span>' + (x.F ? ' → ' + dm(x.F.data) : '');
       return '<tr data-sem-loja="' + x.loja.lojaSlug + '" style="cursor:pointer">' + nome + '<td style="' + td + '">' + ab + '</td>' +
         '<td style="' + td + ';color:' + (r.faltamDias.length ? C.bad : C.ok) + ';font-weight:700">' + r.diasVenda.length + '/' + nd + '</td>' +
         '<td style="' + td + ';font-weight:700">' + R.calculados + '</td><td style="' + td + ';color:' + (R.pendentes ? C.warn : C.ok) + '">' + R.pendentes + '</td>' +
-        '<td style="' + td + ';color:' + C.mut + '">' + R.naoContados + '</td><td style="' + td + ';color:' + (R.entPend ? C.bad : C.ok) + '">' + (R.entPend || '✓') + '</td></tr>';
+        '<td style="' + td + ';color:' + C.mut + '">' + R.naoContados + '</td><td style="' + td + ';color:' + (R.entPend ? C.bad : C.ok) + '">' + (R.entPend || '✓') + '</td>' +
+        '<td style="' + td + '">' + rs(vEst) + '</td><td style="' + td + ';font-weight:800;color:' + (vDif == null ? C.mut : vDif < -0.5 ? C.bad : C.ok) + '">' + rs(vDif) + '</td></tr>';
     }).join('');
+    var totLinha = '<tr><td style="' + td + ';text-align:left;font-weight:800">Rede</td><td colspan="6" style="' + td + '"></td><td style="' + td + ';font-weight:800">' + rs(tot.est) + '</td><td style="' + td + ';font-weight:800;color:' + (tot.nDif ? (tot.dif < -0.5 ? C.bad : C.ok) : C.mut) + '">' + (tot.nDif ? rs(tot.dif) : '—') + '</td></tr>';
     var algumaAberta = S.lojas.some(function (x) { return x.res && !x.res.fechada; });
     return nav + expl + (algumaAberta ? '<div style="font-size:11px;color:' + C.warn + ';margin-bottom:6px;font-weight:700">Semana em andamento: teórico até ontem; a diferença só sai com a contagem da segunda seguinte.</div>' : '') +
-      wrap('<tr><th style="' + th + ';text-align:left">Loja</th><th style="' + th + '">Contagem</th><th style="' + th + '" title="dias com o Vendidos lançado">Vendas</th><th style="' + th + '">Itens calc.</th><th style="' + th + '">Pendentes</th><th style="' + th + '" title="a ficha usa, mas a loja não conta na segunda">Não contados</th><th style="' + th + '" title="entregas sem conferência na semana">Entregas s/ conf.</th></tr>' + linhas) +
+      wrap('<tr><th style="' + th + ';text-align:left">Loja</th><th style="' + th + '">Contagem</th><th style="' + th + '" title="dias com o Vendidos lançado">Vendas</th><th style="' + th + '">Itens calc.</th><th style="' + th + '">Pendentes</th><th style="' + th + '" title="a ficha usa, mas a loja não conta na segunda">Não contados</th><th style="' + th + '" title="entregas sem conferência na semana">Entregas s/ conf.</th><th style="' + th + '" title="estoque contado × custo do catálogo (o da contagem que fechou, ou o da que abriu)">Estoque R$</th><th style="' + th + '" title="faltas + sobras dos itens calculados, pelo custo do catálogo">Dif. R$</th></tr>' + linhas + totLinha) +
+      '<div style="font-size:10px;color:' + C.mut + ';margin-top:4px">R$ pelo custo do catálogo da região da loja (o mesmo das fichas). Item sem custo ou com conversão a confirmar fica fora da soma — a loja mostra quantos.</div>' +
       '<div style="font-size:10px;color:' + C.mut + ';margin-top:4px">Toque na loja pra ver item por item.</div>';
   }
-  function vSemanaLoja(S, slug) {
+  function vSemanaLoja(S, slug, st) {
     var x = S.lojas.filter(function (y) { return y.loja.lojaSlug === slug; })[0];
     var volta = '<button type="button" data-sem-volta style="border:0;background:none;color:var(--accent,#2563eb);font-weight:700;font-size:12px;cursor:pointer;padding:0;margin-bottom:6px">‹ todas as lojas</button>';
     if (!x || !x.res) return volta + '<div style="font-size:12px;color:' + C.bad + '">' + esc(x ? x.loja.display + ': ' + x.motivo : 'loja') + '</div>';
-    var r = x.res, fech = r.fechada;
-    var cab = '<div style="font-size:13px;font-weight:800;color:' + C.t1 + '">' + esc(x.loja.display) + '</div><div style="font-size:10.5px;color:' + C.mut + ';margin-bottom:6px">Abriu na contagem de ' + dm(x.A.data) + (x.A.feriado ? ' (segunda foi feriado)' : x.A.atrasada ? ' (atrasada)' : '') + (fech ? ' · fechou na de ' + dm(x.F.data) : ' · aberta — teórico até ' + dm(r.fimVendas)) + ' · vendas lançadas em ' + r.diasVenda.length + ' dia(s)' + (r.faltamDias.length ? ' · <b style="color:' + C.bad + '">sem Vendidos em ' + r.faltamDias.map(dm).join(', ') + '</b> (o consumo desses dias não entra)' : '') + '</div>';
+    var r = x.res, fech = r.fechada, R = r.resumo || {}, pode = !!(st && st.opts && st.opts.podeEditar && st.opts.podeEditar());
+    var quando = function (t) { var d = new Date(t); return isNaN(d) ? '' : String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    var banner = x.fechamento ? '<div class="est-congelada" style="border:1px solid ' + C.b1 + ';background:' + C.fill + ';border-radius:8px;padding:7px 9px;margin-bottom:8px;font-size:11px;color:' + C.t2 + ';line-height:1.45">🔒 <b>Semana fechada</b> em ' + quando(x.fechamento.fechado_em) + ' por <b>' + esc(x.fechamento.fechado_por) + '</b>. Os números abaixo são a foto daquele momento — corrigir um lançamento agora não muda esta semana.</div>' : '';
+    var kpi = function (rot, v, cor) { return '<div style="flex:1 1 92px;border:1px solid ' + C.b1 + ';border-radius:8px;padding:5px 7px"><div style="font-size:9.5px;color:' + C.mut + ';font-weight:700">' + rot + '</div><div style="font-size:12.5px;font-weight:800;color:' + (cor || C.t1) + '">' + rs(v) + '</div></div>'; };
+    var kpis = '<div class="est-kpis" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px">' + kpi('Estoque inicial', R.vEstoqueA) + kpi('Entradas', R.vEnt) + kpi('Consumo (fichas)', R.vCons) + kpi('Avarias', R.vAv) +
+      (fech ? kpi('Estoque final', R.vEstoqueF) + kpi('Faltas', R.vFalta, R.vFalta < -0.5 ? C.bad : C.ok) + kpi('Sobras', R.vSobra, R.vSobra > 0.5 ? C.warn : C.ok) : '') + '</div>' +
+      ((R.semCustoEstoque || R.semCustoCalc) ? '<div style="font-size:10px;color:' + C.warn + ';margin-bottom:6px">Fora do R$ por falta de custo/conversão: ' + (R.semCustoEstoque || 0) + ' item(ns) contados' + (R.semCustoCalc ? ', ' + R.semCustoCalc + ' calculado(s)' : '') + '.</div>' : '');
+    var cab = banner + '<div style="font-size:13px;font-weight:800;color:' + C.t1 + '">' + esc(x.loja.display) + '</div><div style="font-size:10.5px;color:' + C.mut + ';margin-bottom:6px">Abriu na contagem de ' + dm(x.A.data) + (x.A.feriado ? ' (segunda foi feriado)' : x.A.atrasada ? ' (atrasada)' : '') + (fech ? ' · fechou na de ' + dm(x.F.data) : ' · aberta — teórico até ' + dm(r.fimVendas)) + ' · vendas lançadas em ' + r.diasVenda.length + ' dia(s)' + (r.faltamDias.length ? ' · <b style="color:' + C.bad + '">sem Vendidos em ' + r.faltamDias.map(dm).join(', ') + '</b> (o consumo desses dias não entra)' : '') + '</div>';
     var calc = r.itens.filter(function (i) { return i.calculado && i.coberto; });
     if (fech) calc.sort(function (a, z) { return Math.abs(z.dif || 0) - Math.abs(a.dif || 0); });
     else calc.sort(function (a, z) { return (z.cons - a.cons) || String(a.produto).localeCompare(String(z.produto), 'pt-BR'); });
-    var t = wrap('<tr><th style="' + th + ';text-align:left">Item</th><th style="' + th + '">Inicial</th><th style="' + th + '">Entradas</th><th style="' + th + '">Transf.</th><th style="' + th + '">Avarias</th><th style="' + th + '">Consumo</th><th style="' + th + '">Teórico</th>' + (fech ? '<th style="' + th + '">Contado</th><th style="' + th + '">Diferença</th>' : '') + '</tr>' +
+    var temAj = r.itens.some(function (i) { return i.aj; });
+    var t = wrap('<tr><th style="' + th + ';text-align:left">Item</th><th style="' + th + '">Inicial</th><th style="' + th + '">Entradas</th><th style="' + th + '">Transf.</th><th style="' + th + '">Avarias</th>' + (temAj ? '<th style="' + th + '" title="ajuste autorizado pelo mestre, com motivo">Ajuste</th>' : '') + '<th style="' + th + '">Consumo</th><th style="' + th + '">Teórico</th>' + (fech ? '<th style="' + th + '">Contado</th><th style="' + th + '">Diferença</th><th style="' + th + '">Dif. R$</th>' : '') + '</tr>' +
       calc.map(function (i) {
         var tr = i.trIn - i.trOut, dif = fech ? i.dif : null;
         return '<tr><td style="' + td + ';text-align:left;max-width:180px;overflow:hidden;text-overflow:ellipsis">' + esc(i.produto) + ' <span style="color:' + C.mut + '">' + i.base + '</span>' + (i.entPend ? ' <span title="entregas sem conferência" style="color:' + C.bad + '">🚚' + i.entPend + '</span>' : '') + '</td>' +
           '<td style="' + td + '">' + f1(i.ini) + '</td><td style="' + td + '">' + f1(i.ent) + '</td><td style="' + td + '">' + (tr ? (tr > 0 ? '+' : '') + f1(tr) : '—') + '</td><td style="' + td + '">' + (i.av ? '−' + f1(i.av) : '—') + '</td>' +
+          (temAj ? '<td style="' + td + ';color:' + (i.aj ? C.warn : C.mut) + ';font-weight:700">' + (i.aj ? (i.aj > 0 ? '+' : '') + f1(i.aj) : '—') + '</td>' : '') +
           '<td style="' + td + '">' + f1(i.cons) + '</td><td style="' + td + ';font-weight:700;color:' + (i.teo < -0.05 ? C.bad : C.t1) + '">' + f1(i.teo) + '</td>' +
-          (fech ? '<td style="' + td + '">' + f1(i.fim) + '</td><td style="' + td + ';font-weight:800;color:' + (Math.abs(dif) < 0.05 ? C.ok : dif < 0 ? C.bad : C.warn) + '">' + (dif > 0 ? '+' : '') + f1(dif) + '</td>' : '') + '</tr>';
+          (fech ? '<td style="' + td + '">' + f1(i.fim) + '</td><td style="' + td + ';font-weight:800;color:' + (Math.abs(dif) < 0.05 ? C.ok : dif < 0 ? C.bad : C.warn) + '">' + (dif > 0 ? '+' : '') + f1(dif) + '</td><td style="' + td + ';font-weight:700;color:' + (i.v && i.v.dif < -0.5 ? C.bad : C.t2) + '">' + (i.v ? rs(i.v.dif) : '<span title="sem custo no catálogo">—</span>') + '</td>' : '') + '</tr>';
       }).join(''));
     var neg = calc.filter(function (i) { return i.teo < -0.05; }).length;
     var sec = function (tit, corpo, cor) { return corpo ? '<div style="margin-top:10px"><div style="font-size:11.5px;font-weight:800;color:' + (cor || C.t1) + ';margin-bottom:3px">' + tit + '</div><div style="font-size:11px;color:' + C.t2 + ';line-height:1.5">' + corpo + '</div></div>' : ''; };
@@ -494,7 +580,8 @@
     var nao = r.itens.filter(function (i) { return i.naoContado && i.cons > 0; });
     var ing = Object.keys(r.naoCalc.vendas || {}).filter(function (k) { return r.naoCalc.vendas[k] > 0; }).sort();
     var outrosNomes = Object.keys(r.naoCalc.avarias || {}).concat(Object.keys(r.naoCalc.transf || {}));
-    return volta + cab +
+    var ajs = []; r.itens.forEach(function (i) { (i.ajustes || []).forEach(function (a) { ajs.push(Object.assign({ produto: i.produto, base: i.base }, a, { qtd: num(a.qtd) })); }); });
+    return volta + cab + kpis +
       '<div style="font-size:11.5px;font-weight:800;color:' + C.t1 + ';margin:4px 0">✅ Calculados (' + calc.length + ')' + (fech ? ' — maior diferença primeiro' : '') + '</div>' +
       (neg ? '<div style="font-size:10.5px;color:' + C.bad + ';margin-bottom:4px">' + neg + ' item(ns) com teórico negativo: saiu mais do que tinha — quase sempre entrega sem conferência ou ficha errada, não furo.</div>' : '') +
       (calc.length ? t : '<div style="font-size:12px;color:' + C.mut + '">Nenhum item calculado.</div>') +
@@ -504,7 +591,61 @@
       sec('🔗 Ingredientes das fichas sem vínculo com o catálogo (' + ing.length + ') — ligue em 📋 Fichas', ing.map(esc).join(' · '), C.mut) +
       sec('🔗 Avarias/transferências com nome sem vínculo (' + outrosNomes.length + ')', outrosNomes.map(esc).join(' · '), C.mut) +
       sec('📦 Com contagem e entrada, sem consumo pelas fichas (' + semCons.length + ')', semCons.map(function (i) { return esc(i.produto); }).join(' · ') + (semCons.length ? '<div style="color:' + C.mut + '">Aqui só dá a saída real (inicial + entradas − contado), sem teórico pra comparar.</div>' : ''), C.mut) +
-      (r.trSemConf ? sec('🔁 Transferências sem confirmação das duas lojas: ' + r.trSemConf, 'Entraram na conta mesmo assim (foram registradas).', C.warn) : '');
+      (r.trSemConf ? sec('🔁 Transferências sem confirmação das duas lojas: ' + r.trSemConf, 'Entraram na conta mesmo assim (foram registradas).', C.warn) : '') +
+      sec('✍️ Ajustes autorizados (' + ajs.length + ')', ajs.map(function (a) { return '<b>' + esc(a.produto) + '</b> ' + (a.qtd > 0 ? '+' : '') + f1(a.qtd) + ' ' + esc(a.base || '') + ' — “' + esc(a.motivo) + '” · ' + esc(a.autorizado_por) + (a.criado_em ? ' em ' + quando(a.criado_em) : ''); }).join('<br>'), C.warn) +
+      (x.fechamento || !pode ? '' : formAjuste(r, st) + (fech ? formFechar(x, r, st) : '<div style="font-size:10.5px;color:' + C.mut + ';margin-top:10px">🔒 O fechamento fica disponível quando sair a contagem da segunda seguinte.</div>'));
+  }
+  var inp = 'padding:5px 7px;border:1px solid ' + C.b1 + ';border-radius:7px;background:transparent;color:inherit;font-size:12px;box-sizing:border-box';
+  function campoSenha(st) {
+    return '<input class="est-nome-aut" value="' + esc((st.opts.quem && st.opts.quem()) || '') + '" placeholder="nome do mestre" autocomplete="username" style="' + inp + ';flex:1 1 130px;min-width:0">' +
+      '<input class="est-senha-aut" type="password" placeholder="senha" autocomplete="current-password" style="' + inp + ';flex:1 1 100px;min-width:0">';
+  }
+  function formAjuste(r, st) {
+    var ops = r.itens.filter(function (i) { return i.base; }).map(function (i) { return '<option value="' + i.item_id + '">' + esc(i.produto) + ' (' + i.base + ')</option>'; }).join('');
+    return '<div class="est-aj" style="margin-top:12px;border-top:1px solid ' + C.b1 + ';padding-top:8px"><div style="font-size:11.5px;font-weight:800;color:' + C.t1 + '">± Ajuste autorizado</div>' +
+      '<div style="font-size:10.5px;color:' + C.mut + ';margin:2px 0 5px;line-height:1.45">Quantidade na unidade do item (+ entra, − sai). Não mexe na contagem nem em nada lançado: entra no teórico como linha à parte, com o motivo e o nome de quem autorizou. Errou? Faça outro ajuste ao contrário — os dois ficam registrados.</div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:5px">' +
+      '<select class="aj-item" style="' + inp + ';flex:1 1 100%;min-width:0">' + ops + '</select>' +
+      '<input class="aj-qtd" inputmode="decimal" placeholder="qtd (ex.: −2,5)" style="' + inp + ';flex:0 1 110px;min-width:0">' +
+      '<input class="aj-motivo" placeholder="motivo (obrigatório)" style="' + inp + ';flex:1 1 160px;min-width:0">' + campoSenha(st) +
+      '<button type="button" data-aj-salvar style="border:0;background:var(--accent,#2563eb);color:#fff;border-radius:8px;padding:5px 12px;font-size:11.5px;font-weight:700;cursor:pointer">Registrar ajuste</button></div></div>';
+  }
+  function formFechar(x, r, st) {
+    var av = [];
+    if (r.faltamDias.length) av.push('sem Vendidos em ' + r.faltamDias.map(dm).join(', '));
+    if (r.resumo.pendentes) av.push(r.resumo.pendentes + ' item(ns) pendente(s) sem cálculo');
+    if (r.resumo.entPend) av.push(r.resumo.entPend + ' entrega(s) sem conferência');
+    return '<div class="est-fech" style="margin-top:12px;border-top:1px solid ' + C.b1 + ';padding-top:8px"><div style="font-size:11.5px;font-weight:800;color:' + C.t1 + '">🔒 Fechar a semana de ' + esc(x.loja.display) + '</div>' +
+      '<div style="font-size:10.5px;color:' + C.mut + ';margin:2px 0 5px;line-height:1.45">Grava a foto desta tela (itens, diferenças e R$). Depois de fechada não aceita ajuste nem muda se alguém corrigir um lançamento — é o histórico.</div>' +
+      (av.length ? '<div class="est-fech-aviso" style="font-size:10.5px;color:' + C.bad + ';font-weight:700;margin-bottom:5px">Atenção: ' + av.join(' · ') + '. Se fechar assim, fica gravado assim.</div>' : '') +
+      '<div style="display:flex;flex-wrap:wrap;gap:5px">' + campoSenha(st) +
+      '<button type="button" data-fech-salvar="' + x.loja.lojaSlug + '" style="border:0;background:' + C.t1 + ';color:var(--bg,#fff);border-radius:8px;padding:5px 12px;font-size:11.5px;font-weight:700;cursor:pointer">Fechar semana</button></div></div>';
+  }
+  function ajErro(e) { return (e && e.message) || 'conexão'; }
+  function salvarAjuste(el, btn) {
+    var st = _est.get(el), ini = st.semIni || semanaIni(st.d.hoje), box = btn.closest('.est-aj');
+    var qtd = num(String(box.querySelector('.aj-qtd').value).replace(/[−–]/g, '-')), mot = box.querySelector('.aj-motivo').value.trim();
+    var nome = box.querySelector('.est-nome-aut').value.trim(), senha = box.querySelector('.est-senha-aut').value;
+    if (!qtd) { alert('Informe a quantidade do ajuste (diferente de zero).'); return; }
+    if (mot.length < 5) { alert('Escreva o motivo do ajuste.'); return; }
+    if (!nome || !senha) { alert('Nome e senha do mestre.'); return; }
+    btn.disabled = true; btn.textContent = 'Registrando…';
+    rpc('gn_estoque_ajuste_registrar', { p_nome: nome, p_senha: senha, p_loja: st.semLoja, p_semana: ini, p_item: +box.querySelector('.aj-item').value, p_qtd: qtd, p_motivo: mot })
+      .then(function () { delete st.sem[ini]; desenhar(el); })
+      .catch(function (e) { btn.disabled = false; btn.textContent = 'Registrar ajuste'; alert('Não registrou: ' + ajErro(e)); });
+  }
+  function salvarFechamento(el, btn) {
+    var st = _est.get(el), ini = st.semIni || semanaIni(st.d.hoje), S = st.sem[ini], slug = btn.getAttribute('data-fech-salvar');
+    var x = S && S.lojas.filter(function (y) { return y.loja.lojaSlug === slug; })[0], box = btn.closest('.est-fech');
+    if (!x || !x.res || !x.F || x.fechamento) return;
+    var nome = box.querySelector('.est-nome-aut').value.trim(), senha = box.querySelector('.est-senha-aut').value;
+    if (!nome || !senha) { alert('Nome e senha do mestre.'); return; }
+    if (!confirm('Fechar a semana de ' + x.loja.display + ' (' + dm(ini) + ')? Depois não dá pra mudar.')) return;
+    var foto = fotoSemana(x.res);
+    btn.disabled = true; btn.textContent = 'Fechando…';
+    rpc('gn_estoque_fechar', { p_nome: nome, p_senha: senha, p_loja: slug, p_semana: ini, p_abre: x.A.data, p_fecha: x.F.data, p_resumo: foto.resumo, p_itens: foto.itens, p_pendencias: foto.pendencias })
+      .then(function () { delete st.sem[ini]; desenhar(el); })
+      .catch(function (e) { btn.disabled = false; btn.textContent = 'Fechar semana'; alert('Não fechou: ' + ajErro(e)); });
   }
 
   function salvarConv(el, btn) {
@@ -530,5 +671,5 @@
       .catch(function (e) { window.gnLogError && window.gnLogError('estoque:nome', e); btn.disabled = false; btn.textContent = 'Salvar'; alert('Não gravou: ' + (e.message || 'conexão')); });
   }
 
-  window.gnEstoque = { CONTAGEM_MIN: CONTAGEM_MIN, semanaIni: semanaIni, contagemOficial: contagemOficial, converter: converter, carregar: carregar, render: render, calcularSemana: calcularSemana, carregarSemana: carregarSemana, expandirFicha: expandirFicha, feriadoDaLoja: feriadoDaLoja };
+  window.gnEstoque = { CONTAGEM_MIN: CONTAGEM_MIN, semanaIni: semanaIni, contagemOficial: contagemOficial, converter: converter, carregar: carregar, render: render, calcularSemana: calcularSemana, carregarSemana: carregarSemana, fotoSemana: fotoSemana, expandirFicha: expandirFicha, feriadoDaLoja: feriadoDaLoja };
 })();
