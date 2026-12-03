@@ -655,16 +655,25 @@
     if (r.dif === null || r.dif === undefined) return '—';
     return (r.status === 'ok' ? '✓ ' : '') + (r.dif > 0 ? '+' : r.dif < 0 ? '−' : '') + fmt(Math.abs(r.dif), r.casas);
   }
+  // Falta em R$ por loja e somada — o mesmo valorFalta() da coluna "Falta R$" da tela.
+  function faltaRs(res, ks) {
+    var out = { total: 0, porLoja: {} };
+    if (!res.custos) return out;
+    ks.forEach(function (k) { var v = valorFalta(res, res.porLoja[k]).total; out.porLoja[k] = v; out.total += v; });
+    return out;
+  }
   function relSimplesTexto(res, filtro, wpp) {
     var ks = lojasDoRelatorio(res, filtro), b = function (t) { return wpp ? '*' + t + '*' : t; };
     var todas = Object.keys(res.porLoja).length;
     var alvo = ks.length === todas && todas > 1 ? 'Rede' : ks.map(function (k) { return res.porLoja[k].nome; }).join(', ');
     var ic = { ok: '✅', falta: '🔴', sobra: '🔵', futuro: '⏳' };
+    var tot = faltaRs(res, ks);
     var t = (wpp ? '📊 ' : '') + b('ESTOQUE DA SEMANA — ' + alvo.toUpperCase()) + '\n' + periodoTxt(res) + '\n' +
+      (tot.total ? (ks.length > 1 ? 'Falta total' : 'Falta') + ' ≈ ' + b(brl(tot.total)) + ' (custo do catálogo)\n' : '') +
       'Conta: Inicial + Entrada − Saída (vendido) = Teórico. Diferença = Real − Teórico (negativo = faltou).\n';
     ks.forEach(function (k) {
-      var p = res.porLoja[k];
-      t += '\n' + (wpp ? '🏪 ' : '') + b(p.nome) + '\n';
+      var p = res.porLoja[k], v = tot.porLoja[k];
+      t += '\n' + (wpp ? '🏪 ' : '') + b(p.nome) + (v ? ' — falta ≈ ' + brl(v) : res.custos ? ' — sem falta' : '') + '\n';
       simplesItens(res, p).forEach(function (l) {
         var r = l.r;
         if (r.sem) { t += '  ' + (wpp ? '⚪ ' : '') + l.label + ': sem dado (' + r.sem + ')\n'; return; }
@@ -690,7 +699,10 @@
           '<td style="' + td + ';font-weight:800">= ' + f(r.teo) + '</td><td style="' + td + ';font-weight:800">' + f(r.real) + '</td>' +
           '<td style="' + td + ';font-weight:800;background:' + cor[0] + ';color:' + cor[1] + '">' + esc(difTxt(r)) + '</td></tr>';
       }).join('');
-      return '<div style="margin:0 0 12px;break-inside:avoid;page-break-inside:avoid"><div style="font-size:11pt;font-weight:800;margin:0 0 3px">' + esc(p.nome) + '</div>' +
+      var v = res.custos ? valorFalta(res, p).total : null;
+      return '<div style="margin:0 0 12px;break-inside:avoid;page-break-inside:avoid"><div style="display:flex;justify-content:space-between;align-items:baseline;margin:0 0 3px">' +
+          '<span style="font-size:11pt;font-weight:800">' + esc(p.nome) + '</span>' +
+          (v === null ? '' : '<span style="font-size:10pt;font-weight:800;color:' + (v ? '#b91c1c' : '#166534') + '">' + (v ? 'falta ≈ ' + brl(v) : 'sem falta') + '</span>') + '</div>' +
         '<table style="border-collapse:collapse;width:100%"><tr><th style="' + th + ';text-align:left">Item</th><th style="' + th + '">Inicial</th><th style="' + th + '">Entrada</th><th style="' + th + '">Saída</th><th style="' + th + '">Teórico</th><th style="' + th + '">Real</th><th style="' + th + '">Diferença</th></tr>' +
         linhas + '</table></div>';
     }).join('');
@@ -702,7 +714,9 @@
       html: '<div style="font-size:9.5pt;margin:0 0 10px;padding:7px 9px;border:1px solid #e5e7eb;border-radius:6px;background:#fafafa">' +
         '<b>Inicial + Entrada − Saída = Teórico</b> (o que deveria ter). <b>Real</b> = o que foi contado. <b>Diferença = Real − Teórico</b>: ' +
         '<span style="color:#b91c1c;font-weight:800">negativo = faltou</span>, <span style="color:#1d4ed8;font-weight:800">positivo = sobrou</span>, ' +
-        '<span style="color:#166534;font-weight:800">✓ = bate</span>.</div>' + relSimplesHtml(res, r.ks) +
+        '<span style="color:#166534;font-weight:800">✓ = bate</span>.</div>' +
+        (function () { var tot = faltaRs(res, r.ks); return tot.total ? '<div class="acomp-falta-total" style="font-size:11pt;font-weight:800;margin:0 0 10px">' + (r.ks.length > 1 ? 'Falta total' : 'Falta') + ' ≈ <span style="color:#b91c1c">' + brl(tot.total) + '</span> <span style="font-size:8pt;font-weight:400;color:#6b7280">(só as faltas, pelo custo do catálogo)</span></div>' : ''; })() +
+        relSimplesHtml(res, r.ks) +
         '<div style="font-size:7.5pt;color:#6b7280;margin-top:6px;line-height:1.4">Carnes em kg: inicial = contagem de segunda; entrada já sem a perda da salga (carne de sol 6%, carne seca 30%); saída = vendidos; real = a última contagem; até ' + mg + ' kg é "bate". ' +
         'Chopp em canecas (' + CANECAS() + ' por barril; até ' + Math.round(CANECAS() / 4) + ' canecas é "bate"). Coca em unidades: fecha na segunda, com a contagem nova (até 6 un ou 5% é "bate").</div>' };
   }
