@@ -62,7 +62,7 @@ const PEND = [{ loja_slug: 'bangu', semana: '2026-11-23', status: 'AGUARDANDO', 
       document.getElementById('home-screen').style.display = 'block'; document.getElementById('dash-section').style.display = 'block';
       _setDashTab('estoque');
     }, mestre);
-    await page.waitForFunction(() => { const n = document.getElementById('estoque-painel'); return n && /Estoque — base/.test(n.innerText) && !/Carregando/.test(n.innerText); }, null, { timeout: 15000 });
+    await page.waitForFunction(() => { const n = document.getElementById('estoque-painel'); return n && /📦 Estoque/.test(n.innerText) && !/Carregando/.test(n.innerText); }, null, { timeout: 15000 });
     return { ctx, page, erros, rpcs };
   };
   const txt = p => p.evaluate(() => document.getElementById('estoque-painel').innerText.replace(/\s+/g, ' '));
@@ -85,6 +85,8 @@ const PEND = [{ loja_slug: 'bangu', semana: '2026-11-23', status: 'AGUARDANDO', 
 
   // 2. Tela.
   check('aba no grupo DRE, sem o seletor de período (a semana é a unidade)', await a.page.evaluate(() => JSON.stringify(_dashGrupoDe('estoque').abas.map(x => x[0])) === '["dre","fichas","cmvteo","estoque"]' && !document.querySelector('#dash-section .period-row')));
+  // Desde a Etapa C a aba abre na 🧮 Semana; a contagem é a vista ao lado.
+  await a.page.click('[data-est-vista="contagem"]');
   let t = await txt(a.page);
   check('contagem da semana por loja: Bangu ✓ seg 30/11 · Guarulhos ⚠ ter 01/12 · Campo Grande ✗ sem', /Bangu.*✓ seg 30\/11/.test(t) && /Guarulhos.*⚠ ter 01\/12/.test(t) && /Campo Grande.*✗ sem/.test(t), t.slice(0, 900));
   check('no celular (380 px) a página não rola pro lado', await a.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
