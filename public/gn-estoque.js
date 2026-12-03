@@ -412,9 +412,9 @@
     var nomes = d.vinc.filter(function (v) { return (v.origens || []).some(function (o) { return o !== 'ficha'; }); });
     var nNomes = nomes.filter(function (v) { return v.status === 'conferir' || v.status === 'sem_vinculo'; }).length;
     var semPend = semanaIni(addDias(d.hoje, -7)), nEnt = d.pend.filter(function (p) { return String(p.semana).slice(0, 10) >= addDias(semPend, -7); }).reduce(function (s, p) { return s + (+p.n || 0); }, 0);
-    var vistas = [['painel', '📊 Painel'], ['semana', '🧮 Semana'], ['contagem', '🗓 Contagem da semana'], ['entregas', '🚚 Entregas sem conferência' + (nEnt ? ' (' + nEnt + ')' : '')], ['conv', '⚖️ Conversões' + (nConf ? ' (' + nConf + ')' : '')], ['nomes', '🔗 Nomes de avarias/transf.' + (nNomes ? ' (' + nNomes + ')' : '')]];
+    var vistas = [['painel', '📊 Painel'], ['semana', '🧮 Semana'], ['rel', '🖨 Relatórios'], ['contagem', '🗓 Contagem da semana'], ['entregas', '🚚 Entregas sem conferência' + (nEnt ? ' (' + nEnt + ')' : '')], ['conv', '⚖️ Conversões' + (nConf ? ' (' + nConf + ')' : '')], ['nomes', '🔗 Nomes de avarias/transf.' + (nNomes ? ' (' + nNomes + ')' : '')]];
     var html = cab + '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px">' + vistas.map(function (v) { return chip(st.vista === v[0], 'data-est-vista="' + v[0] + '"', v[1]); }).join('') + '</div>';
-    html += '<div class="est-corpo">' + (st.vista === 'painel' ? vPainel(st) : st.vista === 'semana' ? vSemana(el, st) : st.vista === 'contagem' ? vContagem(d) : st.vista === 'entregas' ? vEntregas(d) : st.vista === 'conv' ? vConv(st, d) : vNomes(st, d, nomes)) + '</div>';
+    html += '<div class="est-corpo">' + (st.vista === 'painel' ? vPainel(st) : st.vista === 'rel' ? vRel(el, st) : st.vista === 'semana' ? vSemana(el, st) : st.vista === 'contagem' ? vContagem(d) : st.vista === 'entregas' ? vEntregas(d) : st.vista === 'conv' ? vConv(st, d) : vNomes(st, d, nomes)) + '</div>';
     el.innerHTML = html;
     el.querySelectorAll('[data-est-vista]').forEach(function (b) { b.onclick = function () { st.vista = b.getAttribute('data-est-vista'); desenhar(el); }; });
     el.querySelectorAll('[data-est-filtro]').forEach(function (b) { b.onclick = function () { st.filtro = b.getAttribute('data-est-filtro'); desenhar(el); }; });
@@ -422,6 +422,7 @@
     el.querySelectorAll('[data-sem-nav]').forEach(function (b) { b.onclick = function () { st.semIni = addDias(st.semIni || semanaIni(d.hoje), +b.getAttribute('data-sem-nav')); st.semLoja = null; desenhar(el); }; });
     el.querySelectorAll('[data-sem-loja]').forEach(function (b) { b.onclick = function () { st.semLoja = b.getAttribute('data-sem-loja'); desenhar(el); }; });
     el.querySelectorAll('[data-sem-volta]').forEach(function (b) { b.onclick = function () { st.semLoja = null; desenhar(el); }; });
+    ligarRel(el, st);
     el.querySelectorAll('[data-pn-loja]').forEach(function (b) { b.onclick = function () { st.vista = 'semana'; st.semLoja = b.getAttribute('data-pn-loja'); desenhar(el); window.scrollTo && el.scrollIntoView && el.scrollIntoView({ block: 'start' }); }; });
     if (st.vista === 'semana' || st.vista === 'painel') {
       var ini = st.semIni || semanaIni(d.hoje); st.sem = st.sem || {};
@@ -650,6 +651,156 @@
       ce + div + perdas + tops + fch + mov + '<div style="font-size:10px;color:' + C.mut + '">Toque numa loja pra abrir item por item na 🧮 Semana.</div></div>';
   }
 
+  // ── Vista "🖨 Relatórios" (Etapa H) ─────────────────────────────────────────────────
+  // O mesmo motor, juntado por período. A unidade do estoque é a SEMANA (a contagem de
+  // segunda fecha uma e abre a outra), então Mês e Trimestre são as semanas que COMEÇAM
+  // dentro deles — o relatório diz isso. Dia não existe aqui: entre duas contagens não há
+  // estoque contado pra comparar. Semana já fechada (🔒) entra pela foto gravada.
+  var MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+  var TRI_ANCORA = 2026 * 12 + 8;   // Set/2026 abre um trimestre da rede (Set–Nov, Dez–Fev…), igual ao Painel
+  function periodoRel(r, hoje) {
+    var atual = semanaIni(hoje), de, ate, label;
+    if (r.tipo === 'semana') { de = addDias(atual, 7 * (r.off || 0)); ate = de; label = 'Semana de ' + dm(de) + ' a ' + dm(addDias(de, 6)) + '/' + de.slice(0, 4); }
+    else if (r.tipo === 'mes' || r.tipo === 'tri') {
+      var h = new Date(hoje + 'T12:00:00'), abs = h.getFullYear() * 12 + h.getMonth();
+      var ini = r.tipo === 'mes' ? abs + (r.off || 0) : TRI_ANCORA + (Math.floor((abs - TRI_ANCORA) / 3) + (r.off || 0)) * 3, n = r.tipo === 'mes' ? 1 : 3;
+      var y0 = Math.floor(ini / 12), m0 = ini % 12, y1 = Math.floor((ini + n - 1) / 12), m1 = (ini + n - 1) % 12;
+      de = y0 + '-' + String(m0 + 1).padStart(2, '0') + '-01';
+      ate = addDias((Math.floor((ini + n) / 12)) + '-' + String((ini + n) % 12 + 1).padStart(2, '0') + '-01', -1);
+      label = r.tipo === 'mes' ? MESES[m0] + '/' + y0 : MESES[m0] + (y0 !== y1 ? '/' + y0 : '') + '–' + MESES[m1] + '/' + y1;
+    } else { de = r.de || atual; ate = r.ate || hoje; if (ate < de) { var t = de; de = ate; ate = t; } label = dm(de) + '/' + de.slice(0, 4) + ' a ' + dm(ate) + '/' + ate.slice(0, 4); }
+    // Semanas cuja SEGUNDA cai no período, do início do motor até a semana atual.
+    var ss = [], s0 = semanaIni(de); if (s0 < de) s0 = addDias(s0, 7);
+    if (r.tipo === 'semana') s0 = de;
+    for (var w = s0; w <= ate && w <= atual; w = addDias(w, 7)) if (w >= INICIO_MOTOR) ss.push(w);
+    return { label: label, de: de, ate: ate, semanas: ss, antes: semanaIni(de) < INICIO_MOTOR, futura: s0 > atual ? s0 : null };
+  }
+  function vRel(el, st) {
+    var r = st.rel = st.rel || { tipo: 'semana', off: 0, loja: '' }, P = periodoRel(r, st.d.hoje);
+    var tipos = [['semana', 'Semana'], ['mes', 'Mês'], ['tri', 'Trimestre'], ['livre', 'Livre']];
+    var cab = '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">' + tipos.map(function (t) { return chip(r.tipo === t[0], 'data-rel-tipo="' + t[0] + '"', t[1]); }).join('') + '</div>' +
+      (r.tipo === 'livre' ? '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:11px;color:' + C.mut + '">de <input type="date" class="rel-de" value="' + P.de + '" style="' + inp + '"> até <input type="date" class="rel-ate" value="' + P.ate + '" style="' + inp + '"></div>'
+        : '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><button type="button" data-rel-nav="-1" style="border:1px solid ' + C.b1 + ';background:transparent;border-radius:8px;padding:3px 10px;cursor:pointer;color:inherit">‹</button><div class="rel-periodo" style="font-size:12px;font-weight:800;color:' + C.t1 + '">' + esc(P.label) + '</div><button type="button" data-rel-nav="1" ' + ((r.off || 0) >= 0 ? 'disabled' : '') + ' style="border:1px solid ' + C.b1 + ';background:transparent;border-radius:8px;padding:3px 10px;cursor:pointer;color:inherit' + ((r.off || 0) >= 0 ? ';opacity:.35;cursor:default' : '') + '">›</button></div>') +
+      '<select class="rel-loja" style="' + inp + ';width:100%;margin-bottom:6px"><option value="">Rede — todas as lojas</option>' + lojas().map(function (l) { return '<option value="' + l.lojaSlug + '"' + (r.loja === l.lojaSlug ? ' selected' : '') + '>' + esc(l.display) + '</option>'; }).join('') + '</select>';
+    var btns = '<div class="rel-botoes" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
+      '<button type="button" data-rel-acao="wpp" style="background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.3);border-radius:6px;padding:5px 10px;color:var(--txt-green,#15803d);font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">📲 WhatsApp</button>' +
+      '<button type="button" data-rel-acao="pdf" style="background:rgba(192,57,43,.12);border:1px solid rgba(192,57,43,.3);border-radius:6px;padding:5px 10px;color:var(--txt-red,#b91c1c);font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">📄 PDF</button>' +
+      '<button type="button" data-rel-acao="pdfwpp" title="Enviar PDF pelo WhatsApp" style="background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.3);border-radius:6px;padding:5px 10px;color:var(--txt-green,#15803d);font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">📄📲 PDF no Whats</button></div>';
+    var expl = '<div style="font-size:10.5px;color:' + C.mut + ';margin-bottom:6px;line-height:1.45">O estoque fecha por semana (contagem de segunda a segunda). Mês e trimestre juntam as semanas que <b>começam</b> neles; não há relatório por dia — entre duas contagens não existe estoque contado pra comparar.</div>';
+    if (!P.semanas.length) return cab + expl + '<div class="rel-vazio" style="font-size:12px;color:' + C.mut + '">Nenhuma semana do motor nesse período' + (P.futura ? ' ainda — a primeira começa em ' + dm(P.futura) : P.antes ? ' (o motor começa na semana de ' + dm(INICIO_MOTOR) + ')' : '') + '.</div>';
+    var falta = P.semanas.filter(function (w) { return !st.sem[w]; });
+    if (falta.length) {
+      if (!st.relCarregando) {
+        st.relCarregando = true;
+        falta.reduce(function (pr, w) { return pr.then(function () { return carregarSemana(w).then(function (S) { st.sem[w] = S || { erro: true }; }, function () { st.sem[w] = { erro: true }; }); }); }, Promise.resolve())
+          .then(function () { st.relCarregando = false; if (el.isConnected !== false && st.vista === 'rel') desenhar(el); });
+      }
+      return cab + expl + '<div style="padding:12px;text-align:center;font-size:12px;color:' + C.mut + '">Calculando ' + P.semanas.length + ' semana(s)…</div>';
+    }
+    var R = montarRel(st, P, r.loja);
+    return cab + btns + expl + '<div class="rel-previa" style="border:1px solid ' + C.b1 + ';border-radius:10px;padding:8px;font-size:11px;line-height:1.5;white-space:pre-wrap;color:' + C.t2 + '">' + esc(R.texto) + '</div>';
+  }
+  // Junta as semanas do período → {titulo, sub, texto (WhatsApp/prévia), kpis, html (PDF)}.
+  function montarRel(st, P, slug) {
+    var Ws = P.semanas.map(function (w) { return { ini: w, S: st.sem[w] }; });
+    var nomeL = slug ? (lojas().filter(function (l) { return l.lojaSlug === slug; })[0] || {}).display : 'Rede';
+    var linhasL = function (S) { return (S.lojas || []).filter(function (x) { return !slug || x.loja.lojaSlug === slug; }); };
+    var agg = { est: 0, ent: 0, entC: 0, cons: 0, av: 0, dif: 0, nDif: 0, nFech: 0, nCong: 0, nLoj: 0 }, porLoja = {}, porItem = {}, porSem = [];
+    Ws.forEach(function (W) {
+      var sw = { ini: W.ini, ent: 0, cons: 0, av: 0, dif: null, fech: 0, total: 0, erro: !!(W.S && W.S.erro) };
+      if (!W.S || W.S.erro) { porSem.push(sw); return; }
+      linhasL(W.S).forEach(function (x) {
+        var pl = porLoja[x.loja.lojaSlug] = porLoja[x.loja.lojaSlug] || { nome: x.loja.display, sem: {}, ent: 0, entC: 0, cons: 0, av: 0, dif: 0, nDif: 0, semC: 0 };
+        sw.total++;
+        if (!x.res) { pl.sem[W.ini] = { motivo: x.motivo }; pl.semC++; return; }
+        var Rr = x.res.resumo, d = x.res.fechada && Rr.vFalta != null ? Rr.vFalta + Rr.vSobra : null;
+        pl.sem[W.ini] = { dif: d, fechada: x.res.fechada, cong: !!x.fechamento, aberta: !x.res.fechada };
+        pl.ent += Rr.vEnt || 0; pl.entC += Rr.vEntCalc || 0; pl.cons += Rr.vCons || 0; pl.av += Rr.vAv || 0;
+        sw.ent += Rr.vEnt || 0; sw.cons += Rr.vCons || 0; sw.av += Rr.vAv || 0;
+        if (d != null) { pl.dif += d; pl.nDif++; sw.dif = (sw.dif || 0) + d; sw.fech++; agg.nFech++; }
+        if (x.fechamento) agg.nCong++;
+        x.res.itens.forEach(function (i) {
+          if (!i.v || !i.calculado || !i.coberto) return;
+          var o = porItem[i.item_id] = porItem[i.item_id] || { produto: i.produto, base: i.base, q: 0, v: 0, d: 0, qd: 0, nd: 0 };
+          o.q += i.cons || 0; o.v += i.v.cons || 0; if (i.v.dif != null) { o.d += i.v.dif; o.qd += i.dif || 0; o.nd++; }
+        });
+      });
+      // Estoque: o da última semana do período (o retrato mais recente, não a soma).
+      porSem.push(sw);
+    });
+    var ultima = Ws[Ws.length - 1];
+    if (ultima.S && !ultima.S.erro) linhasL(ultima.S).forEach(function (x) { if (x.res) { var Rr = x.res.resumo; agg.est += (Rr.vEstoqueF != null ? Rr.vEstoqueF : Rr.vEstoqueA) || 0; agg.nLoj++; } });
+    Object.keys(porLoja).forEach(function (k) { var p = porLoja[k]; agg.ent += p.ent; agg.entC += p.entC; agg.cons += p.cons; agg.av += p.av; if (p.nDif) { agg.dif += p.dif; agg.nDif++; } });
+    var itens = Object.keys(porItem).map(function (k) { return porItem[k]; });
+    var topC = itens.slice().sort(function (a, z) { return z.v - a.v; }).slice(0, 5);
+    var topF = itens.filter(function (o) { return o.nd && o.d < -0.5; }).sort(function (a, z) { return a.d - z.d; }).slice(0, slug ? 10 : 5);
+    var rank = Object.keys(porLoja).map(function (k) { return porLoja[k]; }).sort(function (a, z) { return (a.nDif ? a.dif : 1e12) - (z.nDif ? z.dif : 1e12) || z.cons - a.cons; });
+    var titulo = 'Estoque — ' + nomeL, sub = P.label + ' · ' + Ws.length + ' semana(s) · gerado em ' + (window.gnPdfAgora ? window.gnPdfAgora() : '');
+    var difTxt = agg.nFech ? rs(agg.dif) : '—';
+    // Texto (WhatsApp e prévia).
+    var T = ['📦 *Estoque — ' + nomeL + '*', P.label + (Ws.length > 1 ? ' (' + Ws.length + ' semanas que começam no período)' : /^Semana/.test(P.label) ? '' : ' (só a semana de ' + dm(Ws[0].ini) + ')'), '',
+      'Estoque (contagem mais recente): ' + rs(agg.est) + (slug ? '' : ' · ' + agg.nLoj + ' loja(s)'),
+      'Consumo teórico: ' + rs(agg.cons) + ' × entradas dos mesmos itens: ' + rs(agg.entC),
+      'Entradas (todos os itens com custo): ' + rs(agg.ent) + ' · Perdas (avarias): ' + rs(agg.av),
+      'Divergência: ' + difTxt + (agg.nFech ? ' (' + agg.nFech + ' fechamento(s) de loja-semana)' : ' — sai com a contagem que fecha')];
+    if (Ws.length > 1) { T.push('', 'Semana a semana:'); porSem.forEach(function (sw) { T.push('  ' + dm(sw.ini) + ': ' + (sw.erro ? 'não carregou' : 'entradas ' + rs(sw.ent) + ' · consumo ' + rs(sw.cons) + ' · divergência ' + (sw.dif == null ? '—' : rs(sw.dif)) + (sw.total ? ' (' + sw.fech + '/' + sw.total + ' fechadas)' : ''))); }); }
+    if (!slug) {
+      T.push('', agg.nFech ? 'Lojas (maior falta primeiro):' : 'Lojas (sem contagem que fecha ainda — por consumo):');
+      rank.forEach(function (p, i) { T.push('  ' + (i + 1) + '. ' + p.nome + ': ' + (p.nDif ? 'divergência ' + rs(p.dif) + ' · ' : '') + (p.semC && !p.cons && !p.ent ? 'sem a contagem que abre' : 'consumo ' + rs(p.cons) + ' × entradas ' + rs(p.entC) + (p.semC ? ' · ' + p.semC + ' semana(s) sem contagem' : ''))); });
+    }
+    else { var p0 = rank[0]; if (p0 && p0.semC) T.push('', p0.semC + ' semana(s) sem a contagem que abre.'); }
+    if (topC.length) { T.push('', 'Top consumo:'); topC.forEach(function (o, i) { T.push('  ' + (i + 1) + '. ' + o.produto + ' — ' + rs(o.v) + ' (' + f1(o.q) + ' ' + (o.base || '') + ')'); }); }
+    if (topF.length) { T.push('', 'Maior falta:'); topF.forEach(function (o, i) { T.push('  ' + (i + 1) + '. ' + o.produto + ' — ' + rs(o.d) + ' (' + f1(o.qd) + ' ' + (o.base || '') + ')'); }); }
+    T.push('', 'R$ pelo custo do catálogo da região. Utilidades e itens sem custo/conversão ficam fora.');
+    // PDF: tabelas.
+    var E = window.gnPdfEsc || esc, tdp = 'padding:6px 8px;border-bottom:1px solid #eee;font-size:9pt;text-align:right;white-space:nowrap', tdl = tdp.replace('text-align:right', 'text-align:left');
+    var cor = function (v) { return v == null ? '#888' : v < -0.5 ? '#b91c1c' : '#15803d'; };
+    var html = '';
+    if (Ws.length > 1) html += '<h2 class="sec">Semana a semana</h2><table><thead><tr><th style="text-align:left">Semana</th><th>Entradas</th><th>Consumo</th><th>Perdas</th><th>Divergência</th><th>Fechadas</th></tr></thead><tbody>' +
+      porSem.map(function (sw) { return '<tr><td style="' + tdl + '">' + dm(sw.ini) + '</td>' + (sw.erro ? '<td style="' + tdp + '" colspan="5">não carregou</td>' : '<td style="' + tdp + '">' + rs(sw.ent) + '</td><td style="' + tdp + '">' + rs(sw.cons) + '</td><td style="' + tdp + '">' + rs(sw.av) + '</td><td style="' + tdp + ';color:' + cor(sw.dif) + ';font-weight:700">' + (sw.dif == null ? '—' : rs(sw.dif)) + '</td><td style="' + tdp + '">' + sw.fech + '/' + sw.total + '</td>') + '</tr>'; }).join('') + '</tbody></table>';
+    if (!slug) html += '<h2 class="sec">Lojas — ' + (agg.nFech ? 'maior falta primeiro' : 'por consumo (sem contagem que fecha ainda)') + '</h2><table><thead><tr><th style="text-align:left">#</th><th style="text-align:left">Loja</th><th>Entradas*</th><th>Consumo</th><th>Perdas</th><th>Divergência</th>' + (Ws.length > 1 ? '' : '<th>Situação</th>') + '</tr></thead><tbody>' +
+      rank.map(function (p, i) {
+        var s1 = Ws.length === 1 ? p.sem[Ws[0].ini] || {} : null;
+        var sit = s1 ? (s1.motivo ? '✗ ' + s1.motivo : s1.cong ? '🔒 fechada' : s1.fechada ? '✅ pronta pra fechar' : '⏳ aberta') : null;
+        return '<tr><td style="' + tdl + '">' + (i + 1) + '</td><td style="' + tdl + ';font-weight:700">' + E(p.nome) + '</td><td style="' + tdp + '">' + rs(p.entC) + '</td><td style="' + tdp + '">' + rs(p.cons) + '</td><td style="' + tdp + '">' + rs(p.av) + '</td><td style="' + tdp + ';color:' + cor(p.nDif ? p.dif : null) + ';font-weight:700">' + (p.nDif ? rs(p.dif) : '—') + '</td>' + (sit ? '<td style="' + tdp + '">' + E(sit) + '</td>' : '') + '</tr>';
+      }).join('') + '</tbody></table>';
+    if (slug && Ws.length === 1) {
+      var x1 = linhasL(Ws[0].S)[0];
+      if (x1 && x1.res) {
+        var its = x1.res.itens.filter(function (i) { return i.calculado && i.coberto; }).sort(function (a, z) { return x1.res.fechada ? ((a.v && a.v.dif) || 0) - ((z.v && z.v.dif) || 0) : ((z.v && z.v.cons) || 0) - ((a.v && a.v.cons) || 0); });
+        html += '<h2 class="sec">Item por item' + (x1.fechamento ? ' — foto do fechamento (' + E(x1.fechamento.fechado_por) + ')' : '') + '</h2><table><thead><tr><th style="text-align:left">Item</th><th>Inicial</th><th>Entradas</th><th>Consumo</th><th>Teórico</th>' + (x1.res.fechada ? '<th>Contado</th><th>Dif.</th><th>Dif. R$</th>' : '') + '</tr></thead><tbody>' +
+          its.map(function (i) { return '<tr><td style="' + tdl + ';white-space:normal">' + E(i.produto) + ' <span style="color:#888">' + E(i.base || '') + '</span></td><td style="' + tdp + '">' + f1(i.ini) + '</td><td style="' + tdp + '">' + f1(i.ent) + '</td><td style="' + tdp + '">' + f1(i.cons) + '</td><td style="' + tdp + '">' + f1(i.teo) + '</td>' + (x1.res.fechada ? '<td style="' + tdp + '">' + f1(i.fim) + '</td><td style="' + tdp + ';color:' + cor(i.dif) + '">' + f1(i.dif) + '</td><td style="' + tdp + ';color:' + cor(i.v && i.v.dif) + ';font-weight:700">' + (i.v ? rs(i.v.dif) : '—') + '</td>' : '') + '</tr>'; }).join('') + '</tbody></table>';
+        var pend = x1.res.itens.filter(function (i) { return !i.calculado && !i.naoContado; });
+        if (pend.length) html += '<div class="sec">Pendentes — o motor não calcula (' + pend.length + '):</div><div class="det">' + pend.map(function (i) { return E(i.produto) + ' (' + Object.keys(i.motivos).map(function (m) { return MOTIVOS[m] || m; }).join(', ') + ')'; }).join(' · ') + '</div>';
+      } else if (x1) html += '<div class="lin">' + E(x1.loja.display + ': ' + x1.motivo) + '</div>';
+    }
+    var lista = function (tit, arr, fv) { return arr.length ? '<h2 class="sec">' + tit + '</h2><table><thead><tr><th style="text-align:left">#</th><th style="text-align:left">Insumo</th><th>R$</th><th>Qtd</th></tr></thead><tbody>' + arr.map(function (o, i) { return '<tr><td style="' + tdl + '">' + (i + 1) + '</td><td style="' + tdl + ';white-space:normal">' + E(o.produto) + '</td>' + fv(o) + '</tr>'; }).join('') + '</tbody></table>' : ''; };
+    html += lista('Top 5 — consumo', topC, function (o) { return '<td style="' + tdp + '">' + rs(o.v) + '</td><td style="' + tdp + '">' + f1(o.q) + ' ' + E(o.base || '') + '</td>'; });
+    html += lista('Maior falta', topF, function (o) { return '<td style="' + tdp + ';color:#b91c1c;font-weight:700">' + rs(o.d) + '</td><td style="' + tdp + '">' + f1(o.qd) + ' ' + E(o.base || '') + '</td>'; });
+    html += '<div class="det">' + (Ws.length > 1 ? 'Período: semanas que começam entre ' + dm(P.de) + ' e ' + dm(P.ate) + '. ' : '') + (slug ? '' : '*Entradas dos mesmos itens que o consumo calcula, pra comparar lado a lado. ') + 'Estoque = a contagem mais recente do período. R$ pelo custo do catálogo da região da loja; utilidades e itens sem custo ou com conversão a confirmar ficam fora. Divergência só de semanas com a contagem que fecha.</div>';
+    return { titulo: titulo, tituloDoc: titulo + ' — ' + P.label, subtitulo: sub, texto: T.join('\n'),
+      kpis: [{ label: 'Estoque', valor: rs(agg.est), sub: 'contagem mais recente' }, { label: 'Consumo teórico', valor: rs(agg.cons), sub: 'entradas dos mesmos itens ' + rs(agg.entC) }, { label: 'Divergência', valor: difTxt, sub: agg.nFech ? agg.nFech + ' loja-semana(s) fechada(s)' : 'sem contagem que fecha ainda' }],
+      html: html, agg: agg, porSem: porSem, rank: rank, topC: topC, topF: topF };
+  }
+  function ligarRel(el, st) {
+    el.querySelectorAll('[data-rel-tipo]').forEach(function (b) { b.onclick = function () { st.rel.tipo = b.getAttribute('data-rel-tipo'); st.rel.off = 0; desenhar(el); }; });
+    el.querySelectorAll('[data-rel-nav]').forEach(function (b) { b.onclick = function () { st.rel.off = (st.rel.off || 0) + (+b.getAttribute('data-rel-nav')); desenhar(el); }; });
+    var lj = el.querySelector('.rel-loja'); if (lj) lj.onchange = function () { st.rel.loja = lj.value; desenhar(el); };
+    var de = el.querySelector('.rel-de'), ate = el.querySelector('.rel-ate');
+    // O que aparece no campo é sempre o que vale: início depois do fim puxa o fim junto (e vice-versa).
+    if (de) de.onchange = function () { if (!de.value) return; st.rel.de = de.value; st.rel.ate = ate.value < de.value ? de.value : ate.value; desenhar(el); };
+    if (ate) ate.onchange = function () { if (!ate.value) return; st.rel.ate = ate.value; st.rel.de = de.value > ate.value ? ate.value : de.value; desenhar(el); };
+    el.querySelectorAll('[data-rel-acao]').forEach(function (b) {
+      b.onclick = function () {
+        var R = montarRel(st, periodoRel(st.rel, st.d.hoje), st.rel.loja), ac = b.getAttribute('data-rel-acao');
+        var op = { titulo: R.titulo, tituloDoc: R.tituloDoc, subtitulo: R.subtitulo, kpis: R.kpis, html: R.html };
+        if (ac === 'wpp') window.open('https://wa.me/?text=' + encodeURIComponent(R.texto), '_blank');
+        else if (ac === 'pdfwpp' && window.gnRelatorioPDFCompartilhar) window.gnRelatorioPDFCompartilhar(op);
+        else if (window.gnRelatorioPDF) window.gnRelatorioPDF(op);
+      };
+    });
+  }
+
   function vSemanaLoja(S, slug, st) {
     var x = S.lojas.filter(function (y) { return y.loja.lojaSlug === slug; })[0];
     var volta = '<button type="button" data-sem-volta style="border:0;background:none;color:var(--accent,#2563eb);font-weight:700;font-size:12px;cursor:pointer;padding:0;margin-bottom:6px">‹ todas as lojas</button>';
@@ -773,5 +924,5 @@
       .catch(function (e) { window.gnLogError && window.gnLogError('estoque:nome', e); btn.disabled = false; btn.textContent = 'Salvar'; alert('Não gravou: ' + (e.message || 'conexão')); });
   }
 
-  window.gnEstoque = { CONTAGEM_MIN: CONTAGEM_MIN, semanaIni: semanaIni, contagemOficial: contagemOficial, converter: converter, carregar: carregar, render: render, calcularSemana: calcularSemana, carregarSemana: carregarSemana, fotoSemana: fotoSemana, expandirFicha: expandirFicha, feriadoDaLoja: feriadoDaLoja };
+  window.gnEstoque = { CONTAGEM_MIN: CONTAGEM_MIN, semanaIni: semanaIni, contagemOficial: contagemOficial, converter: converter, carregar: carregar, render: render, calcularSemana: calcularSemana, carregarSemana: carregarSemana, fotoSemana: fotoSemana, periodoRel: periodoRel, montarRel: montarRel, expandirFicha: expandirFicha, feriadoDaLoja: feriadoDaLoja };
 })();
