@@ -1075,5 +1075,5 @@
       .catch(function (e) { window.gnLogError && window.gnLogError('estoque:nome', e); btn.disabled = false; btn.textContent = 'Salvar'; alert('Não gravou: ' + (e.message || 'conexão')); });
   }
 
-  window.gnEstoque = { lojas: lojas, CONTAGEM_MIN: CONTAGEM_MIN, semanaIni: semanaIni, contagemOficial: contagemOficial, converter: converter, carregar: carregar, render: render, calcularSemana: calcularSemana, carregarSemana: carregarSemana, fotoSemana: fotoSemana, conferir: conferir, periodoRel: periodoRel, montarRel: montarRel, montarRelFichas: montarRelFichas, expandirFicha: expandirFicha, feriadoDaLoja: feriadoDaLoja };
+  window.gnEstoque = { lojas: lojas, CONTAGEM_MIN: CONTAGEM_MIN, semanaIni: semanaIni, contagemOficial: contagemOficial, converter: converter, carregar: carregar, render: render, calcularSemana: calcularSemana, carregarSemana: carregarSemana, fotoSemana: fotoSemana, conferir: conferir, periodoRel: periodoRel, montarRel: montarRel, montarRelFichas: montarRelFichas, expandirFicha: expandirFicha, consumoVenda: consumoVenda, feriadoDaLoja: feriadoDaLoja };
 })();

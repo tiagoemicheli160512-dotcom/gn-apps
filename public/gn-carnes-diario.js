@@ -146,7 +146,67 @@
     return r;
   }
 
+  // ── Vendido pelas FICHAS (04/12/2026) ────────────────────────────────────────────────
+  // "Pode fazer direto das fichas. Só considerar os pratos ativos. Pois teve uma mudança dos
+  //  pratos, que fizemos recentemente." O kg de carne que DEVIA ter saído vem das fichas
+  // técnicas (as mesmas do CMV e do Estoque), não mais da gramatura gravada no lançamento:
+  // uma fonte só, e o cardápio completo (Gigante Nordestino, Prato Kids…) passa a contar.
+  //   · só itens ATIVOS no cadastro de hoje — prato desativado na troca do cardápio não conta;
+  //   · a ficha dá a carne in natura (com a perda da salga, pelo vínculo); o controle trabalha
+  //     no peso depois da salga (a entrada já desconta PERDA_SALGA), então volta pra ele;
+  //   · item ativo SEM ficha usa a gramatura do cadastro e é listado em `semFicha`;
+  //   · sem fichas ou sem cadastro carregados, devolve os totais gravados (não zera nada).
+  var CARNE_ITEM = { carne_sol: 207, carne_seca: 209, picanha: 392, camarao: 237 };
+  var _porUnid = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function kgPorUnidade(c, fd) {
+    var memo = _porUnid && (_porUnid.get(fd) || (_porUnid.set(fd, {}), _porUnid.get(fd)));
+    if (memo && memo[c.id]) return memo[c.id];
+    var o = { itens: {}, base: {}, nao: {}, semFicha: {} }, r = { kg: {}, ficha: false };
+    if (window.gnEstoque && window.gnEstoque.consumoVenda) window.gnEstoque.consumoVenda(fd, c, 1, o);
+    r.ficha = !Object.keys(o.semFicha).length;
+    Object.keys(CARNE_ITEM).forEach(function (k) {
+      r.kg[k] = r.ficha ? (o.itens[CARNE_ITEM[k]] || 0) * (1 - (PERDA_SALGA[k] || 0))
+                        : (Number((c.gramas || {})[k]) || 0) / 1000;
+    });
+    if (memo) memo[c.id] = r;
+    return r;
+  }
+  function totaisPelasFichas(totais, itens, cad, fd) {
+    if (!itens || !fd || fd.erro || !Object.keys(fd.fichas || {}).length || !Array.isArray(cad) || !cad.length
+        || !window.gnEstoque || !window.gnEstoque.consumoVenda) return totais;
+    var cadPor = {}; cad.forEach(function (c) { cadPor[c.id] = c; });
+    var t = {}, dlv = {}, semFicha = [];
+    Object.keys(totais || {}).forEach(function (k) { t[k] = totais[k]; });
+    var dlv0 = (totais && totais.delivery) || {}; Object.keys(dlv0).forEach(function (k) { dlv[k] = dlv0[k]; });
+    Object.keys(CARNE_ITEM).forEach(function (k) { t[k] = 0; dlv[k] = 0; });
+    Object.keys(itens).forEach(function (id) {
+      var it = itens[id] || {}, q = Number(it.q) || 0, qd = Math.min(q, Number(it.qd) || 0), c = cadPor[id];
+      if (!q || !c || c.ativo === false) return;
+      if (['prato', 'cardapio'].indexOf(c.grupo) < 0) return;
+      var u = kgPorUnidade(c, fd), algum = false;
+      Object.keys(CARNE_ITEM).forEach(function (k) { if (u.kg[k]) { algum = true; t[k] += q * u.kg[k]; dlv[k] += qd * u.kg[k]; } });
+      if (!u.ficha && algum) semFicha.push(c.nome || id);
+    });
+    Object.keys(CARNE_ITEM).forEach(function (k) { t[k] = r3(t[k]); dlv[k] = r3(dlv[k]); });
+    t.delivery = dlv; t.fonte = 'fichas'; t.semFicha = semFicha;
+    return t;
+  }
+  // Cadastro + fichas pra conta acima, lido uma vez por minuto (o ranking de 4 semanas chama 4×).
+  var _base = null, _baseEm = 0;
+  function baseFichas() {
+    if (_base && Date.now() - _baseEm < 60000) return _base;
+    if (!window.gnFichas || !window.GN_SB_URL || typeof fetch !== 'function') return Promise.resolve(null);
+    var H = { apikey: window.GN_SB_KEY, Authorization: 'Bearer ' + window.GN_SB_KEY };
+    _baseEm = Date.now();
+    _base = Promise.all([
+      fetch(window.GN_SB_URL + '/rest/v1/gn_vendidos_itens?select=id,grupo,nome,ativo,ficha_num,custo_fator,custo_item_id,gramas', { headers: H })
+        .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+      window.gnFichas.carregar().catch(function () { return null; }),
+    ]).then(function (r) { if (!Array.isArray(r[0]) || !r[1] || r[1].erro) { _base = null; return null; } return { cad: r[0], fd: r[1] }; });
+    return _base;
+  }
+
   window.gnCarnesDiario = { DIAS: DIAS, DIAS_LABEL: DIAS_LABEL, PERDA_SALGA: PERDA_SALGA, MARGEM_KG: MARGEM_KG,
     HORA_CONTAGEM: 11, dias: dias, previsao: previsao, resumo: resumo, contagens: contagens, entradas: entradas,
-    entradasPorContagem: entradasPorContagem };
+    entradasPorContagem: entradasPorContagem, totaisPelasFichas: totaisPelasFichas, baseFichas: baseFichas, CARNE_ITEM: CARNE_ITEM };
 })();
