@@ -149,6 +149,9 @@
     out.nao[upN(nome)] = (out.nao[upN(nome)] || 0) + qtd;
   }
   function undFicha(u) { u = upN(u).replace(/\.$/, ''); return u === 'KG' ? 'kg' : ['L', 'LT', 'LITRO'].indexOf(u) >= 0 ? 'l' : ['UNID', 'UND', 'UN'].indexOf(u) >= 0 ? 'un' : u === 'PCT' ? 'pct' : '?'; }
+  // Carne de sol por rodízio — o mesmo número do Painel › Carnes e do Acompanhamento.
+  var RODIZIO_KG = 0.250, RODIZIO_INSUMO = 'CARNE DE SOL PROD';
+  function normLoja(n) { if (n === 'SAO_GONCALO') return 'SÃO GONÇALO'; return String(n || '').trim().toUpperCase().replace('AMÉRICA', 'AMERICA'); }
   function novoAcc() { return { itens: {}, base: {}, nao: {}, semFicha: {} }; }
 
   // e = { loja: {slug, userKey}, A: {data}, F: {data} | null, ate (último dia
@@ -216,6 +219,18 @@
     // Itens que alguma venda PODERIA consumir (cobertos pelas fichas), pra saber se "consumo 0"
     // é zero de verdade ou "não calculado".
     var cob = novoAcc(); (e.cad || []).forEach(function (c) { if (c.ativo !== false) consumoVenda(fd, c, 1, cob); });
+    // Rodízio (fechamento de caixa): cada rodízio consome RODIZIO_KG de carne de sol pronta,
+    // convertida pelo vínculo do insumo (CARNE DE SOL PROD → carne de sol in natura, com a
+    // perda da salga) — a mesma conta das fichas. e.rod já vem sem os dias travados pelo
+    // mestre (gn-rodizio.js), e Maglia (fora do buffet) nem chega aqui.
+    var nRod = 0, rodA = novoAcc();
+    (e.rod || []).forEach(function (r) {
+      var dia = String(r.data).slice(0, 10); if (dia < e.A.data || dia > fimVendas) return;
+      nRod += Math.max(0, parseInt(r.rodizio_inteira, 10) || 0) + Math.max(0, parseInt(r.rodizio_meia, 10) || 0);
+    });
+    if (nRod) { porNome(fd, RODIZIO_INSUMO, nRod * RODIZIO_KG, rodA); Object.keys(rodA.itens).forEach(function (id) { cons.itens[id] = (cons.itens[id] || 0) + rodA.itens[id]; if (!cons.base[id]) cons.base[id] = 'kg'; }); }
+    // Carne de sol entra como "coberta" mesmo sem prato do cardápio: o rodízio a consome.
+    if (!e.rodEncerrado) porNome(fd, RODIZIO_INSUMO, 1, cob);
     Object.keys(cons.itens).forEach(function (id) { linha(id).cons += cons.itens[id]; });
     // Ajustes autorizados (Etapa F): entram no teórico como linha à parte, com o motivo.
     (e.ajustes || []).forEach(function (a) { var L = linha(a.item_id); L.aj += num(a.qtd) || 0; L.ajustes.push(a); });
@@ -273,6 +288,7 @@
       semFicha: Object.keys(cons.semFicha).map(function (id) { return { id: id, nome: (cadPor[id] || {}).nome || id, q: cons.semFicha[id] }; }),
       naoCalc: { vendas: cons.nao, avarias: avA.nao, transf: Object.assign({}, tiA.nao, toA.nao) },
       trSemConf: nTrSemConf,
+      rodizio: { n: nRod, kg: nRod * RODIZIO_KG, itens: rodA.itens, encerradoDesde: e.rodEncerradoDesde || null, falhou: !!e.rodFalhou },
       resumo: {
         calculados: itens.filter(function (x) { return x.calculado && x.coberto; }).length,
         semConsumo: itens.filter(function (x) { return x.calculado && !x.coberto; }).length,
@@ -341,7 +357,13 @@
       window.gnFichas.carregar(),
       get('gn_estoque_ajustes?semana_ini=eq.' + ini + '&select=*&order=id.asc', 'semAj'),
       get('gn_estoque_fechamentos?semana_ini=eq.' + ini + '&select=*', 'semFech'),
+      get('gn_caixa_fechamento?data=gte.' + ini + '&data=lte.' + addDias(W1, 1) + '&select=loja,data,rodizio_inteira,rodizio_meia', 'semRod'),
+      window.gnRodizio ? window.gnRodizio.carregar() : Promise.resolve(null),
     ]).then(function (r) {
+      // Rodízio é complemento: sem ele o resto calcula (r[9] null = só a carne de sol fica sem
+      // o rodízio, e a tela avisa).
+      var rodCfg = r[10], rodRows = r[9] ? (window.gnRodizio ? window.gnRodizio.filtrar(r[9], rodCfg) : r[9]) : null;
+      var rodEnc = (rodCfg && rodCfg.encerrado_desde) || null;
       if (!r[0] || !r[1] || !r[2] || !r[3] || !r[4] || !r[5] || !r[6] || r[6].erro || !r[7] || !r[8]) return { erro: true };
       var A = contagemOficial(r[0], ini), Fx = contagemOficial(r[0], W1);
       var catPorId = {}, catBase = {};
@@ -377,6 +399,8 @@
             contA: x[0].filter(function (c) { return c.data_contagem === a.data; }), contF: f ? x[0].filter(function (c) { return c.data_contagem === f.data; }) : [],
             rec: x[1].map(function (c) { return { catalogo_id: c.gn_provisoes.catalogo_id, qtd: c.qtd_recebida, ts: c.validado_em }; }),
             pend: x[2].map(function (p) { return { catalogo_id: p.catalogo_id, status: p.status, data: String(p.data_entrega).slice(0, 10) }; }),
+            rod: (window.GN_BUFFET_FORA || []).indexOf(l.userKey) >= 0 ? [] : (rodRows || []).filter(function (x) { return normLoja(x.loja) === normLoja(l.userKey); }),
+            rodEncerradoDesde: rodEnc, rodEncerrado: !!(rodEnc && rodEnc <= ini), rodFalhou: !rodRows,
             vend: r[4].filter(function (v) { return v.loja === l.userKey; }), avarias: avarias[upN(l.userKey)] || [], transf: transf[upN(l.userKey)] || [],
           });
           return { loja: l, A: a, F: f, res: res };
@@ -961,9 +985,18 @@
       sec('🔗 Ingredientes das fichas sem vínculo com o catálogo (' + ing.length + ') — ligue em 📋 Fichas', ing.map(esc).join(' · '), C.mut) +
       sec('🔗 Avarias/transferências com nome sem vínculo (' + outrosNomes.length + ')', outrosNomes.map(esc).join(' · '), C.mut) +
       sec('📦 Com contagem e entrada, sem consumo pelas fichas (' + semCons.length + ')', semCons.map(function (i) { return esc(i.produto); }).join(' · ') + (semCons.length ? '<div style="color:' + C.mut + '">Aqui só dá a saída real (inicial + entradas − contado), sem teórico pra comparar.</div>' : ''), C.mut) +
+      rodLinha(r) +
       (r.trSemConf ? sec('🔁 Transferências sem confirmação das duas lojas: ' + r.trSemConf, 'Entraram na conta mesmo assim (foram registradas).', C.warn) : '') +
       sec('✍️ Ajustes autorizados (' + ajs.length + ')', ajs.map(function (a) { return '<b>' + esc(a.produto) + '</b> ' + (a.qtd > 0 ? '+' : '') + f1(a.qtd) + ' ' + esc(a.base || '') + ' — “' + esc(a.motivo) + '” · ' + esc(a.autorizado_por) + (a.criado_em ? ' em ' + quando(a.criado_em) : ''); }).join('<br>'), C.warn) +
       (x.fechamento || !pode ? '' : formAjuste(r, st) + (fech ? formFechar(x, r, st, conf) : '<div style="font-size:10.5px;color:' + C.mut + ';margin-top:10px">🔒 O fechamento fica disponível quando sair a contagem da segunda seguinte.</div>'));
+  }
+  // Rodízio na carne de sol (gn-rodizio.js) — o que entrou no consumo e se está travado.
+  function rodLinha(r) {
+    var R = r.rodizio; if (!R) return '';
+    var trava = R.encerradoDesde ? ' 🔒 Encerrado desde ' + dm(R.encerradoDesde) + ': rodízio lançado desse dia em diante não desconta.' : '';
+    if (R.falhou) return '<div class="est-rod" style="font-size:10.5px;color:' + C.warn + ';margin:8px 0 4px">🍖 Não deu pra carregar os rodízios — a carne de sol ficou sem o consumo do rodízio.</div>';
+    if (!R.n && !R.encerradoDesde) return '';
+    return '<div class="est-rod" style="font-size:10.5px;color:' + C.t2 + ';margin:8px 0 4px;line-height:1.45">🍖 <b>Rodízio:</b> ' + R.n + ' rodízio' + (R.n === 1 ? '' : 's') + ' × ' + (RODIZIO_KG * 1000) + ' g = ' + f1(R.kg) + ' kg de carne de sol pronta' + (R.n ? ' (entra no consumo pela ficha, com a perda da salga)' : '') + '.' + trava + '</div>';
   }
   var inp = 'padding:5px 7px;border:1px solid ' + C.b1 + ';border-radius:7px;background:transparent;color:inherit;font-size:12px;box-sizing:border-box';
   function campoSenha(st) {

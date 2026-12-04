@@ -210,8 +210,11 @@
       slugs.length ? get('gn_barris_validade?loja_slug=in.(' + slugs.join(',') + ')&criado_em=gte.' + W1 + 'T00:00:00-03:00&select=loja_slug,catalogo_id,produto,criado_em', 'choppEnt') : Promise.resolve([]),
       catalogoCarnes(),
       custos(),
+      window.gnRodizio ? window.gnRodizio.carregar() : Promise.resolve(null),
     ]).then(function (r) {
-      var rows = r[0], vendAll = r[1], rodRows = r[2], cad = r[3], choppCont = r[4], choppEnt = r[5], cat = r[6], cst = r[7];
+      // Rodízio travado (gn-rodizio.js): do dia da trava em diante não desconta carne de sol.
+      var rodCfg = r[8];
+      var rows = r[0], vendAll = r[1], rodRows = window.gnRodizio ? window.gnRodizio.filtrar(r[2], rodCfg) : r[2], cad = r[3], choppCont = r[4], choppEnt = r[5], cat = r[6], cst = r[7];
       var erros = [];
       if (!rows) erros.push('carnes');
       if (!vendAll) erros.push('vendidos');
@@ -274,7 +277,7 @@
           p.coca = (coca.porLoja || {})[k] || {};
           delete p.carnesRow;
         });
-        return { iniISO: iniISO, fimISO: fimISO, diasISO: diasISO, off: off, hojeIdx: iniISO === W ? (agora.getDay() + 6) % 7 : 99, W: W, W1: W1, QUI: QUI, porLoja: porLoja, cocaNomes: cocaNomes, erros: erros,
+        return { iniISO: iniISO, fimISO: fimISO, diasISO: diasISO, off: off, hojeIdx: iniISO === W ? (agora.getDay() + 6) % 7 : 99, W: W, W1: W1, QUI: QUI, porLoja: porLoja, cocaNomes: cocaNomes, erros: erros, rodizioEncerradoDesde: (rodCfg && rodCfg.encerrado_desde) || null,
                  vigente: iniISO === W, custos: cst };
       });
     });
