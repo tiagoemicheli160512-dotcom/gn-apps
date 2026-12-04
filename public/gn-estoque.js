@@ -410,7 +410,7 @@
   }
 
   // ── Tela ────────────────────────────────────────────────────────────────────────────
-  var C = { ok: 'var(--txt-green,#15803d)', warn: 'var(--txt-amber,#b45309)', bad: 'var(--txt-red,#b91c1c)', mut: 'var(--t3,#64748b)', t1: 'var(--t1,#111)', t2: 'var(--t2,#334155)', b1: 'var(--b1,rgba(0,0,0,.1))', fill: 'var(--fill-sutil,rgba(0,0,0,.04))' };
+  var C = { ok: 'var(--txt-green,#15803d)', warn: 'var(--txt-amber,#b45309)', bad: 'var(--txt-red,#b91c1c)', mut: 'var(--t3,#64748b)', t1: 'var(--t1,#111)', t2: 'var(--t2,#334155)', b1: 'var(--b1,rgba(0,0,0,.1))', fill: 'var(--fill-sutil,rgba(0,0,0,.04))', zebra: 'rgba(127,127,127,.14)' };
   var th = 'text-align:center;padding:5px 6px;font-size:10px;color:' + C.mut + ';font-weight:700;border-bottom:1px solid ' + C.b1 + ';white-space:nowrap';
   var td = 'text-align:center;padding:5px 6px;font-size:11.5px;border-bottom:1px solid ' + C.b1 + ';white-space:nowrap';
   var _est = new WeakMap();
@@ -955,13 +955,14 @@
       ((R.semCustoEstoque || R.semCustoCalc) ? '<div style="font-size:10px;color:' + C.warn + ';margin-bottom:6px">Fora do R$ por falta de custo/conversão: ' + (R.semCustoEstoque || 0) + ' item(ns) contados' + (R.semCustoCalc ? ', ' + R.semCustoCalc + ' calculado(s)' : '') + '.</div>' : '');
     var cab = banner + '<div style="font-size:13px;font-weight:800;color:' + C.t1 + '">' + esc(x.loja.display) + '</div><div style="font-size:10.5px;color:' + C.mut + ';margin-bottom:6px">Abriu na contagem de ' + dm(x.A.data) + (x.A.feriado ? ' (segunda foi feriado)' : x.A.atrasada ? ' (atrasada)' : '') + (fech ? ' · fechou na de ' + dm(x.F.data) : ' · aberta — teórico até ' + dm(r.fimVendas)) + ' · vendas lançadas em ' + r.diasVenda.length + ' dia(s)' + (r.faltamDias.length ? ' · <b style="color:' + C.bad + '">sem Vendidos em ' + r.faltamDias.map(dm).join(', ') + '</b> (o consumo desses dias não entra)' : '') + '</div>';
     var calc = r.itens.filter(function (i) { return i.calculado && i.coberto; });
-    if (fech) calc.sort(function (a, z) { return Math.abs(z.dif || 0) - Math.abs(a.dif || 0); });
-    else calc.sort(function (a, z) { return (z.cons - a.cons) || String(a.produto).localeCompare(String(z.produto), 'pt-BR'); });
+    // Ordem alfabética, aberta ou fechada (04/12/2026: "colocar em ordem alfabética os itens").
+    calc.sort(function (a, z) { return String(a.produto).localeCompare(String(z.produto), 'pt-BR', { sensitivity: 'base' }); });
     var temAj = r.itens.some(function (i) { return i.aj; });
     var t = wrap('<tr><th style="' + th + ';text-align:left">Item</th><th style="' + th + '">Inicial</th><th style="' + th + '">Entradas</th><th style="' + th + '">Transf.</th><th style="' + th + '">Avarias</th>' + (temAj ? '<th style="' + th + '" title="ajuste autorizado pelo mestre, com motivo">Ajuste</th>' : '') + '<th style="' + th + '">Consumo</th><th style="' + th + '">Teórico</th>' + (fech ? '<th style="' + th + '">Contado</th><th style="' + th + '">Diferença</th><th style="' + th + '">Dif. R$</th>' : '') + '</tr>' +
-      calc.map(function (i) {
+      calc.map(function (i, n) {
         var tr = i.trIn - i.trOut, dif = fech ? i.dif : null;
-        return '<tr><td style="' + td + ';text-align:left;max-width:180px;overflow:hidden;text-overflow:ellipsis">' + esc(i.produto) + ' <span style="color:' + C.mut + '">' + i.base + '</span>' + (i.entPend ? ' <span title="entregas sem conferência" style="color:' + C.bad + '">🚚' + i.entPend + '</span>' : '') + '</td>' +
+        // Uma linha sim, outra não, num tom mais forte: o olho segue do item até o último número.
+        return '<tr class="est-lin' + (n % 2 ? ' est-zebra' : '') + '"' + (n % 2 ? ' style="background:' + C.zebra + '"' : '') + '><td style="' + td + ';text-align:left;max-width:180px;overflow:hidden;text-overflow:ellipsis">' + esc(i.produto) + ' <span style="color:' + C.mut + '">' + i.base + '</span>' + (i.entPend ? ' <span title="entregas sem conferência" style="color:' + C.bad + '">🚚' + i.entPend + '</span>' : '') + '</td>' +
           '<td style="' + td + '">' + f1(i.ini) + '</td><td style="' + td + '">' + f1(i.ent) + '</td><td style="' + td + '">' + (tr ? (tr > 0 ? '+' : '') + f1(tr) : '—') + '</td><td style="' + td + '">' + (i.av ? '−' + f1(i.av) : '—') + '</td>' +
           (temAj ? '<td style="' + td + ';color:' + (i.aj ? C.warn : C.mut) + ';font-weight:700">' + (i.aj ? (i.aj > 0 ? '+' : '') + f1(i.aj) : '—') + '</td>' : '') +
           '<td style="' + td + '">' + f1(i.cons) + '</td><td style="' + td + ';font-weight:700;color:' + (i.teo < -0.05 ? C.bad : C.t1) + '">' + f1(i.teo) + '</td>' +
@@ -976,7 +977,7 @@
     var outrosNomes = Object.keys(r.naoCalc.avarias || {}).concat(Object.keys(r.naoCalc.transf || {}));
     var ajs = []; r.itens.forEach(function (i) { (i.ajustes || []).forEach(function (a) { ajs.push(Object.assign({ produto: i.produto, base: i.base }, a, { qtd: num(a.qtd) })); }); });
     return volta + cab + kpis + (conf ? vConferencia(conf) : '') +
-      '<div style="font-size:11.5px;font-weight:800;color:' + C.t1 + ';margin:4px 0">✅ Calculados (' + calc.length + ')' + (fech ? ' — maior diferença primeiro' : '') + '</div>' +
+      '<div style="font-size:11.5px;font-weight:800;color:' + C.t1 + ';margin:4px 0">✅ Calculados (' + calc.length + ') — em ordem alfabética</div>' +
       (neg ? '<div style="font-size:10.5px;color:' + C.bad + ';margin-bottom:4px">' + neg + ' item(ns) com teórico negativo: saiu mais do que tinha — quase sempre entrega sem conferência ou ficha errada, não furo.</div>' : '') +
       (calc.length ? t : '<div style="font-size:12px;color:' + C.mut + '">Nenhum item calculado.</div>') +
       sec('⚠️ Pendentes — o motor não calcula (' + pend.length + ')', pend.map(function (i) { return '<b>' + esc(i.produto) + '</b>: ' + Object.keys(i.motivos).map(function (m) { return MOTIVOS[m] || m; }).join(', '); }).join(' · '), C.warn) +
