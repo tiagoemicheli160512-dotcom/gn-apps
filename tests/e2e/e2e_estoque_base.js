@@ -84,7 +84,7 @@ const PEND = [{ loja_slug: 'bangu', semana: '2026-11-23', status: 'AGUARDANDO', 
   check('conversão a confirmar não é usada (null — o motor não chuta)', k.conf === null, k.conf);
 
   // 2. Tela.
-  check('aba no grupo DRE, sem o seletor de período (a semana é a unidade)', await a.page.evaluate(() => JSON.stringify(_dashGrupoDe('estoque').abas.map(x => x[0])) === '["dre","fichas","cmvteo","estoque"]' && !document.querySelector('#dash-section .period-row')));
+  check('aba no grupo DRE, sem o seletor de período (a semana é a unidade)', await a.page.evaluate(() => JSON.stringify(_dashGrupoDe('estoque').abas.map(x => x[0])) === '["dre","fichas","cmvteo","custo","estoque"]' && !document.querySelector('#dash-section .period-row')));
   // Desde a Etapa C a aba abre na 🧮 Semana; a contagem é a vista ao lado.
   await a.page.click('[data-est-vista="contagem"]');
   let t = await txt(a.page);

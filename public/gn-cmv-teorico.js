@@ -105,8 +105,10 @@
       .sort(function (a, z) { return (z.custo - a.custo) || (z.qtd - a.qtd); });
     var listaI = Object.keys(insumos).map(function (k) { var I = insumos[k]; I.nPratos = Object.keys(I.pratos).length; return I; })
       .sort(function (a, z) { return z.custo - a.custo; });
-    var pend = (e.cad || []).filter(function (c) { return c.ativo && (c.grupo === 'cardapio' || c.grupo === 'bebida' || c.ficha_num || c.custo_item_id || c.custo_obs) && (!custoItem(c, e.d) || /^confirmar/.test(c.custo_obs || '')); })
-      .map(function (c) { return { c: c, semCusto: !custoItem(c, e.d), vendido: (pratos[c.id] || {}).qtd || 0 }; })
+    // 04/12/2026: item com custo mas SEM preço de venda (executivos, PFs) também é pendência —
+    // sem o preço não tem CMV, e o campo de preço pra corrigir mora aqui.
+    var pend = (e.cad || []).filter(function (c) { return c.ativo && (c.grupo === 'cardapio' || c.grupo === 'bebida' || c.ficha_num || c.custo_item_id || c.custo_obs) && (!custoItem(c, e.d) || num(c.preco) == null || /^confirmar/.test(c.custo_obs || '')); })
+      .map(function (c) { var u = custoItem(c, e.d); return { c: c, semCusto: !u, semPreco: !!u && num(c.preco) == null, vendido: (pratos[c.id] || {}).qtd || 0 }; })
       .sort(function (a, z) { return (z.vendido - a.vendido) || (Number(z.semCusto) - Number(a.semCusto)) || String(a.c.nome).localeCompare(z.c.nome); });
     var dPer = 0; for (var dd = new Date(ini + 'T12:00:00'); dd <= new Date(fim + 'T12:00:00'); dd.setDate(dd.getDate() + 1)) dPer++;
     return { porLoja: porLoja, rede: rede, pratos: listaP, insumos: listaI, pend: pend, diasPeriodo: Math.max(0, dPer), ini: ini, fim: fim, antesDoInicio: fim < INICIO };
@@ -234,7 +236,7 @@
           '<button type="button" data-cmv-salvar="' + esc(c.id) + '" style="border:0;background:var(--accent,#2563eb);color:#fff;border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer">Salvar</button></div>' : '';
         return '<div class="cmv-pend" data-id="' + esc(c.id) + '" style="border-top:1px solid ' + C.b1 + ';padding:7px 0">' +
           '<div style="font-size:12px;font-weight:700;color:' + C.t1 + '">' + esc(c.nome) + (x.vendido ? ' <span style="font-weight:600;color:' + C.t2 + '">· ' + qtdTxt(x.vendido) + ' vendido' + (x.vendido === 1 ? '' : 's') + '</span>' : '') + '</div>' +
-          '<div style="font-size:10.5px;color:' + (x.semCusto ? C.bad : C.warn) + '">' + (x.semCusto ? 'Sem custo' : 'Conferir') + (c.custo_obs ? ' — ' + esc(String(c.custo_obs).replace(/^(confirmar|sem custo|sem ficha)(: )?/, '')) : c.ficha_num ? ' — a ficha ' + String(c.ficha_num).padStart(3, '0') + ' está com custo zero: confira os ingredientes dela em Fichas' : '') + '</div>' + ed + '</div>';
+          '<div style="font-size:10.5px;color:' + (x.semCusto ? C.bad : C.warn) + '">' + (x.semCusto ? 'Sem custo' : x.semPreco ? 'Sem preço de venda — sem ele não tem CMV' : 'Conferir') + (c.custo_obs ? ' — ' + esc(String(c.custo_obs).replace(/^(confirmar|sem custo|sem ficha)(: )?/, '')) : x.semCusto && c.ficha_num ? ' — a ficha ' + String(c.ficha_num).padStart(3, '0') + ' está com custo zero: confira os ingredientes dela em Fichas' : '') + '</div>' + ed + '</div>';
       }).join('');
   }
 
