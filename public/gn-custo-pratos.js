@@ -88,6 +88,24 @@
     });
   }
 
+  // Alerta do Painel › ⚠ Atenção (04/12/2026): prato ou drink (revenda não) com CMV acima de
+  // ALTO que vendeu nos últimos JANELA dias. Janela fixa, não o período do Painel: no "Dia"
+  // de manhã cedo nada vendeu ainda e o alerta sumiria sem o problema ter sumido.
+  var JANELA = 28;
+  function isoLocal(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function acimaDoLimite(res) {
+    return res.itens.filter(function (x) { return x.g !== 'revenda' && x.cmv > ALTO && x.q > 0; })
+      .sort(function (a, z) { return (z.acima - a.acima) || (z.cmv - a.cmv); });
+  }
+  function carregarAlertas(lojas, hoje) {
+    var fim = hoje || new Date(), i = new Date(fim.getTime()); i.setDate(i.getDate() - (JANELA - 1));
+    var P = { ini: isoLocal(i), fim: isoLocal(fim) };
+    if (P.ini < INICIO) P.ini = INICIO;
+    if (P.fim < INICIO) return Promise.resolve({ ini: P.ini, fim: P.fim, itens: [] });
+    return carregar({ periodo: function () { return P; }, lojas: function () { return lojas; } })
+      .then(function (r) { return r.erro ? null : { ini: P.ini, fim: P.fim, itens: acimaDoLimite(r.res) }; });
+  }
+
   function render(el, opts) {
     var st = _est.get(el) || { g: 'prato', ordem: 'pior', chave: null };
     st.opts = opts || st.opts; _est.set(el, st);
@@ -175,5 +193,5 @@
     el.querySelectorAll('[data-cu-o]').forEach(function (b) { b.onclick = function () { st.ordem = b.getAttribute('data-cu-o'); desenhar(el); }; });
   }
 
-  window.gnCustoPratos = { INICIO: INICIO, ALTO: ALTO, calcular: calcular, render: render, recarregar: function (el) { var st = _est.get(el); if (st) { st.dados = null; return render(el, st.opts); } } };
+  window.gnCustoPratos = { INICIO: INICIO, ALTO: ALTO, JANELA: JANELA, calcular: calcular, acimaDoLimite: acimaDoLimite, carregarAlertas: carregarAlertas, render: render, recarregar: function (el) { var st = _est.get(el); if (st) { st.dados = null; return render(el, st.opts); } } };
 })();
