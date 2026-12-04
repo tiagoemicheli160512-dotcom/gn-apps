@@ -127,14 +127,15 @@ const DIARIO = [
   check('com poucos itens não aparece o botão "Ver todos"', await page.evaluate(() => !document.querySelector('#custo-painel [data-cu-todos]')));
   // Período antes do Vendidos completo: ranking continua, peso some com aviso.
   await page.evaluate(() => { _dashWoff = -3; _setDashTab('custo'); });
-  await page.waitForFunction(() => /não há venda pra pesar/.test(document.getElementById('custo-painel').innerText), null, { timeout: 15000 }).catch(() => {});
+  // O Painel redesenha a aba: o nó some por um instante e volta "Calculando…" — esperar sem quebrar nesse meio.
+  await page.waitForFunction(() => { const n = document.getElementById('custo-painel'); return !!n && n.isConnected && /não há venda pra pesar/.test(n.innerText) && !/Calculando/.test(n.innerText); }, null, { timeout: 20000 });
   t = await tela();
   check('período antes de 30/11: avisa e o ranking segue', /não há venda pra pesar/.test(t.txt) && t.rank.length > 0 && /Pratos —/.test(t.kpis[1]), t.kpis);
   // Muitos pratos: mostra 15 e o botão abre o resto; trocar de grupo volta pros 15.
   EXTRA = Array.from({ length: 20 }, (_, i) => ({ id: 'p_x' + i, grupo: 'prato', nome: 'PRATO EXTRA ' + i, ativo: true, ficha_num: 13, custo_fator: 1, preco: 10 + i }));
   await page.evaluate(() => { _dashWoff = 0; gnCustoPratos.recarregar(document.getElementById('custo-painel')); });
-  await page.waitForFunction(() => /Ver todos os 24/.test(document.getElementById('custo-painel').innerText), null, { timeout: 15000 }).catch(() => {});
-  await page.click('#custo-painel [data-cu-g="prato"]').catch(() => {});
+  await page.waitForFunction(() => { const n = document.getElementById('custo-painel'); return !!n && n.isConnected && /Pratos \(24\)/.test(n.innerText) && !/Calculando/.test(n.innerText); }, null, { timeout: 20000 });
+  await page.click('#custo-painel [data-cu-g="prato"]');
   t = await tela();
   check('muitos pratos: mostra os 15 primeiros e o botão "Ver todos os 24"', t.rank.length === 15 && /Ver todos os 24/.test(t.txt), [t.rank.length, t.txt.slice(-300)]);
   await page.click('#custo-painel [data-cu-todos]'); t = await tela();
