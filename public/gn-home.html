@@ -1157,6 +1157,7 @@ let _dashComDiaLoja = null;   // {lojaKey: Array(7)} — mesmo valor do repique 
 let _dashXmlPendentes = null; // Set de lojas sem o XML fiscal do mês confirmado (ver _mesRefPendenteXmlHome)
 // 🧾 Recebido × NF lançada na semana fechada (Etapa 6, 26/11/2026) — ver _nfSemanaAlertas.
 let _dashNfSemana = null;
+let _dashCustoAlto = null;   // pratos/drinks com CMV acima de 35% (gnCustoPratos.carregarAlertas)
 let _dashBloqSeguidos = null; // {loja: [{tipo, n, ini, fim}]} — ver _bloqSeguidosAlertas
 
 let _dashBuffet = null;       // {lojaKey: {feijoadaQtd, rodizioQtd, feijoada, rodizio, total, feijoadaLancada, rodizioLancado}} no período selecionado
@@ -13744,6 +13745,8 @@ async function _loadDashAll() {
     });
     _dashXmlPendentes = xmlPend;
     // Recebido × NF lançada da semana fechada — complemento: falhou, o feed segue sem ele.
+    // Custo × preço acima de 35% — roda junto com os outros complementos; falhou, fica sem.
+    const pCustoAlto = window.gnCustoPratos ? window.gnCustoPratos.carregarAlertas(_dreRedeLojas()).catch(e => { window.gnLogError && window.gnLogError('dash:custoAlto', e); return null; }) : Promise.resolve(null);
     _dashNfSemana = await _loadNfSemana();
     // Mesma trava 3 dias seguidos (registro dos bloqueios) — também complemento.
     _dashBloqSeguidos = await _loadBloqSeguidos();
@@ -13751,6 +13754,7 @@ async function _loadDashAll() {
     await _loadDivergencias();
     // Pagamento de empréstimo em dinheiro parado há mais de 3 dias — complemento.
     await _loadDinheiroParado();
+    _dashCustoAlto = await pCustoAlto;
     window._chipDetail.dashXml = { title: '📄 Lojas sem XML do mês enviado',
       lines: [...xmlPend].map(l=>({ nome: LOJA_DISPLAY[l] || l })) };
 
@@ -21605,8 +21609,30 @@ function _computeAlertas() {
     const perdidasLoja=_dashVisitasPerdidas?(_dashVisitasPerdidas[k]||[]):[];
     if(perdidasLoja.length) alerts.push({sev:2,cor:'#f59e0b',ico:'📅',msg:`${nome} com ${perdidasLoja.length} visita${perdidasLoja.length>1?'s':''} planejada${perdidasLoja.length>1?'s':''} não confirmada${perdidasLoja.length>1?'s':''}`,sub:'Últimos 14 dias: '+perdidasLoja.slice(0,3).map(d=>d.split('-').reverse().join('/')).join(' · ')+(perdidasLoja.length>3?` +${perdidasLoja.length-3}`:''),loja:k});
   });
+  alerts.push(..._custoAltoAlertas());
   alerts.sort((a,b)=>a.sev-b.sev);
   return alerts;
+}
+
+// CMV acima de 35% (04/12/2026): preço do catálogo subiu, ficha mudou ou preço de venda ficou
+// pra trás. É da rede (custo e preço são os mesmos em todas), então fica num grupo próprio
+// do Atenção, não em loja. Não é urgente (não toca o sino): mexer em preço é decisão, não
+// incêndio. Ordem: quanto o item come de margem além dos 29% ideais.
+const CUSTO_ALTO_GRUPO = 'CMV35';
+function _custoAltoAlertas() {
+  const d = _dashCustoAlto, cp = window.gnCustoPratos;
+  if (!d || !cp || !d.itens.length) return [];
+  const pc = v => v.toFixed(1).replace('.', ','), br = v => 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const desde = d.ini.slice(8, 10) + '/' + d.ini.slice(5, 7);
+  return d.itens.map(x => ({
+    sev: x.cmv >= 45 ? 1.5 : 2, cor: x.cmv >= 45 ? '#ef4444' : '#f97316', ico: '🏷️', loja: CUSTO_ALTO_GRUPO, grupoNome: `Custo × preço (CMV acima de ${cp.ALTO}%)`, tipo: 'custo',
+    msg: `${x.nome} com CMV de ${pc(x.cmv)}%${x.g === 'drink' ? ' (drink)' : ''}`,
+    sub: `Custo ${br(x.unit)} · preço ${br(x.preco)} · ${x.q} vendido${x.q > 1 ? 's' : ''} desde ${desde}`
+      + (x.acima > 0 ? ` · ${_fmtBRLs(x.acima)} além do ideal` : '')
+      + (x.top && x.top.length ? ` · pesa: ${x.top.slice(0, 2).map(t => String(t.insumo).toLowerCase() + ' ' + br(t.valor)).join(', ')}` : '')
+      + (x.parcial ? ' · ⚠ custo parcial' : '')
+      + ' · rever em 💰 DRE › 🏷️ Custo e CMV',
+  }));
 }
 
 // Agrupa os alertas (já ordenados por severidade) por loja — cada grupo herda a pior
@@ -21619,7 +21645,7 @@ function _agruparAlertasPorLoja(alerts) {
   const grupos = Object.keys(porLoja).map(loja => {
     const items = porLoja[loja];
     const pior = items.reduce((w, i) => i.sev < w.sev ? i : w, items[0]);
-    return { loja, nome: LOJA_DISPLAY[loja] || loja, items, sev: pior.sev, cor: pior.cor };
+    return { loja, nome: items[0].grupoNome || LOJA_DISPLAY[loja] || loja, items, sev: pior.sev, cor: pior.cor };
   });
   grupos.sort((a, b) => a.sev - b.sev || b.items.length - a.items.length);
   return grupos;
