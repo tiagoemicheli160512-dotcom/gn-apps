@@ -9420,7 +9420,7 @@ function saldoDisponivelInsumo(nomeInsumo) {
 
   // Avarias e saídas pra terceiro depois da contagem.
   (avariasAll[loja] || []).forEach(a => {
-    if (!a || (a.insumo || '').trim().toUpperCase() !== nome) return;
+    if (!a || a.status === 'cancelado' || a.tipo === 'transferencia_dinheiro' || (a.insumo || '').trim().toUpperCase() !== nome) return;
     if (_depoisDaContagem(a.ts, dc)) saidas += parseFloat(a.qtd) || 0;
   });
 
@@ -9989,6 +9989,11 @@ function getCMVSemana() {
 
 /* ═══════════ AVARIAS ═══════════ */
 function getAvarias() { return avariasAll[loja] || []; }
+// Desperdício de verdade (04/12/2026). A mesma lista guarda a saída pra terceiro e o empréstimo
+// quitado em PIX (pra passar pelo Compras/Financeiro), mas os dois NÃO são avaria: não entram
+// na aba Avarias, nos avisos de avaria pendente nem em total de perda. A saída pra terceiro é
+// acompanhada na aba Transferências; o empréstimo em PIX, no cartão do próprio empréstimo.
+function _ehAvariaReal(a) { return !!a && a.status !== 'cancelado' && a.tipo !== 'transferencia_dinheiro' && a.tipo !== 'saida_terceiro'; }
 
 function getUltimoCusto(insumo) {
   const nome = (insumo || '').trim().toUpperCase();
@@ -10165,7 +10170,7 @@ function cancelarAvaria(id) {
   if (!avariasAll[loja]) return;
   const av = avariasAll[loja].find(a => a.id === id);
   if (!av || av.status !== 'pendente') return;
-  if (!confirm('Cancelar esta avaria e estornar o estoque?')) return;
+  if (!confirm(av.tipo === 'saida_terceiro' ? 'Cancelar esta saída pra terceiro e estornar o estoque?' : 'Cancelar esta avaria e estornar o estoque?')) return;
   // Estornar estoque se for da semana atual
   if (av.semana === wkKey(semana)) {
     const k = lojaKey();
@@ -10175,7 +10180,7 @@ function cancelarAvaria(id) {
   avariasAll[loja] = avariasAll[loja].filter(a => a.id !== id);
   _pendingDelIds.avariasAll.add(id); // impede o merge por id de repescar da nuvem
   autoSave();
-  showToast('🗑️ Avaria cancelada e estoque estornado.');
+  showToast(av.tipo === 'saida_terceiro' ? '🗑️ Saída cancelada e estoque estornado.' : '🗑️ Avaria cancelada e estoque estornado.');
   render();
 }
 
@@ -10495,7 +10500,7 @@ function render() {
   document.getElementById("dot-relatorio").classList.toggle("hidden", qd === 0);
   document.getElementById("dot-estoque").classList.toggle("hidden", qa === 0);
   const _dotAv = document.getElementById("dot-avarias");
-  if (_dotAv) { const _avPend = (avariasAll[loja]||[]).filter(a=>a.status!=='finalizado').length; _dotAv.classList.toggle("hidden", _avPend===0); }
+  if (_dotAv) { const _avPend = (avariasAll[loja]||[]).filter(a=>_ehAvariaReal(a) && a.status!=='finalizado').length; _dotAv.classList.toggle("hidden", _avPend===0); }
   const dotPedido = document.getElementById("dot-pedido");
   if (dotPedido) dotPedido.classList.toggle("hidden", qtdPreenchidos() === 0);
   const dotTf = document.getElementById("dot-transf");
@@ -10573,7 +10578,7 @@ function render() {
             </button>`).join("")}
           ${_fluxoAntigoVisivel() ? `<div class="fluxo-antigo-mestre" style="font-size:10.5px;color:var(--t3);line-height:1.5;padding:2px 4px">Só mestre (fora da rotina das lojas desde a revisão de 26/11): <a href="#" onclick="goTab('vendas');return false" style="color:var(--t2)">Vendas</a> · <a href="#" onclick="goTab('contagem');return false" style="color:var(--t2)">Contagem</a> · <a href="#" onclick="goTab('relatorio');return false" style="color:var(--t2)">Relatório</a></div>` : ''}
           <button class="flow-btn" onclick="goTab('fichas')" style="border-color:rgba(59,130,246,.25);background:rgba(59,130,246,.06)"><div class="flow-num" style="background:rgba(59,130,246,.2);color:var(--txt-blue)">📋</div><div style="flex:1;min-width:0"><div class="flow-title">📋 Fichas Técnicas / CMV</div><div class="flow-sub">Ver fichas e custo dos pratos</div></div><span style="color:var(--t2)">›</span></button>
-          ${(function(){ const _avPnd=(avariasAll[loja]||[]).filter(a=>a.status!=='finalizado'); return `<button class="flow-btn" onclick="goTab('avarias')" style="border-color:rgba(239,68,68,.25);background:rgba(239,68,68,.06)"><div class="flow-num" style="background:rgba(239,68,68,.2);color:var(--txt-red)">⚠️</div><div style="flex:1;min-width:0"><div class="flow-title">⚠️ Avarias / Desperdício</div><div class="flow-sub">${_avPnd.length>0?_avPnd.length+' pendente'+ (_avPnd.length>1?'s':''):'Registrar saída por avaria'}</div></div><span style="color:var(--t2)">›</span></button>`; })()}
+          ${(function(){ const _avPnd=(avariasAll[loja]||[]).filter(a=>_ehAvariaReal(a) && a.status!=='finalizado'); return `<button class="flow-btn" onclick="goTab('avarias')" style="border-color:rgba(239,68,68,.25);background:rgba(239,68,68,.06)"><div class="flow-num" style="background:rgba(239,68,68,.2);color:var(--txt-red)">⚠️</div><div style="flex:1;min-width:0"><div class="flow-title">⚠️ Avarias / Desperdício</div><div class="flow-sub">${_avPnd.length>0?_avPnd.length+' pendente'+ (_avPnd.length>1?'s':''):'Registrar saída por avaria'}</div></div><span style="color:var(--t2)">›</span></button>`; })()}
         </div>
       </div>
 
@@ -10720,7 +10725,7 @@ function render() {
       <div style="display:flex;gap:8px;margin-bottom:2px;flex-wrap:wrap;align-items:center;justify-content:flex-end">
         ${_podeCfgMinimos()?`<button onclick="abrirModalMinimos()" style="background:var(--fill-sutil2);border:1px solid rgba(0,0,0,.1);border-radius:10px;padding:6px 12px;color:var(--t2);font-size:11px;font-weight:700;cursor:pointer">⚙️ Mínimos</button>`:""}
         <button onclick="goTab('fichas')" style="background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.3);border-radius:10px;padding:6px 12px;color:var(--txt-blue);font-size:11px;font-weight:700;cursor:pointer">📋 Fichas Técnicas</button>
-        <button onclick="goTab('avarias')" style="background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.3);border-radius:10px;padding:6px 12px;color:var(--txt-red);font-size:11px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:5px">⚠️ Avarias${(avariasAll[loja]||[]).filter(a=>a.status!=='finalizado').length>0?' <span style="background:#DC2626;color:#fff;border-radius:50%;width:17px;height:17px;display:inline-flex;align-items:center;justify-content:center;font-size:9px;font-weight:900">'+((avariasAll[loja]||[]).filter(a=>a.status!=='finalizado').length)+'</span>':''}</button>
+        <button onclick="goTab('avarias')" style="background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.3);border-radius:10px;padding:6px 12px;color:var(--txt-red);font-size:11px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:5px">⚠️ Avarias${(avariasAll[loja]||[]).filter(a=>_ehAvariaReal(a) && a.status!=='finalizado').length>0?' <span style="background:#DC2626;color:#fff;border-radius:50%;width:17px;height:17px;display:inline-flex;align-items:center;justify-content:center;font-size:9px;font-weight:900">'+((avariasAll[loja]||[]).filter(a=>_ehAvariaReal(a) && a.status!=='finalizado').length)+'</span>':''}</button>
       </div>
       <div class="search-bar">
         <div class="search-wrap">
@@ -11546,7 +11551,10 @@ function render() {
                   <span class="item-name">${a.insumo} (${(a.qtdOriginal!=null?a.qtdOriginal:(a.qtd||0)).toFixed(3)} ${a.unidade||'UN'})</span>
                   <span style="font-size:10px">${st}</span>
                 </div>
-                <div style="font-size:10px;color:var(--t3)">→ ${a.terceiro||'—'}${a.motivo?' · '+a.motivo:''} · ${new Date(a.ts).toLocaleDateString("pt-BR")}</div>
+                <div style="display:flex;width:100%;align-items:center;justify-content:space-between;gap:6px">
+                  <div style="font-size:10px;color:var(--t3)">→ ${a.terceiro||'—'}${a.motivo?' · '+a.motivo:''} · ${new Date(a.ts).toLocaleDateString("pt-BR")}</div>
+                  ${a.status==='pendente' ? `<button class="st-cancelar" onclick="cancelarAvaria('${a.id}')" title="Cancelar a saída e estornar o estoque" style="background:var(--fill-sutil);border:1px solid rgba(0,0,0,.1);border-radius:10px;padding:4px 8px;color:var(--t3);font-size:11px">🗑️</button>` : ''}
+                </div>
               </div>`;
             }).join("")}
           </div>
@@ -12619,7 +12627,7 @@ function render() {
     }, 50);
 
   } else if (tab === "avarias") {
-    const avarias = (avariasAll[loja]||[]).slice().reverse();
+    const avarias = (avariasAll[loja]||[]).filter(_ehAvariaReal).slice().reverse();
     const todos = [...new Set([...SEED.insumos, ...(insumosCustom||[])])].sort();
     const isMestre = !!usuarioAtual && (usuarioAtual.cargo === 'mestre' || usuarioAtual.cargo === 'financeiro' || usuarioAtual.cargo === 'rh');
     const totalPend = avarias.filter(a=>a.status!=='finalizado').reduce((s,a)=>s+(a.valorTotal||0),0);
