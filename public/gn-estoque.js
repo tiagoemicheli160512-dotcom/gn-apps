@@ -132,7 +132,8 @@
     if (c.ficha_num && fd.fichas[c.ficha_num]) { expandirFicha(fd, c.ficha_num, q * fator, out); return; }
     if (c.custo_item_id) {
       out.itens[c.custo_item_id] = (out.itens[c.custo_item_id] || 0) + q * fator;
-      if (!out.base[c.custo_item_id]) { var p = fd.cat[c.custo_item_id] && window.gnFichas ? window.gnFichas.precoUnit(fd.cat[c.custo_item_id]) : null; out.base[c.custo_item_id] = p ? p.base : '?'; }
+      // Sem preço no catálogo (ex.: embalagem), vale a unidade do próprio catálogo (UND → un).
+      if (!out.base[c.custo_item_id]) { var p = fd.cat[c.custo_item_id] && window.gnFichas ? window.gnFichas.precoUnit(fd.cat[c.custo_item_id]) : null; out.base[c.custo_item_id] = p ? p.base : (fd.cat[c.custo_item_id] ? undFicha(fd.cat[c.custo_item_id].und) : '?'); }
       return;
     }
     out.semFicha[c.id] = (out.semFicha[c.id] || 0) + q;
@@ -152,6 +153,9 @@
   // Carne de sol por rodízio — o mesmo número do Painel › Carnes e do Acompanhamento.
   var RODIZIO_KG = 0.250, RODIZIO_INSUMO = 'CARNE DE SOL PROD';
   function normLoja(n) { if (n === 'SAO_GONCALO') return 'SÃO GONÇALO'; return String(n || '').trim().toUpperCase().replace('AMÉRICA', 'AMERICA'); }
+  // Itens contados separados mas controlados juntos (mesma base 1:1). O principal é o que o
+  // Vendidos baixa (EMBALAGEM → papelão M).
+  var AGRUPADOS = [{ nome: 'Embalagens de papelão (P R05 + M R07 + G R06 + multiuso R29, somadas)', principal: 340, ids: [339, 340, 341, 343] }];
   function novoAcc() { return { itens: {}, base: {}, nao: {}, semFicha: {} }; }
 
   // e = { loja: {slug, userKey}, A: {data}, F: {data} | null, ate (último dia
@@ -234,6 +238,23 @@
     Object.keys(cons.itens).forEach(function (id) { linha(id).cons += cons.itens[id]; });
     // Ajustes autorizados (Etapa F): entram no teórico como linha à parte, com o motivo.
     (e.ajustes || []).forEach(function (a) { var L = linha(a.item_id); L.aj += num(a.qtd) || 0; L.ajustes.push(a); });
+    // Itens somados numa linha só (04/12/2026, embalagens: "juntar o valor em estoque de todas e
+    // dar baixa a cada uma vendida, só pra ter uma noção"). Tudo dos outros tamanhos (contagem,
+    // entrada, avaria, transferência, ajuste) vai pro item principal, que é o que o Vendidos baixa.
+    AGRUPADOS.forEach(function (g) {
+      if (!g.ids.some(function (id) { return I[id]; })) return;
+      var P = linha(g.principal); P.agrupado = g.nome;
+      g.ids.forEach(function (id) {
+        if (id === g.principal || !I[id]) return;
+        var L = I[id];
+        ['ini', 'ent', 'trIn', 'trOut', 'av', 'aj', 'cons', 'fim', 'entPend'].forEach(function (k) { P[k] += L[k]; });
+        P.contA = P.contA || L.contA; P.contF = P.contF || L.contF;
+        Object.keys(L.motivos).forEach(function (k) { P.motivos[k] = 1; });
+        P.ajustes = P.ajustes.concat(L.ajustes);
+        delete I[id];
+      });
+      g.ids.forEach(function (id) { if (id !== g.principal && cob.itens[id] != null) { cob.itens[g.principal] = (cob.itens[g.principal] || 0) + cob.itens[id]; delete cob.itens[id]; } });
+    });
     // Custo (Etapa E): o preço do catálogo da região da loja (atualizado toda semana pelo
     // Compras), por unidade-base: custo da embalagem ÷ quanto ela vale na base. É o mesmo
     // preço que as fichas usam. O "valor recebido" dos recebimentos não serve: é o preço do
@@ -259,7 +280,7 @@
       var L = I[id], cv = convPor[id];
       if (cv && cv.status === 'sem_controle') return null;
       if (!L.contA && !L.contF && !L.ini && !L.ent && !L.trIn && !L.trOut && !L.av && !L.cons) return null;
-      L.produto = (e.catBase[id] || {}).produto || ('item ' + id); L.base = cv ? cv.base : null;
+      L.produto = L.agrupado || (e.catBase[id] || {}).produto || ('item ' + id); L.base = cv ? cv.base : null;
       var bFicha = cob.base[id] || cons.base[id];
       L.coberto = id in cob.itens;
       // A ficha conta pela unidade do preço do catálogo (gnFichas.precoUnit): "un" de uma caixa
