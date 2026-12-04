@@ -161,7 +161,12 @@ const LOJAS_ROWS = [
   check('Semana 30/11: Bangu ✓ seg 30/11 → 07/12, 2/7 dias com vendas; Guarulhos ⚠ ter; Campo Grande ✗ sem contagem', /Bangu ✓ seg 30\/11 → 07\/12 2\/7/.test(t) && /Guarulhos ⚠ ter 01\/12/.test(t) && /Campo Grande ✗ sem a contagem/.test(t), t.slice(0, 900));
   await a.page.click('[data-sem-loja="bangu"]');
   t = await tx();
-  check('detalhe de Bangu: Coca 100 / 24 / +6 / −3 / 12 / 115 / 110 / −5,0, maior diferença primeiro', /coca cola LT 350ml cx c\/ 12 un 100,0 24,0 \+6,0 −3,0 12,0 115,0 110,0 -5,0/.test(t) && t.indexOf('coca cola') < t.indexOf('Arroz'), t.slice(0, 900));
+  // 04/12/2026: "colocar em ordem alfabética os itens" — antes era maior diferença primeiro.
+  check('detalhe de Bangu: Coca 100 / 24 / +6 / −3 / 12 / 115 / 110 / −5,0, em ordem alfabética (Arroz antes da coca)', /coca cola LT 350ml cx c\/ 12 un 100,0 24,0 \+6,0 −3,0 12,0 115,0 110,0 -5,0/.test(t) && t.indexOf('Arroz') < t.indexOf('coca cola'), t.slice(0, 900));
+  const lin = await a.page.evaluate(() => [...document.querySelectorAll('#estoque-painel tr.est-lin')].map(tr => ({ nome: tr.cells[0].innerText.trim(), zebra: tr.classList.contains('est-zebra'), bg: getComputedStyle(tr).backgroundColor })));
+  const nomes = lin.map(x => x.nome.toLowerCase());
+  check('a tabela de calculados está em ordem alfabética', lin.length >= 2 && nomes.every((n, i) => !i || nomes[i - 1].localeCompare(n, 'pt-BR', { sensitivity: 'base' }) <= 0), JSON.stringify(nomes));
+  check('uma linha sim, outra não, num tom mais forte (zebrado)', lin.length >= 2 && lin.every((x, i) => x.zebra === (i % 2 === 1)) && lin[1].bg !== lin[0].bg && lin[1].bg !== 'rgba(0, 0, 0, 0)', JSON.stringify(lin));
   check('detalhe lista pendentes (maionese: conversão a confirmar), não contados (cebola) e venda sem ficha (suco)', /Maionese Balde<?\/?b?>?: conversão a confirmar|Maionese Balde: conversão a confirmar/.test(t) && /não conta na segunda \(1\).*Cebola/.test(t) && /SUCO NATURAL \(4\)/.test(t), t.slice(900, 2200));
   check('sem dias de venda faltando aparece em vermelho no detalhe (02/12 a 06/12 sem Vendidos)', /sem Vendidos em 02\/12, 03\/12, 04\/12, 05\/12, 06\/12/.test(t), t.slice(0, 400));
   check('no celular (380 px) a página não rola pro lado', await a.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
