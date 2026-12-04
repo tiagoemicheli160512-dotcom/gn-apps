@@ -174,6 +174,10 @@
     // chega na segunda já é da semana nova) até o dia da que fecha (exclusive). Dia pelo
     // horário de Brasília, não pelo UTC gravado.
     var dentro = function (ts) { var d = diaBR(ts); return !!d && d >= e.A.data && (e.F ? d < e.F.data : d <= e.ate); };
+    // Semana aberta: o que foi lançado DEPOIS do último dia considerado (hoje) não entra na conta
+    // — a venda de hoje só é lançada no fechamento do dia. Lista à parte pra ninguém achar que
+    // o lançamento sumiu (04/12/2026: "linha lançado hoje, entra amanhã").
+    var depois = [], ehDepois = function (ts) { var d = diaBR(ts); return !e.F && !!d && d > e.ate; };
     // Embalagem de SP: o pedido vem pelo item de SP; se a caixa de lá tem outra quantidade,
     // a conversão vale pela unidade contada × unidades da caixa de SP.
     var fatorCat = function (meta, cv) {
@@ -196,6 +200,7 @@
     };
     aplica(e.contA, 'ini', 'contA');
     if (e.F) aplica(e.contF, 'fim', 'contF');
+    (e.rec || []).forEach(function (r) { if (!ehDepois(r.ts)) return; var meta = e.catPorId[r.catalogo_id] || {}; if (!convPor[meta.item] || convPor[meta.item].status === 'sem_controle') return; /* utilidade (detergente…) fica fora do motor */ var cb = e.catBase[meta.item] || {}; depois.push({ tipo: 'Entrega conferida', nome: cb.produto || 'item do catálogo', qtd: num(r.qtd), und: meta.und || cb.und || '', ts: r.ts }); });
     var recDentro = (e.rec || []).filter(function (r) { return dentro(r.ts); }), nMov = { ent: recDentro.length, av: 0, tr: 0, aj: (e.ajustes || []).length };
     aplica(recDentro, 'ent', 'ent');
     (e.pend || []).forEach(function (p) { var meta = e.catPorId[p.catalogo_id]; if (meta && p.data >= e.A.data && (e.F ? p.data < e.F.data : p.data <= e.ate)) linha(meta.item).entPend++; });
@@ -209,14 +214,17 @@
     //     transferência (sai da origem, entra no destino); contar de novo seria baixa dobrada.
     //   · cancelada não conta.
     (e.avarias || []).forEach(function (a) {
-      if (!a || a.status === 'cancelado' || a.tipo === 'transferencia_dinheiro' || !dentro(a.ts)) return;
+      if (!a || a.status === 'cancelado' || a.tipo === 'transferencia_dinheiro') return;
+      if (ehDepois(a.ts)) { depois.push({ tipo: a.tipo === 'saida_terceiro' ? 'Saída pra terceiro' + (a.terceiro ? ' (' + a.terceiro + ')' : '') : 'Avaria', nome: a.insumo, qtd: num(a.qtd), und: a.unidade || '', ts: a.ts }); return; }
+      if (!dentro(a.ts)) return;
       if (a.tipo === 'saida_terceiro') { nMov.tr++; porNome(fd, a.insumo, num(a.qtd), toA); return; }
       nMov.av++; porNome(fd, a.insumo, num(a.qtd), avA);
     });
     (e.transf || []).forEach(function (t) {
-      if (!dentro(t.data)) return;
       var o = upN(t.origem) === upN(e.loja.userKey), d = upN(t.destino) === upN(e.loja.userKey);
       if (!o && !d) return;
+      if (ehDepois(t.data)) { depois.push({ tipo: d ? 'Transferência recebida de ' + t.origem : 'Transferência enviada pra ' + t.destino, nome: t.insumo, qtd: num(t.qtd), und: t.unidade || '', ts: t.data }); return; }
+      if (!dentro(t.data)) return;
       nMov.tr++;
       if (!(t.confirmadoDestino && t.confirmadoOrigem)) nTrSemConf++;
       porNome(fd, t.insumo, num(t.qtd), d ? tiA : toA);
@@ -320,6 +328,7 @@
       semFicha: Object.keys(cons.semFicha).map(function (id) { return { id: id, nome: (cadPor[id] || {}).nome || id, q: cons.semFicha[id] }; }),
       naoCalc: { vendas: cons.nao, avarias: avA.nao, transf: Object.assign({}, tiA.nao, toA.nao) },
       trSemConf: nTrSemConf,
+      lancadoDepois: depois.sort(function (a, z) { return String(a.ts).localeCompare(String(z.ts)); }),
       rodizio: { n: nRod, kg: nRod * RODIZIO_KG, itens: rodA.itens, encerradoDesde: e.rodEncerradoDesde || null, falhou: !!e.rodFalhou },
       resumo: {
         calculados: itens.filter(function (x) { return x.calculado && x.coberto; }).length,
@@ -987,6 +996,11 @@
       ((R.semCustoEstoque || R.semCustoCalc) ? '<div style="font-size:10px;color:' + C.warn + ';margin-bottom:6px">Fora do R$ por falta de custo/conversão: ' + (R.semCustoEstoque || 0) + ' item(ns) contados' + (R.semCustoCalc ? ', ' + R.semCustoCalc + ' calculado(s)' : '') + '.</div>' : '');
     var cab = banner + '<div style="font-size:13px;font-weight:800;color:' + C.t1 + '">' + esc(x.loja.display) + '</div><div style="font-size:10.5px;color:' + C.mut + ';margin-bottom:6px">Abriu na contagem de ' + dm(x.A.data) + (x.A.feriado ? ' (segunda foi feriado)' : x.A.atrasada ? ' (atrasada)' : '') + (fech ? ' · fechou na de ' + dm(x.F.data) : ' · aberta — teórico até ' + dm(r.fimVendas)) + ' · vendas lançadas em ' + r.diasVenda.length + ' dia(s)' + (r.faltamDias.length ? ' · <b style="color:' + C.bad + '">sem Vendidos em ' + r.faltamDias.map(dm).join(', ') + '</b> (o consumo desses dias não entra)' : '') + '</div>';
     var calc = r.itens.filter(function (i) { return i.calculado && i.coberto; });
+    var dep = (!fech && r.lancadoDepois) || [];
+    var hojeBox = dep.length ? '<div class="est-lancado-hoje" style="border:1px dashed ' + C.b1 + ';border-radius:8px;padding:6px 9px;margin-bottom:8px;font-size:11px;color:' + C.t2 + ';line-height:1.5">' +
+      '<div style="font-weight:800;color:' + C.t1 + '">🕒 Lançado hoje — entra na conta amanhã (' + dep.length + ')</div>' +
+      '<div style="font-size:10px;color:' + C.mut + ';margin-bottom:2px">O teórico vai até ' + dm(r.fimVendas) + ': a venda de hoje só é lançada no fechamento do dia, então o que foi registrado hoje entra junto com ela.</div>' +
+      dep.map(function (d) { var t = new Date(d.ts); return '<div>' + (isNaN(t) ? '' : '<span style="color:' + C.mut + '">' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0') + '</span> ') + esc(d.tipo) + ': <b>' + esc(d.nome) + '</b> ' + (d.qtd == null ? '' : Number(d.qtd).toLocaleString('pt-BR', { maximumFractionDigits: 3 })) + ' ' + esc(String(d.und || '').toLowerCase()) + '</div>'; }).join('') + '</div>' : '';
     // Ordem alfabética, aberta ou fechada (04/12/2026: "colocar em ordem alfabética os itens").
     calc.sort(function (a, z) { return String(a.produto).localeCompare(String(z.produto), 'pt-BR', { sensitivity: 'base' }); });
     var temAj = r.itens.some(function (i) { return i.aj; });
@@ -1008,7 +1022,7 @@
     var ing = Object.keys(r.naoCalc.vendas || {}).filter(function (k) { return r.naoCalc.vendas[k] > 0; }).sort();
     var outrosNomes = Object.keys(r.naoCalc.avarias || {}).concat(Object.keys(r.naoCalc.transf || {}));
     var ajs = []; r.itens.forEach(function (i) { (i.ajustes || []).forEach(function (a) { ajs.push(Object.assign({ produto: i.produto, base: i.base }, a, { qtd: num(a.qtd) })); }); });
-    return volta + cab + kpis + (conf ? vConferencia(conf) : '') +
+    return volta + cab + kpis + hojeBox + (conf ? vConferencia(conf) : '') +
       '<div style="font-size:11.5px;font-weight:800;color:' + C.t1 + ';margin:4px 0">✅ Calculados (' + calc.length + ') — em ordem alfabética</div>' +
       (neg ? '<div style="font-size:10.5px;color:' + C.bad + ';margin-bottom:4px">' + neg + ' item(ns) com teórico negativo: saiu mais do que tinha — quase sempre entrega sem conferência ou ficha errada, não furo.</div>' : '') +
       (calc.length ? t : '<div style="font-size:12px;color:' + C.mut + '">Nenhum item calculado.</div>') +
