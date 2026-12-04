@@ -43,7 +43,6 @@
 <script src="gn-olho-senha.js"></script>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="fichas-seed.js"></script>
 <script src="gn-armazenamento.js"></script>
 <script src="gn-lojas-config.js"></script>
 <script src="gn-travas-registro.js"></script>
@@ -4674,107 +4673,116 @@ function verFotoDespesaBase64(src){
 }
 
 // =============================================
-// FICHAS TÉCNICAS (espelho do app estoque)
+// FICHAS TÉCNICAS — as mesmas do Painel › Fichas (gn_fichas_tecnicas)
 // =============================================
-let _fichasCache = null;
+// 04/12/2026: a aba lia uma cópia antiga (fichas-seed.js + fichasCustom de abril, com outra
+// numeração), então o que era corrigido no Painel não aparecia aqui. Agora lê a tabela
+// oficial, a mesma que o Painel edita (gn_ficha_salvar) e que o Estoque usa pra dar baixa.
+let _fichasCache = null, _fichasErro = '';
+const _FICHA_TIPO = { prato:['Prato','#E8580A'], producao:['Produção','#0891b2'], funcionario:['Funcionários','#7c3aed'] };
+
+function _fichaQtd(q, u){
+  const n = parseFloat(q); const uu = String(u||'').trim().toLowerCase();
+  if(!isFinite(n)) return '— ' + _esc(u||'');
+  const f = (v,d)=> (+v.toFixed(d)).toLocaleString('pt-BR');
+  if(uu==='kg' && n<1) return f(n*1000,1)+' g';
+  if((uu==='l'||uu==='lt') && n<1) return f(n*1000,1)+' ml';
+  return f(n,3)+' '+_esc(uu==='kg'?'kg':uu==='l'||uu==='lt'?'L':(u||''));
+}
 
 async function carregarFichas(forcar){
   if(_fichasCache && !forcar){
-    renderFichasTab(document.getElementById('fichas-busca').value||'');
+    renderFichasTab((document.getElementById('fichas-busca')||{}).value||'');
     return;
   }
-  document.getElementById('fichas-lista').innerHTML =
-    '<div style="text-align:center;padding:30px;color:var(--t2);font-size:12px;">Carregando fichas...</div>';
-
-  // Base: seed (fichas originais + bebidas)
-  const fichas = {};
-  Object.entries(typeof FICHAS_SEED_ORIG!=='undefined'?FICHAS_SEED_ORIG:{}).forEach(([cod,f])=>{
-    fichas[cod] = {...f, codigo:cod, tipo:'prato'};
-  });
-  Object.entries(typeof FICHAS_BEBIDAS_SEED!=='undefined'?FICHAS_BEBIDAS_SEED:{}).forEach(([cod,f])=>{
-    fichas[cod] = {...f, codigo:cod, tipo:'bebida'};
-  });
-
-  // Overlay: MASTER_CONFIG do Supabase (fichasCustom + fichasRemoved)
+  const el = document.getElementById('fichas-lista');
+  if(el) el.innerHTML = '<div style="text-align:center;padding:30px;color:var(--t2);font-size:12px;">Carregando fichas...</div>';
+  _fichasErro = '';
   try{
-    const {data,error} = await sb.from('gn_lojas').select('all_data').eq('loja','MASTER_CONFIG').single();
-    if(!error && data && data.all_data){
-      const mc = data.all_data;
-      const removed = new Set(Array.isArray(mc.fichasRemoved)?mc.fichasRemoved:[]);
-      // Aplicar remoções
-      removed.forEach(cod=>{ delete fichas[cod]; });
-      // Aplicar custom (adiciona ou sobrescreve)
-      Object.entries(mc.fichasCustom||{}).forEach(([cod,f])=>{
-        if(!removed.has(cod)) fichas[cod] = {...f, codigo:cod, tipo:'custom', isCustom:true};
-      });
-    }
-  }catch(e){}
+    const {data,error} = await sb.from('gn_fichas_tecnicas').select('num,nome,aba,tipo,rendimento,ingredientes,cardapio,status,obs,atualizado_por,atualizado_em').order('num');
+    if(error) throw error;
+    _fichasCache = (data||[]).map(f=>({
+      num:f.num, codigo:String(f.num).padStart(3,'0'), nome:f.nome||'', aba:f.aba||'', tipo:f.tipo||'prato',
+      rendimento:f.rendimento, status:f.status, obs:f.obs||'', atualizado_por:f.atualizado_por||'', atualizado_em:f.atualizado_em||'',
+      cardapio:Array.isArray(f.cardapio)?f.cardapio:[],
+      insumos:(Array.isArray(f.ingredientes)?f.ingredientes:[]).map(i=>({insumo:i.insumo||'', qtd:i.qtd, unidade:i.und||''})),
+    })).sort((a,b)=>(a.aba||a.nome).localeCompare(b.aba||b.nome,'pt-BR'));
+  }catch(e){
+    _fichasErro = 'Não deu pra carregar as fichas ('+((e&&e.message)||e)+'). Toque em 🔄 Atualizar.';
+    if(!_fichasCache) _fichasCache = null;
+  }
+  renderFichasTab((document.getElementById('fichas-busca')||{}).value||'');
+}
 
-  _fichasCache = Object.values(fichas).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
-  const lbl = document.getElementById('fichas-count-label');
-  if(lbl) lbl.textContent = _fichasCache.length+' fichas técnicas';
-  renderFichasTab(document.getElementById('fichas-busca').value||'');
+function _fichaTitulo(f){
+  // O nome da ficha às vezes é genérico ("BAIÃO DE DOIS") e a aba é o que diferencia
+  // ("BAIÃO EXECUTIVO"): mostra a aba como título e o nome embaixo quando diferem.
+  return f.aba || f.nome;
 }
 
 function renderFichasTab(busca){
   const lista = document.getElementById('fichas-lista');
   if(!lista) return;
   if(!_fichasCache){
-    lista.innerHTML='<div style="text-align:center;padding:30px;color:var(--t2);font-size:12px;">Use 🔄 para carregar</div>';
+    lista.innerHTML='<div style="text-align:center;padding:30px;color:var(--t2);font-size:12px;">'+_esc(_fichasErro||'Use 🔄 para carregar')+'</div>';
     return;
   }
   const q = (busca||'').trim().toUpperCase();
   const filtradas = q
     ? _fichasCache.filter(f=>
-        f.nome.toUpperCase().includes(q) ||
-        (f.codigo||'').toUpperCase().includes(q) ||
-        (f.insumos||[]).some(it=>it.insumo.toUpperCase().includes(q))
+        f.nome.toUpperCase().includes(q) || f.aba.toUpperCase().includes(q) ||
+        f.codigo.includes(q) ||
+        f.insumos.some(it=>it.insumo.toUpperCase().includes(q)) ||
+        f.cardapio.some(c=>String(c.item||'').toUpperCase().includes(q))
       )
     : _fichasCache;
 
   const lbl = document.getElementById('fichas-count-label');
-  if(lbl) lbl.textContent = q
+  if(lbl) lbl.textContent = (q
     ? filtradas.length+' resultado(s) de '+_fichasCache.length+' fichas'
-    : _fichasCache.length+' fichas técnicas';
+    : _fichasCache.length+' fichas técnicas') + ' · as mesmas do Painel';
 
+  const aviso = _fichasErro ? '<div style="font-size:11px;color:#dc2626;margin-bottom:8px;">'+_esc(_fichasErro)+'</div>' : '';
   if(filtradas.length===0){
-    lista.innerHTML='<div style="text-align:center;padding:30px;color:var(--t2);font-size:12px;">Nenhuma ficha encontrada</div>';
+    lista.innerHTML=aviso+'<div style="text-align:center;padding:30px;color:var(--t2);font-size:12px;">Nenhuma ficha encontrada</div>';
     return;
   }
 
-  lista.innerHTML = filtradas.map(f=>{
-    const insumos = f.insumos||[];
-    const isBebida = f.tipo==='bebida';
-    const isCustom = f.isCustom;
-    const accentColor = isBebida?'#7c3aed':isCustom?'#1d4ed8':'#E8580A';
-    const badge = isBebida
-      ? '<span style="font-size:11px;background:#7c3aed22;color:var(--t1);border-radius:6px;padding:1px 6px;margin-left:5px;">Bebida</span>'
-      : isCustom
-      ? '<span style="font-size:11px;background:#1d4ed822;color:var(--t1);border-radius:6px;padding:1px 6px;margin-left:5px;">Custom</span>'
-      : '';
+  lista.innerHTML = aviso + filtradas.map(f=>{
+    const insumos = f.insumos;
+    const tp = _FICHA_TIPO[f.tipo] || [f.tipo,'#E8580A'];
+    const badge = '<span style="font-size:10px;background:'+tp[1]+'22;color:var(--t1);border-radius:6px;padding:1px 6px;margin-left:5px;white-space:nowrap;">'+_esc(tp[0])+'</span>';
+    const tit = _fichaTitulo(f);
+    const sub = f.nome && f.nome.toUpperCase()!==tit.toUpperCase() ? '<div style="font-size:10px;color:var(--t2);font-weight:400;">'+(q?_highlight(f.nome,q):_esc(f.nome))+'</div>' : '';
     const insumoHTML = insumos.map(it=>{
       const nomeDest = q && it.insumo.toUpperCase().includes(q)
         ? '<span style="color:var(--t1);font-weight:700;">'+_esc(it.insumo)+'</span>'
         : _esc(it.insumo);
       return `<div style="display:flex;justify-content:space-between;align-items:baseline;padding:4px 0;border-bottom:1px solid #505050;gap:6px;">
         <span style="font-size:11px;color:var(--t1);flex:1;">${nomeDest}</span>
-        <span style="font-size:11px;font-weight:700;color:var(--t1);font-family:'JetBrains Mono',monospace;white-space:nowrap;">${it.qtd} ${_esc(it.unidade)}</span>
+        <span style="font-size:11px;font-weight:700;color:var(--t1);font-family:'JetBrains Mono',monospace;white-space:nowrap;">${_fichaQtd(it.qtd,it.unidade)}</span>
       </div>`;
     }).join('');
+    const rend = f.tipo==='producao' && parseFloat(f.rendimento)>0 ? '<div style="font-size:11px;color:var(--t2);margin-top:6px;">Rendimento: <b style="color:var(--t1)">'+_fichaQtd(f.rendimento,'kg')+'</b></div>' : '';
+    const card = f.cardapio.length ? '<div style="font-size:11px;color:var(--t2);text-transform:uppercase;letter-spacing:0.5px;margin:10px 0 4px;">No cardápio</div>' +
+      f.cardapio.map(c=>'<div style="font-size:11px;color:var(--t1);padding:2px 0;">'+_esc(c.item||'')+(c.cat?' <span style="color:var(--t2)">· '+_esc(c.cat)+'</span>':'')+'</div>').join('') : '';
+    const obs = f.obs ? '<div style="font-size:11px;color:var(--t2);margin-top:8px;">Obs.: '+_esc(f.obs)+'</div>' : '';
+    const atu = f.atualizado_em ? '<div style="font-size:10px;color:var(--t2);margin-top:8px;">Atualizada em '+new Date(f.atualizado_em).toLocaleDateString('pt-BR')+(f.atualizado_por?' por '+_esc(f.atualizado_por):'')+'</div>' : '';
 
     return `
-    <details style="background:var(--s4);border:1px solid #2a2a2a;border-radius:12px;margin-bottom:8px;overflow:hidden;">
+    <details class="ficha-item" data-ficha="${f.num}" style="background:var(--s4);border:1px solid #2a2a2a;border-radius:12px;margin-bottom:8px;overflow:hidden;">
       <summary style="display:flex;align-items:center;gap:8px;padding:11px 13px;cursor:pointer;list-style:none;-webkit-appearance:none;">
-        <span style="width:8px;height:8px;border-radius:50%;background:${accentColor};flex-shrink:0;"></span>
-        <span style="font-size:10px;font-family:monospace;color:var(--t2);flex-shrink:0;min-width:44px;">${_esc(f.codigo||'')}</span>
-        <span style="font-size:13px;font-weight:700;color:var(--t1);flex:1;">${q?_highlight(f.nome,q):_esc(f.nome)}</span>
+        <span style="width:8px;height:8px;border-radius:50%;background:${tp[1]};flex-shrink:0;"></span>
+        <span style="font-size:10px;font-family:monospace;color:var(--t2);flex-shrink:0;min-width:28px;">${_esc(f.codigo)}</span>
+        <span style="font-size:13px;font-weight:700;color:var(--t1);flex:1;min-width:0;">${q?_highlight(tit,q):_esc(tit)}${sub}</span>
         ${badge}
         <span style="font-size:10px;color:var(--t2);flex-shrink:0;">${insumos.length} item${insumos.length!==1?'s':''}</span>
         <span style="font-size:12px;color:var(--t2);flex-shrink:0;">▾</span>
       </summary>
       <div style="padding:0 13px 12px 13px;border-top:1px solid #222;">
-        <div style="font-size:11px;color:var(--t2);text-transform:uppercase;letter-spacing:0.5px;margin:8px 0 4px;">Insumos</div>
+        <div style="font-size:11px;color:var(--t2);text-transform:uppercase;letter-spacing:0.5px;margin:8px 0 4px;">Insumos (por porção)</div>
         ${insumoHTML||'<div style="font-size:11px;color:var(--t2);">Sem insumos cadastrados</div>'}
+        ${rend}${card}${obs}${atu}
       </div>
     </details>`;
   }).join('');
@@ -16571,10 +16579,12 @@ function buildRelatorioFichas(cab){
   let txt = `📋 FICHAS TÉCNICAS\n${cab}\n`;
   txt += `Gerado em: ${new Date().toLocaleDateString('pt-BR')}\n\n`;
   if(!_fichasCache || !_fichasCache.length){ return txt + 'Fichas não carregadas. Acesse a aba Fichas primeiro.\n\n_GN Operações_'; }
-  const pratos = _fichasCache.filter(f=>f.tipo!=='bebida');
-  const bebidas = _fichasCache.filter(f=>f.tipo==='bebida');
-  if(pratos.length){ txt += `🍽️ PRATOS (${pratos.length}):\n`; pratos.forEach(f=>{ txt += `  • ${f.nome}\n`; }); txt += '\n'; }
-  if(bebidas.length){ txt += `🍺 BEBIDAS (${bebidas.length}):\n`; bebidas.forEach(f=>{ txt += `  • ${f.nome}\n`; }); txt += '\n'; }
+  [['prato','🍽️ PRATOS'],['producao','🥘 PRODUÇÃO'],['funcionario','👥 FUNCIONÁRIOS']].forEach(([t,tit])=>{
+    const l = _fichasCache.filter(f=>f.tipo===t); if(!l.length) return;
+    txt += `${tit} (${l.length}):\n`;
+    l.forEach(f=>{ txt += `  • ${_fichaTitulo(f)}\n`; f.insumos.forEach(i=>{ txt += `      - ${i.insumo}: ${_fichaQtd(i.qtd,i.unidade)}\n`; }); });
+    txt += '\n';
+  });
   txt += `Total: ${_fichasCache.length} fichas técnicas`;
   return txt + '\n\n_GN Operações_';
 }
@@ -20742,9 +20752,8 @@ function _renderDatasEspeciaisReminder(elId, maxItems) {
 let _gestaoMes = null, _gestaoAno = null;
 let _gestaoView = 'mensal'; // 'diario' | 'semanal' | 'mensal'
 let _gestaoSemIni = null, _gestaoDataDia = null;
-let _gestaoFatAtual = {}, _gestaoFatAnt = {}, _gestaoCMV = {}, _gestaoCMVTeorico = {}, _gestaoFuncCount = {};
-let _gestaoCMVTeoricoTemDados = false; // false = sem venda por produto vinculada a ficha no período (não é teórico=0, é "sem dado")
-let _gestaoWeekData = null, _gestaoDayRow = null, _gestaoDayCMV = 0, _gestaoDayCMVTeorico = 0;
+let _gestaoFatAtual = {}, _gestaoFatAnt = {}, _gestaoCMV = {}, _gestaoFuncCount = {};
+let _gestaoWeekData = null, _gestaoDayRow = null, _gestaoDayCMV = 0;
 let _gestaoLoja = null;        // null = usa LOJA logado
 let _gestaoRelSelFat = true;   // seção faturamento incluída no relatório
 
@@ -20769,54 +20778,6 @@ function _gestaoHeaderHtml(label, prevFn, nextFn, atEnd=false){
       <span style="font-size:12px;font-weight:700;color:var(--t1,#e2e8f0);min-width:150px;text-align:center">${label}</span>
       <button onclick="${nextFn}" style="background:var(--s5);border:1px solid #505050;border-radius:6px;color:var(--t1);width:32px;height:32px;font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center;${atEnd?'opacity:.35;pointer-events:none':''}">›</button>
     </div>`;
-}
-
-// CMV teórico (ficha técnica) — complementa o CMV de compras: em vez de olhar quanto
-// entrou de NF no período, olha os pratos efetivamente vendidos (checklist_diario.vendas)
-// e soma o custo dos insumos de cada um, pela ficha técnica. A diferença entre os dois
-// ajuda a identificar quebra/desperdício/erro de estoque que o CMV de compras sozinho não mostra.
-async function _fichasMapCMV(){
-  if(!_fichasCache) await carregarFichas(true);
-  const map = {};
-  (_fichasCache||[]).forEach(f=>{ map[f.codigo]=f; });
-  return map;
-}
-function _custoUltimoInsumoCMV(nome, entradasFlat){
-  const alvo=(nome||'').trim().toUpperCase();
-  const achados=entradasFlat
-    .filter(e=>(e.insumo||'').trim().toUpperCase()===alvo && parseFloat(e.custoUnit)>0)
-    .sort((a,b)=>(b.dataNF||'').localeCompare(a.dataNF||''));
-  return achados.length ? (parseFloat(achados[0].custoUnit)||0) : 0;
-}
-function _custoPratoTeoricoCMV(ficha, entradasFlat){
-  if(!ficha || !Array.isArray(ficha.insumos)) return 0;
-  return ficha.insumos.reduce((sum,it)=>{
-    const custo=_custoUltimoInsumoCMV(it.insumo, entradasFlat);
-    const qtd=it.qtd_kg!=null ? it.qtd_kg : (it.qtd||0);
-    return sum + qtd*custo;
-  }, 0);
-}
-// Soma, por data (map data→R$), o custo teórico dos pratos vendidos nas linhas do checklist_diario.
-// `temDados` distingue "teórico é realmente zero" de "não há venda por produto vinculada a
-// ficha técnica no período" — sem essa distinção, uma loja sem esse cadastro sempre calculava
-// teórico=0% e o card de CMV soava um alarme falso permanente de "compras acima do teórico".
-async function _somarCMVTeoricoPorDia(rows, entradasFlat){
-  const out={};
-  let temDados=false;
-  if(!rows || !rows.length) return {porDia:out, temDados};
-  const fichasMap = await _fichasMapCMV();
-  rows.forEach(r=>{
-    if(!r.vendas) return;
-    const dia=(r.data_operacao||'').slice(0,10);
-    Object.entries(r.vendas).forEach(([cod,qtd])=>{
-      const q=parseInt(qtd)||0; if(q<=0) return;
-      const ficha=fichasMap[cod]; if(!ficha) return;
-      temDados=true;
-      const custo=_custoPratoTeoricoCMV(ficha, entradasFlat);
-      if(custo>0) out[dia]=(out[dia]||0)+custo*q;
-    });
-  });
-  return {porDia:out, temDados};
 }
 
 /* ═══════════ GUIA DO APP ═══════════ */
@@ -20906,7 +20867,7 @@ const GUIA_SECOES = [
       + _guiaPlain(['Retirada Manual — motivo + valor, reduz o saldo.', 'Entrada Manual — motivo + valor, soma ao saldo.', 'Fotos do comprovante de despesa e do dinheiro contado, só no dia de hoje.'])
   },
   { id:'fichas', num:'10', titulo:'Fichas', roles:['loja'],
-    resumo:'Consulta de fichas técnicas (pratos e insumos) — mesma base usada no cálculo de CMV teórico da aba Gestão.',
+    resumo:'Consulta das fichas técnicas (pratos, produção e insumos) — as mesmas do Painel › Fichas, que o Estoque usa pra dar baixa.',
     corpo: _guiaCallout('info','ℹ️','Só consulta, com busca por prato ou insumo.')
   },
   { id:'banco', num:'11', titulo:'Banco de Horas', roles:['loja','supervisao'],
@@ -20952,9 +20913,9 @@ const GUIA_SECOES = [
       + _guiaCallout('info','ℹ️','A gramatura de cada prato vem do cadastro do Painel de Gestão. A conta (pratos × gramas) é comparada no Painel com a saída real das carnes; o chopp vira litros e é comparado com os barris.')
   },
   { id:'gestao', num:'18', titulo:'Gestão', roles:['loja','supervisao'],
-    resumo:'Dashboard de CMV (real × teórico), faturamento e quadro de funcionários — Mensal, Semanal ou Diário.',
+    resumo:'Dashboard de CMV de compras, faturamento e quadro de funcionários — Mensal, Semanal ou Diário.',
     corpo: _guiaCallout('info','ℹ️','100% automático — nenhum campo é digitado aqui, tudo vem do que já foi lançado nas outras abas e no app Lojas.')
-      + _guiaPlain(['CMV real (compras de nota fiscal) × CMV teórico (pratos vendidos × custo da ficha técnica), com cores: verde abaixo de 28%, amarelo 28–35%, vermelho acima de 35%.', 'Faturamento diário comparado ao mesmo mês do ano anterior.', 'Indicador de "quadro ideal" pelo faturamento por funcionário.'])
+      + _guiaPlain(['CMV de compras (notas fiscais), com cores: verde abaixo de 28%, amarelo 28–35%, vermelho acima de 35%. O CMV teórico (vendas × ficha técnica) fica no Painel › CMV teórico × real.', 'Faturamento diário comparado ao mesmo mês do ano anterior.', 'Indicador de "quadro ideal" pelo faturamento por funcionário.'])
   },
   { id:'supervisao-avaliacoes', num:'19', titulo:'Avaliações de supervisão', roles:['supervisao'],
     resumo:'Três avaliações completas, abertas de dentro da aba Visitas ao registrar uma chegada — não ficam no menu principal.',
@@ -21015,12 +20976,11 @@ async function _loadGestaoData() {
   const to    = `${a}-${pad(m+1)}-${pad(new Date(a,m+1,0).getDate())}`;
   const fromA = `${a-1}-${pad(m+1)}-01`;
   const toA   = `${a-1}-${pad(m+1)}-${pad(new Date(a-1,m+1,0).getDate())}`;
-  _gestaoFatAtual = {}; _gestaoFatAnt = {}; _gestaoCMV = {}; _gestaoCMVTeorico = {}; _gestaoFuncCount = {};
-  _gestaoCMVTeoricoTemDados = false;
+  _gestaoFatAtual = {}; _gestaoFatAnt = {}; _gestaoCMV = {}; _gestaoFuncCount = {};
   if (!sb || !LOJA) return;
   try {
     const [r1, r2, lojaRow, comissoesDt] = await Promise.all([
-      sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery,vendas').eq('loja',LOJA).gte('data_operacao',from).lte('data_operacao',to),
+      sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery').eq('loja',LOJA).gte('data_operacao',from).lte('data_operacao',to),
       sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery').eq('loja',LOJA).gte('data_operacao',fromA).lte('data_operacao',toA),
       sb.from('gn_lojas').select('all_data').eq('loja',LOJA_MAP[LOJA]||LOJA).maybeSingle(),
       fetchComissoesAllData(comissoesLojaKey()).catch(()=>({}))
@@ -21038,8 +20998,6 @@ async function _loadGestaoData() {
         if(custo > 0) _gestaoCMV[dia] = (_gestaoCMV[dia]||0) + custo;
       }
     });
-    // CMV teórico: pratos vendidos no dia × custo da ficha técnica de cada um
-    ({porDia:_gestaoCMVTeorico, temDados:_gestaoCMVTeoricoTemDados} = await _somarCMVTeoricoPorDia(r1.data||[], entradasFlat));
     const lastDayN = new Date(a,m+1,0).getDate();
     for (let d=1; d<=lastDayN; d++) {
       const ds=`${a}-${pad(m+1)}-${pad(d)}`;
@@ -21066,7 +21024,7 @@ function _renderGestaoContent(el) {
   const datasEsp = _getDatasEspeciais(a);
   const tipoIcon = {nacional:'🏛️', comercial:'🛍️', estadual:'🗺️', municipal:'🏙️'};
 
-  let totAtual=0, totAnt=0, totCMV=0, totCMVTeorico=0;
+  let totAtual=0, totAnt=0, totCMV=0;
   const dias = [];
   for (let d=1; d<=lastDay; d++) {
     const ds = `${a}-${pad(m+1)}-${pad(d)}`;
@@ -21075,20 +21033,16 @@ function _renderGestaoContent(el) {
     const fat = _gestaoFatAtual[ds]||0;
     const fatA= _gestaoFatAnt[dsA]||0;
     const cmv = _gestaoCMV[ds]||0;
-    const cmvT = _gestaoCMVTeorico[ds]||0;
     const func= _gestaoFuncCount[ds]||0;
     const feriado = datasEsp.find(f=>f.data===ds);
-    totAtual+=fat; totAnt+=fatA; totCMV+=cmv; totCMVTeorico+=cmvT;
-    dias.push({d,ds,dsA,fw,fat,fatA,cmv,cmvT,func,feriado,isFuture:ds>hojeStr,isHoje:ds===hojeStr});
+    totAtual+=fat; totAnt+=fatA; totCMV+=cmv;
+    dias.push({d,ds,dsA,fw,fat,fatA,cmv,func,feriado,isFuture:ds>hojeStr,isHoje:ds===hojeStr});
   }
 
   const delta = totAtual - totAnt;
   const deltaPct = totAnt>0 ? ((delta/totAnt)*100).toFixed(1) : null;
   const cmvPct = totAtual>0 ? (totCMV/totAtual*100).toFixed(1) : null;
   const cmvColor = !cmvPct?'#888':parseFloat(cmvPct)>35?'#f87171':parseFloat(cmvPct)>28?'#fbbf24':'#4ade80';
-  const cmvTPct = (totAtual>0 && _gestaoCMVTeoricoTemDados) ? (totCMVTeorico/totAtual*100).toFixed(1) : null;
-  const cmvTColor = !cmvTPct?'#888':parseFloat(cmvTPct)>35?'#f87171':parseFloat(cmvTPct)>28?'#fbbf24':'#4ade80';
-  const cmvDiffPct = (cmvPct!==null && cmvTPct!==null) ? (parseFloat(cmvPct)-parseFloat(cmvTPct)).toFixed(1) : null;
   const maxFat = Math.max(...dias.map(d=>Math.max(d.fat,d.fatA,1)));
 
   let funcDias=0, funcSoma=0;
@@ -21114,30 +21068,19 @@ function _renderGestaoContent(el) {
     </div>
   </div>`;
 
-  // CMV bar — compras (o que entrou de NF) vs teórico (ficha técnica dos pratos vendidos).
-  // A diferença entre os dois é o principal sinal de quebra/desperdício/erro de estoque.
+  // CMV de compras (o que entrou de NF). O teórico (vendas × ficha técnica) mora no
+  // Painel › CMV teórico × real, com as fichas oficiais (gn_fichas_tecnicas) — o daqui
+  // usava a cópia antiga das fichas e não tinha venda lançada desde set/2026 (removido 04/12/2026).
   const cmvHtml = `<div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:12px;margin-bottom:12px">
     <div style="font-size:10px;font-weight:700;color:var(--t1);text-transform:uppercase;letter-spacing:.4px;margin-bottom:8px">CMV — Custo de Mercadoria Vendida</div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
-      <div style="background:var(--s4);border-radius:8px;padding:9px;text-align:center">
-        <div style="font-size:10px;color:var(--t1);text-transform:uppercase;letter-spacing:.3px;margin-bottom:3px">🧾 Compras</div>
-        <div style="font-size:18px;font-weight:700;color:${cmvColor};font-family:Consolas,monospace">${cmvPct?cmvPct+'%':'—'}</div>
-        <div style="font-size:10px;color:var(--t3);margin-top:2px">${_fmtBRL(totCMV)}</div>
-      </div>
-      <div style="background:var(--s4);border-radius:8px;padding:9px;text-align:center">
-        <div style="font-size:10px;color:var(--t1);text-transform:uppercase;letter-spacing:.3px;margin-bottom:3px">📋 Teórico (fichas)</div>
-        <div style="font-size:18px;font-weight:700;color:${cmvTColor};font-family:Consolas,monospace">${cmvTPct?cmvTPct+'%':'—'}</div>
-        <div style="font-size:10px;color:var(--t3);margin-top:2px">${_fmtBRL(totCMVTeorico)}</div>
-      </div>
+    <div style="background:var(--s4);border-radius:8px;padding:9px;text-align:center;margin-bottom:8px">
+      <div style="font-size:10px;color:var(--t1);text-transform:uppercase;letter-spacing:.3px;margin-bottom:3px">🧾 Compras</div>
+      <div style="font-size:18px;font-weight:700;color:${cmvColor};font-family:Consolas,monospace">${cmvPct?cmvPct+'%':'—'}</div>
+      <div style="font-size:10px;color:var(--t3);margin-top:2px">${_fmtBRL(totCMV)}</div>
     </div>
-    <div style="height:6px;background:var(--s4);border-radius:3px;overflow:hidden;margin-bottom:${cmvDiffPct!==null && Math.abs(parseFloat(cmvDiffPct))>=3 ? '6px':'0'}">
+    <div style="height:6px;background:var(--s4);border-radius:3px;overflow:hidden">
       <div style="height:100%;width:${cmvPct?Math.min(100,parseFloat(cmvPct)/50*100):0}%;background:${cmvColor};border-radius:3px"></div>
     </div>
-    ${cmvDiffPct!==null && Math.abs(parseFloat(cmvDiffPct))>=3 ? `<div style="font-size:11px;color:${parseFloat(cmvDiffPct)>0?'#f87171':'#fbbf24'};font-weight:600">
-      ${parseFloat(cmvDiffPct)>0
-        ? '⚠️ Compras '+cmvDiffPct+'pp acima do teórico — possível quebra, desperdício ou compra não consumida no período.'
-        : '⚠️ Compras '+Math.abs(parseFloat(cmvDiffPct))+'pp abaixo do teórico — conferir estoque/lançamentos de entrada.'}
-    </div>` : ''}
   </div>`;
 
   // Quadro card
@@ -21421,11 +21364,11 @@ async function _carnesClearTodasLojas(){
 // ——— DIÁRIO ———
 
 async function _loadGestaoDayData(){
-  _gestaoDayRow=null; _gestaoDayCMV=0; _gestaoDayCMVTeorico=0;
+  _gestaoDayRow=null; _gestaoDayCMV=0;
   if(!sb||!LOJA||!_gestaoDataDia) return;
   try{
     const [{data}, lojaRow] = await Promise.all([
-      sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery,repique,dinheiro_caixa,despesas,checklist_pct,vendas').eq('loja',LOJA).eq('data_operacao',_gestaoDataDia).maybeSingle(),
+      sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery,repique,dinheiro_caixa,despesas,checklist_pct').eq('loja',LOJA).eq('data_operacao',_gestaoDataDia).maybeSingle(),
       sb.from('gn_lojas').select('all_data').eq('loja',LOJA_MAP[LOJA]||LOJA).maybeSingle()
     ]);
     _gestaoDayRow=data||null;
@@ -21436,9 +21379,6 @@ async function _loadGestaoDayData(){
         _gestaoDayCMV+=(parseFloat(e.qtd)||0)*(parseFloat(e.custoUnit)||0);
       }
     });
-    // CMV teórico do dia: pratos vendidos × custo da ficha técnica de cada um
-    const {porDia:cmvTPorDia} = await _somarCMVTeoricoPorDia(data ? [data] : [], entradasFlat);
-    _gestaoDayCMVTeorico = cmvTPorDia[_gestaoDataDia] || 0;
   }catch(e){}
 }
 
@@ -21475,18 +21415,11 @@ function _renderGestaoDay(el){
       </div>
       ${desp>0?_card('📦 Despesas do Caixa',_fmtBRL(desp),'#f87171'):''}
       ${_gestaoDayCMV>0?_card('🧾 Compras (NFs)',_fmtBRL(_gestaoDayCMV),'#fb923c'):''}
-      ${_gestaoDayCMVTeorico>0?_card('📋 Consumo Teórico (fichas)',_fmtBRL(_gestaoDayCMVTeorico),'#60a5fa'):''}
       ${(()=>{
         if(!_gestaoDayCMV||!fat) return '';
         const cmvD=(_gestaoDayCMV/fat*100).toFixed(1);
         const cmvDC=parseFloat(cmvD)>35?'#f87171':parseFloat(cmvD)>28?'#fbbf24':'#4ade80';
         return _card('📊 CMV do Dia (compras)',cmvD+'%',cmvDC);
-      })()}
-      ${(()=>{
-        if(!_gestaoDayCMVTeorico||!fat) return '';
-        const cmvDT=(_gestaoDayCMVTeorico/fat*100).toFixed(1);
-        const cmvDTC=parseFloat(cmvDT)>35?'#f87171':parseFloat(cmvDT)>28?'#fbbf24':'#4ade80';
-        return _card('📊 CMV do Dia (teórico)',cmvDT+'%',cmvDTC);
       })()}
       ${caixa>0?_card('💵 Dinheiro em Caixa',_fmtBRL(caixa)):''}
       ${chk>0?_card('✅ Check-list',chk.toFixed(0)+'%',chkCol):''}

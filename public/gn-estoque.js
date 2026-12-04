@@ -201,7 +201,18 @@
     (e.pend || []).forEach(function (p) { var meta = e.catPorId[p.catalogo_id]; if (meta && p.data >= e.A.data && (e.F ? p.data < e.F.data : p.data <= e.ate)) linha(meta.item).entPend++; });
     // Avarias e transferências pelo nome digitado.
     var avA = novoAcc(), tiA = novoAcc(), toA = novoAcc(), nTrSemConf = 0;
-    (e.avarias || []).forEach(function (a) { if (dentro(a.ts)) { nMov.av++; porNome(fd, a.insumo, num(a.qtd), avA); } });
+    // A lista de avarias do app Lojas também guarda o que NÃO é perda (04/12/2026, Pedreira:
+    // carne seca pra Maglia paga em PIX virou "avaria"):
+    //   · saida_terceiro — o produto saiu da loja de verdade, mas foi vendido (PIX): entra como
+    //     saída, junto das transferências enviadas, nunca como perda;
+    //   · transferencia_dinheiro — empréstimo entre lojas quitado em PIX: o estoque já andou pela
+    //     transferência (sai da origem, entra no destino); contar de novo seria baixa dobrada.
+    //   · cancelada não conta.
+    (e.avarias || []).forEach(function (a) {
+      if (!a || a.status === 'cancelado' || a.tipo === 'transferencia_dinheiro' || !dentro(a.ts)) return;
+      if (a.tipo === 'saida_terceiro') { nMov.tr++; porNome(fd, a.insumo, num(a.qtd), toA); return; }
+      nMov.av++; porNome(fd, a.insumo, num(a.qtd), avA);
+    });
     (e.transf || []).forEach(function (t) {
       if (!dentro(t.data)) return;
       var o = upN(t.origem) === upN(e.loja.userKey), d = upN(t.destino) === upN(e.loja.userKey);
