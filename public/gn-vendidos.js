@@ -136,6 +136,27 @@
     return out;
   }
 
+  // As fichas moram em outros módulos (gn-fichas.js, gn-estoque.js, gn-carnes-diario.js), que
+  // só a Home carrega. O formulário abre em vários apps: traz os três sob demanda, uma vez.
+  var _scriptsP = {};
+  function _script(src, pronto) {
+    if (pronto()) return Promise.resolve(true);
+    if (_scriptsP[src]) return _scriptsP[src];
+    return _scriptsP[src] = new Promise(function (ok) {
+      if (typeof document === 'undefined') return ok(false);
+      var s = document.createElement('script'); s.src = src; s.async = true;
+      s.onload = function () { ok(pronto()); }; s.onerror = function () { delete _scriptsP[src]; ok(false); };
+      document.head.appendChild(s);
+    });
+  }
+  function _baseFichas() {
+    return _script('gn-fichas.js', function () { return !!window.gnFichas; })
+      .then(function () { return _script('gn-estoque.js', function () { return !!(window.gnEstoque && window.gnEstoque.consumoVenda); }); })
+      .then(function () { return _script('gn-carnes-diario.js', function () { return !!(window.gnCarnesDiario && window.gnCarnesDiario.baseFichas); }); })
+      .then(function (ok) { return ok ? window.gnCarnesDiario.baseFichas() : null; })
+      .catch(function () { return null; });
+  }
+
   function _fetch(url, opt) {
     opt = opt || {};
     var h = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' };
@@ -425,10 +446,23 @@
       return (tudo.length ? tudo.join('<br>') : 'Nada vendido (tudo zero).') +
         (dl.length ? '<div class="gv-tot-dlv" style="margin-top:4px;color:rgba(250,204,21,.9);font-size:11px">🛵 dos quais no delivery: ' + dl.join(' · ') + '</div>' : '');
     };
+    // Resumo pelas FICHAS técnicas — o mesmo número que o Painel › Carnes e o Acompanhamento
+    // mostram (gnCarnesDiario.totaisPelasFichas, 04/12/2026: "pra gerência ver igual").
+    // Enquanto as fichas carregam, ou se falharem, mostra pela gramatura e diz que é ela.
+    var baseF = null;
     var atualizar = function () {
-      var l = ler();
-      _overlay.querySelector('#gv-tot').innerHTML = '<div style="font-size:10.5px;font-weight:800;color:rgba(232,234,237,.55);margin-bottom:2px">PELA GRAMATURA (salão + delivery)</div>' + resumoTot(calcTotais(montarItens(cad, l.qtds, l.qtdsD)));
+      var l = ler(), itens = montarItens(cad, l.qtds, l.qtdsD), t = calcTotais(itens), titulo = 'PELA GRAMATURA (salão + delivery)', nota = '';
+      if (baseF && window.gnCarnesDiario && window.gnCarnesDiario.totaisPelasFichas) {
+        var tf = window.gnCarnesDiario.totaisPelasFichas(t, itens, baseF.cad, baseF.fd);
+        if (tf && tf.fonte === 'fichas') {
+          t = tf; titulo = 'PELAS FICHAS TÉCNICAS (salão + delivery)';
+          if (tf.semFicha && tf.semFicha.length) nota = '<div class="gv-tot-semficha" style="margin-top:4px;color:rgba(232,234,237,.55);font-size:10.5px">Sem ficha (vai pela gramatura): ' + tf.semFicha.map(_esc).join(', ') + '</div>';
+        }
+      }
+      var el = _overlay && _overlay.querySelector('#gv-tot'); if (!el) return;
+      el.innerHTML = '<div class="gv-tot-tit" style="font-size:10.5px;font-weight:800;color:rgba(232,234,237,.55);margin-bottom:2px">' + titulo + '</div>' + resumoTot(t) + nota;
     };
+    _baseFichas().then(function (b) { if (b) { baseF = b; atualizar(); } });
     _overlay.querySelectorAll('.gv-q, .gv-qd').forEach(function (i) { i.oninput = atualizar; });
     // Busca: só esconde as linhas — o que já foi digitado continua no campo (e conta).
     var busca = _overlay.querySelector('#gv-busca');

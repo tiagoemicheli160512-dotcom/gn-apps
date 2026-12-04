@@ -210,8 +210,13 @@
       slugs.length ? get('gn_barris_validade?loja_slug=in.(' + slugs.join(',') + ')&criado_em=gte.' + W1 + 'T00:00:00-03:00&select=loja_slug,catalogo_id,produto,criado_em', 'choppEnt') : Promise.resolve([]),
       catalogoCarnes(),
       custos(),
+      window.gnRodizio ? window.gnRodizio.carregar() : Promise.resolve(null),
+      window.gnCarnesDiario && window.gnCarnesDiario.baseFichas ? window.gnCarnesDiario.baseFichas() : Promise.resolve(null),
     ]).then(function (r) {
-      var rows = r[0], vendAll = r[1], rodRows = r[2], cad = r[3], choppCont = r[4], choppEnt = r[5], cat = r[6], cst = r[7];
+      var baseF = r[9];   // cadastro + fichas: o vendido de carne sai das fichas (só itens ativos)
+      // Rodízio travado (gn-rodizio.js): do dia da trava em diante não desconta carne de sol.
+      var rodCfg = r[8];
+      var rows = r[0], vendAll = r[1], rodRows = window.gnRodizio ? window.gnRodizio.filtrar(r[2], rodCfg) : r[2], cad = r[3], choppCont = r[4], choppEnt = r[5], cat = r[6], cst = r[7];
       var erros = [];
       if (!rows) erros.push('carnes');
       if (!vendAll) erros.push('vendidos');
@@ -245,7 +250,7 @@
             (p.antesDaContagem[corte] = p.antesDaContagem[corte] || [0, 0, 0, 0, 0, 0, 0])[di] += parseFloat(rc.qtd_recebida) || 0;
           });
         });
-        vendSemana.forEach(function (x) { var p = porLoja[norm(x.loja)]; if (!p) return; var i = diasISO.indexOf(String(x.data).slice(0, 10)); if (i >= 0) p.vendDia[i] = x.totais || {}; });
+        vendSemana.forEach(function (x) { var p = porLoja[norm(x.loja)]; if (!p) return; var i = diasISO.indexOf(String(x.data).slice(0, 10)); if (i >= 0) p.vendDia[i] = baseF ? window.gnCarnesDiario.totaisPelasFichas(x.totais || {}, x.itens, baseF.cad, baseF.fd) : (x.totais || {}); });
         (rows || []).forEach(function (x) {
           var p = porLoja[norm(x.loja)]; if (!p || !x.carnes) return;
           // A da segunda ganha; no empate, a mais recente (a consulta vem por updated_at desc).
@@ -274,7 +279,7 @@
           p.coca = (coca.porLoja || {})[k] || {};
           delete p.carnesRow;
         });
-        return { iniISO: iniISO, fimISO: fimISO, diasISO: diasISO, off: off, hojeIdx: iniISO === W ? (agora.getDay() + 6) % 7 : 99, W: W, W1: W1, QUI: QUI, porLoja: porLoja, cocaNomes: cocaNomes, erros: erros,
+        return { iniISO: iniISO, fimISO: fimISO, diasISO: diasISO, off: off, hojeIdx: iniISO === W ? (agora.getDay() + 6) % 7 : 99, W: W, W1: W1, QUI: QUI, porLoja: porLoja, cocaNomes: cocaNomes, erros: erros, rodizioEncerradoDesde: (rodCfg && rodCfg.encerrado_desde) || null,
                  vigente: iniISO === W, custos: cst };
       });
     });

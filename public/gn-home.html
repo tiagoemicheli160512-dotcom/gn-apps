@@ -465,6 +465,7 @@
 <script src="gn-validade-acesso.js"></script>
 <script src="gn-utensilios-acesso.js"></script>
 <script src="gn-utensilios-quebras.js"></script>
+<script src="gn-rodizio.js"></script>
 <script src="gn-carnes-diario.js"></script>
 <script src="gn-chopp-controle.js"></script>
 <script src="gn-acompanhamento.js"></script>
@@ -17500,7 +17501,7 @@ async function _carnesBuscarSemana(off) {
   // A venda da semana vem junto porque a saída de carne só diz algo comparada com ela:
   // 80 kg numa loja que vendeu 100 mil e 150 kg em outra que vendeu os mesmos 100 mil são
   // dois casos diferentes, e é esse segundo que precisa de olho.
-  const [rows, fatRows, rodRows, vendRows] = await Promise.all([
+  const [rows, fatRows, rodRowsBrutas, vendRows, rodCfg, baseFichas] = await Promise.all([
     window.gnFetchJson(
       `${SB_URL}/rest/v1/checklist_carnes?semana_inicio=gte.${iniISO}&semana_inicio=lte.${fimISO}` +
       `&select=loja,semana_inicio,carnes,updated_at&order=updated_at.desc`,
@@ -17519,9 +17520,17 @@ async function _carnesBuscarSemana(off) {
     // "quanto DEVIA ter saído" que faltava ao lado do "quanto saiu" da contagem.
     window.gnFetchJson(
       `${SB_URL}/rest/v1/gn_vendidos_diario?data=gte.${iniISO}&data=lte.${fimISO}` +
-      `&select=loja,data,totais,atrasado,lancado_por`,
+      `&select=loja,data,totais,itens,atrasado,lancado_por`,
       H, 'carnesGerencia:vendidos', null),
+    window.gnRodizio ? window.gnRodizio.carregar() : Promise.resolve(null),
+    // Cadastro + fichas: o "pelos vendidos" sai das fichas técnicas, só itens ativos
+    // (gnCarnesDiario.totaisPelasFichas). Falhou: vale a gramatura gravada no lançamento.
+    window.gnCarnesDiario && window.gnCarnesDiario.baseFichas ? window.gnCarnesDiario.baseFichas() : Promise.resolve(null),
   ]);
+  // Rodízio travado pelo mestre (gn-rodizio.js): do dia da trava em diante o rodízio lançado
+  // no caixa não desconta carne de sol — some daqui antes de qualquer conta.
+  const rodEncerradoDesde = (rodCfg && rodCfg.encerrado_desde) || null;
+  const rodRows = window.gnRodizio ? window.gnRodizio.filtrar(rodRowsBrutas, rodCfg) : rodRowsBrutas;
   if (!rows) return { erro: true, iniISO, fimISO };
   // Itens de carne do catálogo (RJ pelo item_id; SP pela origem_item_id) e o que está pedido e
   // ainda "aguardando" no recebimento — a previsão de entrega, igual à da Coca em Vendidos.
@@ -17628,7 +17637,7 @@ async function _carnesBuscarSemana(off) {
     const k = _normLoja(r.loja);
     if (!porLoja[k]) return;
     const i = diasISO.indexOf(String(r.data || '').slice(0, 10));
-    if (i >= 0) porLoja[k].vendDia[i] = r.totais || {};
+    if (i >= 0) porLoja[k].vendDia[i] = baseFichas ? window.gnCarnesDiario.totaisPelasFichas(r.totais || {}, r.itens, baseFichas.cad, baseFichas.fd) : (r.totais || {});
   });
   (rows || []).forEach(r => {
     const k = _normLoja(r.loja);
@@ -17639,7 +17648,7 @@ async function _carnesBuscarSemana(off) {
       || (r.semana_inicio === iniISO && atual.semana_inicio !== iniISO);
     if (melhor) { atual.carnes = r.carnes; atual.semana_inicio = r.semana_inicio; atual.updated_at = r.updated_at; }
   });
-  return { porLoja, iniISO, fimISO, fatFalhou, rodFalhou, vendFalhou, provFalhou: !cat || provAg === null, catCarnes: cat };
+  return { porLoja, iniISO, fimISO, fatFalhou, rodFalhou, rodEncerradoDesde, vendFalhou, provFalhou: !cat || provAg === null, catCarnes: cat };
 }
 
 // Os 4 cortes no catálogo, das duas regiões: {catalogo_id: corte}. Os números são os do
@@ -18366,7 +18375,8 @@ function _buildCarnesPanel() {
   if (_carnesGerData.erro) {
     return reportBtns + `<div style="font-size:12px;color:var(--t3);padding:14px">Não deu pra carregar a contagem de carnes agora. Troque de aba e volte.</div>`;
   }
-  const { porLoja, iniISO, fimISO, fatFalhou, rodFalhou } = _carnesGerData;
+  const { porLoja, iniISO, fimISO, fatFalhou, rodFalhou, rodEncerradoDesde } = _carnesGerData;
+  const rodTravadoSemana = !!(rodEncerradoDesde && rodEncerradoDesde <= iniISO);
   const kg = v => (Math.round(v * 10) / 10).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const razaoTxt = r => r === null ? '' : r.toFixed(2).replace('.', ',') + ' kg por R$ mil';
 
@@ -18454,6 +18464,8 @@ function _buildCarnesPanel() {
     const rSol = _carnesDoCorte(d.carnes, 'carne_sol');
     const rod = _carnesRodizioEsperado(d, rSol.venda);
     const rodHtml = !rod ? ''
+      : rod.semLancamento && rodTravadoSemana
+        ? `<div class="carnes-rod-encerrado" style="margin-top:7px;border-top:1px solid rgba(0,0,0,.10);padding-top:6px;font-size:10px;color:var(--t4)">🔒 Rodízio encerrado desde ${_carnesDM(rodEncerradoDesde)} — não desconta carne de sol.</div>`
       : rod.semLancamento
         ? `<div style="margin-top:7px;border-top:1px solid rgba(0,0,0,.10);padding-top:6px;font-size:10px;color:var(--t4)">🍖 Rodízios da semana não lançados no fechamento de caixa — sem comparação com a carne de sol.</div>`
         : `<div style="margin-top:7px;border-top:1px solid rgba(0,0,0,.10);padding-top:6px">
@@ -18526,8 +18538,54 @@ function _buildCarnesPanel() {
       A venda estimada é <b>início + compras − contagem</b>; sem contagem lançada ela não existe.<br>
       <b>kg por R$ mil</b> é o que compara duas lojas de tamanhos diferentes: quem vende o dobro sai com mais carne sem estar gastando mais.<br>
       <b>🍖 Rodízios × ${CARNE_SOL_POR_RODIZIO_KG * 1000} g</b> diz quanto da carne de sol saiu pelo rodízio e quanto saiu pelo resto do cardápio — na rede o rodízio fica por volta de 6%, então o que chama atenção é a loja fora dessa faixa.<br>
-      <b>🧾 Pelos vendidos</b> é quanto <i>devia</i> ter saído: pratos lançados pela gerência × gramatura do cadastro (mais os rodízios, na carne de sol). A diferença pra saída real é carne que saiu sem venda que explique.</div>
-    ${_carnesRankingHtml(porLoja, vigente)}${avisoFatHtml}${avisoRodHtml}${_carnesGerData.vendFalhou ? `<div style="background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.3);border-radius:12px;padding:10px 14px;margin-bottom:10px;font-size:11px;color:var(--t2)">⚠ Não deu pra carregar os vendidos da semana — a comparação "pelos vendidos" fica de fora.</div>` : ''}${avisoHtml}${linhas}`;
+      <b>🧾 Pelos vendidos</b> é quanto <i>devia</i> ter saído: pratos ativos lançados pela gerência × ficha técnica de cada um (mais os rodízios, na carne de sol). A diferença pra saída real é carne que saiu sem venda que explique.</div>
+    ${_carnesRankingHtml(porLoja, vigente)}${avisoFatHtml}${avisoRodHtml}${_carnesRodTravaHtml(rodEncerradoDesde)}${_carnesGerData.vendFalhou ? `<div style="background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.3);border-radius:12px;padding:10px 14px;margin-bottom:10px;font-size:11px;color:var(--t2)">⚠ Não deu pra carregar os vendidos da semana — a comparação "pelos vendidos" fica de fora.</div>` : ''}${avisoHtml}${linhas}`;
+}
+
+// ── Trava do rodízio (gn-rodizio.js) ─────────────────────────────────────────────────
+// "Estamos pra encerrar o rodízio, tem como colocar uma opção pra travar o desconto do
+// rodízio" (04/12/2026). Do dia da trava em diante nenhum rodízio lançado no caixa desconta
+// carne de sol (Carnes, Acompanhamento, Estoque); antes dele nada muda. Só mestre — quem
+// confere nome e senha é o banco (gn_rodizio_encerrar).
+let _carnesRodTravaAberta = false;
+function _carnesRodTravaHtml(desde) {
+  const hoje = _carnesISO(new Date());
+  const estado = desde
+    ? `<b>🔒 Rodízio encerrado desde ${_carnesDM(desde)}/${String(desde).slice(0,4)}</b> — rodízio lançado no caixa a partir desse dia não desconta carne de sol.`
+    : `<b>🍖 Rodízio ativo</b> — cada rodízio lançado no caixa desconta ${CARNE_SOL_POR_RODIZIO_KG * 1000} g de carne de sol.`;
+  const form = !_carnesRodTravaAberta ? '' : `
+    <div class="carnes-rod-form" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px">
+      ${desde ? '' : `<label style="font-size:10.5px;color:var(--t2)">A partir de <input type="date" class="carnes-rod-desde" value="${hoje}" style="font-size:12px;padding:4px 6px;border:1px solid var(--b1);border-radius:8px;background:var(--bg);color:var(--t1)"></label>`}
+      <input type="text" class="carnes-rod-nome" placeholder="Nome do mestre" autocomplete="off" style="font-size:12px;padding:5px 8px;border:1px solid var(--b1);border-radius:8px;background:var(--bg);color:var(--t1);width:140px">
+      <input type="password" class="carnes-rod-senha" placeholder="Senha" autocomplete="new-password" style="font-size:12px;padding:5px 8px;border:1px solid var(--b1);border-radius:8px;background:var(--bg);color:var(--t1);width:110px">
+      <button type="button" class="carnes-rod-salvar" onclick="_carnesRodTravaSalvar(this, ${desde ? 'true' : 'false'})" style="border:0;background:var(--t1);color:var(--bg);border-radius:8px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer">${desde ? 'Reabrir rodízio' : 'Encerrar rodízio'}</button>
+    </div>`;
+  return `<div class="carnes-rod-trava" style="border:1px solid var(--b1);border-radius:12px;padding:10px 14px;margin-bottom:10px;font-size:11px;color:var(--t2);line-height:1.5">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+      <span>${estado}</span>
+      <button type="button" class="carnes-rod-abrir" onclick="_carnesRodTravaAberta=!_carnesRodTravaAberta;renderDashboard()" style="border:1px solid var(--b1);background:transparent;color:var(--t2);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer">${_carnesRodTravaAberta ? 'Cancelar' : (desde ? '🔓 Reabrir' : '🔒 Encerrar rodízio')}</button>
+    </div>${form}
+  </div>`;
+}
+async function _carnesRodTravaSalvar(btn, reabrir) {
+  const box = btn.closest('.carnes-rod-trava');
+  const nome = box.querySelector('.carnes-rod-nome').value.trim(), senha = box.querySelector('.carnes-rod-senha').value;
+  const desde = reabrir ? null : (box.querySelector('.carnes-rod-desde') || {}).value;
+  if (!reabrir && !desde) { alert('Escolha a partir de que dia o rodízio está encerrado.'); return; }
+  if (!nome || !senha) { alert('Nome e senha do mestre.'); return; }
+  const msg = reabrir
+    ? 'Reabrir o rodízio? Os rodízios lançados voltam a descontar carne de sol, inclusive nos dias desde a trava.'
+    : `Encerrar o rodízio a partir de ${_carnesDM(desde)}/${desde.slice(0,4)}? Desse dia em diante rodízio não desconta carne de sol.`;
+  if (!confirm(msg)) return;
+  btn.disabled = true; btn.textContent = 'Gravando…';
+  try {
+    await window.gnRodizio.encerrar(nome, senha, desde);
+    _carnesRodTravaAberta = false;
+    _loadCarnesGerencia();
+  } catch (e) {
+    btn.disabled = false; btn.textContent = reabrir ? 'Reabrir rodízio' : 'Encerrar rodízio';
+    alert('Não gravou: ' + ((e && e.message) || 'conexão'));
+  }
 }
 
 // ── Relatórios da aba 🥩 Carnes (mesmo padrão de gerarWpp/gerarPDF/enviarPDF...Wpp) ───
