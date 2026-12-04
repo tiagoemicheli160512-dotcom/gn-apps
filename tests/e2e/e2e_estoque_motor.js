@@ -80,7 +80,11 @@ const VEND = [
   { loja: 'GUARULHOS', data: '2026-12-01', itens: { coca_lata: { q: 3 } } },
 ];
 const LOJAS_ROWS = [
-  { loja: 'BANGU', av: { BANGU: [{ id: 'a1', ts: '2026-12-03T20:00:00Z', qtd: 3, insumo: 'COCA-COLA LATA' }, { id: 'a2', ts: '2026-12-03T20:00:00Z', qtd: 1, insumo: 'CARNE ALMOCO FUNCIONARIOS' }] }, tr: {} },
+  { loja: 'BANGU', av: { BANGU: [{ id: 'a1', ts: '2026-12-03T20:00:00Z', qtd: 3, insumo: 'COCA-COLA LATA' }, { id: 'a2', ts: '2026-12-03T20:00:00Z', qtd: 1, insumo: 'CARNE ALMOCO FUNCIONARIOS' },
+    // Lançados HOJE (08/12, semana de 07/12 aberta até 07/12): não entram na conta, ficam listados.
+    { id: 'a3', ts: '2026-12-08T12:05:00Z', qtd: 2, insumo: 'COCA-COLA LATA' },
+    { id: 'st1', ts: '2026-12-08T12:20:00Z', qtd: 17.1, insumo: 'CARNE SECA', unidade: 'KG', tipo: 'saida_terceiro', terceiro: 'MAGLIA', status: 'pendente' },
+    { id: 'cx', ts: '2026-12-08T12:30:00Z', qtd: 5, insumo: 'COCA-COLA LATA', status: 'cancelado' }] }, tr: {} },
   { loja: 'CAXIAS', av: {}, tr: { 'CAXIAS|2026-11-30': [{ id: 't1', data: '2026-12-04T15:00:00Z', qtd: 6, insumo: 'COCA-COLA LATA', origem: 'CAXIAS', destino: 'BANGU', confirmadoOrigem: true, confirmadoDestino: false }] } },
 ];
 
@@ -169,7 +173,23 @@ const LOJAS_ROWS = [
   check('uma linha sim, outra não, num tom mais forte (zebrado)', lin.length >= 2 && lin.every((x, i) => x.zebra === (i % 2 === 1)) && lin[1].bg !== lin[0].bg && lin[1].bg !== 'rgba(0, 0, 0, 0)', JSON.stringify(lin));
   check('detalhe lista pendentes (maionese: conversão a confirmar), não contados (cebola) e venda sem ficha (suco)', /Maionese Balde<?\/?b?>?: conversão a confirmar|Maionese Balde: conversão a confirmar/.test(t) && /não conta na segunda \(1\).*Cebola/.test(t) && /SUCO NATURAL \(4\)/.test(t), t.slice(900, 2200));
   check('sem dias de venda faltando aparece em vermelho no detalhe (02/12 a 06/12 sem Vendidos)', /sem Vendidos em 02\/12, 03\/12, 04\/12, 05\/12, 06\/12/.test(t), t.slice(0, 400));
+  check('semana fechada (30/11) não mostra a caixa "Lançado hoje"', !/Lançado hoje/.test(t), t.slice(0, 600));
   check('no celular (380 px) a página não rola pro lado', await a.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
+  // 04/12/2026: "linha lançado hoje" — a semana aberta vai até ontem; o que foi registrado hoje
+  // aparece à parte, pra ninguém achar que sumiu, e não mexe no teórico.
+  const sh = await a.page.evaluate(async () => {
+    const s = await gnEstoque.carregarSemana('2026-12-07'), b = s.lojas.find(x => x.loja.lojaSlug === 'bangu');
+    const coca = b.res.itens.find(x => x.item_id === 37);
+    return { ate: b.res.fimVendas, dep: (b.res.lancadoDepois || []).map(d => d.tipo + '|' + d.nome + '|' + d.qtd), av: coca ? coca.av : null };
+  });
+  check('semana aberta 07/12 (hoje 08/12): o lançado hoje fica fora da conta (Coca sem avaria)', sh.ate === '2026-12-07' && sh.av === 0, sh);
+  check('…e vai pra lista "lançado hoje": avaria da Coca 2 e saída pra Maglia 17,1 (a cancelada não)', sh.dep.join(' ; ') === 'Avaria|COCA-COLA LATA|2 ; Saída pra terceiro (MAGLIA)|CARNE SECA|17.1', sh);
+  await a.page.click('[data-sem-volta]');
+  await a.page.click('[data-sem-nav="7"]');
+  await a.page.waitForFunction(() => { const n = document.getElementById('estoque-painel'); return /Semana de 07\/12/.test(n.innerText) && /Itens calc|Bangu/.test(n.innerText) && !/Calculando/.test(n.innerText); }, null, { timeout: 15000 });
+  await a.page.click('[data-sem-loja="bangu"]');
+  const th = await tx();
+  check('detalhe da semana aberta mostra "🕒 Lançado hoje — entra na conta amanhã (2)" com os dois lançamentos', /🕒 Lançado hoje — entra na conta amanhã \(2\)/.test(th) && /09:05 Avaria: COCA-COLA LATA 2/.test(th) && /09:20 Saída pra terceiro \(MAGLIA\): CARNE SECA 17,1 kg/.test(th) && /O teórico vai até 07\/12/.test(th), th.slice(0, 900));
   check('nenhum erro de JavaScript (Painel)', a.erros.length === 0, a.erros);
   await a.ctx.close();
 
