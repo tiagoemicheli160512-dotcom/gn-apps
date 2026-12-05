@@ -303,6 +303,13 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
   <button onclick="fecharAvisoHortifruti()" style="background:none;border:none;color:#fff;opacity:.75;font-size:16px;cursor:pointer;flex-shrink:0;font-family:inherit;padding:2px 4px">×</button>
 </div>
 
+<!-- AVISO: notas da semana não lançadas, pra quem não tem a aba Entradas — ver _atualizarAvisoNfSemAba() -->
+<div id="aviso-nf-bar" style="display:none;align-items:center;gap:10px;background:linear-gradient(135deg,#DC2626,#991B1B);color:#fff;padding:10px 14px;margin:8px 12px 0;border-radius:10px;font-size:12.5px;line-height:1.4">
+  <span style="font-size:18px;flex-shrink:0">🧾</span>
+  <span id="aviso-nf-txt" style="flex:1;min-width:0"></span>
+  <button onclick="fecharAvisoNf()" aria-label="Fechar aviso" style="background:none;border:none;color:#fff;opacity:.75;font-size:16px;cursor:pointer;flex-shrink:0;font-family:inherit;padding:2px 4px">×</button>
+</div>
+
 <!-- ALERTA CRÍTICO: barril de chopp vencido ou perto de vencer — ver mostrarAvisoBarrisSeNecessario() -->
 <div id="aviso-barris-bar" style="display:none;align-items:center;gap:10px;background:linear-gradient(135deg,#DC2626,#991B1B);color:#fff;padding:10px 14px;margin:8px 12px 0;border-radius:10px;font-size:12.5px;line-height:1.4">
   <span style="font-size:18px;flex-shrink:0">🍺</span>
@@ -2169,7 +2176,7 @@ function dispararAlertasNotaFiscal() {
 const NOTA_TRAVA_DESDE = '2026-09-06'; // dia do deploy — nunca cobra pendência anterior a isso
 let _notaFiscalPendenciasAtivas = [];
 
-async function _calcularNotasFiscaisPendentes() {
+async function _calcularNotasFiscaisPendentes(opts) {
   // RELIGADA (26/11/2026) com outra regra. A antiga (desligada em 09/09) casava o
   // fornecedor do Pedido ("AMBEV") com a razão social da nota e travava loja que já tinha
   // lançado. Esta não casa fornecedor: na SEMANA FECHADA (segunda a domingo passados),
@@ -2184,7 +2191,8 @@ async function _calcularNotasFiscaisPendentes() {
   if (!usuarioAtual) return [];
   if (CARGOS_MASTER_EQUIV.includes(usuarioAtual.cargo)) return [];
   if (String(loja || '').toUpperCase() === 'MAGLIA') return [];  // Maglia fora (não citada)
-  if (abasPermitidas && !abasPermitidas.includes('entradas')) return []; // sem acesso pra resolver, não trava
+  // Sem acesso pra resolver, não trava. `ignorarAba` é só pro AVISO de quem não tem a aba.
+  if (abasPermitidas && !abasPermitidas.includes('entradas') && !(opts && opts.ignorarAba)) return [];
   // 05/12/2026: cobra TODA semana fechada pendente desde NF_TRAVA_SEMANA_DESDE (até 8), não
   // só a última — senão a semana não lançada saía da cobrança na segunda seguinte. É a mesma
   // regra de gn-nf-acesso.js, que agora fecha os OUTROS apps pra gerente e sub.
@@ -2405,6 +2413,39 @@ async function _atualizarTravaNotaFiscal() {
   catch (e) { _notaFiscalPendenciasAtivas = []; }
   _renderTravaNotaFiscal();
   _registrarTravaLojas('lojas_nf', 'nota_fiscal', _notaFiscalPendenciasAtivas.length, (_notaFiscalPendenciasAtivas[0] || {}).fornecedor || null);
+  await _atualizarAvisoNfSemAba();
+}
+
+// AVISO (não trava) pra quem NÃO tem a aba Entradas — 05/12/2026, "Pode criar o aviso".
+// Na Caxias quem abre o Lojas é a estoquista: ela confirma as entregas mas não lança nota,
+// então a trava não vale pra ela (não teria como resolver). Ela passa a ver a mesma conta
+// numa faixa, pra avisar a gerência — cujos apps ficam fechados até lançar (gn-nf-acesso.js).
+// Fechar esconde só nesta sessão do app (igual ao aviso dos barris).
+let _avisoNfFechadoNestaSessao = false;
+let _avisoNfSemAbaPend = [];
+async function _atualizarAvisoNfSemAba() {
+  const el = document.getElementById('aviso-nf-bar');
+  if (!el) return;
+  const semAba = !!(usuarioAtual && abasPermitidas && !abasPermitidas.includes('entradas'));
+  if (!semAba) { _avisoNfSemAbaPend = []; el.style.display = 'none'; return; }
+  try { _avisoNfSemAbaPend = await _calcularNotasFiscaisPendentes({ ignorarAba: true }); }
+  catch (e) { _avisoNfSemAbaPend = []; }
+  _renderAvisoNfSemAba();
+}
+function _renderAvisoNfSemAba() {
+  const el = document.getElementById('aviso-nf-bar');
+  if (!el) return;
+  if (_avisoNfFechadoNestaSessao || !_avisoNfSemAbaPend.length) { el.style.display = 'none'; return; }
+  const rs = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const sems = _avisoNfSemAbaPend.map(p => '<b>' + p.fornecedor + '</b> (recebido ' + rs(p.valorPrevisto) + ', nota lançada ' + rs(p.lancado) + ')').join('; ');
+  const txt = document.getElementById('aviso-nf-txt');
+  if (txt) txt.innerHTML = 'Notas fiscais não lançadas — ' + sems + '. <b>Avise a gerência</b>: os apps de gerente e sub ficam travados até lançar.';
+  el.style.display = 'flex';
+}
+function fecharAvisoNf() {
+  _avisoNfFechadoNestaSessao = true;
+  const el = document.getElementById('aviso-nf-bar');
+  if (el) el.style.display = 'none';
 }
 
 // Bloqueio ESCALADO — pelo menos uma confirmação ficou 1 dia inteiro sem nota lançada

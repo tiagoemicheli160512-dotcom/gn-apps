@@ -152,6 +152,53 @@ const cenario = (extra) => Object.assign({ rec: { '2026-11-23': 30604, '2026-11-
     await x.close();
   }
 
+  // Aviso (não trava) pra quem não tem a aba Entradas — a estoquista que abre o Lojas.
+  {
+    const x = await browser.newContext({ viewport: { width: 390, height: 900 }, timezoneId: 'America/Sao_Paulo' });
+    await CAMINHOS.fixarRelogio(x, '2026-12-07T10:00:00');
+    await x.route('**/rest/v1/**', rr => rr.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+    const p = await x.newPage(); p.on('pageerror', e => erros.push('aviso: ' + String(e)));
+    await p.goto('file://' + pub('gn-lojas.html'));
+    await p.waitForFunction(() => { try { return typeof _atualizarAvisoNfSemAba === 'function'; } catch (e) { return false; } }, null, { timeout: 25000 });
+    const rodar = (cfg) => p.evaluate(async (cfg) => {
+      _entregasVencidasAtivas = []; _barrisSemPendente = false; _avisoNfFechadoNestaSessao = false;
+      loja = cfg.loja || 'CAXIAS'; usuarioAtual = { nome: 'Jandy', cargo: cfg.cargo, loja }; abasPermitidas = cfg.abas;
+      Object.keys(entradasAll).forEach(k => delete entradasAll[k]);
+      Object.entries(cfg.entradas || {}).forEach(([k, v]) => { entradasAll[k] = v; });
+      const REC = { '2026-11-23': 30604, '2026-11-30': 31704 };
+      sbRequest = async (rota, opt) => {
+        if (/rpc\/gn_nf_semana/.test(rota)) { if (cfg.falha) throw new Error('offline'); const s = JSON.parse(opt.body).p_semana; return [{ tipo: 'rec', chave: 'caxias', n: 100, valor: REC[s] || 0 }, { tipo: 'nf', chave: 'CAXIAS', n: 0, valor: 0 }]; }
+        return [];
+      };
+      tab = 'pedido'; try { render(); } catch (e) {}
+      await _atualizarTravaNotaFiscal();
+      await new Promise(r => setTimeout(r, 50));
+      const bar = document.getElementById('aviso-nf-bar');
+      const vis = bar && getComputedStyle(bar).display !== 'none';
+      const res = { vis, txt: vis ? bar.innerText.replace(/\s+/g, ' ') : '', trava: _notaFiscalPendenciasAtivas.length, overlay: !!document.getElementById('nota-fiscal-trava-overlay') };
+      goTab('pedido'); res.foiPedido = tab === 'pedido';
+      if (cfg.fechar) { fecharAvisoNf(); res.depoisFechar = getComputedStyle(bar).display !== 'none'; }
+      return res;
+    }, cfg);
+    const ABAS_ESTOQ = ['pedido', 'entrega', 'notas'];
+    let a = await rodar({ cargo: 'estoquista', abas: ABAS_ESTOQ, fechar: true });
+    check('estoquista sem a aba Entradas: vê a faixa com as duas semanas e "avise a gerência"',
+      a.vis && /Semana de 23\/11 a 29\/11/.test(a.txt) && /Semana de 30\/11 a 06\/12/.test(a.txt) && /recebido R\$ 30\.604,00, nota lançada R\$ 0,00/.test(a.txt) && /Avise a gerência/.test(a.txt), a);
+    check('…mas NÃO é travada: segue usando Pedido/Entrega', a.trava === 0 && !a.overlay && a.foiPedido, a);
+    check('…e o × esconde a faixa', a.depoisFechar === false, a);
+    a = await rodar({ cargo: 'estoquista', abas: ABAS_ESTOQ, entradas: {
+      'CAXIAS|2026-11-23': [{ id: '1', qtd: 100, custoUnit: 160, dataNF: '2026-11-25' }],
+      'CAXIAS|2026-11-30': [{ id: '2', qtd: 100, custoUnit: 160, dataNF: '2026-12-01' }] } });
+    check('notas lançadas acima da metade: a faixa some', !a.vis, a);
+    a = await rodar({ cargo: 'gerente', abas: null });
+    check('gerente (tem Entradas): sem faixa — pra ele vale a trava', !a.vis && a.trava === 2, a);
+    a = await rodar({ cargo: 'estoquista', abas: ABAS_ESTOQ, loja: 'MAGLIA' });
+    check('Maglia: sem faixa', !a.vis, a);
+    a = await rodar({ cargo: 'estoquista', abas: ABAS_ESTOQ, falha: true });
+    check('sem rede: sem faixa', !a.vis, a);
+    await x.close();
+  }
+
   check('nenhum erro de JavaScript', erros.length === 0, erros);
   await browser.close();
   console.log(`\n${ok} ok, ${falhou} falhou`);
