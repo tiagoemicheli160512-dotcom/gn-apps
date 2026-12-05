@@ -156,17 +156,28 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
     try { await ph.waitForFunction(() => { try { return typeof _renderPendenciasLojaHome === 'function' && typeof LOJAS_LISTA !== 'undefined' && LOJAS_LISTA.includes('PEDREIRA'); } catch (e) { return false; } }, null, { timeout: 25000 }); break; }
     catch (e) { if (t >= 4) throw new Error('o app Home não carregou'); }
   }
-  const home = async (entradasAll) => ph.evaluate(async (entradasAll) => {
+  // Simula o banco como ele é: as notas moram na linha da chave de USUÁRIO ("NORTE SHOPPING");
+  // a linha da comKey ("NORTE") tem caixa/manutenção e nenhuma nota. Na Pedreira as duas são a mesma.
+  const home = async (entradasAll, lojaH, opts) => ph.evaluate(async ([entradasAll, lojaH, opts]) => {
     let el = document.getElementById('pendencias-loja-home-card');
     if (!el) { el = document.createElement('div'); el.id = 'pendencias-loja-home-card'; document.body.appendChild(el); }
+    const comKey = LOJA_COM_KEY[lojaH] || lojaH;
+    window.__urlsLojas = [];
     window.gnFetchJson = async (url, H, tag, def) => {
-      if (tag === 'pendLoja:lojas') return [{ all_data: { entradasAll } }];
+      if (/\/gn_lojas\?loja=eq\./.test(url)) {
+        const chave = decodeURIComponent(url.split('loja=eq.')[1].split('&')[0]);
+        window.__urlsLojas.push(chave);
+        if (opts && opts.falhaNotas && chave === lojaH && chave !== comKey) return def;   // falha de rede
+        if (chave === lojaH) return /select=entradasAll:/.test(url) ? [{ entradasAll }] : [{ all_data: { entradasAll } }];
+        if (chave === comKey) return [{ all_data: { caixa_conferencias: {} } }];
+        return def;
+      }
       if (tag === 'pendLoja:provHist') return [{ fornecedor: 'Frigorifico B', valor_previsto: 50, data_entrega: '2026-11-30', status: 'RECEBIDO_OK' }];
       return def;
     };
-    await _renderPendenciasLojaHome(true, { loja: 'PEDREIRA' }, false);
+    await _renderPendenciasLojaHome(true, { loja: lojaH }, false);
     return el.innerText.replace(/\s+/g, ' ');
-  }, entradasAll);
+  }, [entradasAll, lojaH || 'PEDREIRA', opts || null]);
   const lancadaAqui = String(Date.parse('2026-12-01T09:00:00-03:00')) + 'q1w2e';
   const lancadaLa = String(Date.parse('2026-11-25T09:00:00-03:00')) + 'q1w2e';
   const nota = id => ({ id, insumo: 'PICANHA', nf: '1240598', fornecedor: 'FRIGORIFICO B', dataNF: '2026-11-24', qtd: 1, custoUnit: 50 });
@@ -174,6 +185,15 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   const hLa = await home({ 'PEDREIRA|2026-11-23': [nota(lancadaLa)] });
   check('Home: NF de 24/11 lançada nesta semana (guardada na de 23/11) conta pra entrega de 30/11 — sem aviso de nota', !/sem nota lançada corretamente/.test(hAqui), hAqui);
   check('Home: a mesma nota lançada lá em 25/11 não conta pra esta semana — aviso aparece', /sem nota lançada corretamente/.test(hLa), hLa);
+  // Norte Shopping: comKey "NORTE" ≠ chave de usuário "NORTE SHOPPING" (idem São Gonçalo, Nova América, Campo Grande).
+  const notaN = id => ({ id, insumo: 'PICANHA', nf: '269041', fornecedor: 'FRIGORIFICO B', dataNF: '2026-11-30', qtd: 1, custoUnit: 50 });
+  const hNorte = await home({ 'NORTE SHOPPING|2026-11-30': [notaN(lancadaLa)] }, 'NORTE SHOPPING');
+  const urlsNorte = await ph.evaluate(() => window.__urlsLojas);
+  check('Home (Norte Shopping): a nota da semana é lida da linha "NORTE SHOPPING" — sem aviso falso de "sem nota"', !/sem nota lançada corretamente/.test(hNorte) && urlsNorte.includes('NORTE SHOPPING'), { hNorte, urlsNorte });
+  const hNorteSem = await home({}, 'NORTE SHOPPING');
+  check('Home (Norte Shopping): sem nota nenhuma, o aviso continua aparecendo', /sem nota lançada corretamente/.test(hNorteSem), hNorteSem);
+  const hNorteFalha = await home({ 'NORTE SHOPPING|2026-11-30': [notaN(lancadaLa)] }, 'NORTE SHOPPING', { falhaNotas: true });
+  check('Home (Norte Shopping): falha de rede lendo as notas não acusa "sem nota"', !/sem nota lançada corretamente/.test(hNorteFalha), hNorteFalha);
   check('nenhum erro de página na Home', errosH.length === 0, errosH);
 
   console.log(`\n${ok} OK, ${falhou} falhou`);
