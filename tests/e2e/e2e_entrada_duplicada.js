@@ -214,6 +214,30 @@ const entradasDe = (c) => dias.filter(d => !vazio(c['ent_' + d])).map(d => d + '
   check('e a linha de nota lançada duas vezes conta uma só',
     entradasDe(soNota.camarao) === 'seg=12');
 
+  // ── 10. Nota de OUTRA semana lançada no balde desta (Boulevard, 05/12/2026) ───────────
+  // A nota 1240598 (terça 24/11) foi lançada na Entrada da semana de 30/11. Sem entrega
+  // conferida nesta semana, ela virava a entrada da terça 01/12: 41,25 kg de picanha que já
+  // tinham entrado na semana de 23/11.
+  CEN = {
+    semana: CENARIO.semana, catalogo: CENARIO.catalogo, entregas: [],
+    notas: [
+      { insumo: 'PICANHA MATU. DE SOL PROD', qtd: '41.25', dataNF: '2026-09-29', nf: '1240598' },  // terça da semana PASSADA
+      { insumo: 'CARNE SECA',                qtd: '21.01', dataNF: '2026-09-29', nf: '1240598' },
+      { insumo: 'CARNE DE SOL',              qtd: '50',    dataNF: '2026-10-07', nf: '555' },      // esta semana: vale
+    ],
+  };
+  const outraSemana = (await rodar(page, CENARIO.semana, {}, false)).carnes;
+  check('nota com data de outra semana NÃO entra (nem no mesmo dia da semana desta)',
+    entradasDe(outraSemana.picanha) === '(nenhuma)' && entradasDe(outraSemana.carne_seca) === '(nenhuma)');
+  check('a nota desta semana, no mesmo balde, continua entrando no dia dela',
+    entradasDe(outraSemana.carne_sol) === 'qua=50');
+  // O que já está gravado (a automação pôs 41,25 na terça) some sozinho ao abrir a aba.
+  const gravadoErrado = { picanha: { ent_ter: 41.25, autoEnt_ter: 41.25 }, carne_seca: { ent_ter: 21.01, autoEnt_ter: 21.01 } };
+  const limpou = (await rodar(page, CENARIO.semana, gravadoErrado, false)).carnes;
+  check('a entrada fantasma já gravada some ao abrir a aba, sem espelho pra trás',
+    entradasDe(limpou.picanha) === '(nenhuma)' && limpou.picanha.autoEnt_ter === undefined &&
+    entradasDe(limpou.carne_seca) === '(nenhuma)' && limpou.carne_seca.autoEnt_ter === undefined);
+
   await ctx.close();
   await browser.close();
   console.log(`\n${ok} OK, ${falhou} falhou`);
