@@ -162,11 +162,11 @@ const servirGnLojas = (ctx) => ctx.route('**/rest/v1/**', async (rota) => {
   // ── 6. Nada é lançado sem descrição ou sem quantidade ───────────────────────────────
   const id4 = await novoItem({ situacao: 'Quebrou', qtd: '2', descricao: '' });
   await chk.evaluate((id) => lancarUtensilioNoControle(id), id4);
-  const id5 = await novoItem({ situacao: 'Quebrou', qtd: '0', descricao: 'Prato raso' });
+  const id5 = await novoItem({ situacao: 'Quebrou', qtd: '0', descricao: 'Prato salão' });
   await chk.evaluate((id) => lancarUtensilioNoControle(id), id5);
   s = await saldoDoBanco();
   check('sem descrição e sem quantidade, nada entra no controle',
-    Object.keys(s).length === 1 && !s['prato raso']);
+    Object.keys(s).length === 1 && !s['prato salao']);
 
   // ── 7. Desistir do "quantas tem" não lança nada ─────────────────────────────────────
   await chk.evaluate(() => { window.prompt = () => null; });
@@ -189,10 +189,10 @@ const servirGnLojas = (ctx) => ctx.route('**/rest/v1/**', async (rota) => {
 
   // ── 9. Saldo não vai a negativo ─────────────────────────────────────────────────────
   await responder(['2']);
-  const id7 = await novoItem({ situacao: 'Quebrou', qtd: '10', descricao: 'Prato fundo' });
+  const id7 = await novoItem({ situacao: 'Quebrou', qtd: '10', descricao: 'Prato executivo' });
   await chk.evaluate((id) => lancarUtensilioNoControle(id), id7);
   s = await saldoDoBanco();
-  check('quebrar mais do que tinha deixa o saldo em 0, não negativo', s['prato fundo'].qtd === 0);
+  check('quebrar mais do que tinha deixa o saldo em 0, não negativo', s['prato executivo'].qtd === 0);
 
   // ── 10. Só supervisão corrige ───────────────────────────────────────────────────────
   await chk.evaluate(() => { window.prompt = () => '99'; });
