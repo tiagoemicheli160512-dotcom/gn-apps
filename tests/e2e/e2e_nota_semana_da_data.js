@@ -144,7 +144,10 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   check('às 22h30 de 01/12 o campo "data da nota" vem 01/12 (não 02/12 do UTC)', dataPadrao === '2026-12-01', dataPadrao);
   check('nenhum erro de página no Lojas', erros.length === 0, erros);
 
-  // ── 12) Home: card "notas fiscais" da loja conta a nota lançada nesta semana em outra semana ──
+  // ── 12) Home: card "nota fiscal" da loja = mesma conta do Painel e da trava do Lojas ──
+  // (05/12/2026) Antes casava fornecedor por nome (nome curto do Pedido × razão social da nota)
+  // e acusava "sem nota" em quase toda loja. Agora: recebido na semana fechada × NF lançada
+  // (rpc gn_nf_semana), corte na metade. Hoje é 01/12 → semana fechada = 23/11 a 29/11.
   const ctxH = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 900 }, timezoneId: 'America/Sao_Paulo' });
   await CAMINHOS.fixarRelogio(ctxH, '2026-12-01T10:00:00-03:00');
   await ctxH.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
@@ -156,44 +159,42 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
     try { await ph.waitForFunction(() => { try { return typeof _renderPendenciasLojaHome === 'function' && typeof LOJAS_LISTA !== 'undefined' && LOJAS_LISTA.includes('PEDREIRA'); } catch (e) { return false; } }, null, { timeout: 25000 }); break; }
     catch (e) { if (t >= 4) throw new Error('o app Home não carregou'); }
   }
-  // Simula o banco como ele é: as notas moram na linha da chave de USUÁRIO ("NORTE SHOPPING");
-  // a linha da comKey ("NORTE") tem caixa/manutenção e nenhuma nota. Na Pedreira as duas são a mesma.
-  const home = async (entradasAll, lojaH, opts) => ph.evaluate(async ([entradasAll, lojaH, opts]) => {
-    let el = document.getElementById('pendencias-loja-home-card');
-    if (!el) { el = document.createElement('div'); el.id = 'pendencias-loja-home-card'; document.body.appendChild(el); }
-    const comKey = LOJA_COM_KEY[lojaH] || lojaH;
-    window.__urlsLojas = [];
-    window.gnFetchJson = async (url, H, tag, def) => {
-      if (/\/gn_lojas\?loja=eq\./.test(url)) {
-        const chave = decodeURIComponent(url.split('loja=eq.')[1].split('&')[0]);
-        window.__urlsLojas.push(chave);
-        if (opts && opts.falhaNotas && chave === lojaH && chave !== comKey) return def;   // falha de rede
-        if (chave === lojaH) return /select=entradasAll:/.test(url) ? [{ entradasAll }] : [{ all_data: { entradasAll } }];
-        if (chave === comKey) return [{ all_data: { caixa_conferencias: {} } }];
+  if (!(await ph.evaluate(() => typeof _nfSemanaAlertas === 'function' && _nfSemanaAlertas.length >= 3))) {
+    console.log('FALHOU: o card da loja ainda não usa a conta do Painel (_nfSemanaAlertas com dados por parâmetro) — contraprova esperada');
+    falhou++;
+  } else {
+    // rpc: [{tipo:'rec', chave:<slug>, n, valor}, {tipo:'nf', chave:<loja>, n, valor}] — ou null (falha de rede)
+    const home = (lojaH, rpc, provNomesCurtos) => ph.evaluate(async ([lojaH, rpc, provNomesCurtos]) => {
+      let el = document.getElementById('pendencias-loja-home-card');
+      if (!el) { el = document.createElement('div'); el.id = 'pendencias-loja-home-card'; document.body.appendChild(el); }
+      window.__semRpc = null; window.__provConsultada = false;
+      window.gnFetchJson = async (url, H, tag, def, opt) => {
+        if (/rpc\/gn_nf_semana/.test(url)) { window.__semRpc = JSON.parse(opt.body).p_semana; return rpc; }
+        if (/gn_provisoes/.test(url)) { window.__provConsultada = true; return provNomesCurtos || def; }
         return def;
-      }
-      if (tag === 'pendLoja:provHist') return [{ fornecedor: 'Frigorifico B', valor_previsto: 50, data_entrega: '2026-11-30', status: 'RECEBIDO_OK' }];
-      return def;
-    };
-    await _renderPendenciasLojaHome(true, { loja: lojaH }, false);
-    return el.innerText.replace(/\s+/g, ' ');
-  }, [entradasAll, lojaH || 'PEDREIRA', opts || null]);
-  const lancadaAqui = String(Date.parse('2026-12-01T09:00:00-03:00')) + 'q1w2e';
-  const lancadaLa = String(Date.parse('2026-11-25T09:00:00-03:00')) + 'q1w2e';
-  const nota = id => ({ id, insumo: 'PICANHA', nf: '1240598', fornecedor: 'FRIGORIFICO B', dataNF: '2026-11-24', qtd: 1, custoUnit: 50 });
-  const hAqui = await home({ 'PEDREIRA|2026-11-23': [nota(lancadaAqui)] });
-  const hLa = await home({ 'PEDREIRA|2026-11-23': [nota(lancadaLa)] });
-  check('Home: NF de 24/11 lançada nesta semana (guardada na de 23/11) conta pra entrega de 30/11 — sem aviso de nota', !/sem nota lançada corretamente/.test(hAqui), hAqui);
-  check('Home: a mesma nota lançada lá em 25/11 não conta pra esta semana — aviso aparece', /sem nota lançada corretamente/.test(hLa), hLa);
-  // Norte Shopping: comKey "NORTE" ≠ chave de usuário "NORTE SHOPPING" (idem São Gonçalo, Nova América, Campo Grande).
-  const notaN = id => ({ id, insumo: 'PICANHA', nf: '269041', fornecedor: 'FRIGORIFICO B', dataNF: '2026-11-30', qtd: 1, custoUnit: 50 });
-  const hNorte = await home({ 'NORTE SHOPPING|2026-11-30': [notaN(lancadaLa)] }, 'NORTE SHOPPING');
-  const urlsNorte = await ph.evaluate(() => window.__urlsLojas);
-  check('Home (Norte Shopping): a nota da semana é lida da linha "NORTE SHOPPING" — sem aviso falso de "sem nota"', !/sem nota lançada corretamente/.test(hNorte) && urlsNorte.includes('NORTE SHOPPING'), { hNorte, urlsNorte });
-  const hNorteSem = await home({}, 'NORTE SHOPPING');
-  check('Home (Norte Shopping): sem nota nenhuma, o aviso continua aparecendo', /sem nota lançada corretamente/.test(hNorteSem), hNorteSem);
-  const hNorteFalha = await home({ 'NORTE SHOPPING|2026-11-30': [notaN(lancadaLa)] }, 'NORTE SHOPPING', { falhaNotas: true });
-  check('Home (Norte Shopping): falha de rede lendo as notas não acusa "sem nota"', !/sem nota lançada corretamente/.test(hNorteFalha), hNorteFalha);
+      };
+      await _renderPendenciasLojaHome(true, { loja: lojaH }, false);
+      return { txt: el.innerText.replace(/\s+/g, ' '), sem: window.__semRpc, prov: window.__provConsultada };
+    }, [lojaH, rpc, provNomesCurtos || null]);
+    const rows = (slug, rec, lojaNf, nf) => [{ tipo: 'rec', chave: slug, n: 12, valor: rec }, { tipo: 'nf', chave: lojaNf, n: 30, valor: nf }];
+    // Pedreira recebeu 10 mil e lançou 2 mil → cobra; com os fornecedores de nome curto do caso real (não podem mais virar aviso)
+    const curtos = [{ fornecedor: 'KIPOLPA', valor_previsto: 800, data_entrega: '2026-11-30', status: 'RECEBIDO_OK' }, { fornecedor: 'COCA COLA', valor_previsto: 900, data_entrega: '2026-11-30', status: 'RECEBIDO_OK' }];
+    let h = await home('PEDREIRA', rows('pedreira', 10000, 'PEDREIRA', 2000), curtos);
+    check('Home: lançou R$ 2 mil de NF pra R$ 10 mil recebidos na semana fechada → aviso com os valores e a semana (23/11)',
+      /lançou só R\$\s?2[.,]?0?.*de NF pra R\$\s?10.*recebidos \(semana de 23\/11\)/.test(h.txt) && h.sem === '2026-11-23', h);
+    check('…e não aparece mais o "fornecedor sem nota" por nome (KIPOLPA, COCA COLA) — nem consulta provisões pra isso', !/sem nota lançada corretamente|KIPOLPA|COCA COLA/.test(h.txt) && !h.prov, h);
+    const painel = await ph.evaluate(() => _nfSemanaAlertas('PEDREIRA', LOJA_DISPLAY['PEDREIRA'] || 'PEDREIRA', { sem: '2026-11-23', rec: { pedreira: { n: 12, valor: 10000 } }, nf: { PEDREIRA: { n: 30, valor: 2000 } } })[0].msg);
+    check('…é a mesma frase do Painel › Atenção (mesma função)', h.txt.includes(painel), { painel, card: h.txt });
+    h = await home('PEDREIRA', rows('pedreira', 10000, 'PEDREIRA', 6000));
+    check('Home: NF de R$ 6 mil pra R$ 10 mil recebidos (acima da metade) → sem aviso de nota', !/🧾/.test(h.txt), h);
+    // Norte Shopping: slug norte_shopping no recebido, chave "NORTE SHOPPING" na NF (o comKey "NORTE" não entra)
+    h = await home('NORTE SHOPPING', rows('norte_shopping', 37600, 'NORTE SHOPPING', 30000));
+    check('Home (Norte Shopping): NF lançada na linha da loja conta — sem aviso falso', !/🧾/.test(h.txt), h);
+    h = await home('NORTE SHOPPING', rows('norte_shopping', 37600, 'NORTE SHOPPING', 0));
+    check('Home (Norte Shopping): recebeu e não lançou nada → "sem NF lançada na semana de 23/11"', /sem NF lançada na semana de 23\/11 — recebeu R\$/.test(h.txt), h);
+    h = await home('PEDREIRA', null);
+    check('Home: falha de rede na conta da semana não acusa nada', !/🧾|📦/.test(h.txt), h);
+  }
   check('nenhum erro de página na Home', errosH.length === 0, errosH);
 
   console.log(`\n${ok} OK, ${falhou} falhou`);

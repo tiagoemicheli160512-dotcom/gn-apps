@@ -83,8 +83,11 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
 - Quem lê nota decide pela data: `gn_nf_semana`, `_carregarCarnesAutoLojas` (ignora nota com
   data fora da semana) e o próprio bucket.
 - A nota lançada **nesta** semana com data de outra continua visível e cobrável aqui: o id
-  começa por `Date.now()` e `_notasLancadasAquiEmOutraSemana()` (Lojas) / o card de notas da
-  Home usam isso. Código novo que cobre "nota da semana" por bucket precisa fazer o mesmo.
+  começa por `Date.now()` e `_notasLancadasAquiEmOutraSemana()` (Lojas) usa isso.
+- Cobrança de "nota da semana" é por **valor da semana fechada** (`gn_nf_semana`: recebido na
+  Entrega × NF lançada, corte na metade) — trava do Lojas, Painel › Atenção e card da loja na
+  Home. Nunca casar fornecedor por nome: o do Pedido é curto ("COCA COLA") e o da nota é a
+  razão social ("RIO DE JANEIRO REFRESCOS LTDA.") — foi o que gerou aviso falso em massa.
 
 ## Horário do funcionário — base e diário divergem de propósito
 
