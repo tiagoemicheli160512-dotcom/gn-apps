@@ -7106,7 +7106,7 @@ async function _renderPendenciasLojaHome(mostrar, sess, isMasterAtivo) {
   const lojaSlug = (GN_LOJAS.find(l=>l.userKey===loja)||{}).lojaSlug || '';
 
   try {
-    const [comRows, bhRows, lojaRows, chkManutRows, caixaRows, provAguardando, provHist] = await Promise.all([
+    const [comRows, bhRows, lojaRows, chkManutRows, caixaRows, provAguardando, provHist, entRows] = await Promise.all([
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'pendLoja:com', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_banco_horas?loja=eq.${encodeURIComponent(chkKey)}&mes=eq.CONFIG&select=registros`, H, 'pendLoja:bh', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'pendLoja:lojas', []),
@@ -7114,6 +7114,12 @@ async function _renderPendenciasLojaHome(mostrar, sess, isMasterAtivo) {
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_caixa_fechamento?loja=eq.${encodeURIComponent(loja)}&status=eq.FECHADO&data=gte.${from30}&select=id,data,turno`, H, 'pendLoja:caixa', []),
       lojaSlug ? window.gnFetchJson(`${SB_URL}/rest/v1/gn_provisoes?loja_slug=eq.${encodeURIComponent(lojaSlug)}&status=eq.AGUARDANDO&select=fornecedor,valor_previsto,data_entrega,data_entrega_fim`, H, 'pendLoja:provAg', []) : [],
       lojaSlug ? window.gnFetchJson(`${SB_URL}/rest/v1/gn_provisoes?loja_slug=eq.${encodeURIComponent(lojaSlug)}&status=in.(RECEBIDO_OK,DIVERGENCIA)&select=fornecedor,valor_previsto,data_entrega,status,atualizado_em&order=data_entrega.desc&limit=30`, H, 'pendLoja:provHist', []) : [],
+      // As notas (entradasAll) o app Lojas grava na linha da chave de USUÁRIO ("NORTE
+      // SHOPPING"), não na da comKey ("NORTE") lida acima — que é onde moram manutenção e
+      // conferência de caixa. Ler as notas da linha da comKey deixava o card "nota fiscal"
+      // acusando "sem nota" em São Gonçalo, Norte Shopping, Nova América e Campo Grande
+      // mesmo com a nota lançada (achado em 05/12/2026). Só busca quando as chaves diferem.
+      comKey !== loja ? window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(loja)}&select=entradasAll:all_data->entradasAll`, H, 'pendLoja:entradas', null) : null,
     ]);
 
     const escalaIncompleta = [], contratosVencendo = [];
@@ -7208,7 +7214,8 @@ async function _renderPendenciasLojaHome(mostrar, sess, isMasterAtivo) {
     const atrasadasNF = (provAguardando||[]).filter(p => naSemana(p) && (p.data_entrega_fim||p.data_entrega) < hoje);
     const recebidasNF = (provHist||[]).filter(p => (p.status==='RECEBIDO_OK'||p.status==='DIVERGENCIA') && naSemana(p));
     const candidatasNF = [...atrasadasNF, ...recebidasNF];
-    if (candidatasNF.length) {
+    // Falha de rede lendo as notas (linha da chave de usuário) não acusa "sem nota".
+    if (candidatasNF.length && (comKey === loja || Array.isArray(entRows))) {
       const gruposForn = {};
       candidatasNF.forEach(p=>{
         const fornDisp=(p.fornecedor||'Sem fornecedor').trim();
@@ -7216,7 +7223,13 @@ async function _renderPendenciasLojaHome(mostrar, sess, isMasterAtivo) {
         if(!gruposForn[key]) gruposForn[key]={fornecedor:fornDisp, valorPrevisto:0};
         gruposForn[key].valorPrevisto += parseFloat(p.valor_previsto)||0;
       });
-      const entradasSemana = (lojaAllData.entradasAll && lojaAllData.entradasAll[loja+'|'+segIni]) || [];
+      // + notas lançadas NESTA semana que o app Lojas guardou na semana da data delas (desde
+      // 05/12/2026 — ver _confirmarSemanaDaNota em gn-lojas.html). O id começa por Date.now().
+      const _iniMs = seg.getTime(), _fimMs = _iniMs + 7*86400000;
+      const entAll = (comKey !== loja ? (entRows && entRows[0] && entRows[0].entradasAll) : lojaAllData.entradasAll) || {};
+      const entradasSemana = (entAll[loja+'|'+segIni] || [])
+        .concat(Object.entries(entAll).filter(([k]) => k !== loja+'|'+segIni && k.startsWith(loja+'|'))
+          .flatMap(([, l]) => (l || []).filter(e => { const m = /^(\d{13})/.exec(String(e && e.id || '')); return m && +m[1] >= _iniMs && +m[1] < _fimMs; })));
       const notaAvisos = [];
       Object.values(gruposForn).forEach(g=>{
         const fornNorm=g.fornecedor.toUpperCase();
