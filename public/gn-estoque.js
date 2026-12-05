@@ -159,7 +159,10 @@
   function normLoja(n) { if (n === 'SAO_GONCALO') return 'SÃO GONÇALO'; return String(n || '').trim().toUpperCase().replace('AMÉRICA', 'AMERICA'); }
   // Itens contados separados mas controlados juntos (mesma base 1:1). O principal é o que o
   // Vendidos baixa (EMBALAGEM → papelão M).
-  var AGRUPADOS = [{ nome: 'Embalagens de papelão (P R05 + M R07 + G R06 + multiuso R29, somadas)', principal: 340, ids: [339, 340, 341, 343] }];
+  var AGRUPADOS = [{ nome: 'Embalagens de papelão (P R05 + M R07 + G R06 + multiuso R29, somadas)', principal: 340, ids: [339, 340, 341, 343] },
+    // 05/12/2026: o copo de refrigerante do executivo sai da garrafa de 2 L, comum ou zero (a
+    // ficha baixa o zero, que é o que tem preço) — contagem e entradas das duas somam numa linha.
+    { nome: 'Guaraná 2 L (comum + zero, somados)', principal: 20, ids: [17, 20] }];
   function novoAcc() { return { itens: {}, base: {}, nao: {}, semFicha: {} }; }
 
   // e = { loja: {slug, userKey}, A: {data}, F: {data} | null, ate (último dia

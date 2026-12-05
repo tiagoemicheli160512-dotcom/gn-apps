@@ -5,8 +5,10 @@
 //      rede não acusa.
 //   2. Stella long neck: o fator 24 do Vendidos baixava 24 garrafas por garrafa vendida. Com o
 //      catálogo no preço da caixa, fator 1 baixa 1 (a conta do motor é a mesma do Vendidos).
-//   3. Insumo marcado "fora_estoque" (REFRIGERANTE dos executivos) continua no custo, mas não
-//      baixa estoque no controle semanal — e a tela diz o que ficou de fora.
+//   3. O copo de refrigerante do executivo sai da garrafa de 2 L, comum ou zero ("era sim o de
+//      2l"): Guaraná 2 L comum + zero viram UMA linha (contagem e entrada somadas) e o
+//      executivo baixa dela. Fica também o mecanismo "fora_estoque" do vínculo (insumo que só
+//      entra no custo): não baixa estoque no controle semanal e a tela diz o que ficou de fora.
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
 const HOME = process.env.ARQ_HOME || process.env.ARQ || CAMINHOS.pub('gn-home.html');
@@ -44,32 +46,35 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   const m = await abrir('2026-12-04T10:00:00', []);
   const temFn = await m.page.evaluate(() => typeof _renderEntregasConfHome === 'function');
   if (!temFn) { console.log('FALHOU: o card de entregas sem confirmar não existe neste arquivo (contraprova esperada — é novo)'); }
-  const r = await m.page.evaluate(() => {
-    const conv = [{ item_id: 20, base: 'un', por_und_catalogo: 6, por_und_contagem: 1, status: 'confirmado' },
+  const rodar = fora => m.page.evaluate((fora) => {
+    const conv = [{ item_id: 17, base: 'un', por_und_catalogo: 6, por_und_contagem: 1, status: 'confirmado' }, { item_id: 20, base: 'un', por_und_catalogo: 6, por_und_contagem: 1, status: 'confirmado' },
       { item_id: 512, base: 'un', por_und_catalogo: 24, por_und_contagem: 1, status: 'confirmado' },
       { item_id: 207, base: 'kg', por_und_catalogo: 1, por_und_contagem: 1, status: 'confirmado' }];
-    const catPorId = { u20: { item: 20, und: 'CX', upc: 6, regiao: 'RJ' }, u512: { item: 512, und: 'CX', upc: 24, regiao: 'RJ' }, u207: { item: 207, und: 'KG', upc: 0, regiao: 'RJ' } };
-    const catBase = { 20: { produto: 'Guaraná zero 2l cx c/ 6 unds', und: 'CX', und_por_caixa: 6, custo: 50, regiao: 'RJ' }, 512: { produto: 'ESTELLA PURE GOLD LN', und: 'CX', und_por_caixa: 24, custo: 152.16, regiao: 'RJ' }, 207: { produto: 'Carne de Sol', und: 'KG', custo: 50, regiao: 'RJ' } };
+    const catPorId = { u17: { item: 17, und: 'CX', upc: 6, regiao: 'RJ' }, u20: { item: 20, und: 'CX', upc: 6, regiao: 'RJ' }, u512: { item: 512, und: 'CX', upc: 24, regiao: 'RJ' }, u207: { item: 207, und: 'KG', upc: 0, regiao: 'RJ' } };
+    const catBase = { 17: { produto: 'Guaraná 2l cx c/ 6 unds', und: 'CX', und_por_caixa: 6, custo: null, regiao: 'RJ' }, 20: { produto: 'Guaraná zero 2l cx c/ 6 unds', und: 'CX', und_por_caixa: 6, custo: 50, regiao: 'RJ' }, 512: { produto: 'ESTELLA PURE GOLD LN', und: 'CX', und_por_caixa: 24, custo: 152.16, regiao: 'RJ' }, 207: { produto: 'Carne de Sol', und: 'KG', custo: 50, regiao: 'RJ' } };
     const cat = { 20: { item_id: 20, produto: catBase[20].produto, und: 'CX', und_por_caixa: 6, custo: 50 }, 512: { item_id: 512, produto: catBase[512].produto, und: 'CX', und_por_caixa: 24, custo: 152.16 }, 207: { item_id: 207, produto: 'Carne de Sol', und: 'KG', custo: 50 } };
     const fichas = { 61: { num: 61, nome: 'NHOQUE EXE', ingredientes: [{ insumo: 'CARNE DE SOL', qtd: 0.2, und: 'KG' }, { insumo: 'REFRIGERANTE', qtd: 0.3, und: 'L' }] } };
     const vinc = { 'CARNE DE SOL': { tipo: 'catalogo', item_id: 207, fator: 1, status: 'confirmado' },
-      'REFRIGERANTE': { tipo: 'catalogo', item_id: 20, fator: 0.5, status: 'confirmado', fora_estoque: true } };
+      'REFRIGERANTE': { tipo: 'catalogo', item_id: 20, fator: 0.5, status: 'confirmado', fora_estoque: fora } };
     const fd = { fichas, cat, vinc };
     const cad = [{ id: 'exe_nhoque', grupo: 'cardapio', nome: 'NHOQUE EXE', ativo: true, ficha_num: 61, custo_fator: 1 },
       { id: 'beb_stella_pure_gold', grupo: 'bebida', nome: 'STELLA PURE GOLD LN', ativo: true, custo_item_id: 512, custo_fator: 1 }];
     const e = { loja: { slug: 'bangu', userKey: 'BANGU' }, A: { data: '2026-11-30' }, F: null, ate: '2026-12-03', conv, catPorId, catBase, catReg: catBase, fd, cad,
-      contA: [{ catalogo_id: 'u20', atual: 12 }, { catalogo_id: 'u512', atual: 30 }, { catalogo_id: 'u207', atual: 20 }], contF: [], rec: [], pend: [],
+      contA: [{ catalogo_id: 'u17', atual: 4 }, { catalogo_id: 'u20', atual: 12 }, { catalogo_id: 'u512', atual: 30 }, { catalogo_id: 'u207', atual: 20 }], contF: [], rec: [{ catalogo_id: 'u17', qtd: 1, ts: '2026-12-02T15:00:00Z' }], pend: [],
       vend: [{ data: '2026-12-01', itens: { exe_nhoque: { q: 40 }, beb_stella_pure_gold: { q: 13 } } }], avarias: [], transf: [], ajustes: [], rod: [] };
     const res = gnEstoque.calcularSemana(e), it = id => res.itens.find(i => i.item_id === id) || null;
     // O mesmo insumo, no caminho do custo/CMV (sem out.est), continua consumindo o item.
     const o = { itens: {}, base: {}, nao: {}, semFicha: {} }; gnEstoque.expandirFicha(fd, 61, 40, o);
     const g = it(20), s = it(512), c = it(207);
-    return { g: g && { cons: g.cons, teo: g.teo }, s: s && { cons: s.cons, teo: s.teo }, c: c && { cons: c.cons }, fora: res.foraEstoque || null, custo20: o.itens[20] || 0 };
-  });
-  check('REFRIGERANTE fora do estoque: o executivo não baixa Guaraná zero 2 L (consumo 0, teórico = contagem 12)', r.g && r.g.cons === 0 && r.g.teo === 12, r);
-  check('…mas o resto da ficha baixa normal (carne de sol 40 × 0,2 = 8 kg)', r.c && Math.abs(r.c.cons - 8) < 1e-9, r);
-  check('…e a semana diz o que ficou de fora: REFRIGERANTE 40 × 0,3 = 12', r.fora && Math.abs((r.fora.REFRIGERANTE || 0) - 12) < 1e-9, r.fora);
-  check('no caminho do custo (CMV), o mesmo insumo continua contando: 40 × 0,3 × 0,5 = 6 garrafas', Math.abs(r.custo20 - 6) < 1e-9, r.custo20);
+    return { g: g && { cons: g.cons, teo: g.teo, ini: g.ini, ent: g.ent, produto: g.produto }, tem17: !!it(17), s: s && { cons: s.cons, teo: s.teo }, c: c && { cons: c.cons }, fora: res.foraEstoque || null, custo20: o.itens[20] || 0 };
+  }, fora);
+  const r = await rodar(false), rf = await rodar(true);
+  check('Guaraná 2 L comum + zero numa linha só (nenhuma linha separada do comum)', r.g && /Guaraná 2 L \(comum \+ zero/.test(r.g.produto) && !r.tem17, r);
+  check('…com a contagem somada (4 + 12 = 16) e a entrada do comum (1 cx = 6)', r.g && r.g.ini === 16 && r.g.ent === 6, r.g);
+  check('…e o executivo baixa dela: 40 × 0,3 L × 0,5 = 6 garrafas (teórico 16 + 6 − 6 = 16)', r.g && Math.abs(r.g.cons - 6) < 1e-9 && Math.abs(r.g.teo - 16) < 1e-9, r.g);
+  check('…o resto da ficha baixa normal (carne de sol 40 × 0,2 = 8 kg) e nada fica "só no custo"', r.c && Math.abs(r.c.cons - 8) < 1e-9 && !Object.keys(r.fora || {}).length, r);
+  check('mecanismo fora_estoque: o insumo marcado não baixa estoque (consumo 0) e a semana diz o que ficou de fora (12)', rf.g && rf.g.cons === 0 && rf.fora && Math.abs((rf.fora.REFRIGERANTE || 0) - 12) < 1e-9, rf);
+  check('…mas no caminho do custo (CMV) continua contando: 6 garrafas', Math.abs(rf.custo20 - 6) < 1e-9, rf.custo20);
   check('Stella long neck com fator 1: 13 vendidas baixam 13 (não 312)', r.s && r.s.cons === 13 && r.s.teo === 17, r.s);
   check('nenhum erro de JavaScript (motor)', m.erros.length === 0, m.erros);
   await m.ctx.close();
