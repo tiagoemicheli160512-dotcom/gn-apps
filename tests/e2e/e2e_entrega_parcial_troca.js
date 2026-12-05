@@ -65,7 +65,8 @@ const HOJE = '2026-11-05';
       const metodo = (opt && opt.method) || 'GET';
       const corpo = opt && opt.body ? JSON.parse(opt.body) : null;
       window.__gravado.push({ rota, metodo, corpo, headers: (opt && opt.headers) || {} });
-      if (rota === 'gn_recebimentos' && window.__falharRec > 0) { window.__falharRec--; throw new Error('rede caiu (recebimento)'); }
+      if (rota === 'rpc/gn_entrega_confirmar' && window.__falharRec > 0) { window.__falharRec--; throw new Error('rede caiu (confirmação)'); }
+      if (rota === 'rpc/gn_entrega_confirmar') return window.__rpcResp || 'ok';
       if (/^gn_provisoes\?on_conflict=id/.test(rota) && window.__falharRec === 0 && window.__falharResto > 0) { window.__falharResto--; throw new Error('rede caiu (restante)'); }
       if (/^gn_provisoes\?id=eq\.[^&]+&status=eq\.AGUARDANDO/.test(rota)) return [{ id: rota.split('eq.')[1].split('&')[0] }];
       return [];
@@ -98,16 +99,18 @@ const HOJE = '2026-11-05';
     gn_catalogo: { produto: 'Carne de Sol', und: 'kg' },
   }, extra || {});
   const gravado = () => page.evaluate(() => window.__gravado);
-  const claimDe = g => (g.find(x => x.metodo === 'PATCH' && /status=eq\.AGUARDANDO/.test(x.rota)) || {}).corpo || null;
-  const recDe = g => (g.find(x => x.rota === 'gn_recebimentos') || {}).corpo || null;
+  // Status + recebimento vão numa chamada só (rpc gn_entrega_confirmar, 04/12/2026).
+  const rpcs = g => g.filter(x => x.rota === 'rpc/gn_entrega_confirmar');
+  const claimDe = g => { const c = (rpcs(g)[0] || {}).corpo; return c ? { status: c.p_status, qtd_prevista: c.p_qtd_prevista, valor_previsto: c.p_valor_previsto, data_entrega: c.p_data_entrega } : null; };
+  const recDe = g => { const c = (rpcs(g)[0] || {}).corpo; return c ? { id: c.p_rec_id, qtd_recebida: c.p_qtd_recebida, valor_recebido: c.p_valor_recebido, diferenca_qtd: c.p_diferenca, nota_numero: c.p_nota_numero, nota_valor: c.p_nota_valor, observacao: c.p_obs } : null; };
   const restoDe = g => g.filter(x => /^gn_provisoes\?on_conflict=id/.test(x.rota));
 
   // ── 1. O caminho normal não mudou ────────────────────────────────────────────────────
   await preparar([PROV()]);
   await page.evaluate(async () => { confirmarEntrega('prov-1'); await _epProcessarFila(); });
   let g = await gravado();
-  check('recebimento normal: a reivindicação manda só status e data, como antes',
-    JSON.stringify(Object.keys(claimDe(g) || {}).sort()) === JSON.stringify(['atualizado_em', 'status']), JSON.stringify(claimDe(g)));
+  check('recebimento normal: só o status muda (previsão e data ficam como estão)',
+    claimDe(g) && claimDe(g).status === 'RECEBIDO_OK' && claimDe(g).qtd_prevista === null && claimDe(g).valor_previsto === null && claimDe(g).data_entrega === null, JSON.stringify(claimDe(g)));
   check('recebimento normal: grava 10 kg, sem observação inventada',
     recDe(g) && Number(recDe(g).qtd_recebida) === 10 && recDe(g).observacao === null, JSON.stringify(recDe(g)));
   check('recebimento normal: não cria restante nenhum', restoDe(g).length === 0);
@@ -138,8 +141,8 @@ const HOJE = '2026-11-05';
     && resto2.corpo.catalogo_id === 'cat-carne-sol' && resto2.corpo.loja_slug === 'pedreira' && resto2.corpo.fornecedor === 'NOGMIX - JBS');
   check('o restante é gravado com id do aparelho e "ignora duplicata" (reenvio não cria dois)',
     resto2 && /^[0-9a-f-]{36}$/.test(resto2.corpo.id) && /ignore-duplicates/.test(resto2.headers.Prefer || ''));
-  const ordem2 = g.filter(x => x.metodo !== 'GET').map(x => x.rota === 'gn_recebimentos' ? 'rec' : /on_conflict/.test(x.rota) ? 'resto' : /status=eq/.test(x.rota) ? 'claim' : x.rota);
-  check('ordem: reivindica → grava o recebido → cria o restante', ordem2.join(',') === 'claim,rec,resto', ordem2.join(','));
+  const ordem2 = g.filter(x => x.metodo !== 'GET').map(x => x.rota === 'rpc/gn_entrega_confirmar' ? 'confirma' : /on_conflict/.test(x.rota) ? 'resto' : x.rota);
+  check('ordem: confirma (status + recebido numa transação) → cria o restante', ordem2.join(',') === 'confirma,resto', ordem2.join(','));
   check('a carne recebida entra no Check-list no dia da entrega (03/11)',
     (await page.evaluate(() => window.__carne)).some(c => c.data_entrega === '2026-11-03'));
   check('a fila esvazia', await page.evaluate(() => (_epFilaPendente.PEDREIRA || []).length === 0));
@@ -177,12 +180,15 @@ const HOJE = '2026-11-05';
   await page.evaluate(async () => { if (_epFilaRetryTimer) { clearTimeout(_epFilaRetryTimer); _epFilaRetryTimer = null; } await _epProcessarFila(); });
   g = await gravado();
   const restos4 = restoDe(g);
-  check('na nova tentativa NÃO reivindica nem grava o recebido de novo',
-    g.filter(x => x.rota === 'gn_recebimentos').length === 1 && g.filter(x => x.metodo === 'PATCH').length === 1, g.map(x => x.metodo + ' ' + x.rota.slice(0, 40)).join(' | '));
+  check('na nova tentativa NÃO confirma de novo',
+    rpcs(g).length === 1 && g.filter(x => x.metodo === 'PATCH').length === 0, g.map(x => x.metodo + ' ' + x.rota.slice(0, 40)).join(' | '));
   check('e reenvia o restante com o MESMO id', restos4.length === 2 && restos4[0].corpo.id === restos4[1].corpo.id);
   check('depois disso a fila esvazia', await page.evaluate(() => (_epFilaPendente.PEDREIRA || []).length === 0));
 
-  // ── 5. Falha ao gravar o recebido: devolve a linha ao estado original ────────────────
+  // ── 5. Rede cai na confirmação: nada fica pela metade, e o reenvio usa o MESMO id ────
+  // Antes: marcava RECEBIDO_OK, o recebimento falhava e o reenvio achava a linha já marcada,
+  // tratava como "outro aparelho" e descartava — entrega recebida sem recebimento (aipim
+  // Nova América 02/12). Agora status + recebido são uma transação só no banco.
   await preparar([PROV()], { falharRec: 1 });
   await page.evaluate(async () => {
     document.getElementById('ep_qtd_prov-1').value = '6';
@@ -191,10 +197,21 @@ const HOJE = '2026-11-05';
     if (_epFilaRetryTimer) { clearTimeout(_epFilaRetryTimer); _epFilaRetryTimer = null; }
   });
   g = await gravado();
-  const volta = g.filter(x => x.metodo === 'PATCH' && /^gn_provisoes\?id=eq\.prov-1$/.test(x.rota)).map(x => x.corpo)[0];
-  check('se o recebido falhar, a linha volta a AGUARDANDO com 10 kg / R$ 500',
-    volta && volta.status === 'AGUARDANDO' && Number(volta.qtd_prevista) === 10 && Number(volta.valor_previsto) === 500, JSON.stringify(volta));
-  check('e nenhum restante é criado nesse caso', restoDe(g).length === 0);
+  check('se a confirmação falhar, nada é gravado pela metade (nenhum PATCH solto, nenhum restante)',
+    g.filter(x => x.metodo === 'PATCH').length === 0 && restoDe(g).length === 0, g.map(x => x.metodo + ' ' + x.rota.slice(0, 40)).join(' | '));
+  check('e o item continua na fila esperando', await page.evaluate(() => (_epFilaPendente.PEDREIRA || []).length === 1));
+  // A 1ª tentativa chegou no banco e só a resposta se perdeu: o banco devolve 'ja_gravada'.
+  await page.evaluate(async () => { window.__rpcResp = 'ja_gravada'; await _epProcessarFila(); window.__rpcResp = null; });
+  g = await gravado();
+  check('o reenvio usa o MESMO id de recebimento (o banco reconhece e não duplica)',
+    rpcs(g).length === 2 && rpcs(g)[0].corpo.p_rec_id && rpcs(g)[0].corpo.p_rec_id === rpcs(g)[1].corpo.p_rec_id, rpcs(g).map(x => x.corpo.p_rec_id).join(' / '));
+  check('"já gravada" NÃO é descartada como duplicata: segue e cria o restante', restoDe(g).length === 1 && !/outra sess/.test(await page.evaluate(() => window.__toast || '')));
+  check('e a fila esvazia', await page.evaluate(() => (_epFilaPendente.PEDREIRA || []).length === 0));
+  // Outro aparelho já confirmou de verdade: aí sim descarta, sem criar restante.
+  await preparar([PROV()]);
+  await page.evaluate(async () => { window.__rpcResp = 'outra_sessao'; document.getElementById('ep_qtd_prov-1').value = '6'; document.getElementById('ep_parc_prov-1').checked = true; confirmarEntrega('prov-1'); await _epProcessarFila(); window.__rpcResp = null; });
+  g = await gravado();
+  check('confirmada por outro aparelho → descarta sem duplicar e sem criar restante', restoDe(g).length === 0 && await page.evaluate(() => (_epFilaPendente.PEDREIRA || []).length === 0 && /outra sess/.test(window.__toast || '')));
 
   // ── 6. O restante chega depois ───────────────────────────────────────────────────────
   const RESTO = PROV({ id: 'resto-1', parcial_origem: 'prov-1', qtd_prevista: 4, valor_previsto: 200 });

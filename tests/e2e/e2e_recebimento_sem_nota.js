@@ -53,7 +53,7 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
     sbRequest = async (rota, opt) => {
       const corpo = opt && opt.body ? JSON.parse(opt.body) : null;
       window.__gravado.push({ rota, metodo: (opt && opt.method) || 'GET', corpo });
-      if (/^gn_provisoes\?id=eq/.test(rota)) return [{ id: 'prov-1' }];   // claim aceito
+      if (rota === 'rpc/gn_entrega_confirmar') return 'ok';               // status + recebimento numa transação
       return [];
     };
     _epFilaSalvar = () => {};
@@ -70,8 +70,11 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
     return true;
   });
 
-  const recebimentoGravado = () => page.evaluate(() =>
-    (window.__gravado.find(g => g.rota === 'gn_recebimentos') || {}).corpo || null);
+  // O recebimento vai junto com o status, numa chamada só (rpc gn_entrega_confirmar, 04/12/2026).
+  const recebimentoGravado = () => page.evaluate(() => {
+    const c = (window.__gravado.find(g => g.rota === 'rpc/gn_entrega_confirmar') || {}).corpo;
+    return c ? { qtd_recebida: c.p_qtd_recebida, valor_recebido: c.p_valor_recebido, nota_numero: c.p_nota_numero, nota_valor: c.p_nota_valor, observacao: c.p_obs } : null;
+  });
 
   // ── 1. O caminho normal não pode ter mudado ─────────────────────────────────────────
   await preparar();

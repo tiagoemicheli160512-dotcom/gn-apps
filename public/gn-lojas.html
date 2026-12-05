@@ -14937,41 +14937,32 @@ async function _epProcessarFila(){
         _renderNoFundo();
         continue;
       }
-      // Reivindica a provisão primeiro, com update condicional (só avança se ainda estiver
-      // AGUARDANDO) — se duas pessoas da mesma loja (ou loja + supervisor) confirmarem o
-      // mesmo item quase junto, só quem "ganhar" essa atualização segue pro insert do
-      // recebimento, evitando duplicar (mesmo padrão do fix em gn-pedidos.html).
-      // Na entrega parcial, a mesma atualização já reduz a previsão desta linha ao que
-      // chegou — é o que faz ela fechar como RECEBIDO_OK e o restante ir pra linha nova.
-      const corpoClaim={status:item.status,atualizado_em:new Date().toISOString()};
-      if(item.parcial){ corpoClaim.qtd_prevista=item.parcial.novaPrevista; corpoClaim.valor_previsto=item.parcial.novoValorPrev; }
-      if(item.novaData) corpoClaim.data_entrega=item.novaData;
-      const claim = await sbRequest('gn_provisoes?id=eq.'+item.id+'&status=eq.AGUARDANDO',{method:'PATCH',headers:{'Prefer':'return=representation'},
-        body:JSON.stringify(corpoClaim)});
-      if(!claim || claim.length===0){
+      // Status da provisão + recebimento numa transação só (rpc gn_entrega_confirmar,
+      // 04/12/2026). Eram duas chamadas: marcava RECEBIDO_OK e depois gravava o recebimento.
+      // Se a rede caía entre as duas (ou o app fechava), o reenvio achava a provisão já
+      // marcada, tratava como "confirmada em outro aparelho" e descartava — a entrega ficava
+      // recebida sem gn_recebimentos e sumia do estoque (40 casos; aipim Nova América 02/12).
+      // O id do recebimento nasce aqui e fica na fila: reenviar a mesma confirmação devolve
+      // 'ja_gravada' em vez de duplicar, e as etapas seguintes (carne, restante) rodam igual.
+      if(!item.recId){ item.recId=_epNovoUuid(); _epFilaSalvar(); }
+      const r = await sbRequest('rpc/gn_entrega_confirmar',{method:'POST',body:JSON.stringify({
+        p_prov:item.id, p_rec_id:item.recId, p_status:item.status,
+        // Na entrega parcial, a mesma transação já reduz a previsão desta linha ao que
+        // chegou — é o que faz ela fechar como RECEBIDO_OK e o restante ir pra linha nova.
+        p_qtd_prevista:item.parcial?item.parcial.novaPrevista:null,
+        p_valor_previsto:item.parcial?item.parcial.novoValorPrev:null,
+        p_data_entrega:item.novaData||null,
+        p_qtd_recebida:item.qtdRec, p_valor_recebido:item.valRec, p_diferenca:item.diff, p_validado_por:item.validado_por,
+        // Confirmações que já estavam na fila antes da nota/obs existirem vão como null.
+        p_nota_numero:item.notaNumero||null, p_nota_valor:item.notaValor!=null?item.notaValor:null,
+        p_obs:item.obs||null})});
+      if(r!=='ok' && r!=='ja_gravada' && r!=='recuperada'){
+        // outra_sessao / status_CANCELADO / nao_existe: outro envio já resolveu esta entrega.
         houveDuplicado=true;
         _epFilaPendente[loja]=(_epFilaPendente[loja]||[]).filter(x=>x.id!==item.id);
         _epFilaSalvar();
         delete _epConfirmadosSessao[item.id];
         continue;
-      }
-      try{
-        await sbRequest('gn_recebimentos',{method:'POST',headers:{'Prefer':'return=minimal'},
-          body:JSON.stringify({provisao_id:item.id,qtd_recebida:item.qtdRec,valor_recebido:item.valRec,diferenca_qtd:item.diff,validado_por:item.validado_por,
-            // Confirmações que já estavam na fila do aparelho antes desta versão não têm
-            // nota — vão como null em vez de quebrar o insert, e o espelho mostra "—".
-            nota_numero:item.notaNumero||null,nota_valor:item.notaValor!=null?item.notaValor:null,
-            // Confirmações que já estavam na fila antes desta versão não têm `obs` — vão
-            // como null, igual às sem nota antigas, e a aba Notas segue mostrando "—".
-            observacao:item.obs||null})});
-      }catch(eRec){
-        // reverte a provisão pra não ficar marcada como recebida sem nenhum registro — e,
-        // na parcial, devolve também a previsão e a data originais desta linha.
-        const volta={status:'AGUARDANDO'};
-        if(item.parcial){ volta.qtd_prevista=item.parcial.qtdOriginal; volta.valor_previsto=item.parcial.valorOriginal; }
-        if(item.novaData && item.prov) volta.data_entrega=item.prov.data_entrega;
-        await sbRequest('gn_provisoes?id=eq.'+item.id,{method:'PATCH',headers:{'Prefer':'return=minimal'},body:JSON.stringify(volta)}).catch(()=>{});
-        throw eRec;
       }
       // Carne conferida aqui já entra como entrada da semana na aba Carnes do Check-list.
       // Depois do recebimento gravado (e só então — antes disso o total do dia sairia sem

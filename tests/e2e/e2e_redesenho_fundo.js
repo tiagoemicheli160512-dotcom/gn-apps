@@ -82,13 +82,14 @@ const espera = ms => new Promise(z => setTimeout(z, ms));
     await prep(); await page.keyboard.type('12');
     // Uma confirmação na fila, enviada com sucesso agora (rede voltou / 2ª confirmação).
     const env = await page.evaluate(async () => {
-      let n = 0; sbRequest = async (rota, o) => { n++; return /gn_provisoes/.test(rota) ? [{ id: 'P1' }] : []; };
+      let n = 0, rpc = 0; sbRequest = async (rota, o) => { n++; if (rota === 'rpc/gn_entrega_confirmar') { rpc++; return 'ok'; } return /gn_provisoes/.test(rota) ? [{ id: 'P1' }] : []; };
       _lancarCarneEntregaNoChecklist = () => {}; _epFilaSalvar = () => {};
       _epFilaPendente = { PEDREIRA: [{ id: 'P1', status: 'RECEBIDO_OK', qtdRec: 5, valRec: 50, diff: 0, validado_por: 'Luiz', prov: { id: 'P1' } }] };
       await _epProcessarFila(); await new Promise(z => setTimeout(z, 50));
-      return { n, resta: (_epFilaPendente.PEDREIRA || []).length };
+      return { n, rpc, resta: (_epFilaPendente.PEDREIRA || []).length };
     });
-    check('Lojas: a confirmação da fila foi enviada (claim + recebimento)', env.n >= 2 && env.resta === 0, env);
+    // Desde 05/12/2026 é uma chamada só (rpc gn_entrega_confirmar: status + recebimento juntos).
+    check('Lojas: a confirmação da fila foi enviada (rpc gn_entrega_confirmar, uma vez)', env.rpc === 1 && env.resta === 0, env);
     const l = await page.evaluate(() => { const i = document.getElementById('qtd-teste'); return { existe: !!i, v: i && i.value, foco: document.activeElement === i }; });
     check('Lojas: a fila de entregas subindo não apaga a quantidade sendo digitada', l.existe && l.v === '12' && l.foco, l);
     await page.evaluate(() => (document.getElementById('qtd-teste') || {blur(){}}).blur()); await page.waitForTimeout(100);
