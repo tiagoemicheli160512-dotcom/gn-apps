@@ -52,6 +52,7 @@
 <script src="gn-validade-acesso.js"></script>
 <script src="gn-utensilios-acesso.js"></script>
 <script src="gn-utensilios-quebras.js"></script>
+<script src="gn-utensilios-catalogo.js"></script>
 <script src="gn-semlanc-acesso.js"></script>
 <script src="gn-comissoes-calendario.js"></script>
 <script src="gn-avaliacoes-setores.js"></script>
@@ -11584,10 +11585,15 @@ async function lancarUtensilioNoControle(id){
   const m=state.manutencao.find(x=>String(x.id)===String(id));
   if(!m || m.tipo!==MANUT_TIPO_UTENSILIO) return;
   if(m.saldo_aplicado){ showToast('Esse item já está no controle.'); return; }
-  const nome=String(m.descricao||'').trim();
-  if(!nome){ showToast('⚠️ Escreva na descrição qual é a peça (ex.: copo de chopp).','error'); return; }
+  if(!String(m.descricao||'').trim()){ showToast('⚠️ Escreva na descrição qual é a peça (ex.: copo de chopp).','error'); return; }
   const qtd=parseFloat(m.qtd)||0;
   if(qtd<=0){ showToast('⚠️ Informe quantas.','error'); return; }
+  // Nome antigo digitado no cartão vira a peça do catálogo; nome fora da lista, só supervisão.
+  const peca=_utensPecaDe(m.descricao);
+  const bloq=_utensPecaBloqueio(peca);
+  if(bloq){ showToast('⚠️ '+bloq,'error'); return; }
+  const nome=peca.nome;
+  if(nome!==String(m.descricao).trim()) m.descricao=nome;
   const chave=_utensilioChave(nome);
   const ja=_utensilioDe(nome);
 
@@ -11760,6 +11766,53 @@ async function _utensiliosGravar(mutator){
 function _utensilioPodeCorrigir(){
   const c=String((usuarioLogado&&usuarioLogado.cargo)||'').toLowerCase();
   return CARGOS_SUPERVISAO_CHK.includes(c);
+}
+/* ── Catálogo da rede (gn-utensilios-catalogo.js) ──────────────────────────────────────
+   "Criar uma lista só do que já tem, unificando" (05/12/2026). Todo nome que entra no
+   controle passa por _utensPecaDe:
+     1. a loja já tem a peça (qualquer nome, até um que ficou fora do catálogo) → ela mesma;
+     2. é peça do catálogo → o nome do catálogo (com o acento e a grafia de lá);
+     3. é um nome antigo que a peça tinha em alguma loja ("xote", "copo refri") → a peça
+        do catálogo, e a tela avisa a troca;
+     4. nenhuma das três → peça nova fora da lista: só a supervisão cria. Pra loja, a tela
+        pede pra escolher da lista. Sem essa trava o mesmo copo volta a ter três nomes. */
+function _utensPecaDe(nome){
+  const txt=String(nome==null?'':nome).trim();
+  if(!txt) return null;
+  const daLoja=_utensilioDe(txt);
+  if(daLoja) return { nome:daLoja.nome||txt, chave:_utensilioChave(daLoja.nome||txt), daLoja:true, catalogo:false, apelido:false };
+  const cat=window.gnUtensCatalogo && window.gnUtensCatalogo.resolver(txt);
+  if(cat){
+    const ja=_utensilioDe(cat.nome);   // apelido de uma peça que a loja já tem
+    return { nome:ja?(ja.nome||cat.nome):cat.nome, chave:_utensilioChave(cat.nome), daLoja:!!ja, catalogo:true, apelido:cat.apelido };
+  }
+  return { nome:txt, chave:_utensilioChave(txt), daLoja:false, catalogo:false, apelido:false };
+}
+// null = pode seguir; texto = por que não pode.
+function _utensPecaBloqueio(peca){
+  if(!peca || peca.daLoja || peca.catalogo || _utensilioPodeCorrigir()) return null;
+  return `"${peca.nome}" não está na lista de peças da rede. Comece a digitar e escolha uma da lista — se a peça não existir lá, peça pra supervisão incluir.`;
+}
+function _utensCatDica(nome){
+  const p=_utensPecaDe(nome);
+  if(!p) return '';
+  if(p.apelido) return `Vai ser lançado como "${p.nome}" (nome da lista da rede).`;
+  if(p.daLoja || p.catalogo) return '';
+  return _utensilioPodeCorrigir()
+    ? `"${p.nome}" não está na lista da rede — como supervisão você pode criar, mas confira se não é uma peça da lista com outro nome.`
+    : `"${p.nome}" não está na lista da rede. Escolha uma da lista.`;
+}
+function _utensCatDicaAtualizar(id,nome){
+  const el=document.getElementById(id);
+  if(el) el.textContent=_utensCatDica(nome);
+}
+// Sugestões: o que a loja já tem + o catálogo da rede, sem repetir peça.
+function _utensNomesSugeridos(){
+  const vistos={}, out=[];
+  const add=n=>{ const k=_utensilioChave(n); if(k && !vistos[k]){ vistos[k]=1; out.push(n); } };
+  Object.values(_utensiliosSaldo()).forEach(v=>{ if(v&&v.nome) add(v.nome); });
+  ((window.gnUtensCatalogo&&window.gnUtensCatalogo.nomes())||[]).forEach(add);
+  return out.sort((a,b)=>a.localeCompare(b,'pt'));
 }
 
 // Manutenções "oficiais" — registradas pelo RH/master direto no app GN Manutenção
@@ -12018,6 +12071,7 @@ function _utensNovoSet(campo,val){
   if(btn){ btn.disabled=!ok; btn.style.opacity=ok?'1':'.45'; }
   const dica=document.getElementById('utens-novo-dica');
   if(dica) dica.textContent=_utensFalta(_utensNovo.nome,_utensNovo.qtd);
+  if(campo==='nome') _utensCatDicaAtualizar('utens-novo-cat',val);
 }
 function _utensNovoCancelar(){ _utensNovo=null; renderUtensilios(); }
 /* "Quebrou" desconta do saldo NA HORA do registro (24/11/2026). Antes era um segundo passo
@@ -12031,7 +12085,11 @@ function _utensNovoCancelar(){ _utensNovo=null; renderUtensilios(); }
 async function _utensNovoRegistrar(){
   const falta=_utensNovo?_utensFalta(_utensNovo.nome,_utensNovo.qtd):'';
   if(falta){ showToast('⚠️ '+falta,'error'); return; }
-  const n=_utensNovo, nome=String(n.nome).trim(), qtd=parseFloat(n.qtd)||0;
+  const n=_utensNovo, qtd=parseFloat(n.qtd)||0;
+  const peca=_utensPecaDe(n.nome);
+  const bloq=_utensPecaBloqueio(peca);
+  if(bloq){ showToast('⚠️ '+bloq,'error'); return; }
+  const nome=peca.nome;
   const situacao=n.situacao||MANUT_SITUACOES_UTENSILIO[0];
   const id=novoIdLocalChk();
   state.manutencao.unshift({id,setor:n.setor||'Salão',tipo:MANUT_TIPO_UTENSILIO,
@@ -12080,6 +12138,7 @@ function _utensContarSet(campo,val){
   if(b){ b.disabled=!ok; b.style.opacity=ok?'':'.45'; }
   const d=document.getElementById('utens-contar-dica');
   if(d) d.textContent=_utensContarFalta();
+  if(campo==='nome') _utensCatDicaAtualizar('utens-contar-cat',val);
 }
 function _utensContarPronto(){
   if(!_utensContar) return false;
@@ -12097,7 +12156,10 @@ function _utensContarFalta(){
 async function _utensContarSalvar(){
   const falta=_utensContarFalta();
   if(falta){ showToast('⚠️ '+falta,'error'); return; }
-  const nome=String(_utensContar.nome).trim();
+  const peca=_utensPecaDe(_utensContar.nome);
+  const bloq=_utensPecaBloqueio(peca);
+  if(bloq){ showToast('⚠️ '+bloq,'error'); return; }
+  const nome=peca.nome;
   const qtd=parseFloat(String(_utensContar.qtd).replace(',','.'));
   const chave=_utensilioChave(nome);
   const agora=new Date().toISOString();
@@ -12179,8 +12241,10 @@ function _utensEntradaSet(campo,val){
   const d=document.getElementById('utens-entrada-dica');
   if(d) d.textContent=_utensEntradaFalta();
   if(campo==='nome'){
+    const p=_utensPecaDe(val);
     const a=document.getElementById('utens-entrada-nova');
-    if(a) a.style.display=(String(val||'').trim() && !_utensilioDe(val))?'':'none';
+    if(a) a.style.display=(p && !p.daLoja && !_utensPecaBloqueio(p))?'':'none';
+    _utensCatDicaAtualizar('utens-entrada-cat',val);
   }
 }
 function _utensEntradaFalta(){
@@ -12196,7 +12260,10 @@ async function _utensEntradaSalvar(){
   const falta=_utensEntradaFalta();
   if(falta){ showToast('⚠️ '+falta,'error'); return; }
   const e=_utensEntrada;
-  const nome=String(e.nome).trim();
+  const peca=_utensPecaDe(e.nome);
+  const bloq=_utensPecaBloqueio(peca);
+  if(bloq){ showToast('⚠️ '+bloq,'error'); return; }
+  const nome=peca.nome;
   const qtd=parseFloat(String(e.qtd).replace(',','.'));
   const btn=document.getElementById('utens-entrada-ok');
   if(btn){ btn.disabled=true; btn.textContent='Conferindo assinatura…'; }
@@ -12251,9 +12318,10 @@ async function _utensEntradaSalvar(){
 function _utensEntradaHtml(){
   if(!_utensEntrada) return '';
   const e=_utensEntrada;
-  const nomes=Object.values(_utensiliosSaldo()).filter(v=>v&&v.nome).map(v=>v.nome);
+  const nomes=_utensNomesSugeridos();
   const falta=_utensEntradaFalta();
-  const nova=String(e.nome||'').trim() && !_utensilioDe(e.nome);
+  const _pe=_utensPecaDe(e.nome);
+  const nova=!!(_pe && !_pe.daLoja && !_utensPecaBloqueio(_pe));
   return `<div class="card p-3" style="border:1.5px solid #0891b2;background:rgba(8,145,178,.05);margin-bottom:8px;">
     <div style="font-size:12.5px;font-weight:800;color:#0e7490;margin-bottom:4px;">📥 Entrada de peças</div>
     <div style="font-size:11px;color:var(--t2);line-height:1.45;margin-bottom:8px;">
@@ -12264,6 +12332,7 @@ function _utensEntradaHtml(){
         <input type="text" id="utens-entrada-nome" autocomplete="off" style="font-size:12px;"
           ${nomes.length?'list="utens-nomes-entrada"':''} placeholder="ex.: copo de chopp, prato fundo, garfo"
           value="${escHtml(e.nome||'')}" oninput="_utensEntradaSet('nome',this.value)">
+        <div id="utens-entrada-cat" style="font-size:10.5px;color:var(--txt-amber);margin-top:3px;line-height:1.35;">${escHtml(_utensCatDica(e.nome))}</div>
         ${nomes.length?`<datalist id="utens-nomes-entrada">${nomes.map(n=>`<option value="${escHtml(n)}"></option>`).join('')}</datalist>`:''}
         <div id="utens-entrada-nova" style="font-size:10.5px;color:var(--txt-amber);margin-top:3px;line-height:1.35;${nova?'':'display:none'}">Peça ainda fora do controle: a entrada abre o saldo só com o que chegou. Se a loja já tinha peças dessas, cancele e use 📋 Contar primeiro — depois dê a entrada.</div></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
@@ -12303,7 +12372,7 @@ function _utensContarHtml(){
   if(!_utensContar) return '';
   // Mesma lista de sugestões do outro formulário: a peça escrita de dois jeitos vira duas
   // no saldo, e é no teclado do celular que isso acontece.
-  const nomes=Object.values(_utensiliosSaldo()).filter(v=>v&&v.nome).map(v=>v.nome);
+  const nomes=_utensNomesSugeridos();
   const ok=_utensContarPronto();
   return `<div class="card p-3" style="border:1.5px solid #047857;background:rgba(5,150,105,.05);margin-bottom:8px;">
     <div style="font-size:12.5px;font-weight:800;color:var(--txt-green);margin-bottom:4px;">📋 Contar peça</div>
@@ -12315,6 +12384,7 @@ function _utensContarHtml(){
         <input type="text" id="utens-contar-nome" autocomplete="off" style="font-size:12px;"
           ${nomes.length?'list="utens-nomes-contar"':''} placeholder="ex.: copo de chopp, prato fundo, garfo"
           value="${escHtml(_utensContar.nome||'')}" oninput="_utensContarSet('nome',this.value)">
+        <div id="utens-contar-cat" style="font-size:10.5px;color:var(--txt-amber);margin-top:3px;line-height:1.35;">${escHtml(_utensCatDica(_utensContar.nome))}</div>
         ${nomes.length?`<datalist id="utens-nomes-contar">${nomes.map(n=>`<option value="${escHtml(n)}"></option>`).join('')}</datalist>`:''}</div>
       <div><label class="field-label">Quantas a loja tem *</label>
         <input type="number" min="0" step="1" inputmode="numeric" style="font-size:12px;" placeholder="ex.: 40"
@@ -12333,7 +12403,7 @@ function _utensNovoHtml(){
   if(!_utensNovo) return '';
   // Sugere o que esta loja já lançou antes: "canecão" escrito de três jeitos vira três
   // peças diferentes no saldo, e o teclado do celular é onde isso acontece.
-  const nomes=Object.values(_utensiliosSaldo()).filter(v=>v&&v.nome).map(v=>v.nome);
+  const nomes=_utensNomesSugeridos();
   const ok=_utensNovoPronto();
   return `<div class="card p-3" style="border:1.5px solid #B45309;background:rgba(217,119,6,.05);margin-bottom:8px;">
     <div style="font-size:12.5px;font-weight:800;color:var(--txt-amber);margin-bottom:8px;">🍽️ Novo lançamento</div>
@@ -12342,6 +12412,7 @@ function _utensNovoHtml(){
         <input type="text" id="utens-novo-nome" autocomplete="off" style="font-size:12px;"
           ${nomes.length?'list="utens-nomes"':''} placeholder="ex.: copo de chopp, prato fundo, garfo"
           value="${escHtml(_utensNovo.nome||'')}" oninput="_utensNovoSet('nome',this.value)">
+        <div id="utens-novo-cat" style="font-size:10.5px;color:var(--txt-amber);margin-top:3px;line-height:1.35;">${escHtml(_utensCatDica(_utensNovo.nome))}</div>
         ${nomes.length?`<datalist id="utens-nomes">${nomes.map(n=>`<option value="${escHtml(n)}"></option>`).join('')}</datalist>`:''}</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
         <div><label class="field-label">O que houve</label>

@@ -134,12 +134,12 @@ const preparar = (page, cargo) => page.evaluate((cargo) => {
     await preparar(a.page, 'subgerente');
     const r = await a.page.evaluate(async () => {
       abrirContagemUtensilio();
-      _utensContarSet('nome', 'Prato de sobremesa');
+      _utensContarSet('nome', 'Prato sobremesa');
       _utensContarSet('qtd', '0');
       const podia = !document.getElementById('utens-contar-ok').disabled;
       await _utensContarSalvar();
       await new Promise(res => setTimeout(res, 300));
-      const reg = _utensilioDe('Prato de sobremesa');
+      const reg = _utensilioDe('Prato sobremesa');
       return { podia, qtd: reg && reg.qtd };
     });
     check('contar zero é permitido', r.podia && r.qtd === 0, JSON.stringify(r));

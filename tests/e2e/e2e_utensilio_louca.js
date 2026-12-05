@@ -60,7 +60,7 @@ const TIPO = 'Utensílio / Louça';
 
     // E um de FALTANDO, que é o outro caso que ela pediu.
     addUtensilio();
-    _utensNovoSet('nome', 'Pratinho de casquinha de siri');
+    _utensNovoSet('nome', 'Casquinha de siri');
     _utensNovoSet('qtd', '12');
     _utensNovoSet('situacao', 'Faltando');
     _utensNovoRegistrar();
@@ -111,7 +111,7 @@ const TIPO = 'Utensílio / Louça';
     /Ar do salão pingando/.test(r.txtManut) && !/Ar do salão pingando/.test(r.txtUtens));
   check('a aba Utensílios mostra quantos estão pendentes', /2/.test(r.btnUtens));
   check('a descrição continua existindo (é onde vai o nome da peça)',
-    /Pratinho de casquinha de siri/.test(r.txtDepois));
+    /Casquinha de siri/.test(r.txtDepois));
 
   // Campos de louça NÃO podem aparecer em item de outro tipo — a aba ficaria pedindo
   // "quantas" pra um ar-condicionado. Precisa de estado LIMPO com um item só: na primeira

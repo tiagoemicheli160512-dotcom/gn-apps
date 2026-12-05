@@ -135,8 +135,8 @@ const darEntrada = (page, campos) => page.evaluate(async (c) => {
     check('segunda entrada soma de novo (60) e o histórico guarda as duas', s2.qtd === 60 && s2.entradas.length === 2 && s2.entradas[1].assinado_por === 'Super', JSON.stringify(s2));
 
     // Peça nova: abre a linha com o que chegou.
-    await darEntrada(a.page, { nome: 'Prato fundo', qtd: '12', assNome: 'Carla', assSenha: 'certa' });
-    const pf = a.saldoAgora()['prato fundo'];
+    await darEntrada(a.page, { nome: 'Prato executivo', qtd: '12', assNome: 'Carla', assSenha: 'certa' });
+    const pf = a.saldoAgora()['prato executivo'];
     check('peça fora do controle: a entrada abre o saldo com o que chegou (12), marcada como aberta por entrada', pf && pf.qtd === 12 && pf.aberto_por_entrada === true && pf.entradas.length === 1, JSON.stringify(pf));
 
     // Auditoria.
