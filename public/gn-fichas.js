@@ -39,14 +39,16 @@
   function precoUnit(c) {
     var custo = num(c && c.custo); if (!custo) return null;
     var u = up(c.und), x = num(c.und_por_caixa), nome = String(c.produto || '');
-    var m = nome.match(/(\d+(?:[.,]\d+)?)\s*(KG|L|LT|LITROS|G|GR|GRAMAS|ML)\b/i);
+    // "gm" também é grama (catálogo: "Goiabada Cascão 500gm" — sem ele o preço ficava por barra
+    // e a ficha, que pede kg, baixava metade; 05/12/2026).
+    var m = nome.match(/(\d+(?:[.,]\d+)?)\s*(KG|L|LT|LITROS|G|GM|GR|GRAMAS|ML)\b/i);
     var q = m ? num(m[1]) : null, uq = m ? m[2].toUpperCase() : null;
     if (u === 'KG') return { preco: custo, base: 'kg' };
     if (u === 'SC' && m && uq === 'KG') return { preco: custo / q, base: 'kg' };
     if (u === 'CX' && x) return { preco: custo / x, base: 'un' };
     if (['UND', 'PT', 'PCT', 'BB'].indexOf(u) >= 0 && m) {
       if (uq === 'KG') return { preco: custo / q, base: 'kg' };
-      if (uq === 'G' || uq === 'GR' || uq === 'GRAMAS') return { preco: custo / (q / 1000), base: 'kg' };
+      if (uq === 'G' || uq === 'GM' || uq === 'GR' || uq === 'GRAMAS') return { preco: custo / (q / 1000), base: 'kg' };
       if (uq === 'L' || uq === 'LT' || uq === 'LITROS') return { preco: custo / q, base: 'l' };
       if (uq === 'ML') return { preco: custo / (q / 1000), base: 'l' };
     }

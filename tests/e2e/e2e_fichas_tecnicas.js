@@ -66,6 +66,14 @@ const VINC = [
     return { pu };
   }, CAT);
   check('preço por unidade: kg direto; saco de 20 kg ÷ 20; caixa ÷ unidades; pote de 500 g por kg', JSON.stringify(c.pu.slice(0, 4)) === JSON.stringify([[50, 'kg'], [6, 'kg'], [3, 'un'], [14, 'kg']]), c.pu);
+  // "gm" é grama (Goiabada Cascão 500gm, 05/12/2026): preço por kg, não por barra.
+  const gm = await a.page.evaluate(() => [
+    gnFichas.precoUnit({ produto: 'Goiabada Cascão  500gm', und: 'UND', custo: 12.5 }),
+    gnFichas.precoUnit({ produto: 'Doce 250 GM', und: 'PT', custo: 5 }),
+    gnFichas.precoUnit({ produto: 'Pudim de tapioca 150 Gramas', und: 'UND', custo: 6.5 }),
+    gnFichas.precoUnit({ produto: 'Molho tomate pomarola litro', und: 'UND', custo: 8 }),
+  ].map(p => p && [Math.round(p.preco * 1000) / 1000, p.base]));
+  check('"500gm" e "250 GM" são gramas (preço por kg); "Gramas" segue igual; sem número segue por unidade', JSON.stringify(gm) === JSON.stringify([[25, 'kg'], [20, 'kg'], [43.333, 'kg'], [8, 'un']]), gm);
   const k = await a.page.evaluate(async () => {
     const d = await gnFichas.carregar(), r = gnFichas.custoFicha(d, 1);
     return { total: Math.round(r.total * 100) / 100, antigo: r.antigo, linhas: r.linhas.map(l => [l.insumo, Math.round(l.valor * 100) / 100, l.fonte]), cmv: gnFichas.cmvDe(d, d.fichas[1]), cmvLote: gnFichas.cmvDe(d, d.fichas[164]) };
