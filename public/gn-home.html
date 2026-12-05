@@ -649,6 +649,8 @@
 
   <div id="data-comemorativa-home-card"></div>
 
+  <div id="entregas-conf-home-card"></div>
+
   <div id="contagem-segunda-home-card"></div>
 
   <div id="carnes-auto-aviso-home-card"></div>
@@ -1396,6 +1398,49 @@ async function _renderContagemSegundaHome(mostrar, sess, isMasterAtivo) {
   if (dow === 1 || feita === null) { if (dow === 1) lembrete('Contagem de hoje (segunda-feira)'); else el.innerHTML = ''; return; }
   if (dow === 2 && ferSeg) { lembrete('Contagem de hoje (segunda foi feriado)'); return; }
   card('220,38,38', 'Contagem de segunda atrasada', `A contagem desta semana ainda não foi feita. É ela que fecha a semana passada e abre esta no controle de estoque — sem ela, a semana da loja não fecha. Faça hoje, antes de abrir. Toque aqui pra abrir direto.`, true, 'a contagem de segunda não foi feita');
+}
+
+// Entregas que passaram do dia e não foram confirmadas (05/12/2026, auditoria do estoque:
+// 304 vencidas na rede, Itaquera sem nenhuma confirmação na semana). O controle semanal só
+// conta como entrada o que foi CONFIRMADO no app Lojas — a mercadoria que chegou e não foi
+// confirmada aparece na contagem de segunda como sobra que não existe (e esconde a falta de
+// verdade). A trava do app continua na sexta da semana seguinte (regra de antes); este card
+// cobra já no dia seguinte, sem travar. Urgente na segunda (dia da contagem) e quando a entrega
+// é de uma semana que já passou (já atravessou uma contagem). Maglia fora (não citada).
+const ENTREGAS_CONF_DESDE = '2026-11-30';   // início do controle semanal de estoque
+async function _renderEntregasConfHome(mostrar, sess, isMasterAtivo) {
+  const el = document.getElementById('entregas-conf-home-card');
+  if (!el) return;
+  const limpa = () => { el.innerHTML = ''; _homeMarcar(el, '', {}); };
+  const loja = sess ? ((isMasterAtivo && masterLoja) ? masterLoja : sess.loja) : null;
+  const info = loja && window.gnLojaPorChave ? window.gnLojaPorChave(loja) : null;
+  if (!mostrar || !info || !info.lojaSlug || info.userKey === 'MAGLIA' || info.inativa) { limpa(); return; }
+  const d0 = new Date(), iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const hoje = iso(d0), seg = new Date(d0); seg.setDate(seg.getDate() - ((seg.getDay() + 6) % 7)); const segISO = iso(seg);
+  let rows = null;
+  try {
+    const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
+    rows = await window.gnFetchJson(`${SB_URL}/rest/v1/gn_provisoes?loja_slug=eq.${info.lojaSlug}&status=eq.AGUARDANDO&exclusao_solicitada_em=is.null&data_entrega=gte.${ENTREGAS_CONF_DESDE}&data_entrega=lt.${hoje}&select=fornecedor,data_entrega,data_entrega_fim`, H, 'entregasConf:home', null);
+  } catch (e) { rows = null; }
+  if (!rows) { limpa(); return; }   // falha de rede: não acusa sem dado
+  const venc = rows.filter(p => (p.data_entrega_fim || p.data_entrega) < hoje);
+  if (!venc.length) { limpa(); return; }
+  const antigas = venc.filter(p => (p.data_entrega_fim || p.data_entrega) < segISO).length;
+  const urgente = d0.getDay() === 1 || antigas > 0;
+  const porForn = {};
+  venc.forEach(p => { const f = String(p.fornecedor || 'Sem fornecedor').trim(); porForn[f] = (porForn[f] || 0) + 1; });
+  const forn = Object.entries(porForn).sort((a, b) => b[1] - a[1]);
+  const esc = s => window.escapeHtml ? window.escapeHtml(s) : String(s);
+  const n = venc.length;   // cada linha é um item de um pedido (vários por fornecedor)
+  const titulo = (n === 1 ? '1 item de entrega' : n + ' itens de entrega') + ' sem confirmar';
+  _homeMarcar(el, 'acao', { icone: '🚚', titulo: titulo, urgente: urgente, n: n, resumo: 'confirmar na aba Entrega se chegou' });
+  const cor = urgente ? '220,38,38' : '245,158,11';
+  el.innerHTML = `<div class="entregas-conf-card" onclick="navTo('gn-lojas.html?tab=entrega')" style="background:rgba(${cor},.06);border:1px solid rgba(${cor},.2);border-left:3px solid rgb(${cor});border-radius:18px;padding:14px 16px;margin:0 14px 14px;box-shadow:0 1px 10px rgba(0,0,0,.05);cursor:pointer">
+    <div style="font-size:12px;font-weight:800;color:var(--t1);margin-bottom:4px">🚚 ${titulo}</div>
+    <div style="font-size:11px;color:var(--t2);line-height:1.5">Passou o dia da entrega e ninguém disse no app se <b>chegou</b>, <b>chegou em parte</b> ou <b>não chegou</b>.
+      O estoque só conta o que foi confirmado: mercadoria que chegou sem confirmação aparece na contagem de segunda como sobra que não existe.${antigas ? ` <b>${antigas === 1 ? '1 já passou' : antigas + ' já passaram'} por uma contagem.</b>` : ''} Toque aqui pra abrir a aba Entrega.</div>
+    <div style="font-size:10.5px;color:var(--t3);margin-top:6px">${forn.slice(0, 6).map(([f, q]) => esc(f) + ' (' + q + ')').join(' · ')}${forn.length > 6 ? ' · +' + (forn.length - 6) : ''}</div>
+  </div>`;
 }
 
 // Aviso temporário: a partir de agora, a Contagem de 2ª e as Entradas da aba Carnes (app
@@ -3832,7 +3877,7 @@ const PRA_HOJE_CARGOS = ['gerente', 'sub_gerente'];
 const HOME_ORG_IDS = [   // ordem das linhas em "Precisa de você hoje"
   'pra-hoje-card', 'visita-critico-home-card', 'validades-home-card', 'cancel-ontem-home-card', 'pendencias-loja-home-card',
   'xml-mes-home-card', 'carnes-docs-home-card', 'avaliacoes-aviso-home-card',
-  'contagem-segunda-home-card', 'barris-semanal-home-card', 'banco-horas-fecha-home-card',
+  'entregas-conf-home-card', 'contagem-segunda-home-card', 'barris-semanal-home-card', 'banco-horas-fecha-home-card',
 ];
 const _homeOrgAbertos = new Set();
 let _homeOrgOkAberto = false;
@@ -9037,6 +9082,7 @@ function _refreshPermUI(sess) {
   _renderMesAnteriorHome(_mostrarCards, sess, isMaster);
   _renderDocsRHHome(_mostrarCards, sess, isMaster);
   _renderDataComemorativaHome(_mostrarCards, sess, isMaster);
+  _renderEntregasConfHome(_mostrarCards, sess, isMaster);
   _renderContagemSegundaHome(_mostrarCards, sess, isMaster);
   _renderCarnesAutoAvisoHome(_mostrarCards, sess, isMaster);
   _renderBancoHorasFechaHome(_mostrarCards, sess, isMaster);
@@ -9318,6 +9364,7 @@ function showHome(sess) {
   _renderMesAnteriorHome(_mostrarCards, sess, isMaster);
   _renderDocsRHHome(_mostrarCards, sess, isMaster);
   _renderDataComemorativaHome(_mostrarCards, sess, isMaster);
+  _renderEntregasConfHome(_mostrarCards, sess, isMaster);
   _renderContagemSegundaHome(_mostrarCards, sess, isMaster);
   _renderCarnesAutoAvisoHome(_mostrarCards, sess, isMaster);
   _renderBancoHorasFechaHome(_mostrarCards, sess, isMaster);
