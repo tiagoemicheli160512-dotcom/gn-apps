@@ -2110,8 +2110,10 @@ function getAvisosNotaFiscal() {
     grupos[key].valorPrevisto += parseFloat(p.valor_previsto) || 0;
   });
 
-  // Notas lançadas na semana vigente — mesma chave (lojaKey) usada em toda a Entrada
-  const entradasSemana = entradasAll[lojaKey()] || [];
+  // Notas lançadas na semana vigente — mesma chave (lojaKey) usada em toda a Entrada — mais
+  // as lançadas NESTA semana que foram pra semana da data delas (nota com data de sábado de
+  // entrega programada pra segunda, por exemplo). Antes de 05/12/2026 elas caíam aqui mesmo.
+  const entradasSemana = (entradasAll[lojaKey()] || []).concat(_notasLancadasAquiEmOutraSemana().map(x => x.e));
 
   const avisos = [];
   Object.values(grupos).forEach(g => {
@@ -3939,8 +3941,13 @@ function confirmarMatchNF() {
 
   const nfNumFinal = (nfNum || (document.getElementById('entNF') || {}).value || 'S/N').toString().trim() || 'S/N';
   const fornFinal  = ((fornecedor || (document.getElementById('entFornecedor') || {}).value || '').trim().toUpperCase()) || 'NF-e XML';
-  const dataFinal  = dataNF || (document.getElementById('entDataNF') || {}).value || new Date().toISOString().slice(0, 10);
-  const k = lojaKey();
+  // wkKey = data LOCAL (toISOString é UTC: depois das 21h já seria o dia seguinte).
+  const dataFinal  = dataNF || (document.getElementById('entDataNF') || {}).value || wkKey(new Date());
+  // A nota entra na semana da data dela (ver _confirmarSemanaDaNota). Cancelou: o modal
+  // fica aberto, nada é gravado.
+  const k = _confirmarSemanaDaNota(dataFinal);
+  if (!k) return;
+  const outraSemana = k !== lojaKey();
   if (!entradasAll[k]) entradasAll[k] = [];
   if (!estIniAll[k])   estIniAll[k]   = {};
   let adicionados = 0, vinculosNovos = 0;
@@ -3996,7 +4003,9 @@ function confirmarMatchNF() {
     _preencherVencimentosForm(vencimentos);
     autoSave();
     render();
-    showToast('✅ ' + adicionados + ' item(s) importado(s) com sucesso!');
+    showToast(outraSemana
+      ? '✅ ' + adicionados + ' item(s) importado(s) na semana de ' + _ddmm(k.split('|')[1]) + ' (data da nota). Ficam listados abaixo, em "Lançadas nesta semana com data de outra semana".'
+      : '✅ ' + adicionados + ' item(s) importado(s) com sucesso!', outraSemana ? 'warn' : undefined, outraSemana ? 7000 : undefined);
   } else {
     showToast('⚠️ Nenhum item selecionado para importar.');
   }
@@ -4332,8 +4341,70 @@ function _custoHistoricoInsumo(insumo) {
   return melhor;
 }
 
-function addEntrada(insumo, dataNF, nf, fornecedor, qtd, custoUnit, fotoBase64, fotoName, vencimentos, fator) {
-  const k = lojaKey();
+/* ── A NOTA ENTRA NA SEMANA DA DATA DELA (05/12/2026) ─────────────────────────────────────
+   Cargo de loja só enxerga a semana atual, então a nota lançada com atraso caía sempre na
+   semana corrente, mesmo sendo da semana anterior. Caso real: Boulevard, NF 1240598 de
+   24/11 (picanha 41,25 kg, carne seca 21,01 kg) lançada na semana de 30/11 — o Check-list
+   mostrava a picanha entrando na terça 01/12, semana em que não houve entrega. Em novembro
+   foram 6 notas assim (Bangu, Boulevard, Guarulhos, Norte Shopping, Rancho), corrigidas no
+   banco à mão. Quem lê a nota já decide pela data dela: a trava de NF (gn_nf_semana) e as
+   Carnes do Check-list (_carregarCarnesAutoLojas ignora nota com data de outra semana).
+   Aqui a nota passa a ser guardada na semana da própria data, e quem lança é avisado. */
+function _semanaKeyDaNota(dataNF) {
+  const d = String(dataNF || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return lojaKey();
+  return loja + '|' + wkKey(getMonday(new Date(d + 'T12:00:00')));
+}
+function _ddmm(iso) { return String(iso).slice(8, 10) + '/' + String(iso).slice(5, 7); }
+// Devolve a chave da semana onde a nota vai entrar, ou null se quem lança cancelou / a data
+// não serve. Data vazia mantém o comportamento antigo (semana aberta).
+function _confirmarSemanaDaNota(dataNF) {
+  const d = String(dataNF || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return lojaKey();
+  if (d > wkKey(new Date())) {
+    showToast('⚠️ A data da nota (' + _ddmm(d) + '/' + d.slice(0, 4) + ') está no futuro. Confira a data antes de salvar.', 'err', 6000);
+    return null;
+  }
+  const k = _semanaKeyDaNota(d);
+  if (k === lojaKey()) return k;
+  const semNota = k.split('|')[1];
+  const fimNota = wkKey(addDays(new Date(semNota + 'T12:00:00'), 6));
+  const semAberta = wkKey(semana);
+  const distSem = Math.round((new Date(semAberta + 'T12:00:00') - new Date(semNota + 'T12:00:00')) / (7 * 86400000));
+  const msg = '📅 A nota é de ' + _ddmm(d) + '/' + d.slice(0, 4) + ' — da semana ' + _ddmm(semNota) + ' a ' + _ddmm(fimNota) + '.\n\n' +
+    'Ela vai ser lançada NAQUELA semana (não na semana aberta, ' + _ddmm(semAberta) + '), pra mercadoria contar no dia em que chegou.' +
+    (distSem > 5 ? '\n\n⚠️ Isso é ' + distSem + ' semanas atrás — confira se a data (e o ano) estão certos.' : '') +
+    '\n\nOK = lançar · Cancelar = voltar e corrigir a data';
+  return confirm(msg) ? k : null;
+}
+// Instante em que a nota foi lançada, tirado do id (começa por Date.now()). null se não der.
+function _lancadaEmMs(e) {
+  const m = /^(\d{13})/.exec(String(e && e.id || ''));
+  return m ? Number(m[1]) : null;
+}
+// Notas desta loja lançadas DURANTE a semana aberta mas guardadas em outra semana (a da data
+// delas). Somem da lista da semana aberta — e cargo de loja não navega de semana —, então
+// aparecem num bloco próprio da aba Entradas (dá pra conferir e apagar) e continuam contando
+// no aviso de nota da semana, como contavam quando caíam aqui.
+function _notasLancadasAquiEmOutraSemana() {
+  const ini = getMonday(semana).getTime(), fim = ini + 7 * 86400000, kAqui = lojaKey(), out = [];
+  Object.keys(entradasAll).forEach(k => {
+    if (k === kAqui || !k.startsWith(loja + '|')) return;
+    (entradasAll[k] || []).forEach(e => { const t = _lancadaEmMs(e); if (t != null && t >= ini && t < fim) out.push({ k, e }); });
+  });
+  return out;
+}
+// Semana onde está a nota de id `id`: a aberta, ou a da data dela se foi lançada nesta semana.
+// Usado por apagar e corrigir, que antes só procuravam na semana aberta.
+function _kDaEntrada(id) {
+  const sid = String(id), kAqui = lojaKey();
+  if ((entradasAll[kAqui] || []).some(e => String(e.id) === sid)) return kAqui;
+  const fora = _notasLancadasAquiEmOutraSemana().find(x => String(x.e.id) === sid);
+  return fora ? fora.k : kAqui;
+}
+
+function addEntrada(insumo, dataNF, nf, fornecedor, qtd, custoUnit, fotoBase64, fotoName, vencimentos, fator, kAlvo) {
+  const k = kAlvo || lojaKey();
   if (!entradasAll[k]) entradasAll[k] = [];
   const qtdReal = parseFloat(qtd) || 0;
   if (!estIniAll[k]) estIniAll[k] = {};
@@ -4352,7 +4423,8 @@ function addEntrada(insumo, dataNF, nf, fornecedor, qtd, custoUnit, fotoBase64, 
   if (fator > 1) entry.fator = fator;
   entradasAll[k].push(entry);
   autoSave();
-  showToast("✅ Entrada lançada: " + insumo);
+  showToast(k === lojaKey() ? "✅ Entrada lançada: " + insumo
+    : "✅ Entrada lançada na semana de " + _ddmm(k.split('|')[1]) + " (data da nota): " + insumo, k === lojaKey() ? undefined : 'warn', k === lojaKey() ? undefined : 6000);
   render();
   _atualizarTravaNotaFiscal();
   _sugerirEntregaCarne(insumo, entry.qtd, nf, dataNF);
@@ -8916,14 +8988,20 @@ function _continuarSalvarNota(dataNF, nf, fornecedor, vencimentos, itensValidos)
     if (!confirm(msg)) return;
   }
 
+  // Semana da data da nota (ver _confirmarSemanaDaNota) — antes da checagem de NF repetida,
+  // que tem que olhar a semana onde a nota vai entrar de fato.
+  const kAlvo = _confirmarSemanaDaNota(dataNF);
+  if (!kAlvo) return;
+  const outraSemana = kAlvo !== lojaKey();
+
   const nfNorm = nf.trim().toUpperCase();
   if (nfNorm && nfNorm !== 'S/N') {
-    const k = lojaKey();
+    const k = kAlvo;
     const fornNorm = fornecedor.trim().toUpperCase();
     const jaExiste = (entradasAll[k]||[]).some(e =>
       (e.nf||'').trim().toUpperCase() === nfNorm && (e.fornecedor||'').trim().toUpperCase() === fornNorm
     );
-    if (jaExiste && !confirm('⚠️ Já existe uma entrada com a NF "' + nf.trim() + '" para ' + fornecedor.trim() + ' nesta semana.\n\nDeseja salvar mesmo assim?')) {
+    if (jaExiste && !confirm('⚠️ Já existe uma entrada com a NF "' + nf.trim() + '" para ' + fornecedor.trim() + (outraSemana ? ' na semana de ' + _ddmm(k.split('|')[1]) : ' nesta semana') + '.\n\nDeseja salvar mesmo assim?')) {
       return;
     }
   }
@@ -8932,7 +9010,7 @@ function _continuarSalvarNota(dataNF, nf, fornecedor, vencimentos, itensValidos)
   itensValidos.forEach(item => {
     const fator = item.unidade === 'CX' ? item.fatorLin : 1;
     const qtdTotal = item.qtd * fator;
-    addEntrada(item.insumo, dataNF, nf || 'S/N', fornecedor.trim().toUpperCase(), qtdTotal, item.custo, notaFotoBase64, notaFotoName, vencimentos, fator);
+    addEntrada(item.insumo, dataNF, nf || 'S/N', fornecedor.trim().toUpperCase(), qtdTotal, item.custo, notaFotoBase64, notaFotoName, vencimentos, fator, kAlvo);
     if (item.unidade === 'CX' && fator !== (getFator(item.insumo) || 1)) {
       fatoresConversao[item.insumo] = fator;
     }
@@ -8942,7 +9020,9 @@ function _continuarSalvarNota(dataNF, nf, fornecedor, vencimentos, itensValidos)
   if (mapeamentosNovos) sbPushMasterConfig();
   _syncUlPedidoAposNota([...new Set(itensValidos.map(item => item.insumo))]);
 
-  showToast('✅ ' + salvos + ' item(s) da NF salvos! Estoque atualizado.');
+  showToast(outraSemana
+    ? '✅ ' + salvos + ' item(s) da NF salvos na semana de ' + _ddmm(kAlvo.split('|')[1]) + ' (data da nota). Ficam listados abaixo, em "Lançadas nesta semana com data de outra semana".'
+    : '✅ ' + salvos + ' item(s) da NF salvos! Estoque atualizado.', outraSemana ? 'warn' : undefined, outraSemana ? 7000 : undefined);
 
   // Itens salvos com nome fora do cadastro (autorizado via acesso elevado/senha mestre acima)
   const _naoReconhecidos = itensValidos.filter(it => !_insumosCadastrados().includes(it.insumo));
@@ -8971,9 +9051,9 @@ function _continuarSalvarNota(dataNF, nf, fornecedor, vencimentos, itensValidos)
 }
 
 function delEntrada(id) {
-  const k = lojaKey();
-  const ent = entradasAll[k] || [];
   const sid = String(id);
+  const k = _kDaEntrada(id);   // semana aberta, ou a da data da nota (ver _notasLancadasAquiEmOutraSemana)
+  const ent = entradasAll[k] || [];
   const item = ent.find(e => String(e.id) === sid);
   if (!item) { showToast('⚠️ Item não encontrado. Recarregue e tente novamente.'); return; }
   if (estIniAll[k] && estIniAll[k][item.insumo]) {
@@ -11105,7 +11185,7 @@ function render() {
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
           <div>
             <label style="font-size:10px;color:var(--t3);font-weight:700;text-transform:uppercase">Data NF *</label>
-            <input id="entDataNF" class="inp-full" type="date" value="${new Date().toISOString().slice(0,10)}" style="font-size:12px;padding:5px 8px"/>
+            <input id="entDataNF" class="inp-full" type="date" value="${wkKey(new Date())}" style="font-size:12px;padding:5px 8px"/>
           </div>
           <div>
             <label style="font-size:10px;color:var(--t3);font-weight:700;text-transform:uppercase">Nº Nota</label>
@@ -11194,6 +11274,37 @@ function render() {
                   ${g.itens.map(e => _renderEntradaItemHTML(e)).join('')}
                 </div>`;
               }).join('')}
+            </div>`;
+          }).join('')}
+        </div>`;
+      })()}
+
+      <!-- Notas lançadas DURANTE esta semana, mas guardadas na semana da data delas (ver
+           _confirmarSemanaDaNota). Cargo de loja não navega de semana: sem este bloco, a nota
+           sumia da tela no mesmo instante em que era salva. -->
+      ${(function(){
+        const fora = _notasLancadasAquiEmOutraSemana();
+        if (!fora.length) return '';
+        const porNF = {};
+        fora.forEach(({ k, e }) => {
+          const ch = k + '|' + (e.nf||'S/N') + '|' + (e.fornecedor||'');
+          (porNF[ch] = porNF[ch] || { sem: k.split('|')[1], nf: e.nf||'S/N', data: e.dataNF||'', forn: (e.fornecedor||'SEM FORNECEDOR').trim().toUpperCase(), itens: [] }).itens.push(e);
+        });
+        const grupos = Object.values(porNF).sort((a,b) => a.sem < b.sem ? 1 : -1);
+        return `<div id="entForaSemana" style="margin-top:14px">
+          <div class="sec-label" style="margin-bottom:4px">📌 Lançadas nesta semana com data de outra semana</div>
+          <div style="font-size:10.5px;color:var(--t3);margin-bottom:8px;line-height:1.4">Entram na semana da data da nota — é lá que a mercadoria conta (estoque, carnes, cobrança de nota).</div>
+          ${grupos.map(g => {
+            const tot = g.itens.reduce((s,e)=>s+(e.qtd||0)*(e.custoUnit||0),0);
+            return `<div style="border:1px solid rgba(0,0,0,.1);border-radius:12px;overflow:hidden;margin-bottom:8px">
+              <div style="background:var(--fill-sutil);padding:7px 12px;display:flex;align-items:center;gap:8px">
+                <div style="flex:1;min-width:0">
+                  <div style="font-size:11px;font-weight:800;color:var(--t1)">${escapeHtml(g.forn)}</div>
+                  <div style="font-size:11px;font-weight:700;color:var(--t2)">NF ${escapeHtml(g.nf)}${g.data?' · '+g.data:''} · ${g.itens.length} item(s) · <span style="color:var(--txt-amber)">semana de ${_ddmm(g.sem)}</span></div>
+                </div>
+                <div style="font-size:11px;color:var(--txt-green);font-weight:700;flex-shrink:0">R$ ${tot.toFixed(2)}</div>
+              </div>
+              ${g.itens.map(e => _renderEntradaItemHTML(e)).join('')}
             </div>`;
           }).join('')}
         </div>`;
@@ -15225,7 +15336,7 @@ function pedirCorrecaoEntrada(id) {
   _correcaoId = id;
   _correcaoNome = null;
   pedirSenhaMestre(function(){
-    const k = lojaKey();
+    const k = _kDaEntrada(_correcaoId);
     const ent = (entradasAll[k]||[]).find(e => e.id === _correcaoId);
     if (!ent) return;
     document.getElementById('correcaoAtual').textContent = ent.insumo;
@@ -15277,7 +15388,7 @@ function confirmarCorrecao() {
     _corrigirEntradasPorNome(nomeErrado, novoNome);
     return;
   }
-  _confirmarCorrecaoUnica(k, novoNome);
+  _confirmarCorrecaoUnica(_kDaEntrada(_correcaoId), novoNome);
 }
 // Troca o nome de todas as entradas da semana que estão com `nomeErrado` e grava o vínculo
 // da descrição da nota (vale pras próximas notas, em todas as lojas).

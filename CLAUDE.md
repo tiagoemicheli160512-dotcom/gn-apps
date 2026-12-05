@@ -73,6 +73,19 @@ um dia a partir de dia+mês chutando o ano. Quem consome: `gn-checklist.html`, `
 dando o mesmo índice). No banco, `gn_repique_calendario` espelha esse calendário e é
 conferida por md5 contra o arquivo.
 
+## Nota de entrada mora na semana da data dela
+
+`gn_lojas.all_data.entradasAll` é guardado por `LOJA|segunda` — e essa segunda é a da
+**`dataNF`**, não a da semana aberta na tela (desde 05/12/2026, `_confirmarSemanaDaNota` em
+`gn-lojas.html`). Cargo de loja só vê a semana atual, então antes a nota atrasada caía na
+semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boulevard).
+
+- Quem lê nota decide pela data: `gn_nf_semana`, `_carregarCarnesAutoLojas` (ignora nota com
+  data fora da semana) e o próprio bucket.
+- A nota lançada **nesta** semana com data de outra continua visível e cobrável aqui: o id
+  começa por `Date.now()` e `_notasLancadasAquiEmOutraSemana()` (Lojas) / o card de notas da
+  Home usam isso. Código novo que cobre "nota da semana" por bucket precisa fazer o mesmo.
+
 ## Horário do funcionário — base e diário divergem de propósito
 
 Cada funcionário tem dois campos de horário no cadastro da escala, e eles **não** são a
