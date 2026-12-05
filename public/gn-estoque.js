@@ -115,6 +115,10 @@
         if (rend > 0) { expandirFicha(fd, v.ficha, mult * q * (num(v.fator) || 1) / rend, out, pilha); return; }
         out.nao[upN(i.insumo)] = (out.nao[upN(i.insumo)] || 0) + mult * q; return;
       }
+      // Insumo que só entra no custo (fora_estoque, 05/12/2026 — o refrigerante do executivo
+      // varia e não sai de um item contado): no controle semanal (out.est) não baixa estoque,
+      // fica à parte pra tela dizer o que ficou de fora. Custo e CMV não passam por aqui.
+      if (out.est && v && v.fora_estoque && v.tipo === 'catalogo') { out.fora[upN(i.insumo)] = (out.fora[upN(i.insumo)] || 0) + mult * q; return; }
       if (v && v.tipo === 'catalogo' && v.item_id && v.status !== 'sem_vinculo') {
         out.itens[v.item_id] = (out.itens[v.item_id] || 0) + mult * q * (num(v.fator) || 1);
         // Unidade da quantidade: a do preço do catálogo (a mesma que a ficha usa pro custo);
@@ -233,7 +237,7 @@
     Object.keys(tiA.itens).forEach(function (id) { linha(id).trIn += tiA.itens[id]; });
     Object.keys(toA.itens).forEach(function (id) { linha(id).trOut += toA.itens[id]; });
     // Consumo das vendas lançadas, dia a dia.
-    var cons = novoAcc(), dias = {}, nVend = 0;
+    var cons = novoAcc(), dias = {}, nVend = 0; cons.est = true; cons.fora = {};
     (e.vend || []).forEach(function (r) {
       var dia = String(r.data).slice(0, 10); if (dia < e.A.data || dia > fimVendas) return;
       dias[dia] = 1;
@@ -241,7 +245,7 @@
     });
     // Itens que alguma venda PODERIA consumir (cobertos pelas fichas), pra saber se "consumo 0"
     // é zero de verdade ou "não calculado".
-    var cob = novoAcc(); (e.cad || []).forEach(function (c) { if (c.ativo !== false) consumoVenda(fd, c, 1, cob); });
+    var cob = novoAcc(); cob.est = true; cob.fora = {}; (e.cad || []).forEach(function (c) { if (c.ativo !== false) consumoVenda(fd, c, 1, cob); });
     // Rodízio (fechamento de caixa): cada rodízio consome RODIZIO_KG de carne de sol pronta,
     // convertida pelo vínculo do insumo (CARNE DE SOL PROD → carne de sol in natura, com a
     // perda da salga) — a mesma conta das fichas. e.rod já vem sem os dias travados pelo
@@ -326,6 +330,7 @@
       loja: e.loja, A: e.A, F: e.F || null, fechada: !!e.F, fimVendas: fimVendas, itens: itens,
       diasVenda: Object.keys(dias).sort(), faltamDias: faltamDias, nVendido: nVend,
       semFicha: Object.keys(cons.semFicha).map(function (id) { return { id: id, nome: (cadPor[id] || {}).nome || id, q: cons.semFicha[id] }; }),
+      foraEstoque: cons.fora,
       naoCalc: { vendas: cons.nao, avarias: avA.nao, transf: Object.assign({}, tiA.nao, toA.nao) },
       trSemConf: nTrSemConf,
       lancadoDepois: depois.sort(function (a, z) { return String(a.ts).localeCompare(String(z.ts)); }),
@@ -1028,6 +1033,7 @@
       (calc.length ? t : '<div style="font-size:12px;color:' + C.mut + '">Nenhum item calculado.</div>') +
       sec('⚠️ Pendentes — o motor não calcula (' + pend.length + ')', pend.map(function (i) { return '<b>' + esc(i.produto) + '</b>: ' + Object.keys(i.motivos).map(function (m) { return MOTIVOS[m] || m; }).join(', '); }).join(' · '), C.warn) +
       sec('🥬 A ficha usa, mas a loja não conta na segunda (' + nao.length + ') — consumo teórico da semana', nao.map(function (i) { return esc(i.produto) + ' ' + f1(i.cons) + ' ' + (i.base || ''); }).join(' · '), C.mut) +
+      sec('💲 Só no custo, fora do estoque (' + Object.keys(r.foraEstoque || {}).length + ') — a ficha usa, mas não baixa nenhum item contado', Object.keys(r.foraEstoque || {}).sort().map(function (k) { return esc(k) + ' ' + f1(r.foraEstoque[k]); }).join(' · '), C.mut) +
       sec('🍽️ Vendidos sem ficha (' + r.semFicha.length + ') — não entram no consumo', r.semFicha.map(function (p) { return esc(p.nome) + ' (' + p.q + ')'; }).join(' · '), C.mut) +
       sec('🔗 Ingredientes das fichas sem vínculo com o catálogo (' + ing.length + ') — ligue em 📋 Fichas', ing.map(esc).join(' · '), C.mut) +
       sec('🔗 Avarias/transferências com nome sem vínculo (' + outrosNomes.length + ')', outrosNomes.map(esc).join(' · '), C.mut) +
