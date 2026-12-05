@@ -88,6 +88,11 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   Entrega × NF lançada, corte na metade) — trava do Lojas, Painel › Atenção e card da loja na
   Home. Nunca casar fornecedor por nome: o do Pedido é curto ("COCA COLA") e o da nota é a
   razão social ("RIO DE JANEIRO REFRESCOS LTDA.") — foi o que gerou aviso falso em massa.
+- Trava (desde 05/12/2026): toda semana fechada pendente desde 23/11 continua cobrada (não só a
+  última). No Lojas é leve (só Entradas) pra quem tem a aba; nos **outros** apps
+  (`gn-nf-acesso.js`, carregado junto do `gn-semlanc-acesso.js`) fecha tudo pra gerente e sub
+  até lançar. Motivo: na Caxias quem abre o Lojas é a estoquista (sem Entradas) e a trava de
+  dentro do Lojas nunca pegava ninguém. Script novo que cobre lojas precisa entrar nos dois.
 
 ## Horário do funcionário — base e diário divergem de propósito
 

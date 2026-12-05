@@ -261,6 +261,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <script src="gn-utensilios-acesso.js"></script>
 <script src="gn-chopp-controle.js"></script>
 <script src="gn-semlanc-acesso.js"></script>
+<script src="gn-nf-acesso.js"></script>
 <script src="gn-deploy-update.js"></script>
 <script src="gn-lojas-seed.js"></script>
 <script src="gn-comissoes-calendario.js"></script>
@@ -2184,29 +2185,37 @@ async function _calcularNotasFiscaisPendentes() {
   if (CARGOS_MASTER_EQUIV.includes(usuarioAtual.cargo)) return [];
   if (String(loja || '').toUpperCase() === 'MAGLIA') return [];  // Maglia fora (não citada)
   if (abasPermitidas && !abasPermitidas.includes('entradas')) return []; // sem acesso pra resolver, não trava
-  const semIni = wkKey(addDays(getMonday(new Date()), -7));        // segunda passada
-  if (semIni < NF_TRAVA_SEMANA_DESDE) return [];
-  const semFim = wkKey(addDays(new Date(semIni + 'T12:00:00'), 6));
+  // 05/12/2026: cobra TODA semana fechada pendente desde NF_TRAVA_SEMANA_DESDE (até 8), não
+  // só a última — senão a semana não lançada saía da cobrança na segunda seguinte. É a mesma
+  // regra de gn-nf-acesso.js, que agora fecha os OUTROS apps pra gerente e sub.
+  const ultima = wkKey(addDays(getMonday(new Date()), -7));        // segunda passada
+  const semanas = [];
+  for (let s = ultima, n = 0; s >= NF_TRAVA_SEMANA_DESDE && n < 8; s = wkKey(addDays(new Date(s + 'T12:00:00'), -7)), n++) semanas.unshift(s);
+  if (!semanas.length) return [];
   const slug = LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_');
-  let rows;
-  try {
-    rows = await sbRequest('rpc/gn_nf_semana', { method: 'POST', body: JSON.stringify({ p_semana: semIni }) });
-  } catch (e) { return []; }
-  if (!Array.isArray(rows)) return [];
-  const rec = rows.find(r => r.tipo === 'rec' && r.chave === slug);
-  const recebido = rec ? Number(rec.valor) || 0 : 0;
-  if (!(recebido > 0)) return [];
-  const nfServidor = Number((rows.find(r => r.tipo === 'nf' && String(r.chave || '').toUpperCase() === String(loja).toUpperCase()) || {}).valor) || 0;
-  // O que está neste aparelho pode estar à frente da nuvem (nota acabou de ser lançada).
+  const todas = await Promise.all(semanas.map(semIni =>
+    sbRequest('rpc/gn_nf_semana', { method: 'POST', body: JSON.stringify({ p_semana: semIni }) }).catch(() => null)));
   const val = e => (parseFloat(e.qtd) || 0) * (parseFloat(e.custoUnit) || 0);
-  const noDaSemana = entradasAll[loja + '|' + semIni] || [];
-  const proxSemana = (entradasAll[loja + '|' + wkKey(addDays(new Date(semIni + 'T12:00:00'), 7))] || [])
-    .filter(e => { const d = String(e.dataNF || '').slice(0, 10); return d >= semIni && d <= semFim; });
-  const nfLocal = noDaSemana.concat(proxSemana).reduce((s, e) => s + val(e), 0);
-  const lancado = Math.max(nfServidor, nfLocal);
-  if (lancado >= recebido * NF_TRAVA_MINIMO) return [];
-  return [{ fornecedor: 'Semana de ' + semIni.slice(8, 10) + '/' + semIni.slice(5, 7) + ' a ' + semFim.slice(8, 10) + '/' + semFim.slice(5, 7),
-            valorPrevisto: recebido, lancado, itens: rec.n || 0, semIni, semFim, hard: false }];
+  const out = [];
+  semanas.forEach((semIni, i) => {
+    const rows = todas[i];
+    if (!Array.isArray(rows)) return;                               // falha de rede nessa semana: não cobra
+    const semFim = wkKey(addDays(new Date(semIni + 'T12:00:00'), 6));
+    const rec = rows.find(r => r.tipo === 'rec' && r.chave === slug);
+    const recebido = rec ? Number(rec.valor) || 0 : 0;
+    if (!(recebido > 0)) return;
+    const nfServidor = Number((rows.find(r => r.tipo === 'nf' && String(r.chave || '').toUpperCase() === String(loja).toUpperCase()) || {}).valor) || 0;
+    // O que está neste aparelho pode estar à frente da nuvem (nota acabou de ser lançada).
+    const noDaSemana = entradasAll[loja + '|' + semIni] || [];
+    const proxSemana = (entradasAll[loja + '|' + wkKey(addDays(new Date(semIni + 'T12:00:00'), 7))] || [])
+      .filter(e => { const d = String(e.dataNF || '').slice(0, 10); return d >= semIni && d <= semFim; });
+    const nfLocal = noDaSemana.concat(proxSemana).reduce((s, e) => s + val(e), 0);
+    const lancado = Math.max(nfServidor, nfLocal);
+    if (lancado >= recebido * NF_TRAVA_MINIMO) return;
+    out.push({ fornecedor: 'Semana de ' + semIni.slice(8, 10) + '/' + semIni.slice(5, 7) + ' a ' + semFim.slice(8, 10) + '/' + semFim.slice(5, 7),
+               valorPrevisto: recebido, lancado, itens: rec.n || 0, semIni, semFim, hard: false });
+  });
+  return out;
 }
 const NF_TRAVA_SEMANA_DESDE = '2026-11-23';  // primeira semana cobrada (cobra a partir de 30/11)
 const NF_TRAVA_MINIMO = 0.5;                  // NF abaixo da metade do recebido trava
@@ -2474,9 +2483,9 @@ function _renderTravaNotaFiscal(forcarExibicao) {
       <div style="font-size:38px;margin-bottom:10px">🧾</div>
       <div style="font-size:16px;font-weight:800;color:var(--t1);margin-bottom:8px">Nota fiscal pendente</div>
       <div style="font-size:13px;color:var(--t2);line-height:1.5;margin-bottom:14px">
-        As entregas confirmadas na semana passada não têm as notas fiscais lançadas. Lance as
-        notas dessa semana na aba Entradas, <b>com a data da nota</b> — o app libera as outras
-        abas quando o lançado chegar à metade do recebido.
+        As entregas confirmadas ${_notaFiscalPendenciasAtivas.length > 1 ? 'nas semanas abaixo' : 'na semana abaixo'} não têm as notas fiscais lançadas. Lance as
+        notas na aba Entradas, <b>com a data da nota</b> — o app libera as outras
+        abas quando o lançado chegar à metade do recebido em cada semana.
       </div>
       ${itensHtml}
       <button onclick="goTab('entradas')" style="display:block;width:100%;background:#E8580A;border:none;border-radius:10px;color:#fff;padding:13px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit;margin-top:8px">🧾 Lançar Nota</button>

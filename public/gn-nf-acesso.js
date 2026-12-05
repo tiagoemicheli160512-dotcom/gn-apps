@@ -1,0 +1,190 @@
+// ─── NOTA FISCAL DA SEMANA — TRAVA EM TODOS OS APPS (gerente e sub) ──────────────────────
+// 05/12/2026 — "Vamos ter que criar a trava no app: na segunda, quem não tiver lançado as
+// notas vai precisar lançar."
+//
+// A trava de NF existia só DENTRO do app Lojas, e só pra quem tem a aba Entradas. Na Caxias
+// quem abre o Lojas todo dia é a estoquista (confirma as entregas, não tem Entradas) e a
+// gerência quase não abre — a trava nunca pegou ninguém: R$ 30,6 mil recebidos na semana de
+// 23/11, R$ 31,7 mil na de 30/11, nenhuma nota lançada desde 27/10.
+//
+// Regra (a MESMA do Lojas e do Painel › Atenção — rpc gn_nf_semana): semana fechada em que a
+// NF lançada (pela data da nota) ficou abaixo da metade do que a loja confirmou ter recebido
+// na aba Entrega. Da segunda em diante, gerente e sub ficam com TODOS os apps fechados até
+// lançar — menos o Lojas, que é onde se lança (lá vale a trava dele, que libera só Entradas).
+// Semana não resolvida continua cobrada nas segundas seguintes (desde DESDE, até 8 semanas).
+//
+// Falha aberto: sem sessão, sem rede, qualquer dúvida → passa. Maglia fora (não citada).
+// Loja inativa fora (não cobra quem não opera).
+(function () {
+  'use strict';
+
+  var SB_URL = 'https://ncxttwvpafajnilpjbol.supabase.co';
+  var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jeHR0d3ZwYWZham5pbHBqYm9sIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE4NDcyMDEsImV4cCI6MjA5NzQyMzIwMX0.MGDZNGY8GfSzBKAgdR7OhvOeR71i4fj9YseJRhoh5sE';
+
+  var DESDE = '2026-11-23';               // primeira semana cobrada (a mesma da trava do Lojas)
+  var MINIMO = 0.5;                       // NF abaixo da metade do recebido trava
+  var JANELA_SEMANAS = 8;
+  var CARGOS = ['gerente', 'sub_gerente', 'subgerente'];
+  var LOJAS_FORA = ['MAGLIA', 'GERAL'];
+  var CACHE_KEY = 'gn_nfacesso_cache';
+  var CACHE_MS = 5 * 60 * 1000;           // só o LIBERADO é cacheado
+
+  function _log(ctx, e) { try { if (window.gnLogError) window.gnLogError(ctx, e); else console.error('[GN:' + ctx + ']', e); } catch (_) {} }
+  function _iso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function _addDias(iso, n) { var d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return _iso(d); }
+  function _ultimaFechada(hoje) {
+    var d = new Date(hoje || new Date()); d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 7);
+    return _iso(d);
+  }
+  function _semanas(hoje) {
+    var ult = _ultimaFechada(hoje), out = [];
+    for (var s = ult, n = 0; s >= DESDE && n < JANELA_SEMANAS; s = _addDias(s, -7), n++) out.unshift({ ini: s, fim: _addDias(s, 6) });
+    return out;
+  }
+  function _lojaInfo(loja) {
+    try { return window.gnLojaPorChave ? window.gnLojaPorChave(loja) : null; } catch (_) { return null; }
+  }
+  function _rpcSemana(ini) {
+    return fetch(SB_URL + '/rest/v1/rpc/gn_nf_semana', {
+      method: 'POST',
+      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_semana: ini }),
+    }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+  }
+
+  // Situação da loja nas semanas cobradas: [{ini, fim, recebido, itens, lancado, minimo, pendente}].
+  // Semana cuja leitura falhou fica de fora (não cobra). null = nada pra cobrar / não deu pra ler.
+  function calcular(lojaKey, opts) {
+    opts = opts || {};
+    try {
+      var info = _lojaInfo(lojaKey);
+      if (info && info.inativa) return Promise.resolve(null);
+      var uk = String(info && info.userKey ? info.userKey : lojaKey).toUpperCase();
+      if (LOJAS_FORA.indexOf(uk) >= 0) return Promise.resolve(null);
+      var slug = info && info.lojaSlug ? info.lojaSlug : uk.toLowerCase().replace(/ /g, '_');
+      var sems = _semanas(opts.hoje);
+      if (!sems.length) return Promise.resolve(null);
+      return Promise.all(sems.map(function (w) { return _rpcSemana(w.ini); })).then(function (todas) {
+        var out = [];
+        sems.forEach(function (w, i) {
+          var rows = todas[i];
+          if (!Array.isArray(rows)) return;
+          var rec = rows.filter(function (x) { return x.tipo === 'rec' && x.chave === slug; })[0];
+          var nf = rows.filter(function (x) { return x.tipo === 'nf' && String(x.chave || '').toUpperCase() === uk; })[0];
+          var recebido = rec ? Number(rec.valor) || 0 : 0;
+          var lancado = nf ? Number(nf.valor) || 0 : 0;
+          out.push({ ini: w.ini, fim: w.fim, recebido: recebido, itens: rec ? rec.n || 0 : 0, lancado: lancado,
+                     minimo: recebido * MINIMO, pendente: recebido > 0 && lancado < recebido * MINIMO });
+        });
+        return out.length ? { semanas: out } : null;
+      }).catch(function (e) { _log('nfAcesso:calcular', e); return null; });
+    } catch (e) { _log('nfAcesso:calcular', e); return Promise.resolve(null); }
+  }
+  function pendentes(res) { return res && res.semanas ? res.semanas.filter(function (s) { return s.pendente; }) : []; }
+
+  window.gnNfSemana = { DESDE: DESDE, MINIMO: MINIMO, CARGOS: CARGOS, calcular: calcular, pendentes: pendentes, _semanas: _semanas };
+
+  // ── A trava dos apps (menos o Lojas, que tem a dele) ─────────────────────────────────
+  var _ss = document.currentScript && document.currentScript.getAttribute('data-sessao');
+  var SESS_KEY = _ss || 'gn_session_v1', TTL = 43200000;
+  function _lerSessao() {
+    try {
+      var s = JSON.parse(localStorage.getItem(SESS_KEY) || 'null');
+      if (!s || !s.ts || Date.now() - s.ts > TTL) return null;
+      if (s.id) return s;
+      if (s.user && s.user.id) return { id: s.user.id, nome: s.user.nome, loja: s.user.loja, cargo: s.user.cargo, ts: s.ts };
+      return null;
+    } catch (_) { return null; }
+  }
+  function _app() { return String(location.pathname || ''); }
+  function _ehLojas(app) { return app.indexOf('gn-lojas.html') >= 0 || /gn-lojas$/.test(app); }
+  function _cacheOk(chave) {
+    try { var c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); return !!(c && c.chave === chave && Date.now() - c.ts < CACHE_MS); } catch (_) { return false; }
+  }
+  function _cacheGravar(chave) { try { localStorage.setItem(CACHE_KEY, JSON.stringify({ chave: chave, ts: Date.now() })); } catch (_) {} }
+  function _cacheLimpar() { try { localStorage.removeItem(CACHE_KEY); } catch (_) {} }
+  function _dm(i) { return String(i).slice(8, 10) + '/' + String(i).slice(5, 7); }
+  function rotulo(s) { return 'Semana de ' + _dm(s.ini) + ' a ' + _dm(s.fim); }
+
+  function verificar(sess, opts) {
+    opts = opts || {};
+    var livre = { bloqueado: false };
+    try {
+      if (!sess || !sess.loja) return Promise.resolve(livre);
+      var app = opts.app != null ? opts.app : _app();
+      if (_ehLojas(app)) return Promise.resolve(livre);
+      if (CARGOS.indexOf(String(sess.cargo || '').toLowerCase()) < 0) return Promise.resolve(livre);
+      var loja = String(sess.loja).toUpperCase();
+      if (LOJAS_FORA.indexOf(loja) >= 0) return Promise.resolve(livre);
+      var hoje = opts.hoje || new Date();
+      var chave = [sess.id, loja, _iso(hoje)].join('|');
+      if (!opts.semCache && _cacheOk(chave)) return Promise.resolve(livre);
+      return calcular(sess.loja, { hoje: hoje }).then(function (res) {
+        if (!res) return livre;
+        var pend = pendentes(res);
+        if (window.gnTravasRegistro) window.gnTravasRegistro('nf_acesso', sess.loja, ['nota_fiscal'],
+          pend.length ? [{ tipo: 'nota_fiscal', detalhe: rotulo(pend[0]) }] : []);
+        if (!pend.length) { _cacheGravar(chave); return livre; }
+        _cacheLimpar();
+        return { bloqueado: true, pend: pend };
+      }).catch(function (e) { _log('nfAcesso:verificar', e); return livre; });
+    } catch (e) { _log('nfAcesso:verificar', e); return Promise.resolve(livre); }
+  }
+
+  var _overlay = null;
+  function _rs(v) { return 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function mostrar(sess, r) {
+    fechar();
+    var el = document.createElement('div');
+    el.id = 'gn-nf-bloqueio';
+    el.setAttribute('style', 'position:fixed;inset:0;z-index:2147483642;background:#7f1d1d;color:#fff;' +
+      'font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-y:auto;padding:22px 18px;box-sizing:border-box');
+    var linhas = r.pend.map(function (s) {
+      return '<div class="gn-nf-semana" style="background:rgba(0,0,0,.22);border-radius:12px;padding:11px 13px;margin-top:10px">' +
+        '<div style="font-size:13px;font-weight:800">' + rotulo(s) + '</div>' +
+        '<div style="font-size:12px;opacity:.92;margin-top:3px">Recebido (confirmado na Entrega): <b>' + _rs(s.recebido) + '</b>' + (s.itens ? ' · ' + s.itens + ' itens' : '') + '</div>' +
+        '<div style="font-size:12px;opacity:.92;margin-top:1px">NF lançada: <b>' + _rs(s.lancado) + '</b> — mínimo pra liberar: ' + _rs(s.minimo) + '</div>' +
+      '</div>';
+    }).join('');
+    el.innerHTML = '<div style="max-width:520px;margin:0 auto">' +
+      '<div style="font-size:40px;line-height:1">🧾</div>' +
+      '<div style="font-size:19px;font-weight:800;margin-top:8px">Notas fiscais da semana não lançadas</div>' +
+      '<div style="font-size:13px;line-height:1.5;margin-top:8px;opacity:.95">A loja confirmou o recebimento das mercadorias, mas as notas não foram lançadas. ' +
+        'Até lançar, os apps ficam fechados pra gerente e sub. Lance no app <b>Lojas › Entradas</b>, <b>com a data da nota</b> — ' +
+        'libera quando o lançado chegar à metade do recebido em cada semana.</div>' +
+      linhas +
+      '<button id="gn-nf-lancar" style="width:100%;margin-top:14px;background:#fff;color:#7f1d1d;border:none;border-radius:12px;padding:13px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit">🧾 Lançar as notas no app Lojas</button>' +
+      '<button id="gn-nf-rever" style="width:100%;margin-top:8px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:12px;padding:11px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">Já lancei — verificar de novo</button>' +
+      '<div style="font-size:11px;opacity:.75;margin-top:12px;line-height:1.5">Supervisão e Master não são bloqueados.</div>' +
+    '</div>';
+    el.querySelector('#gn-nf-lancar').onclick = function () { location.href = 'gn-lojas.html?tab=entradas'; };
+    var rev = el.querySelector('#gn-nf-rever');
+    rev.onclick = function () {
+      rev.disabled = true; rev.textContent = 'Verificando…';
+      _cacheLimpar();
+      verificar(sess, { semCache: true }).then(function (x) { if (!x.bloqueado) fechar(); else mostrar(sess, x); });
+    };
+    document.body.appendChild(el);
+    _overlay = el;
+  }
+  function fechar() { if (_overlay) { _overlay.remove(); _overlay = null; } }
+  window.gnNfSemana.verificar = verificar;
+  window.gnNfSemana.mostrar = mostrar;
+  window.gnNfSemana.fechar = fechar;
+  window.gnNfSemana.rotulo = rotulo;
+
+  function _rodada(forcar) {
+    var sess = _lerSessao();
+    if (!sess) { fechar(); return; }
+    verificar(sess, forcar ? { semCache: true } : {}).then(function (r) { if (r.bloqueado) mostrar(sess, r); else fechar(); });
+  }
+  function _iniciar() {
+    if (_ehLojas(_app())) return;   // o Lojas usa só a regra (window.gnNfSemana) na trava dele
+    _rodada();
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) _rodada(true); });
+    setInterval(function () { _rodada(!!_overlay); }, 5 * 60 * 1000);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _iniciar);
+  else _iniciar();
+})();
