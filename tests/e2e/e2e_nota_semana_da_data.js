@@ -80,8 +80,8 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
 
   // ── 5) NF repetida: procurada na semana onde a nota vai entrar ──
   r = await salvar('2026-11-24', '1240598', 'FRIGORIFICO B', [true, false]);
-  check('mesma NF de 24/11 de novo: avisa "já existe na semana de 23/11" (e cancelar não grava)',
-    r.confirms.length === 2 && /Já existe uma entrada com a NF "1240598".*na semana de 23\/11/s.test(r.confirms[1]) && r.por['PEDREIRA|2026-11-23'].length === 1, r);
+  check('mesma NF de 24/11 de novo: avisa "já existe… semana de 23/11" (e cancelar não grava)',
+    r.confirms.length === 2 && /Já existe uma entrada com a NF "1240598".*semana de 23\/11/s.test(r.confirms[1]) && r.por['PEDREIRA|2026-11-23'].length === 1, r);
 
   // ── 6) Data muito antiga: a pergunta pede pra conferir o ano ──
   r = await salvar('2026-10-01', '777', 'FORN E', [false]);
