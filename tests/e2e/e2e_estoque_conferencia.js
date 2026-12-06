@@ -106,7 +106,7 @@ CONT.push({ loja_slug: 'guarulhos', data_contagem: '2026-12-08', catalogo_id: 'u
       if (/gn_vendidos_itens/.test(u)) return j(CAD);
       if (/gn_vendidos_diario/.test(u)) return j(VEND);
       if (/gn_lojas\?/.test(u)) return j(LOJAS_ROWS);
-      if (/gn_recebimentos/.test(u)) { const s = eq('gn_provisoes.loja_slug'); return j(REC.filter(x => x.gn_provisoes.loja_slug === s)); }
+      if (/gn_recebimentos/.test(u)) { const s = eq('gn_provisoes.loja_slug'); /* chegou_em: busca das confirmadas depois que chegaram antes da contagem — nenhum recebimento daqui tem */ return j(/chegou_em=/.test(u) ? REC.filter(x => x.chegou_em && x.gn_provisoes.loja_slug === s) : REC.filter(x => x.gn_provisoes.loja_slug === s)); }
       if (/gn_provisoes/.test(u)) { const s = eq('loja_slug'); return j(PROV.filter(x => x.loja_slug === s)); }
       return j([]);
     });

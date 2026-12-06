@@ -14857,6 +14857,12 @@ function confirmarEntrega(id){
   // recebimento — é por ela que a carne entra na aba Carnes do Check-list, e carne que
   // chegou na quinta é carne de quinta, não do dia em que a primeira parte chegou.
   const novaData=prov.parcial_origem?_epNotaHoje():null;
+  // Entrega de outra semana confirmada depois da segunda: pergunta se chegou antes da
+  // contagem (ver _epChegadaPerguntar). undefined = abriu a pergunta e para aqui; quem
+  // responder chama confirmarEntrega() de novo.
+  const chegada=_epChegada(id, prov, novaData||prov.data_entrega);
+  if(chegada===undefined) return;
+  const chegouEm=chegada.chegouEm;
 
   // Confirmação em 2 etapas — o campo QTD já vem pré-preenchido com a quantidade
   // prevista, então um toque sem querer no botão já confirmava o recebimento inteiro na
@@ -14874,7 +14880,10 @@ function confirmarEntrega(id){
     ? `\n\n📦 ENTREGA PARCIAL: chegaram ${qtdRec} de ${qtdPrev} ${und}.\nO restante (${parcial.restoQtd} ${und}) fica pendente aqui na Entrega esperando chegar.`
     : '';
   const linhaRessalva = _epRessalvaForn(prov) ? `\n🔁 ${_epRessalvaForn(prov)}` : '';
-  if (!confirm(`Confirmar recebimento de "${produtoNome}"?\n\nQtd recebida: ${qtdRec} ${und}\nValor: R$ ${valRec.toFixed(2).replace('.',',')}\n${linhaNota}${linhaEntregou}${linhaRessalva}` + linhaParcial + (status==='DIVERGENCIA' ? `\n\n⚠️ Diferente do previsto (${qtdPrev} ${und}) — vai registrar como divergência.` : ''))) return;
+  const linhaChegada = chegada.perguntou
+    ? (chegouEm ? `\n📅 Chegou antes da contagem — entra no estoque da semana de ${_epDataBR(_carnesChkSemanaIni(chegouEm))}.` : '\n📅 Chegou depois da contagem — entra no estoque desta semana.')
+    : '';
+  if (!confirm(`Confirmar recebimento de "${produtoNome}"?\n\nQtd recebida: ${qtdRec} ${und}\nValor: R$ ${valRec.toFixed(2).replace('.',',')}\n${linhaNota}${linhaEntregou}${linhaRessalva}${linhaChegada}` + linhaParcial + (status==='DIVERGENCIA' ? `\n\n⚠️ Diferente do previsto (${qtdPrev} ${und}) — vai registrar como divergência.` : ''))) return;
 
   // 1) Grava na hora no aparelho, sem depender da rede — mesmo padrão de resiliência
   // já usado na Contagem (autoSave local + retry em segundo plano).
@@ -14886,7 +14895,7 @@ function confirmarEntrega(id){
     notaNumero: nota.semNota ? '' : nota.numero,
     notaValor:  nota.semNota ? null : nota.valor,
     obs: _epObsJuntar(_epObsRecebimento(nota), _epObsItem(prov, parcial, und)),
-    parcial, novaData,
+    parcial, novaData, chegouEm,
     ts:Date.now(),prov});
   _epFilaSalvar();
 
@@ -14898,6 +14907,59 @@ function confirmarEntrega(id){
 
   // 3) Tenta enviar pra nuvem em segundo plano, com retry automático se a rede falhar.
   _epProcessarFila();
+}
+
+// ── Entrega de outra semana: chegou antes ou depois da contagem de segunda? ─────────────
+// O Estoque inteligente (Painel › Estoque) põe cada recebimento na semana do toque em
+// Confirmar. Entrega de sábado confirmada na segunda depois da contagem caía na semana
+// nova — mas a mercadoria já estava na prateleira e foi contada na contagem que fechou a
+// semana anterior: sobrava na nova e faltava na velha, e o desperdício saía errado dos
+// dois lados (22% das entregas cruzavam semana em nov/2026). Quando a entrega estava
+// marcada pra uma semana anterior à de hoje, a loja responde; "antes" grava chegou_em na
+// semana passada (o dia marcado, ou o domingo se a entrega era de semanas atrás), "depois"
+// deixa nulo (vale o dia de hoje).
+const _epChegadaResp = {};
+function _epDataBR(iso){ return iso ? iso.slice(8,10)+'/'+iso.slice(5,7) : ''; }
+function _epIsoMais(iso, dias){
+  const d=new Date(iso+'T12:00:00'); d.setDate(d.getDate()+dias);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+// Devolve {chegouEm, perguntou} pra seguir, ou undefined quando abriu a pergunta.
+function _epChegada(id, prov, dataRef){
+  const segHoje=_carnesChkSemanaIni(_epNotaHoje());
+  const segEnt=dataRef?_carnesChkSemanaIni(dataRef):null;
+  if(!segEnt || !segHoje || segEnt>=segHoje) return { chegouEm:null, perguntou:false };
+  if(_epChegadaResp[id]){ const r=_epChegadaResp[id]; delete _epChegadaResp[id]; return { chegouEm:r.chegouEm, perguntou:true }; }
+  _epChegadaPerguntar(id, prov, dataRef, segHoje);
+  return undefined;
+}
+function _epChegadaPerguntar(id, prov, dataRef, segHoje){
+  const antiga=document.getElementById('modalChegadaEntrega'); if(antiga) antiga.remove();
+  const segPassada=_epIsoMais(segHoje,-7);
+  const chegouAntes=dataRef>=segPassada ? dataRef : _epIsoMais(segHoje,-1);
+  const produto=(prov.gn_catalogo&&prov.gn_catalogo.produto)||'este item';
+  const modal=document.createElement('div');
+  modal.id='modalChegadaEntrega';
+  modal.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:9999;display:flex;align-items:flex-end;justify-content:center';
+  const btn=(acao, rotulo, sub)=>`<button data-acao="${acao}" style="width:100%;text-align:left;background:var(--fill-sutil);border:1px solid rgba(0,0,0,.1);border-radius:11px;padding:11px 12px;color:var(--t1);font-weight:800;font-size:13px;margin-bottom:7px">${rotulo}<div style="font-weight:600;font-size:11px;color:var(--t3);margin-top:2px">${sub}</div></button>`;
+  modal.innerHTML=
+    '<div style="background:var(--s2);border-radius:20px 20px 0 0;width:100%;max-width:480px;max-height:90vh;overflow-y:auto;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px))">'
+    + '<div style="width:36px;height:4px;background:rgba(0,0,0,.2);border-radius:2px;margin:0 auto 14px"></div>'
+    + '<div style="font-size:14px;font-weight:800;color:var(--t1);text-align:center">📅 Chegou antes da contagem de segunda?</div>'
+    + '<div style="font-size:11px;color:var(--t3);text-align:center;margin:4px 0 12px">'+escapeHtml(produto)+' · entrega marcada pra <b>'+_epDataBR(dataRef)+'</b><br>A contagem de segunda ('+_epDataBR(segHoje)+') fecha a semana passada. O que já estava na loja na hora da contagem é entrada da semana passada.</div>'
+    + btn('antes','✅ Sim, chegou antes da contagem','Já estava na loja quando contaram — entra na semana de '+_epDataBR(_carnesChkSemanaIni(chegouAntes)))
+    + btn('depois','📦 Não, chegou depois da contagem','Entra nesta semana ('+_epDataBR(segHoje)+')')
+    + '<button data-acao="cancelar" style="width:100%;background:none;border:none;color:var(--t3);font-weight:700;font-size:12px;padding:8px">Cancelar</button>'
+    + '</div>';
+  modal.addEventListener('click', e=>{
+    if(e.target===modal){ modal.remove(); return; }
+    const b=e.target.closest('button[data-acao]'); if(!b) return;
+    modal.remove();
+    if(b.dataset.acao==='cancelar') return;
+    _epChegadaResp[id]={ chegouEm: b.dataset.acao==='antes' ? chegouAntes : null };
+    confirmarEntrega(id);
+  });
+  document.body.appendChild(modal);
 }
 
 // Id gerado no aparelho pro RESTANTE de uma entrega parcial. Gerar aqui (e não deixar o
@@ -15198,7 +15260,10 @@ async function _epProcessarFila(){
         p_qtd_recebida:item.qtdRec, p_valor_recebido:item.valRec, p_diferenca:item.diff, p_validado_por:item.validado_por,
         // Confirmações que já estavam na fila antes da nota/obs existirem vão como null.
         p_nota_numero:item.notaNumero||null, p_nota_valor:item.notaValor!=null?item.notaValor:null,
-        p_obs:item.obs||null})});
+        p_obs:item.obs||null,
+        // Só vai quando a loja respondeu "chegou antes da contagem" — sem isso o parâmetro
+        // nem é enviado, e uma confirmação antiga da fila segue funcionando igual.
+        ...(item.chegouEm?{p_chegou_em:item.chegouEm}:{})})});
       if(r!=='ok' && r!=='ja_gravada' && r!=='recuperada'){
         // outra_sessao / status_CANCELADO / nao_existe: outro envio já resolveu esta entrega.
         houveDuplicado=true;
