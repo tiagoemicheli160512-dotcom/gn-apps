@@ -69,7 +69,11 @@
       var v = d.vinc[up(i.insumo)], q = num(i.qtd), cc = num(i.custo_caderno), val = null, fonte = 'sem', det = '';
       if (v && v.tipo === 'subficha' && v.ficha && d.fichas[v.ficha] && pilha.indexOf(v.ficha) < 0 && v.ficha !== numF) {
         var sf = d.fichas[v.ficha], sc = custoFicha(d, v.ficha, pilha.concat([numF])).total, s0 = somaCaderno(sf), rend = num(sf.rendimento);
-        if (cc && s0) { val = cc * sc / s0; fonte = 'subficha'; }
+        // cc/s0 é a fração do lote que o prato usava em abril, medida no rendimento do caderno.
+        // Rendimento corrigido pro peso pronto (rendimento_caderno guarda o antigo): a mesma
+        // quantidade no prato passa a ser fração menor do lote — igual ao que o estoque baixa.
+        var rc = num(sf.rendimento_caderno), ajR = rc > 0 && rend > 0 ? rc / rend : 1;
+        if (cc && s0) { val = cc * sc / s0 * ajR; fonte = 'subficha'; }
         else if (q && rend) { val = q * sc / rend; fonte = 'subficha'; }
         det = 'ficha ' + String(v.ficha).padStart(3, '0') + ' ' + sf.nome;
       } else if (v && v.tipo === 'catalogo' && v.item_id && d.cat[v.item_id] && q != null && v.status !== 'sem_vinculo') {

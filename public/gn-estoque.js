@@ -160,9 +160,12 @@
   // Itens contados separados mas controlados juntos (mesma base 1:1). O principal é o que o
   // Vendidos baixa (EMBALAGEM → papelão M).
   var AGRUPADOS = [{ nome: 'Embalagens de papelão (P R05 + M R07 + G R06 + multiuso R29, somadas)', principal: 340, ids: [339, 340, 341, 343] },
-    // 05/12/2026: o copo de refrigerante do executivo sai da garrafa de 2 L, comum ou zero (a
-    // ficha baixa o zero, que é o que tem preço) — contagem e entradas das duas somam numa linha.
-    { nome: 'Guaraná 2 L (comum + zero, somados)', principal: 20, ids: [17, 20] }];
+    // O copo de 300 ml de refrigerante do executivo sai da garrafa de guaraná — 2 L ou 3 L,
+    // comum ou zero (06/12/2026: "o guaraná é de 2l e 3l e o copo é de 300ml"). As quatro
+    // contam em LITROS (gn_estoque_conversao base 'l') e somam numa linha só; a ficha baixa
+    // 0,3 L por copo. Antes só as de 2 L entravam: a loja que abria a de 3 L ficava com sobra
+    // numa e falta na outra.
+    { nome: 'Guaraná 2 L + 3 L (comum + zero, em litros)', principal: 20, ids: [17, 18, 20, 21] }];
   function novoAcc() { return { itens: {}, base: {}, nao: {}, semFicha: {} }; }
 
   // e = { loja: {slug, userKey}, A: {data}, F: {data} | null, ate (último dia
@@ -383,6 +386,27 @@
       naoCalc: p.naoCalc || { vendas: {}, avarias: {}, transf: {} }, trSemConf: p.trSemConf || 0 } };
   }
 
+  // Em que dia um recebimento conta pro estoque.
+  //  · chegou_em (a loja respondeu "chegou antes da contagem de segunda?" no Lojas › Entrega):
+  //    vale esse dia — só data, então meio-dia de Brasília pra diaBR() devolver o mesmo dia;
+  //  · conferido NO DIA de uma contagem e ANTES dela (validado_em < criado_em da contagem do
+  //    item): a mercadoria estava na prateleira quando contaram, então é entrada do dia
+  //    anterior — senão entrava duas vezes na semana nova (na contagem que abre e na entrada)
+  //    e faltava na que fechou. Item não contado nesse dia: vale o fim da contagem da loja;
+  //  · senão, o validado_em.
+  function tsRecebimento(c, cont) {
+    if (c.chegou_em) return c.chegou_em + 'T12:00:00-03:00';
+    var d = diaBR(c.validado_em), cid = c.gn_provisoes && c.gn_provisoes.catalogo_id, doItem = null, fimDia = null;
+    (cont || []).forEach(function (k) {
+      if (k.data_contagem !== d || !k.criado_em) return;
+      if (!fimDia || k.criado_em > fimDia) fimDia = k.criado_em;
+      if (k.catalogo_id === cid && (!doItem || k.criado_em < doItem)) doItem = k.criado_em;
+    });
+    var hora = doItem || fimDia;
+    if (hora && new Date(c.validado_em).getTime() < new Date(hora).getTime()) return addDias(d, -1) + 'T12:00:00-03:00';
+    return c.validado_em;
+  }
+
   // Carrega a semana que começa na segunda `ini` pra todas as lojas (Maglia fora) e roda o
   // motor em cada uma. → { ini, hoje, lojas: [{ loja, A, F, res | motivo }] }
   function carregarSemana(ini) {
@@ -408,6 +432,12 @@
       get('gn_estoque_fechamentos?semana_ini=eq.' + ini + '&select=*', 'semFech'),
       get('gn_caixa_fechamento?data=gte.' + ini + '&data=lte.' + addDias(W1, 1) + '&select=loja,data,rodizio_inteira,rodizio_meia', 'semRod'),
       window.gnRodizio ? window.gnRodizio.carregar() : Promise.resolve(null),
+      // Preço da SEMANA, não o de hoje: o Compras atualiza o catálogo toda terça, e a semana
+      // já encerrada (fechada pela contagem da segunda W1) tem que ser valorizada pelo preço
+      // que valia nela — senão a terça reescreve o R$ do desperdício de quem já fechou.
+      // gn_catalogo_custo_hist guarda cada mudança de custo; vale a última antes de W1 00:00
+      // de Brasília. Semana aberta usa o preço atual (é o mesmo que a última linha).
+      W1 <= hoje ? pegarTodos('gn_catalogo_custo_hist?desde=lt.' + W1 + 'T03:00:00Z&select=catalogo_id,custo,desde&order=desde.desc,id.desc', 'semHist') : Promise.resolve([]),
     ]).then(function (r) {
       // Rodízio é complemento: sem ele o resto calcula (r[9] null = só a carne de sol fica sem
       // o rodízio, e a tela avisa).
@@ -417,7 +447,10 @@
       var A = contagemOficial(r[0], ini), Fx = contagemOficial(r[0], W1);
       var catPorId = {}, catBase = {};
       var catReg = { RJ: {}, SP: {} };   // preço por região: a linha ativa daquela região
-      r[2].forEach(function (c) {
+      // Sem o histórico (falha de rede) fica o preço atual — melhor que não calcular.
+      var precoSemana = {}; (r[11] || []).forEach(function (h) { if (!(h.catalogo_id in precoSemana)) precoSemana[h.catalogo_id] = h.custo; });
+      r[2].forEach(function (c0) {
+        var c = c0.id in precoSemana ? Object.assign({}, c0, { custo: precoSemana[c0.id] }) : c0;
         var b = c.origem_item_id || c.item_id; catPorId[c.id] = { item: b, und: c.und, upc: num(c.und_por_caixa) || 0, regiao: c.regiao };
         if (!catBase[b] || c.regiao !== 'SP') catBase[b] = c;
         var g = catReg[c.regiao === 'SP' ? 'SP' : 'RJ']; if (!g[b] || (c.ativo !== false && g[b].ativo === false)) g[b] = c;
@@ -437,17 +470,21 @@
         // Semana aberta: até ONTEM (a venda de hoje só é lançada no fechamento do dia).
         var datas = [a.data].concat(f ? [f.data] : []), ate = f ? addDias(f.data, -1) : addDias(hoje, -1);
         return Promise.all([
-          pegarTodos('gn_contagens_pedido?loja_slug=eq.' + l.lojaSlug + '&data_contagem=in.(' + datas.join(',') + ')&select=catalogo_id,atual,data_contagem&order=id.asc', 'semCont'),
-          pegarTodos('gn_recebimentos?select=qtd_recebida,validado_em,gn_provisoes!inner(loja_slug,catalogo_id)&gn_provisoes.loja_slug=eq.' + l.lojaSlug + '&validado_em=gte.' + a.data + 'T00:00:00&validado_em=lt.' + addDias(f ? f.data : hoje, 1) + 'T06:00:00&order=id.asc', 'semRec'),
+          pegarTodos('gn_contagens_pedido?loja_slug=eq.' + l.lojaSlug + '&data_contagem=in.(' + datas.join(',') + ')&select=catalogo_id,atual,data_contagem,criado_em&order=id.asc', 'semCont'),
+          pegarTodos('gn_recebimentos?select=id,qtd_recebida,validado_em,chegou_em,gn_provisoes!inner(loja_slug,catalogo_id)&gn_provisoes.loja_slug=eq.' + l.lojaSlug + '&validado_em=gte.' + a.data + 'T00:00:00&validado_em=lt.' + addDias(f ? f.data : hoje, 1) + 'T06:00:00&order=id.asc', 'semRec'),
+          // Confirmada depois da janela (validado_em já na semana seguinte), mas a loja respondeu
+          // que chegou antes da contagem de segunda: é entrada DESTA semana (chegou_em, Lojas ›
+          // Entrega). O corte no validado_em é o fim da janela de cima — nenhuma linha vem duas vezes.
+          pegarTodos('gn_recebimentos?select=id,qtd_recebida,validado_em,chegou_em,gn_provisoes!inner(loja_slug,catalogo_id)&gn_provisoes.loja_slug=eq.' + l.lojaSlug + '&chegou_em=gte.' + a.data + '&chegou_em=lte.' + (f ? f.data : hoje) + '&validado_em=gte.' + addDias(f ? f.data : hoje, 1) + 'T06:00:00&order=id.asc', 'semRecDepois'),
           pegarTodos('gn_provisoes?loja_slug=eq.' + l.lojaSlug + '&status=in.(AGUARDANDO,SEM_CONFIRMACAO)&data_entrega=gte.' + a.data + '&data_entrega=lte.' + (f ? f.data : hoje) + '&select=catalogo_id,status,data_entrega&order=id.asc', 'semPend'),
         ]).then(function (x) {
-          if (!x[0] || !x[1] || !x[2]) return { loja: l, A: a, F: f, motivo: 'não deu pra carregar' };
+          if (!x[0] || !x[1] || !x[2] || !x[3]) return { loja: l, A: a, F: f, motivo: 'não deu pra carregar' };
           var res = calcularSemana({
             loja: { slug: l.lojaSlug, userKey: l.userKey }, A: a, F: f, ate: ate, conv: r[1], catPorId: catPorId, catBase: catBase, catReg: catReg[l.regiao === 'SP' ? 'SP' : 'RJ'], fd: r[6], cad: r[3],
             ajustes: r[7].filter(function (j) { return j.loja_slug === l.lojaSlug; }),
             contA: x[0].filter(function (c) { return c.data_contagem === a.data; }), contF: f ? x[0].filter(function (c) { return c.data_contagem === f.data; }) : [],
-            rec: x[1].map(function (c) { return { catalogo_id: c.gn_provisoes.catalogo_id, qtd: c.qtd_recebida, ts: c.validado_em }; }),
-            pend: x[2].map(function (p) { return { catalogo_id: p.catalogo_id, status: p.status, data: String(p.data_entrega).slice(0, 10) }; }),
+            rec: x[1].concat(x[2]).map(function (c) { return { catalogo_id: c.gn_provisoes.catalogo_id, qtd: c.qtd_recebida, ts: tsRecebimento(c, x[0]) }; }),
+            pend: x[3].map(function (p) { return { catalogo_id: p.catalogo_id, status: p.status, data: String(p.data_entrega).slice(0, 10) }; }),
             rod: (window.GN_BUFFET_FORA || []).indexOf(l.userKey) >= 0 ? [] : (rodRows || []).filter(function (x) { return normLoja(x.loja) === normLoja(l.userKey); }),
             rodEncerradoDesde: rodEnc, rodEncerrado: !!(rodEnc && rodEnc <= ini), rodFalhou: !rodRows,
             vend: r[4].filter(function (v) { return v.loja === l.userKey; }), avarias: avarias[upN(l.userKey)] || [], transf: transf[upN(l.userKey)] || [],
