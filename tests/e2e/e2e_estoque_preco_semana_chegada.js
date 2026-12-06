@@ -11,6 +11,8 @@
 //     confirmado sem resposta continua pelo validado_em;
 //   · custo de subficha com custo_caderno acompanha o rendimento corrigido pro peso pronto
 //     (rendimento_caderno / rendimento) — igual ao que o estoque baixa;
+//   · recebimento conferido no DIA de uma contagem e ANTES dela (criado_em da contagem do item)
+//     estava na prateleira quando contaram: é do dia anterior (06/12: "pode fazer pelo horário");
 //   · Lojas › Entrega: entrega marcada pra semana anterior pergunta "chegou antes da contagem
 //     de segunda?" e manda p_chegou_em pra rpc; da semana atual não pergunta.
 const CAMINHOS = require('../_env');
@@ -35,20 +37,25 @@ const CONV = [
   { item_id: 179, base: 'kg', por_und_catalogo: 25, por_und_contagem: 1, status: 'auto' },
 ];
 const RESUMO = [{ loja_slug: 'bangu', data_contagem: '2026-11-30', itens: 235 }, { loja_slug: 'bangu', data_contagem: '2026-12-07', itens: 230 }];
+// Contagens: 30/11 às 10h e 07/12 às 10h30 (Brasília).
 const CONT = [
-  { loja_slug: 'bangu', data_contagem: '2026-11-30', catalogo_id: 'u-coca', atual: 100 }, { loja_slug: 'bangu', data_contagem: '2026-11-30', catalogo_id: 'u-arroz', atual: 50 },
-  { loja_slug: 'bangu', data_contagem: '2026-12-07', catalogo_id: 'u-coca', atual: 200 }, { loja_slug: 'bangu', data_contagem: '2026-12-07', catalogo_id: 'u-arroz', atual: 50 },
+  { loja_slug: 'bangu', data_contagem: '2026-11-30', catalogo_id: 'u-coca', atual: 100, criado_em: '2026-11-30T13:00:00+00:00' }, { loja_slug: 'bangu', data_contagem: '2026-11-30', catalogo_id: 'u-arroz', atual: 50, criado_em: '2026-11-30T13:00:00+00:00' },
+  { loja_slug: 'bangu', data_contagem: '2026-12-07', catalogo_id: 'u-coca', atual: 200, criado_em: '2026-12-07T13:30:00+00:00' }, { loja_slug: 'bangu', data_contagem: '2026-12-07', catalogo_id: 'u-arroz', atual: 50, criado_em: '2026-12-07T13:30:00+00:00' },
 ];
 // Coca (caixas de 12):
 //  a) 2 cx conferidas na quarta 02/12 → semana 30/11;
 //  b) 1 cx conferida seg 07/12, sem resposta (chegou depois da contagem) → semana 07/12;
 //  c) 3 cx conferidas seg 07/12, "chegou antes da contagem" (sábado 05/12) → semana 30/11;
-//  d) 4 cx conferidas ter 08/12, "chegou antes da contagem" (domingo 06/12) → semana 30/11.
+//  d) 4 cx conferidas ter 08/12, "chegou antes da contagem" (domingo 06/12) → semana 30/11;
+//  e) 5 cx conferidas seg 07/12 às 9h, ANTES da contagem das 10h30 → semana 30/11;
+//  f) 2 cx conferidas seg 30/11 às 8h, antes da contagem das 10h → semana 23/11 (fora da 30/11).
 const REC = [
   { id: 'ra', qtd_recebida: 2, validado_em: '2026-12-02T14:00:00+00:00', chegou_em: null, gn_provisoes: { loja_slug: 'bangu', catalogo_id: 'u-coca' } },
   { id: 'rb', qtd_recebida: 1, validado_em: '2026-12-07T15:00:00+00:00', chegou_em: null, gn_provisoes: { loja_slug: 'bangu', catalogo_id: 'u-coca' } },
   { id: 'rc', qtd_recebida: 3, validado_em: '2026-12-07T13:00:00+00:00', chegou_em: '2026-12-05', gn_provisoes: { loja_slug: 'bangu', catalogo_id: 'u-coca' } },
   { id: 'rd', qtd_recebida: 4, validado_em: '2026-12-08T12:00:00+00:00', chegou_em: '2026-12-06', gn_provisoes: { loja_slug: 'bangu', catalogo_id: 'u-coca' } },
+  { id: 're', qtd_recebida: 5, validado_em: '2026-12-07T12:00:00+00:00', chegou_em: null, gn_provisoes: { loja_slug: 'bangu', catalogo_id: 'u-coca' } },
+  { id: 'rf', qtd_recebida: 2, validado_em: '2026-11-30T11:00:00+00:00', chegou_em: null, gn_provisoes: { loja_slug: 'bangu', catalogo_id: 'u-coca' } },
 ];
 // Filtros do PostgREST que o motor usa nos recebimentos — o banco simulado aplica de verdade.
 const filtra = (rows, u) => {
@@ -86,8 +93,9 @@ const filtra = (rows, u) => {
   });
   check('semana 30/11 (encerrada): arroz valorizado a R$ 80 o fardo (3,20/kg), não pelos R$ 100 de terça', S.a.arrozCusto === 3.2 && S.a.arrozVfim === 160, S.a);
   check('semana 07/12 (aberta): arroz pelo preço atual (R$ 100 → 4,00/kg)', S.n.arrozCusto === 4, S.n);
-  check('semana 30/11: Coca recebe 2 cx da quarta + 3 cx (chegou sáb 05/12) + 4 cx (chegou dom 06/12, conferida na terça) = 108 latas', S.a.cocaEnt === 108, S.a);
-  check('semana 07/12: só a 1 cx que chegou depois da contagem (12 latas) — as que chegaram antes saíram daqui', S.n.cocaEnt === 12, S.n);
+  check('semana 30/11: Coca recebe 2 cx da quarta + 3 cx (chegou sáb 05/12) + 4 cx (chegou dom 06/12, conferida na terça) + 5 cx (conferida seg 9h, antes da contagem das 10h30) = 168 latas', S.a.cocaEnt === 168, S.a);
+  check('…e as 2 cx conferidas seg 30/11 às 8h, antes da contagem que abriu, NÃO entram (já estavam na contagem)', S.a.cocaEnt !== 192, S.a);
+  check('semana 07/12: só a 1 cx conferida depois da contagem (12 latas) — as que chegaram antes saíram daqui', S.n.cocaEnt === 12, S.n);
   check('…e as 4 cx conferidas hoje com chegada no domingo não aparecem como "lançado hoje" da semana nova', !S.n.dep.some(d => /Entrega/.test(d)), S.n.dep);
 
   // Custo da subficha (cc) acompanha o rendimento pronto.
