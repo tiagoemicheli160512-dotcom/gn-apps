@@ -164,8 +164,9 @@
     // comum ou zero (06/12/2026: "o guaraná é de 2l e 3l e o copo é de 300ml"). As quatro
     // contam em LITROS (gn_estoque_conversao base 'l') e somam numa linha só; a ficha baixa
     // 0,3 L por copo. Antes só as de 2 L entravam: a loja que abria a de 3 L ficava com sobra
-    // numa e falta na outra.
-    { nome: 'Guaraná 2 L + 3 L (comum + zero, em litros)', principal: 20, ids: [17, 18, 20, 21] }];
+    // numa e falta na outra. A Pepsi 3 L / Pepsi zero 2 L (510/511) também vai pro copo — vem
+    // às vezes no lugar do guaraná (Boulevard, 06/12/2026) — então entra na mesma soma em litros.
+    { nome: 'Guaraná + Pepsi 2 L / 3 L (refrigerante do copo, em litros)', principal: 20, ids: [17, 18, 20, 21, 510, 511] }];
   function novoAcc() { return { itens: {}, base: {}, nao: {}, semFicha: {} }; }
 
   // e = { loja: {slug, userKey}, A: {data}, F: {data} | null, ate (último dia

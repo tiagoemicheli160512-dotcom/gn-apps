@@ -50,10 +50,11 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
     // 06/12/2026: guaraná conta em LITROS — 2 L (cx 6 = 12 L, garrafa = 2 L) e 3 L (garrafa = 3 L).
     const conv = [{ item_id: 17, base: 'l', por_und_catalogo: 12, por_und_contagem: 2, status: 'confirmado' }, { item_id: 20, base: 'l', por_und_catalogo: 12, por_und_contagem: 2, status: 'confirmado' },
       { item_id: 18, base: 'l', por_und_catalogo: 18, por_und_contagem: 3, status: 'confirmado' }, { item_id: 21, base: 'l', por_und_catalogo: 12, por_und_contagem: 3, status: 'confirmado' },
+      { item_id: 510, base: 'l', por_und_catalogo: 12, por_und_contagem: 3, status: 'confirmado' }, { item_id: 511, base: 'l', por_und_catalogo: 12, por_und_contagem: 2, status: 'confirmado' },
       { item_id: 512, base: 'un', por_und_catalogo: 24, por_und_contagem: 1, status: 'confirmado' },
       { item_id: 207, base: 'kg', por_und_catalogo: 1, por_und_contagem: 1, status: 'confirmado' }];
-    const catPorId = { u17: { item: 17, und: 'CX', upc: 6, regiao: 'RJ' }, u20: { item: 20, und: 'CX', upc: 6, regiao: 'RJ' }, u18: { item: 18, und: 'CX', upc: 6, regiao: 'RJ' }, u512: { item: 512, und: 'CX', upc: 24, regiao: 'RJ' }, u207: { item: 207, und: 'KG', upc: 0, regiao: 'RJ' } };
-    const catBase = { 17: { produto: 'Guaraná 2l cx c/ 6 unds', und: 'CX', und_por_caixa: 6, custo: null, regiao: 'RJ' }, 18: { produto: 'Guaraná 3l cx c/ 4 unds', und: 'CX', und_por_caixa: 6, custo: 42.72, regiao: 'RJ' }, 20: { produto: 'Guaraná zero 2l cx c/ 6 unds', und: 'CX', und_por_caixa: 6, custo: 50, regiao: 'RJ' }, 512: { produto: 'ESTELLA PURE GOLD LN', und: 'CX', und_por_caixa: 24, custo: 152.16, regiao: 'RJ' }, 207: { produto: 'Carne de Sol', und: 'KG', custo: 50, regiao: 'RJ' } };
+    const catPorId = { u17: { item: 17, und: 'CX', upc: 6, regiao: 'RJ' }, u20: { item: 20, und: 'CX', upc: 6, regiao: 'RJ' }, u18: { item: 18, und: 'CX', upc: 6, regiao: 'RJ' }, u510: { item: 510, und: 'CX', upc: 4, regiao: 'RJ' }, u511: { item: 511, und: 'CX', upc: 6, regiao: 'RJ' }, u512: { item: 512, und: 'CX', upc: 24, regiao: 'RJ' }, u207: { item: 207, und: 'KG', upc: 0, regiao: 'RJ' } };
+    const catBase = { 17: { produto: 'Guaraná 2l cx c/ 6 unds', und: 'CX', und_por_caixa: 6, custo: null, regiao: 'RJ' }, 18: { produto: 'Guaraná 3l cx c/ 4 unds', und: 'CX', und_por_caixa: 6, custo: 42.72, regiao: 'RJ' }, 20: { produto: 'Guaraná zero 2l cx c/ 6 unds', und: 'CX', und_por_caixa: 6, custo: 50, regiao: 'RJ' }, 510: { produto: 'PEPSI NORMAL 3L', und: 'CX', und_por_caixa: 4, custo: 41.32, regiao: 'RJ' }, 511: { produto: 'PEPSI ZERO 2L', und: 'CX', und_por_caixa: 6, custo: 44.28, regiao: 'RJ' }, 512: { produto: 'ESTELLA PURE GOLD LN', und: 'CX', und_por_caixa: 24, custo: 152.16, regiao: 'RJ' }, 207: { produto: 'Carne de Sol', und: 'KG', custo: 50, regiao: 'RJ' } };
     const cat = { 20: { item_id: 20, produto: catBase[20].produto, und: 'CX', und_por_caixa: 6, custo: 50 }, 512: { item_id: 512, produto: catBase[512].produto, und: 'CX', und_por_caixa: 24, custo: 152.16 }, 207: { item_id: 207, produto: 'Carne de Sol', und: 'KG', custo: 50 } };
     const fichas = { 61: { num: 61, nome: 'NHOQUE EXE', ingredientes: [{ insumo: 'CARNE DE SOL', qtd: 0.2, und: 'KG' }, { insumo: 'REFRIGERANTE', qtd: 0.3, und: 'L' }] } };
     const vinc = { 'CARNE DE SOL': { tipo: 'catalogo', item_id: 207, fator: 1, status: 'confirmado' },
@@ -62,18 +63,18 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
     const cad = [{ id: 'exe_nhoque', grupo: 'cardapio', nome: 'NHOQUE EXE', ativo: true, ficha_num: 61, custo_fator: 1 },
       { id: 'beb_stella_pure_gold', grupo: 'bebida', nome: 'STELLA PURE GOLD LN', ativo: true, custo_item_id: 512, custo_fator: 1 }];
     const e = { loja: { slug: 'bangu', userKey: 'BANGU' }, A: { data: '2026-11-30' }, F: null, ate: '2026-12-03', conv, catPorId, catBase, catReg: catBase, fd, cad,
-      contA: [{ catalogo_id: 'u17', atual: 4 }, { catalogo_id: 'u20', atual: 12 }, { catalogo_id: 'u18', atual: 2 }, { catalogo_id: 'u512', atual: 30 }, { catalogo_id: 'u207', atual: 20 }], contF: [], rec: [{ catalogo_id: 'u17', qtd: 1, ts: '2026-12-02T15:00:00Z' }], pend: [],
+      contA: [{ catalogo_id: 'u17', atual: 4 }, { catalogo_id: 'u20', atual: 12 }, { catalogo_id: 'u18', atual: 2 }, { catalogo_id: 'u510', atual: 2 }, { catalogo_id: 'u511', atual: 1 }, { catalogo_id: 'u512', atual: 30 }, { catalogo_id: 'u207', atual: 20 }], contF: [], rec: [{ catalogo_id: 'u17', qtd: 1, ts: '2026-12-02T15:00:00Z' }], pend: [],
       vend: [{ data: '2026-12-01', itens: { exe_nhoque: { q: 40 }, beb_stella_pure_gold: { q: 13 } } }], avarias: [], transf: [], ajustes: [], rod: [] };
     const res = gnEstoque.calcularSemana(e), it = id => res.itens.find(i => i.item_id === id) || null;
     // O mesmo insumo, no caminho do custo/CMV (sem out.est), continua consumindo o item.
     const o = { itens: {}, base: {}, nao: {}, semFicha: {} }; gnEstoque.expandirFicha(fd, 61, 40, o);
     const g = it(20), s = it(512), c = it(207);
-    return { g: g && { cons: g.cons, teo: g.teo, ini: g.ini, ent: g.ent, produto: g.produto }, tem17: !!it(17) || !!it(18), s: s && { cons: s.cons, teo: s.teo }, c: c && { cons: c.cons }, fora: res.foraEstoque || null, custo20: o.itens[20] || 0 };
+    return { g: g && { cons: g.cons, teo: g.teo, ini: g.ini, ent: g.ent, produto: g.produto }, tem17: !!it(17) || !!it(18) || !!it(510) || !!it(511), s: s && { cons: s.cons, teo: s.teo }, c: c && { cons: c.cons }, fora: res.foraEstoque || null, custo20: o.itens[20] || 0 };
   }, fora);
   const r = await rodar(false), rf = await rodar(true);
-  check('Guaraná 2 L + 3 L (comum + zero) numa linha só, em litros (nenhuma linha separada)', r.g && /Guaraná 2 L \+ 3 L/.test(r.g.produto) && !r.tem17, r);
-  check('…com a contagem somada em litros (4 × 2 + 12 × 2 + 2 × 3 = 38 L) e a entrada do comum (1 cx = 12 L)', r.g && r.g.ini === 38 && r.g.ent === 12, r.g);
-  check('…e o executivo baixa o copo de 300 ml: 40 × 0,3 = 12 L (teórico 38 + 12 − 12 = 38)', r.g && Math.abs(r.g.cons - 12) < 1e-9 && Math.abs(r.g.teo - 38) < 1e-9, r.g);
+  check('Guaraná + Pepsi 2 L / 3 L numa linha só, em litros (nenhuma linha separada)', r.g && /Guaraná \+ Pepsi 2 L \/ 3 L/.test(r.g.produto) && !r.tem17, r);
+  check('…com a contagem somada em litros (guaraná 4 × 2 + 12 × 2 + 2 × 3 + Pepsi 2 × 3 + 1 × 2 = 46 L) e a entrada do comum (1 cx = 12 L)', r.g && r.g.ini === 46 && r.g.ent === 12, r.g);
+  check('…e o executivo baixa o copo de 300 ml: 40 × 0,3 = 12 L (teórico 46 + 12 − 12 = 46)', r.g && Math.abs(r.g.cons - 12) < 1e-9 && Math.abs(r.g.teo - 46) < 1e-9, r.g);
   check('…o resto da ficha baixa normal (carne de sol 40 × 0,2 = 8 kg) e nada fica "só no custo"', r.c && Math.abs(r.c.cons - 8) < 1e-9 && !Object.keys(r.fora || {}).length, r);
   check('mecanismo fora_estoque: o insumo marcado não baixa estoque (consumo 0) e a semana diz o que ficou de fora (12)', rf.g && rf.g.cons === 0 && rf.fora && Math.abs((rf.fora.REFRIGERANTE || 0) - 12) < 1e-9, rf);
   check('…mas no caminho do custo (CMV) continua contando: 6 garrafas', Math.abs(rf.custo20 - 6) < 1e-9, rf.custo20);
