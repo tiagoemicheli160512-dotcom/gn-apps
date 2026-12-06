@@ -3887,6 +3887,23 @@ function abrirModalMatchNF(itens, nfNum, fornecedor, dataNF, vencBoletoArr) {
     return { it, idx, mapeado, fator };
   });
   const vencsIni = (Array.isArray(vencBoletoArr) && vencBoletoArr.length) ? vencBoletoArr : [''];
+  // Nota já lançada (06/12/2026): os itens que já entraram vêm desmarcados e etiquetados —
+  // quem importa a nota em duas partes continua podendo; reimportar inteira, não por engano.
+  const lotesJa = _lancamentosDaNota(nfNum, fornecedor);
+  const descJa = new Set();
+  lotesJa.forEach(l => l.itens.forEach(e => { if (e.nfDesc) descJa.add(String(e.nfDesc).trim().toUpperCase()); }));
+  linhas.forEach(l => { l.jaLancado = descJa.has(String(l.it.xProd || '').trim().toUpperCase()); });
+  const nJa = linhas.filter(l => l.jaLancado).length;
+  const rsJa = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const bannerJa = !lotesJa.length ? '' : `
+      <div id="nfJaLancadaAviso" style="background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.45);border-radius:12px;padding:11px 13px;margin-bottom:12px">
+        <div style="font-size:12.5px;font-weight:800;color:#fca5a5;margin-bottom:4px">⚠️ Esta nota já foi lançada${lotesJa.length > 1 ? ' ' + lotesJa.length + ' vezes' : ''}</div>
+        ${lotesJa.map(l => `<div style="font-size:11px;color:#fecaca;line-height:1.45">• ${_quandoLancado(l.seg)} — ${l.itens.length} item(ns), ${rsJa(l.valor)}${l.fornecedor ? ' · ' + escapeHtml(l.fornecedor) : ''}</div>`).join('')}
+        <div style="font-size:11px;color:#fecaca;margin-top:5px;line-height:1.45">${nJa === linhas.length
+          ? 'Todos os itens desta nota já estão lançados. <b>Importar de novo duplica o estoque e o valor da nota.</b>'
+          : nJa ? 'Os ' + nJa + ' item(ns) já lançados vieram <b>desmarcados</b>. Importe só o que falta.'
+                : 'Confira antes de importar: importar de novo duplica o estoque e o valor da nota.'}</div>
+      </div>`;
 
   const overlay = document.createElement('div');
   overlay.id = 'modalMatchNF';
@@ -3895,13 +3912,15 @@ function abrirModalMatchNF(itens, nfNum, fornecedor, dataNF, vencBoletoArr) {
     <div style="max-width:500px;margin:0 auto;padding-bottom:24px">
       <div style="font-size:13px;font-weight:800;color:#fff;margin-bottom:3px">📄 Itens da NF-e${nfNum ? ' nº ' + nfNum : ''}</div>
       <div style="font-size:11px;color:var(--t3);margin-bottom:10px">${fornecedor || 'Fornecedor'}${dataNF ? ' · ' + dataNF : ''} — itens com fator de conversão cadastrado (ex.: caixa com várias unidades) entram no estoque já na quantidade real</div>
+      ${bannerJa}
       <input type="text" placeholder="🔍 Filtrar itens desta NF..." oninput="filtrarItensNFModal(this)"
         style="width:100%;box-sizing:border-box;background:#363636;border:1px solid rgba(99,102,241,.4);border-radius:10px;padding:9px 12px;color:#e2e8f0;font-size:12px;margin-bottom:12px"/>
-      ${linhas.map(({ it, idx, mapeado, fator }) => `
-        <div data-nf-idx="${idx}" data-xprod="${(it.xProd||'').toLowerCase()}" style="background:rgba(255,255,255,.05);border-radius:12px;padding:11px 13px;margin-bottom:8px;border:1px solid ${mapeado?'rgba(99,102,241,.3)':'rgba(245,158,11,.25)'}">
+      ${linhas.map(({ it, idx, mapeado, fator, jaLancado }) => `
+        <div data-nf-idx="${idx}" data-xprod="${(it.xProd||'').toLowerCase()}"${jaLancado ? ' data-ja-lancado="1"' : ''} style="background:rgba(255,255,255,.05);border-radius:12px;padding:11px 13px;margin-bottom:8px;border:1px solid ${jaLancado?'rgba(239,68,68,.35)':mapeado?'rgba(99,102,241,.3)':'rgba(245,158,11,.25)'}${jaLancado?';opacity:.75':''}">
           <div style="display:flex;align-items:flex-start;gap:10px">
-            <input type="checkbox" id="nfChk_${idx}" checked style="margin-top:3px;width:18px;height:18px;flex-shrink:0;accent-color:#6366f1"/>
+            <input type="checkbox" id="nfChk_${idx}"${jaLancado ? '' : ' checked'} style="margin-top:3px;width:18px;height:18px;flex-shrink:0;accent-color:#6366f1"/>
             <div style="flex:1;min-width:0">
+              ${jaLancado ? '<div class="nf-ja-tag" style="font-size:10px;color:#fca5a5;font-weight:800;margin-bottom:2px">✅ Já lançado nesta nota</div>' : ''}
               <div style="font-size:11px;color:#e2e8f0;font-weight:700;word-break:break-word;margin-bottom:2px">${it.xProd}</div>
               <div style="font-size:10px;color:var(--t3);margin-bottom:5px">${it.qCom} ${it.uCom}${it.vUnCom > 0 ? ' · R$ ' + it.vUnCom.toFixed(4) + '/' + (it.uCom||'un') : ''}${fator > 1 ? ' → <b style="color:#34d399">' + (+(it.qCom * fator).toFixed(3)) + ' UN</b> (fator ×' + fator + ' já cadastrado' + (it.vUnCom > 0 ? ' · R$ ' + (it.vUnCom / fator).toFixed(2) + '/UN' : '') + ')' : ''}</div>
               ${mapeado
@@ -3925,7 +3944,7 @@ function abrirModalMatchNF(itens, nfNum, fornecedor, dataNF, vencBoletoArr) {
       <button onclick="confirmarMatchNF()" style="width:100%;background:linear-gradient(135deg,#059669,#047857);border:none;border-radius:13px;padding:14px 0;color:#fff;font-weight:800;font-size:13px;margin-top:6px;cursor:pointer">✅ Confirmar e Adicionar Entradas</button>
       <button onclick="document.getElementById('modalMatchNF').remove()" style="width:100%;background:rgba(255,255,255,.06);border:none;border-radius:13px;padding:12px 0;color:var(--t4);font-weight:700;font-size:12px;margin-top:8px;cursor:pointer">Cancelar</button>
     </div>`;
-  overlay._nfData = { linhas, nfNum, fornecedor, dataNF };
+  overlay._nfData = { linhas, nfNum, fornecedor, dataNF, lotesJa };
   const dl = document.createElement('datalist'); dl.id = 'dlNfSugInsumos';
   dl.innerHTML = _insumosCadastrados().sort().map(n => '<option value="' + String(n).replace(/"/g, '&quot;') + '">').join('');
   overlay.appendChild(dl);
@@ -3988,6 +4007,11 @@ function confirmarMatchNF() {
 
   const vencimentos = Array.from(modal.querySelectorAll('.modal-venc-input')).map(i => i.value).filter(Boolean);
   if (!vencimentos.length) { showToast('⚠️ Informe pelo menos um vencimento de boleto.'); return; }
+  // Item já lançado nesta nota e marcado de novo: pergunta (o modal fica aberto se cancelar).
+  const lotesJa = modal._nfData.lotesJa || [];
+  const repetidos = linhas.filter(({ idx, jaLancado }) => jaLancado && (document.getElementById('nfChk_' + idx) || {}).checked);
+  if (repetidos.length && !confirm('⚠️ ' + repetidos.length + ' item(ns) marcados já foram lançados nesta nota:\n\n' + _textoLancamentosNF(lotesJa) +
+      '\n\nImportar de novo DUPLICA o estoque e o valor da nota.\n\nImportar mesmo assim?')) return;
 
   const nfNumFinal = (nfNum || (document.getElementById('entNF') || {}).value || 'S/N').toString().trim() || 'S/N';
   const fornFinal  = ((fornecedor || (document.getElementById('entFornecedor') || {}).value || '').trim().toUpperCase()) || 'NF-e XML';
@@ -4057,7 +4081,7 @@ function confirmarMatchNF() {
       ? '✅ ' + adicionados + ' item(s) importado(s) na semana de ' + _ddmm(k.split('|')[1]) + ' (data da nota). Ficam listados abaixo, em "Lançadas nesta semana com data de outra semana".'
       : '✅ ' + adicionados + ' item(s) importado(s) com sucesso!', outraSemana ? 'warn' : undefined, outraSemana ? 7000 : undefined);
   } else {
-    showToast('⚠️ Nenhum item selecionado para importar.');
+    showToast(linhas.some(l => l.jaLancado) ? 'ℹ️ Nada importado — os itens desta nota já estavam lançados.' : '⚠️ Nenhum item selecionado para importar.');
   }
   _atualizarTravaNotaFiscal();
 }
@@ -4428,6 +4452,65 @@ function _confirmarSemanaDaNota(dataNF) {
   return confirm(msg) ? k : null;
 }
 // Instante em que a nota foi lançada, tirado do id (começa por Date.now()). null se não der.
+// ── NOTA REPETIDA (06/12/2026) ────────────────────────────────────────────────────────
+// "Tem como colocar um aviso caso seja colocada a mesma nota duas vezes? Teve loja com
+//  dúvida, pois tinha notas com valores iguais." Medido: 383 lançamentos eram CÓPIA
+// IDÊNTICA de uma nota já lançada (mesmos itens e quantidades) — R$ 645 mil, todos pela
+// importação do XML, que não checava nada (Nova América sozinha: R$ 515 mil). A checagem
+// do manual só olhava a semana da data e exigia o fornecedor escrito igual.
+// Agora o número da nota é procurado em TODAS as semanas da loja. Um lançamento = os itens
+// gravados no mesmo segundo (o id começa por Date.now()).
+function _nfDigitos(nf) { return String(nf || '').replace(/\D/g, '').replace(/^0+/, ''); }
+function _lancamentoSeg(e) { const m = /^(\d{13})/.exec(String(e && e.id || '')); return m ? Math.floor(Number(m[1]) / 1000) : null; }
+// fornecedor: '' = só pelo número (manual, onde o nome digitado é curto e o da nota é a razão
+// social). Com fornecedor (XML, razão social dos dois lados), número igual de OUTRO fornecedor
+// não conta.
+function _lancamentosDaNota(nf, fornecedor) {
+  const dig = _nfDigitos(nf);
+  if (!dig) return [];
+  const forn = String(fornecedor || '').trim().toUpperCase();
+  const lotes = {};
+  Object.keys(entradasAll).forEach(k => {
+    if (k.split('|')[0] !== loja) return;
+    (entradasAll[k] || []).forEach(e => {
+      if (_nfDigitos(e.nf) !== dig) return;
+      const ef = String(e.fornecedor || '').trim().toUpperCase();
+      // Lançada à mão (sem nfDesc): o fornecedor foi digitado curto — conta só pelo número.
+      if (forn && ef && e.nfDesc && forn !== ef && forn !== 'NF-E XML' && ef !== 'NF-E XML' && _nfSimilar(forn, ef) < 0.5) return;
+      const sg = _lancamentoSeg(e);
+      const ch = k + '|' + (sg == null ? e.id : sg);
+      (lotes[ch] = lotes[ch] || { k, seg: sg, fornecedor: ef, itens: [] }).itens.push(e);
+    });
+  });
+  return Object.values(lotes)
+    .map(l => Object.assign(l, { valor: l.itens.reduce((t, e) => t + (parseFloat(e.qtd) || 0) * (parseFloat(e.custoUnit) || 0), 0) }))
+    .sort((a, b) => (a.seg || 0) - (b.seg || 0));
+}
+function _quandoLancado(seg) {
+  if (!seg) return 'em data não registrada';
+  const d = new Date(seg * 1000), p = n => String(n).padStart(2, '0');
+  return 'em ' + p(d.getDate()) + '/' + p(d.getMonth() + 1) + ' às ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function _textoLancamentosNF(lotes) {
+  const rs = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return lotes.map(l => '• Lançada ' + _quandoLancado(l.seg) + ' — ' + l.itens.length + ' item(ns), ' + rs(l.valor) +
+    ' (semana de ' + _ddmm(l.k.split('|')[1]) + (l.fornecedor ? ', ' + l.fornecedor : '') + ')').join('\n');
+}
+// Cópias idênticas dentro de um grupo de itens (Histórico): ids dos itens das cópias
+// posteriores à primeira, e quantas vezes a mesma nota foi lançada.
+function _copiasIdenticas(itens) {
+  const lotes = {};
+  itens.forEach(e => { const sg = _lancamentoSeg(e); const ch = sg == null ? e.id : sg; (lotes[ch] = lotes[ch] || []).push(e); });
+  const vistos = {}, idsCopia = new Set(); let maxVezes = 1;
+  Object.keys(lotes).sort().forEach(ch => {
+    const assin = lotes[ch].map(e => String(e.insumo || '').toUpperCase() + '=' + e.qtd).sort().join('|');
+    vistos[assin] = (vistos[assin] || 0) + 1;
+    if (vistos[assin] > 1) lotes[ch].forEach(e => idsCopia.add(e.id));
+    maxVezes = Math.max(maxVezes, vistos[assin]);
+  });
+  return { vezes: maxVezes, idsCopia };
+}
+
 function _lancadaEmMs(e) {
   const m = /^(\d{13})/.exec(String(e && e.id || ''));
   return m ? Number(m[1]) : null;
@@ -9044,16 +9127,13 @@ function _continuarSalvarNota(dataNF, nf, fornecedor, vencimentos, itensValidos)
   if (!kAlvo) return;
   const outraSemana = kAlvo !== lojaKey();
 
-  const nfNorm = nf.trim().toUpperCase();
-  if (nfNorm && nfNorm !== 'S/N') {
-    const k = kAlvo;
-    const fornNorm = fornecedor.trim().toUpperCase();
-    const jaExiste = (entradasAll[k]||[]).some(e =>
-      (e.nf||'').trim().toUpperCase() === nfNorm && (e.fornecedor||'').trim().toUpperCase() === fornNorm
-    );
-    if (jaExiste && !confirm('⚠️ Já existe uma entrada com a NF "' + nf.trim() + '" para ' + fornecedor.trim() + (outraSemana ? ' na semana de ' + _ddmm(k.split('|')[1]) : ' nesta semana') + '.\n\nDeseja salvar mesmo assim?')) {
-      return;
-    }
+  // NF repetida: o número é procurado em TODAS as semanas da loja (antes só na semana da
+  // data, e com o fornecedor escrito igual). Só pelo número: o nome digitado aqui é curto e
+  // o da nota importada é a razão social.
+  const lotesNF = _lancamentosDaNota(nf, '');
+  if (lotesNF.length && !confirm('⚠️ Já existe uma entrada com a NF "' + nf.trim() + '" nesta loja:\n\n' + _textoLancamentosNF(lotesNF) +
+      '\n\nLançar de novo DUPLICA o estoque e o valor da nota. Só salve se for outra nota com o mesmo número (de outro fornecedor).\n\nDeseja salvar mesmo assim?')) {
+    return;
   }
 
   let salvos = 0, mapeamentosNovos = false;
@@ -11294,6 +11374,7 @@ function render() {
           }
           porForn[forn][nfKey].itens.push(e);
         });
+        Object.values(porForn).forEach(nfs => Object.values(nfs).forEach(g => { g.copias = _copiasIdenticas(g.itens); }));
         const fornList = Object.keys(porForn).sort();
         return `<div>
           <div class="sec-row">
@@ -11318,10 +11399,11 @@ function render() {
                       <div style="font-size:11px;font-weight:700;color:var(--t2)">NF ${g.nf}${g.data?' · '+g.data:''} · ${g.itens.length} item(s)</div>
                       ${g.vencimentos&&g.vencimentos.length?`<div style="font-size:10px;color:var(--txt-amber);font-weight:700">📅 ${g.vencimentos.length>1?g.vencimentos.map((v,i)=>`P${i+1}: ${v}`).join(' · '):'Venc.: '+g.vencimentos[0]}</div>`:''}
                       ${g.confirmedBy?`<div style="font-size:10px;color:var(--t3)">✅ Confirmado por ${g.confirmedBy}${g.confirmedAt?' em '+g.confirmedAt:''}</div>`:''}
+                      ${g.copias.vezes>1?`<div class="nf-repetida-aviso" style="font-size:10.5px;color:var(--txt-red);font-weight:800;margin-top:2px">⚠️ Lançada ${g.copias.vezes}× com os mesmos itens — a cópia está marcada 🔁 abaixo. Confira e apague a repetida.</div>`:''}
                     </div>
                     <div style="font-size:11px;color:var(--txt-green);font-weight:700;flex-shrink:0">R$ ${totalNF.toFixed(2)}</div>
                   </div>
-                  ${g.itens.map(e => _renderEntradaItemHTML(e)).join('')}
+                  ${g.itens.map(e => _renderEntradaItemHTML(e, g.copias.idsCopia.has(e.id))).join('')}
                 </div>`;
               }).join('')}
             </div>`;
@@ -15321,13 +15403,13 @@ _pedSyncFilaProcessar();
 
 /* ═══════════ SENHA MESTRE — CORREÇÃO DE ENTRADAS ═══════════ */
 
-function _renderEntradaItemHTML(e) {
+function _renderEntradaItemHTML(e, copia) {
   const rec = _insumosCadastrados().includes(e.insumo);
   const btnCorr = rec ? '' : '<button onclick="pedirCorrecaoEntrada(\'' + e.id + '\')" title="Corrigir nome do item" style="background:none;border:1px solid #B45309;border-radius:6px;color:var(--txt-amber);font-size:11px;padding:2px 6px;cursor:pointer;flex-shrink:0">✏️</button>';
   return '<div style="padding:6px 12px;border-top:1px solid rgba(0,0,0,.04);display:flex;align-items:center;gap:8px">'
     + '<div style="flex:1;min-width:0">'
       + '<div style="font-size:11px;font-weight:700;color:' + (rec ? 'var(--t2)' : '#B45309') + '">'
-        + (rec ? '' : '⚠️ ') + e.insumo
+        + (copia ? '<span class="nf-copia-tag" style="color:var(--txt-red);font-weight:800">🔁 cópia · </span>' : '') + (rec ? '' : '⚠️ ') + e.insumo
       + '</div>'
       + '<div style="font-size:10px;color:var(--t3)">Qtd: ' + e.qtd + ' · R$ ' + (e.custoUnit||0).toFixed(2) + '/un' + (rec ? '' : ' · item não reconhecido') + '</div>'
     + '</div>'
