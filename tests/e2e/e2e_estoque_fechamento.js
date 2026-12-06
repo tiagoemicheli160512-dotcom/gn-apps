@@ -95,6 +95,8 @@ CONT.push({ loja_slug: 'guarulhos', data_contagem: '2026-12-01', catalogo_id: 'u
     await ctx.route('**/rest/v1/**', r => {
       const q = r.request(), u = decodeURIComponent(q.url()), j = (b, st) => r.fulfill({ status: st || 200, contentType: 'application/json', body: JSON.stringify(b) });
       const eq = (campo) => (u.match(new RegExp(campo + '=eq\\.([^&]+)')) || [])[1];
+      // Leitura das notas do Lojas › Entradas (compra por fora, GET) — não é ajuste nem fechamento.
+      if (/\/rpc\/gn_estoque_entradas_lojas/.test(u)) return j([]);
       if (/\/rpc\/gn_estoque_/.test(u)) {
         const b = JSON.parse(q.postData() || '{}'); banco.rpcs.push({ nome: u.split('/rpc/')[1], b });
         if (b.p_senha !== 'certa') return j({ message: 'Nome ou senha inválidos, ou sem permissão (só mestre).' }, 400);
