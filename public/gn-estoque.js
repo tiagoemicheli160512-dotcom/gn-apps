@@ -214,6 +214,37 @@
     (e.rec || []).forEach(function (r) { if (!ehDepois(r.ts)) return; var meta = e.catPorId[r.catalogo_id] || {}; if (!convPor[meta.item] || convPor[meta.item].status === 'sem_controle') return; /* utilidade (detergente…) fica fora do motor */ var cb = e.catBase[meta.item] || {}; depois.push({ tipo: 'Entrega conferida', nome: cb.produto || 'item do catálogo', qtd: num(r.qtd), und: meta.und || cb.und || '', ts: r.ts }); });
     var recDentro = (e.rec || []).filter(function (r) { return dentro(r.ts); }), nMov = { ent: recDentro.length, av: 0, tr: 0, aj: (e.ajustes || []).length };
     aplica(recDentro, 'ent', 'ent');
+    // Compra por fora (06/12/2026: o flocão "é comprado por fora mesmo, tem que dar entrada
+    // manual"). Item marcado em gn_estoque_conversao.entrada_lojas não vem pelo Pedido/Entrega:
+    // a entrada é a nota lançada no Lojas › Entradas (e.entLojas). SÓ esses itens — o resto das
+    // notas do Entradas é a NF do que já entrou pela Entrega e contaria em dobro.
+    // Casa pelo nome que o Lojas grava: o do produto no catálogo (quantidade na unidade do
+    // catálogo; caixa já convertida pelo fator da nota volta pra caixa) ou um nome ligado ao
+    // item na tabela de vínculos (quantidade × fator do vínculo, como na avaria).
+    var porFora = {}, entLojas = [];
+    (e.conv || []).forEach(function (cv) {
+      if (!cv.entrada_lojas || cv.status === 'confirmar') return;
+      var id = +cv.item_id;
+      [e.catBase[id], (e.catReg || {})[id]].forEach(function (c) {
+        if (!c || !c.produto) return;
+        var cx = String(c.und || '').toUpperCase() === 'CX';
+        porFora[upN(c.produto)] = { id: id, f: function (q, fat) { return (cx && fat > 1 ? q / fat : q) * num(cv.por_und_catalogo); } };
+      });
+      Object.keys((e.fd && e.fd.vinc) || {}).forEach(function (n) {
+        var v = e.fd.vinc[n];
+        if (v && v.tipo === 'catalogo' && +v.item_id === id && v.status !== 'sem_vinculo' && !porFora[n]) porFora[n] = { id: id, f: function (q) { return q * (num(v.fator) || 1); } };
+      });
+    });
+    (e.entLojas || []).forEach(function (x) {
+      var m = porFora[upN(x.insumo)], q = num(x.qtd); if (!m || !q || !x.data_nf) return;
+      var ts = String(x.data_nf).slice(0, 10) + 'T12:00:00-03:00', b = m.f(q, num(x.fator) || 0);
+      if (!(b > 0)) return;
+      var cb = e.catBase[m.id] || {};
+      if (ehDepois(ts)) { depois.push({ tipo: 'Compra por fora (Lojas › Entradas)', nome: cb.produto || x.insumo, qtd: b, und: (convPor[m.id] || {}).base || '', ts: ts }); return; }
+      if (!dentro(ts)) return;
+      var L = linha(m.id); L.ent += b; L.entLojas = (L.entLojas || 0) + b; nMov.ent++;
+      entLojas.push({ item_id: m.id, produto: cb.produto || x.insumo, qtd: b, base: (convPor[m.id] || {}).base || '', data: String(x.data_nf).slice(0, 10), nf: x.nf || '' });
+    });
     (e.pend || []).forEach(function (p) { var meta = e.catPorId[p.catalogo_id]; if (meta && p.data >= e.A.data && (e.F ? p.data < e.F.data : p.data <= e.ate)) linha(meta.item).entPend++; });
     // Avarias e transferências pelo nome digitado.
     var avA = novoAcc(), tiA = novoAcc(), toA = novoAcc(), nTrSemConf = 0;
@@ -340,6 +371,9 @@
       foraEstoque: cons.fora,
       naoCalc: { vendas: cons.nao, avarias: avA.nao, transf: Object.assign({}, tiA.nao, toA.nao) },
       trSemConf: nTrSemConf,
+      // Compra por fora: o que entrou pelo Lojas › Entradas e os itens marcados (pra tela avisar
+      // quando não há nota nenhuma). entLojasFalhou = a leitura das Entradas não veio.
+      entLojas: entLojas, porFora: (e.conv || []).filter(function (cv) { return cv.entrada_lojas; }).map(function (cv) { return +cv.item_id; }), entLojasFalhou: !!e.entLojasFalhou,
       lancadoDepois: depois.sort(function (a, z) { return String(a.ts).localeCompare(String(z.ts)); }),
       rodizio: { n: nRod, kg: nRod * RODIZIO_KG, itens: rodA.itens, encerradoDesde: e.rodEncerradoDesde || null, falhou: !!e.rodFalhou },
       resumo: {
@@ -478,6 +512,9 @@
           // Entrega). O corte no validado_em é o fim da janela de cima — nenhuma linha vem duas vezes.
           pegarTodos('gn_recebimentos?select=id,qtd_recebida,validado_em,chegou_em,gn_provisoes!inner(loja_slug,catalogo_id)&gn_provisoes.loja_slug=eq.' + l.lojaSlug + '&chegou_em=gte.' + a.data + '&chegou_em=lte.' + (f ? f.data : hoje) + '&validado_em=gte.' + addDias(f ? f.data : hoje, 1) + 'T06:00:00&order=id.asc', 'semRecDepois'),
           pegarTodos('gn_provisoes?loja_slug=eq.' + l.lojaSlug + '&status=in.(AGUARDANDO,SEM_CONFIRMACAO)&data_entrega=gte.' + a.data + '&data_entrega=lte.' + (f ? f.data : hoje) + '&select=catalogo_id,status,data_entrega&order=id.asc', 'semPend'),
+          // Notas do Lojas › Entradas (sem foto) — só usadas pros itens de compra por fora.
+          // Complemento: se falhar, o resto calcula e a tela avisa.
+          get('rpc/gn_estoque_entradas_lojas?p_loja=' + encodeURIComponent(l.userKey) + '&p_de=' + a.data + '&p_ate=' + (f ? f.data : hoje), 'semEntLojas'),
         ]).then(function (x) {
           if (!x[0] || !x[1] || !x[2] || !x[3]) return { loja: l, A: a, F: f, motivo: 'não deu pra carregar' };
           var res = calcularSemana({
@@ -489,6 +526,7 @@
             rod: (window.GN_BUFFET_FORA || []).indexOf(l.userKey) >= 0 ? [] : (rodRows || []).filter(function (x) { return normLoja(x.loja) === normLoja(l.userKey); }),
             rodEncerradoDesde: rodEnc, rodEncerrado: !!(rodEnc && rodEnc <= ini), rodFalhou: !rodRows,
             vend: r[4].filter(function (v) { return v.loja === l.userKey; }), avarias: avarias[upN(l.userKey)] || [], transf: transf[upN(l.userKey)] || [],
+            entLojas: x[4] || [], entLojasFalhou: !x[4],
           });
           return { loja: l, A: a, F: f, res: res };
         });
@@ -1081,8 +1119,18 @@
       sec('📦 Com contagem e entrada, sem consumo pelas fichas (' + semCons.length + ')', semCons.map(function (i) { return esc(i.produto); }).join(' · ') + (semCons.length ? '<div style="color:' + C.mut + '">Aqui só dá a saída real (inicial + entradas − contado), sem teórico pra comparar.</div>' : ''), C.mut) +
       rodLinha(r) +
       (r.trSemConf ? sec('🔁 Transferências sem confirmação das duas lojas: ' + r.trSemConf, 'Entraram na conta mesmo assim (foram registradas).', C.warn) : '') +
+      vPorFora(r) +
       sec('✍️ Ajustes autorizados (' + ajs.length + ')', ajs.map(function (a) { return '<b>' + esc(a.produto) + '</b> ' + (a.qtd > 0 ? '+' : '') + f1(a.qtd) + ' ' + esc(a.base || '') + ' — “' + esc(a.motivo) + '” · ' + esc(a.autorizado_por) + (a.criado_em ? ' em ' + quando(a.criado_em) : ''); }).join('<br>'), C.warn) +
       (x.fechamento || !pode ? '' : formAjuste(r, st) + (fech ? formFechar(x, r, st, conf) : '<div style="font-size:10.5px;color:' + C.mut + ';margin-top:10px">🔒 O fechamento fica disponível quando sair a contagem da segunda seguinte.</div>'));
+  }
+  // Compra por fora: as notas do Lojas › Entradas que entraram, e o item marcado que não teve
+  // nota nenhuma na semana (com consumo) — a loja comprou e não lançou, ou não comprou.
+  function vPorFora(r) {
+    var ids = r.porFora || []; if (!ids.length) return '';
+    var lis = (r.entLojas || []).map(function (x) { return '<b>' + esc(x.produto) + '</b> +' + f1(x.qtd) + ' ' + esc(x.base) + ' — nota ' + esc(x.nf || 's/ nº') + ' de ' + dm(x.data); });
+    var sem = r.itens.filter(function (i) { return ids.indexOf(i.item_id) >= 0 && !i.entLojas && i.cons > 0; }).map(function (i) { return '<b>' + esc(i.produto) + '</b>: nenhuma nota lançada no Lojas › Entradas nesta semana'; });
+    var corpo = (r.entLojasFalhou ? '<div style="color:' + C.bad + ';font-weight:700">Não deu pra ler o Lojas › Entradas — a compra por fora ficou sem entrada.</div>' : '') + lis.concat(sem).join('<br>');
+    return corpo ? '<div class="est-porfora" style="margin-top:10px"><div style="font-size:11.5px;font-weight:800;color:' + C.t1 + ';margin-bottom:3px">🧾 Compra por fora — entrada pelo Lojas › Entradas (' + lis.length + ')</div><div style="font-size:11px;color:' + C.t2 + ';line-height:1.5">' + corpo + '</div></div>' : '';
   }
   // Rodízio na carne de sol (gn-rodizio.js) — o que entrou no consumo e se está travado.
   function rodLinha(r) {
