@@ -1160,6 +1160,8 @@ let _dashComDiaLoja = null;   // {lojaKey: Array(7)} — mesmo valor do repique 
 let _dashXmlPendentes = null; // Set de lojas sem o XML fiscal do mês confirmado (ver _mesRefPendenteXmlHome)
 // 🧾 Recebido × NF lançada na semana fechada (Etapa 6, 26/11/2026) — ver _nfSemanaAlertas.
 let _dashNfSemana = null;
+// 🧾 Nota por nota: número digitado na Entrega × NF das Entradas (07/12/2026) — ver _nfFaltandoAlertas.
+let _dashNfFaltando = null;
 let _dashCustoAlto = null;   // pratos/drinks com CMV acima de 35% (gnCustoPratos.carregarAlertas)
 let _dashBloqSeguidos = null; // {loja: [{tipo, n, ini, fim}]} — ver _bloqSeguidosAlertas
 
@@ -13772,6 +13774,7 @@ async function _loadDashAll() {
     // Custo × preço acima de 35% — roda junto com os outros complementos; falhou, fica sem.
     const pCustoAlto = window.gnCustoPratos ? window.gnCustoPratos.carregarAlertas(_dreRedeLojas()).catch(e => { window.gnLogError && window.gnLogError('dash:custoAlto', e); return null; }) : Promise.resolve(null);
     _dashNfSemana = await _loadNfSemana();
+    _dashNfFaltando = await _loadNfFaltando().catch(() => null);
     // Mesma trava 3 dias seguidos (registro dos bloqueios) — também complemento.
     _dashBloqSeguidos = await _loadBloqSeguidos();
     // Divergência de caixa parada há mais de 7 dias (Caixa › 🚨 Divergências) — complemento.
@@ -21589,6 +21592,40 @@ function _nfSemanaAlertas(k, nome, dados) {
     return [{ sev: 3, cor: '#f59e0b', ico: '📦', loja: k, tipo: 'nf', msg: `${nome} lançou ${_fmtBRLs(nfV)} de NF mas não confirmou nenhuma entrega na semana de ${dm}`, sub: 'Sem a confirmação, a entrega fica "aguardando" e o estoque não fecha' }];
   return [];
 }
+/* 🧾 Nota por nota (07/12/2026). A conta por valor acima deixa passar loja que lançou uma nota
+   com valor errado e esqueceu as outras — Nova Iguaçu tinha 3 de 41 notas lançadas e nenhum
+   aviso. Aqui: cada número de nota digitado na Entrega que não existe nas Entradas da loja
+   (rpc gn_nf_notas_faltando, só dígitos, sem zero à esquerda), recebido há 2 dias ou mais.
+   SÓ AVISO por enquanto — nada trava por esta conta. Maglia fora (não citada); loja inativa
+   fora (LOJAS_LISTA já vem só com as que operam). */
+const NF_NUM_PRAZO_DIAS_HOME = 2;
+async function _loadNfFaltando() {
+  const mapa = {};
+  LOJAS_LISTA.forEach(k => { if (k !== 'MAGLIA' && LOJA_SLUG_HOME[k]) mapa[k] = LOJA_SLUG_HOME[k]; });
+  if (!Object.keys(mapa).length) return null;
+  const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/rpc/gn_nf_notas_faltando`,
+    { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' }, 'dash:nfFaltando', null,
+    { method: 'POST', body: JSON.stringify({ p_lojas: mapa }) });
+  if (!Array.isArray(rows)) return null;
+  const hoje = _carnesISO(new Date()), por = {};
+  rows.forEach(r => {
+    const dias = Math.round((new Date(hoje + 'T12:00:00') - new Date(String(r.recebido_em) + 'T12:00:00')) / 86400000);
+    if (dias < NF_NUM_PRAZO_DIAS_HOME) return;
+    (por[r.loja] = por[r.loja] || []).push(Object.assign({}, r, { dias }));
+  });
+  return por;
+}
+function _nfFaltandoAlertas(k, nome) {
+  const l = _dashNfFaltando && _dashNfFaltando[k];
+  if (!l || !l.length || k === 'MAGLIA') return [];
+  const vistos = new Set();   // campo com duas notas: o valor digitado entra uma vez
+  const tot = l.reduce((s, r) => { const c = r.fornecedor + '|' + r.nota_digitada; if (vistos.has(c)) return s; vistos.add(c); return s + (Number(r.nota_valor) || Number(r.recebido) || 0); }, 0);
+  const velha = l.reduce((m, r) => Math.max(m, r.dias), 0);
+  const ord = l.slice().sort((a, b) => (Number(b.nota_valor) || Number(b.recebido) || 0) - (Number(a.nota_valor) || Number(a.recebido) || 0));
+  return [{ sev: 2, cor: '#f97316', ico: '🧾', loja: k, tipo: 'nf',
+    msg: `${nome} com ${l.length} nota${l.length > 1 ? 's' : ''} recebida${l.length > 1 ? 's' : ''} e não lançada${l.length > 1 ? 's' : ''} · ${_fmtBRLs(tot)}`,
+    sub: ord.slice(0, 3).map(r => `${r.fornecedor} NF ${r.numero}`).join(' · ') + (l.length > 3 ? ` +${l.length - 3}` : '') + ` · a mais antiga há ${velha} dias · lançar na aba Entradas do app Lojas` }];
+}
 function _computeAlertas() {
   const fat=_dashFat, fatP=_dashFatPrev, metas=_dashMetas;
   const alerts=[];
@@ -21610,6 +21647,7 @@ function _computeAlertas() {
     if(!v)alerts.push({sev:3,cor:'var(--t4)',ico:'⚠️',msg:`${nome} sem faturamento no período`,sub:'Dados não enviados',loja:k});
     if(_dashXmlPendentes&&_dashXmlPendentes.has(k)) alerts.push({sev:2,cor:'#ef4444',ico:'📄',msg:`${nome} sem XML do mês enviado`,sub:'Pendente pra contabilidade',loja:k});
     alerts.push(..._nfSemanaAlertas(k, nome));
+    alerts.push(..._nfFaltandoAlertas(k, nome));
     alerts.push(..._bloqSeguidosAlertas(k, nome));
     alerts.push(..._divAlertas(k, nome));
     alerts.push(..._dinheiroParadoAlertas(k));

@@ -98,6 +98,15 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   todos os apps de uma vez, sem mexer em nota nem em Entrega. Só por SQL, com motivo e auditoria
   `LIBERAR_TRAVA_NF` em `gn_chk_auditoria`. Primeira: Norte Shopping 23/11 (JBS 1240966 e 3686711
   recebidas e nunca lançadas — a trava estava certa; liberada pra não parar a loja).
+- **Nota por nota** (desde 07/12/2026, **só aviso**, não trava): `gn_nf_notas_faltando(p_lojas
+  {userKey: slug})` lista cada número digitado na Entrega (`gn_recebimentos.nota_numero`) que
+  não existe no `nf` de nenhuma nota das Entradas da loja. Só dígitos, sem zero à esquerda;
+  ponto, vírgula e espaço são do número, traço e barra separam duas notas; menos de 3 dígitos
+  não é nota. Aparece em Lojas › Entradas (some na hora o que já foi lançado no aparelho) e no
+  Painel › Atenção (recebida há 2 dias ou mais). Motivo: a regra por valor deixava passar
+  nota lançada com valor errado cobrindo as que faltavam (Nova Iguaçu: 3 de 41 lançadas, sem
+  trava). A Entrega recusa "000001"/"1" — sem nota é "Chegou sem nota". Virar trava é decisão
+  do dono, depois de limpar a digitação.
 
 ## Horário do funcionário — base e diário divergem de propósito
 

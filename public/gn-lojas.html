@@ -2228,6 +2228,80 @@ async function _calcularNotasFiscaisPendentes(opts) {
 const NF_TRAVA_SEMANA_DESDE = '2026-11-23';  // primeira semana cobrada (cobra a partir de 30/11)
 const NF_TRAVA_MINIMO = 0.5;                  // NF abaixo da metade do recebido trava
 
+/* ── NOTA POR NOTA: recebida na Entrega e não lançada nas Entradas (07/12/2026) ───────────
+   "Norte Shopping tá travado porque as NF estão menores que as entradas confirmadas. Vou
+    precisar liberar e ver uma forma diferente." A conta por VALOR da semana (acima) deixa
+   passar loja que lançou uma nota com valor errado e esqueceu as outras (Nova Iguaçu: 3 de
+   41 notas lançadas e sem trava). Aqui é número por número: o que o estoquista digitou na
+   Entrega tem que existir no campo NF de alguma nota das Entradas desta loja (rpc
+   gn_nf_notas_faltando; só dígitos, sem zero à esquerda). POR ENQUANTO SÓ AVISO — não trava.
+   O que já está lançado neste aparelho sai da lista na hora, sem esperar a nuvem. */
+const NF_NUM_PRAZO_DIAS = 2;      // recebida há menos que isso: aparece, mas ainda no prazo
+let _nfFaltando = { loja: null, ts: 0, rows: null, carregando: false };
+function _nfNumTokens(txt) {
+  // Ponto, vírgula e espaço são do próprio número ("2.956.666", "000,012,803"); traço e
+  // barra ("3687953-1241005", "788958 / 788959") dividem duas notas digitadas no mesmo campo.
+  return String(txt || '').replace(/[.,\s]/g, '').split(/\D+/).map(t => t.replace(/^0+/, '')).filter(t => t.length >= 3);
+}
+function _nfNumLancadosLocal() {
+  const set = new Set();
+  Object.keys(entradasAll || {}).forEach(k => {
+    if (k.split('|')[0] !== loja) return;
+    (entradasAll[k] || []).forEach(e => _nfNumTokens(e && e.nf).forEach(t => set.add(t)));
+  });
+  return set;
+}
+async function _carregarNfFaltando(forcar) {
+  if (!loja || loja === 'MAGLIA' || loja === 'GERAL') return;   // Maglia fora (não citada)
+  if (_nfFaltando.carregando) return;
+  if (!forcar && _nfFaltando.loja === loja && Date.now() - _nfFaltando.ts < 5 * 60 * 1000) return;
+  const slug = LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_');
+  const lojaPedida = loja;
+  _nfFaltando.carregando = true;
+  try {
+    const rows = await sbRequest('rpc/gn_nf_notas_faltando', { method: 'POST', body: JSON.stringify({ p_lojas: { [loja]: slug } }) });
+    if (lojaPedida !== loja) return;
+    _nfFaltando = { loja: lojaPedida, ts: Date.now(), rows: Array.isArray(rows) ? rows : null, carregando: false };
+  } catch (e) {
+    _nfFaltando = { loja: lojaPedida, ts: Date.now(), rows: null, carregando: false };   // falhou: sem aviso
+  } finally { _nfFaltando.carregando = false; }
+  if (tab === 'entradas') render();
+}
+// Lista já filtrada pelo que foi lançado neste aparelho. null = não carregou (não mostra nada).
+function _nfFaltandoLista() {
+  if (_nfFaltando.loja !== loja || !Array.isArray(_nfFaltando.rows)) return null;
+  const lanc = _nfNumLancadosLocal();
+  const hoje = wkKey(new Date());
+  return _nfFaltando.rows.filter(r => !lanc.has(String(r.numero))).map(r => {
+    const dias = Math.round((new Date(hoje + 'T12:00:00') - new Date(String(r.recebido_em) + 'T12:00:00')) / 86400000);
+    return Object.assign({}, r, { dias, atrasada: dias >= NF_NUM_PRAZO_DIAS });
+  });
+}
+function _nfFaltandoHtml() {
+  const lista = _nfFaltandoLista();
+  if (!lista || !lista.length) return '';
+  const atras = lista.filter(r => r.atrasada);
+  const brl = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // Campo com duas notas ("3687953-1241005") vira duas linhas com o MESMO valor digitado:
+  // no total ele entra uma vez só.
+  const vistos = new Set();
+  const total = atras.reduce((s, r) => { const k = r.fornecedor + '|' + r.nota_digitada; if (vistos.has(k)) return s; vistos.add(k); return s + (Number(r.nota_valor) || Number(r.recebido) || 0); }, 0);
+  const quando = d => d <= 0 ? 'hoje' : d === 1 ? 'ontem' : 'há ' + d + ' dias';
+  return `<div id="nfFaltando" class="alert-box ${atras.length ? 'alert-red' : ''}" style="padding:12px;margin-bottom:10px">
+    <div style="font-weight:800;margin-bottom:3px">🧾 ${atras.length ? atras.length + ' nota' + (atras.length > 1 ? 's' : '') + ' recebida' + (atras.length > 1 ? 's' : '') + ' na Entrega e não lançada' + (atras.length > 1 ? 's' : '') + (total > 0 ? ' · ' + brl(total) : '') : 'Notas recebidas nos últimos dias, ainda não lançadas'}</div>
+    <div style="font-size:11px;color:var(--t2);margin-bottom:8px;line-height:1.4">Número digitado pelo estoquista na Entrega que não aparece em nenhuma NF lançada aqui. Já lançou e continua na lista? O número está diferente nos dois lugares — confira a nota e corrija o que estiver errado.</div>
+    <div style="max-height:260px;overflow-y:auto">
+    ${lista.map(r => `<div class="nf-faltando-linha" data-numero="${escapeHtml(String(r.numero))}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(0,0,0,.06);border-radius:10px;padding:7px 10px;margin-bottom:5px;${r.atrasada ? '' : 'opacity:.75'}">
+        <div style="min-width:0">
+          <div style="font-size:12px;font-weight:800;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(r.fornecedor || 'SEM FORNECEDOR')}</div>
+          <div style="font-size:10.5px;color:var(--t2)">NF ${escapeHtml(String(r.numero))}${String(r.nota_digitada || '') !== String(r.numero) ? ' <span style="color:var(--t3)">(digitada "' + escapeHtml(r.nota_digitada) + '")</span>' : ''} · recebida ${_ddmm(r.recebido_em)} (${quando(r.dias)})${r.atrasada ? '' : ' · no prazo'}</div>
+        </div>
+        <div style="font-size:11px;font-weight:800;color:${r.atrasada ? 'var(--txt-red)' : 'var(--t2)'};flex-shrink:0">${brl(Number(r.nota_valor) || Number(r.recebido) || 0)}</div>
+      </div>`).join('')}
+    </div>
+  </div>`;
+}
+
 /* ── PRAZO DE CONFIRMAÇÃO DA ENTREGA (26/11/2026) ──────────────────────────────────────
    "Se houve um pedido com previsão de entrega durante determinada semana, ao passar esse
     período, até a sexta-feira seguinte, deverá aparecer um aviso para o estoquista
@@ -11242,6 +11316,7 @@ function render() {
     </div>`;
 
   } else if (tab === "entradas") {
+    _carregarNfFaltando();   // aviso nota por nota (assíncrono; re-renderiza quando chega)
     const entradas = getEntradas().slice().reverse();
     const totalCusto = entradas.reduce((s,e) => s + ((e.qtd||0)*(e.custoUnit||0)), 0);
     const allIns = getTodosInsumos();
@@ -11283,6 +11358,7 @@ function render() {
         </div>
         <div class="count-badge">${entradas.length} lançamentos</div>
       </div>
+      ${_nfFaltandoHtml()}
       ${totalCusto > 0 ? `<div style="background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.25);border-radius:13px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between">
         <span style="font-size:12px;color:#047857;font-weight:700">Total em mercadorias esta semana</span>
         <span style="font-size:16px;font-weight:900;color:var(--txt-green);font-family:monospace">R$ ${totalCusto.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</span>
@@ -14717,6 +14793,14 @@ function _salvarNotaEntrega() {
   const valorTxt = (document.getElementById('notaEntregaValor').value || '').replace(',', '.').trim();
   const valor = parseFloat(valorTxt);
   if (!numero) { if (err) err.textContent = '⚠️ Informe o número da nota.'; return; }
+  // 07/12/2026: "000001", "1", "0" não são nota — é o que se digitava pra passar da tela quando
+  // a mercadoria chegou sem nota (Humberto, Petiscos, Telura…). A cobrança nota por nota
+  // (gn_nf_notas_faltando) confere este número com as Entradas; um número inventado não casa
+  // com nada e some da conferência. Quem não tem nota marca "Chegou sem nota".
+  if (!_nfNumTokens(numero).length) {
+    if (err) err.textContent = '⚠️ "' + numero + '" não é número de nota. Digite o número que está na NF — se chegou sem nota, marque "Chegou sem nota" abaixo.';
+    return;
+  }
   if (!valorTxt || !isFinite(valor) || valor <= 0) { if (err) err.textContent = '⚠️ Informe o valor total da nota (maior que zero).'; return; }
 
   _epNotaSet(forn, numero, valor, { semNota: false, motivo: '', entregou: entregou || '' });
