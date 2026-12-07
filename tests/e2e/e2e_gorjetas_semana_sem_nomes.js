@@ -123,9 +123,11 @@ const BRUTOS_S44 = [402.26, 524.94, 399.27, 0, 0, 0, 0];
   // O repique é dinheiro já lançado pelo Caixa: herdar nome não pode custar o bruto.
   check('o repique de seg/ter/qua continua lá depois de herdar',
     JSON.stringify(r1.brutos) === JSON.stringify(BRUTOS_S44), JSON.stringify(r1.brutos));
-  // Semana nova começa limpa: a falta e as férias da S43 não vêm junto.
-  check('os status vêm zerados em PRESENTE, sem a falta e as férias da S43',
-    JSON.stringify(r1.diasDoPrimeiro) === JSON.stringify(Array(7).fill('PRESENTE')),
+  // Semana nova começa limpa: a falta e as férias da S43 não vêm junto. A FOLGA vem — é a
+  // escala da pessoa, não um fato da semana (igual ao Check-list desde sempre, e o que
+  // segura a escala 5x2 efetivada de uma semana pra outra; mudado em 07/12/2026).
+  check('a falta e as férias da S43 zeram; a folga atravessa, igual ao Check-list',
+    JSON.stringify(r1.diasDoPrimeiro) === JSON.stringify(['PRESENTE','PRESENTE','PRESENTE','FOLGA','PRESENTE','PRESENTE','PRESENTE']),
     JSON.stringify(r1.diasDoPrimeiro));
   check('e a aba não mostra o aviso de semana vazia, porque não está vazia',
     !/sem nenhum funcionário/.test(r1.txt), r1.txt.slice(0, 200));
