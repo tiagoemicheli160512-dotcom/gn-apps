@@ -12708,7 +12708,7 @@ async function abrirSim5x2(){
                 horarios: _sim5x2HorariosIniciais(funcs), nSemanas: 4, semAtiva: 0 };
     _sim5x2UsarSemanas(window.gnSim5x2RevezarDomingos(funcs, window.gnSim5x2Sugerir(funcs, perfil), 4, perfil));
     renderSim5x2();
-    await _sim5x2Lista();
+    await Promise.all([_sim5x2Lista(), _sim5x2CarregarEfetivacoes()]);
     renderSim5x2();
   }catch(e){
     // A simulação sem histórico não é meia simulação, é um número inventado. Melhor dizer
@@ -13071,6 +13071,26 @@ function _sim5x2SetHorarioDia(i, d, campo, v){
   else h.dias[d] = aj;
   renderSim5x2();
 }
+function _sim5x2SetHorSetor(k, campo, v){
+  if(!_sim5x2) return;
+  const setor = (_sim5x2.setoresHor||[])[k]; if(setor==null) return;
+  _sim5x2.horSetor = _sim5x2.horSetor || {};
+  const hs = _sim5x2.horSetor[setor] = _sim5x2.horSetor[setor] || {entrada:'', saida:''};
+  hs[campo] = String(v||'').trim();
+}
+function _sim5x2AplicarHorSetor(k){
+  if(!_sim5x2) return;
+  const setor = (_sim5x2.setoresHor||[])[k]; if(setor==null) return;
+  const hs = (_sim5x2.horSetor||{})[setor] || {};
+  if(!hs.entrada || !hs.saida || window.gnSim5x2MinutosDia(hs.entrada, hs.saida)==null){
+    showToast('⚠️ Preencha entrada e saída do setor antes de aplicar.','error'); return;
+  }
+  _sim5x2.horarios = _sim5x2.horarios || {};
+  const r = window.gnSim5x2HorarioSetor(_sim5x2.funcs, _sim5x2.horarios, setor, hs.entrada, hs.saida);
+  renderSim5x2();
+  showToast(`⏱ ${hs.entrada} às ${hs.saida} aplicado a ${r.mudou.length} pessoa${r.mudou.length===1?'':'s'} de ${setor}`
+    + (r.ajustesLimpos ? ` — ${r.ajustesLimpos} ajuste${r.ajustesLimpos===1?'':'s'} por dia removido${r.ajustesLimpos===1?'':'s'}` : ''));
+}
 function _sim5x2ToggleHorDias(i){
   if(!_sim5x2) return;
   _sim5x2.horAberto = _sim5x2.horAberto || {};
@@ -13158,7 +13178,33 @@ function _sim5x2HorariosHtml(){
     .sort((a,b)=>_sim5x2SetorOrdem(a.f.setor)-_sim5x2SetorOrdem(b.f.setor)
       || String(a.f.setor||'').localeCompare(String(b.f.setor||''),'pt-BR')
       || a.f.nome.localeCompare(b.f.nome,'pt-BR',{sensitivity:'base'}));
+  // Cabeçalho por setor com o horário que vale pra todos dele (cozinha costuma ter um turno
+  // só): vem com o horário mais comum do setor e "Aplicar a todos" copia pra cada um.
+  _sim5x2.horSetor = _sim5x2.horSetor || {};
+  const setores = [];
+  let setorAtual = null;
+  const cabSetor = setor => {
+    const k = setores.push(setor) - 1;
+    const membros = ordem.filter(x=>String(x.f.setor||'—')===String(setor||'—'));
+    if(!_sim5x2.horSetor[setor]){
+      const cont = {};
+      membros.forEach(({i})=>{ const h=_sim5x2Hor(i); if(h.entrada&&h.saida){ const c=h.entrada+'|'+h.saida; cont[c]=(cont[c]||0)+1; } });
+      const top = Object.keys(cont).sort((a,b)=>cont[b]-cont[a])[0];
+      _sim5x2.horSetor[setor] = top ? {entrada:top.split('|')[0], saida:top.split('|')[1]} : {entrada:'', saida:''};
+    }
+    const hs = _sim5x2.horSetor[setor];
+    return `<div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:8px 0 2px;padding:5px 6px;border-radius:8px;background:var(--fill-sutil2)" data-setor-k="${k}">
+      <div style="flex:1;min-width:110px;font-size:10.5px;font-weight:800;color:var(--t2);text-transform:uppercase;letter-spacing:.3px">${esc(setor||'—')} · ${membros.length}</div>
+      ${inp(hs.entrada, `_sim5x2SetHorSetor(${k},'entrada',this.value)`)}
+      <span style="font-size:10px;color:var(--t3)">às</span>
+      ${inp(hs.saida, `_sim5x2SetHorSetor(${k},'saida',this.value)`)}
+      <button onclick="_sim5x2AplicarHorSetor(${k})" title="Copia este horário pra todo mundo do setor"
+        style="font-size:9.5px;font-weight:800;background:var(--gn-color,#E8580A);border:none;border-radius:6px;padding:4px 7px;cursor:pointer;color:#fff;font-family:inherit">Aplicar a todos</button>
+    </div>`;
+  };
   const linhas = ordem.map(({f,i})=>{
+    let cab = '';
+    if(String(f.setor||'—') !== setorAtual){ setorAtual = String(f.setor||'—'); cab = cabSetor(setorAtual); }
     const h = _sim5x2Hor(i);
     const p = pts.porPessoa.find(x=>x.i===i) || {};
     const temGrave = pts.graves.some(g=>g.i===i);
@@ -13178,7 +13224,7 @@ function _sim5x2HorariosHtml(){
           ${(aj.entrada||aj.saida)?'<span style="font-size:9.5px;color:#7c3aed;font-weight:700">ajustado</span>':''}
         </div>`;
       }).join('')}</div>` : '';
-    return `<div style="border-bottom:1px solid rgba(0,0,0,.04);padding:4px 0">
+    return cab + `<div style="border-bottom:1px solid rgba(0,0,0,.04);padding:4px 0">
       <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap">
         <div style="flex:1;min-width:110px;font-size:11.5px;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(f.setor||'')}">${esc(f.nome)}</div>
         ${inp(h.entrada, `_sim5x2SetHorario(${i},'entrada',this.value)`)}
@@ -13189,6 +13235,7 @@ function _sim5x2HorariosHtml(){
           style="font-size:9.5px;font-weight:700;background:${nAj?'rgba(124,58,237,.1)':'var(--fill-sutil2)'};border:1px solid rgba(0,0,0,.1);border-radius:6px;padding:3px 6px;cursor:pointer;color:${nAj?'#7c3aed':'var(--t2)'};font-family:inherit">${aberto?'▴':'▾'} dia${nAj?' ('+nAj+')':''}</button>
       </div>${dias}</div>`;
   }).join('');
+  _sim5x2.setoresHor = setores;
   return `<div style="font-size:11px;font-weight:800;color:var(--t2);letter-spacing:.4px;text-transform:uppercase;margin:16px 0 2px">⏱ Horário de cada um</div>
     <div style="font-size:10.5px;color:var(--t2);margin-bottom:4px;line-height:1.45">
       Entrada e saída que valem nos 5 dias de trabalho — <b>▾ dia</b> pra mudar um dia só. O total é da semana,
@@ -13221,7 +13268,7 @@ function _sim5x2EfetivarHtml(){
   const esc = escHtml;
   const titulo = `<div style="font-size:11px;font-weight:800;color:var(--t2);letter-spacing:.4px;text-transform:uppercase;margin:18px 0 4px">✅ Efetivar a escala</div>`;
   // Regra da casa (CLAUDE.md): mudança só chega na Maglia quando o pedido cita a Maglia.
-  if(LOJA === 'Maglia') return titulo + `<div style="font-size:11px;color:var(--t2);margin-bottom:8px">Na Maglia a efetivação pelo simulador não está ligada.</div>`;
+  if(LOJA === 'Maglia') return _sim5x2PainelHtml() + titulo + `<div style="font-size:11px;color:var(--t2);margin-bottom:8px">Na Maglia a efetivação pelo simulador não está ligada.</div>`;
   const pts = _sim5x2PontosAtuais();
   const ops = _sim5x2SemanasOpcoes();
   const hoje = _sim5x2HojeIdx();
@@ -13244,7 +13291,7 @@ function _sim5x2EfetivarHtml(){
   const bloqueado = pts.graves.length > 0 || !ops.length;
   const btn = `<button onclick="_sim5x2AbrirValidacao()" ${bloqueado?'disabled':''}
       style="flex:1 1 100%;padding:9px 0;border-radius:8px;border:none;background:${bloqueado?'rgba(0,0,0,.12)':'#16a34a'};color:${bloqueado?'var(--t3)':'#fff'};font-size:12px;font-weight:800;font-family:inherit;cursor:${bloqueado?'not-allowed':'pointer'}">🔐 Validar e efetivar</button>`;
-  return titulo + `<div style="font-size:10.5px;color:var(--t2);margin-bottom:6px;line-height:1.45">
+  return _sim5x2PainelHtml() + titulo + _sim5x2UltimaHtml() + `<div style="font-size:10.5px;color:var(--t2);margin-bottom:6px;line-height:1.45">
       Passa as folgas e os horários daqui pra <b>Escala de Funcionários</b>, a partir da semana escolhida
       (e nas semanas seguintes que já existirem). Férias, afastamento, atestado e falta já marcados ficam como estão.
       Só <b>gerente da loja</b> ou <b>mestre</b> valida.</div>
@@ -13301,8 +13348,11 @@ async function _sim5x2Validar(){
   const erro = document.getElementById('sim5x2-val-erro');
   const btn = document.getElementById('sim5x2-val-ok');
   const ciente = document.getElementById('sim5x2-ciente');
-  const falha = t => { if(erro) erro.textContent = t; if(btn){ btn.disabled=false; btn.textContent='Validar e efetivar'; } };
-  if(ciente && !ciente.checked) return falha('Marque que leu os pontos de atenção.');
+  const ovModo = document.getElementById('sim5x2-valida');
+  const desfazer = !!(ovModo && ovModo.dataset.modo === 'desfazer');
+  const rotulo = desfazer ? 'Desfazer' : 'Validar e efetivar';
+  const falha = t => { if(erro) erro.textContent = t; if(btn){ btn.disabled=false; btn.textContent=rotulo; } };
+  if(ciente && !ciente.checked) return falha(desfazer ? 'Marque que entendeu o que volta.' : 'Marque que leu os pontos de atenção.');
   if(!nome || !senha) return falha('Nome e senha de quem valida.');
   if(btn){ btn.disabled=true; btn.textContent='Conferindo…'; }
   // Gerente DESTA loja ou mestre (cargo de rede, loja GERAL). Sub-gerente não valida: é a
@@ -13322,6 +13372,22 @@ async function _sim5x2Validar(){
   }
   if(!validador) return falha('Nome ou senha não conferem, ou não é gerente desta loja / mestre.');
   if(btn) btn.textContent='Gravando na Escala…';
+  if(desfazer){
+    try{
+      const r = await _sim5x2DesfazerExec(validador);
+      const ov = document.getElementById('sim5x2-valida'); if(ov) ov.remove();
+      const c = r.conflitos ? ` ${r.conflitos} marcação${r.conflitos===1?'':'ões'} feita${r.conflitos===1?'':'s'} na Escala depois da efetivação (falta, férias, horário mexido) ficou como estava.` : '';
+      const pul = r.puladas ? ` ${r.puladas} semana${r.puladas===1?' que já passou ficou':'s que já passaram ficaram'} como foi.` : '';
+      _sim5x2.efetMsg = `<b style="color:#b45309">↩ Efetivação desfeita</b> por ${escHtml(validador.nome)} — ${r.semanas} semana${r.semanas===1?'':'s'} da Escala voltaram ao que eram antes.${pul}${c}`;
+      renderSim5x2();
+      showToast('↩ Efetivação desfeita');
+    }catch(e){
+      console.error('sim5x2 desfazer:', e);
+      window.gnLogError && window.gnLogError('checklist:sim5x2:desfazer', e);
+      falha('Não consegui desfazer — nada foi alterado. Tente de novo.');
+    }
+    return;
+  }
   try{
     const r = await _sim5x2Efetivar(validador, _sim5x2.semEfetivar);
     const ov = document.getElementById('sim5x2-valida'); if(ov) ov.remove();
@@ -13356,12 +13422,18 @@ async function _sim5x2Efetivar(validador, idxIni){
   const mes = Array.from({length:N}, (_, k) => idxIni + k).filter(k => k < COMISSOES_CAL.length);
   const seguintes = Object.keys(allData).filter(k=>/^\d+$/.test(k)).map(Number).filter(k=>k>idxIni+N-1).sort((a,b)=>a-b);
   const alvos = [...mes, ...seguintes];
+  const existiaIni = !!allData[String(idxIni)];
   const wdIni = getComissoesWD(allData, idxIni);
   const antes = (wdIni.funcs||[]).filter(f=>f && f.nome).map(f=>({id:f.id, nome:f.nome, dias:f.dias, horario:f.horario||'', horario_dias:f.horario_dias||null}));
   let mantidos = 0, pessoas = 0, semanas = 0;
+  // Pro ↩ Desfazer: o que cada semana mudou (antes × gravado). Semana criada agora conta como
+  // "antes" o que ela herdou ao nascer — desfazer a deixa como a herança teria deixado.
+  const porSemana = {};
   for(const idx of alvos){
+    const existia = !!allData[String(idx)];
     const wd = idx===idxIni ? wdIni : (mes.includes(idx) ? getComissoesWD(allData, idx) : allData[String(idx)]);
     if(!wd || !Array.isArray(wd.funcs)) continue;
+    const retrato = JSON.parse(JSON.stringify(wd));
     const r = window.gnSim5x2AplicarSemana(wd, planoDe(idx));
     if(idx===idxIni){
       if(r.semPlano.length){ const e = new Error('fora da simulação'); e.foraDaSimulacao = r.semPlano; throw e; }
@@ -13370,6 +13442,7 @@ async function _sim5x2Efetivar(validador, idxIni){
     mantidos += r.mantidos.length;
     r.wd._lastEdit = Date.now();
     allData[String(idx)] = r.wd;
+    porSemana[idx] = { criada: idx===idxIni ? !existiaIni : !existia, mud: window.gnSim5x2Mudancas(retrato, r.wd) };
     semanas++;
   }
   await patchComissoesAllData(lojaKey, allData);
@@ -13380,9 +13453,11 @@ async function _sim5x2Efetivar(validador, idxIni){
   const detalhes = { semana_ini: _sim5x2SemanaRotulo(idxIni), idx_ini: idxIni, semanas, pessoas, mantidos,
     validado_por: validador.nome, cargo: String(validador.cargo||'').toLowerCase(),
     registrado_por: (usuarioLogado&&usuarioLogado.nome)||null, cenario: _sim5x2.nome||null,
-    atencao: pts.atencao.map(p=>p.msg), plano, semanas_folgas: _sim5x2.semanas, n_semanas: N, antes };
+    atencao: pts.atencao.map(p=>p.msg), plano, semanas_folgas: _sim5x2.semanas, n_semanas: N, antes,
+    desfazer: window.gnSim5x2PacoteDesfazer(porSemana) };
   try{ await sb.from('gn_chk_auditoria').insert([{ loja: LOJA, usuario: validador.nome, acao: 'EFETIVAR_ESCALA_5X2', detalhes }]); }
   catch(e){ console.error('auditoria efetivar 5x2:', e); }
+  await _sim5x2CarregarEfetivacoes();
   // Fica também como cenário, pra qualquer um reabrir exatamente o que foi validado.
   try{
     const t = new Date(), p = n => String(n).padStart(2,'0');
@@ -13393,6 +13468,152 @@ async function _sim5x2Efetivar(validador, idxIni){
     await _sim5x2Lista();
   }catch(e){ console.error('cenário efetivado:', e); }
   return { idxIni, pessoas, semanas, mantidos, nMes: N };
+}
+
+// ── ÚLTIMA EFETIVAÇÃO, ↩ DESFAZER E PAINEL DAS LOJAS ─────────────────────────────────
+// Tudo sai da gn_chk_auditoria: a efetivação já registra lá quem validou e o pacote do que
+// mudou (`detalhes.desfazer`); o desfazer registra DESFAZER_ESCALA_5X2 apontando pra ela.
+// Só a ÚLTIMA ação da loja vale: desfazer em pilha, fora de ordem, embaralharia a Escala.
+const SIM5X2_ACOES = ['EFETIVAR_ESCALA_5X2','DESFAZER_ESCALA_5X2'];
+function _sim5x2EhSupervisao(){
+  return !!(usuarioLogado && CARGOS_SUPERVISAO_CHK.includes(usuarioLogado.cargo));
+}
+async function _sim5x2CarregarEfetivacoes(){
+  if(!_sim5x2) return;
+  try{
+    // Sem o pacote de desfazer (pode ter dezenas de KB): ele só desce na hora de desfazer.
+    const {data,error} = await sb.from('gn_chk_auditoria')
+      .select('id,usuario,acao,criado_em,semana_ini:detalhes->>semana_ini,idx_ini:detalhes->>idx_ini,n_semanas:detalhes->>n_semanas,validado_por:detalhes->>validado_por,semanas_desfazer:detalhes->desfazer->semanas')
+      .eq('loja', LOJA).in('acao', SIM5X2_ACOES).order('criado_em',{ascending:false}).limit(1);
+    if(error) throw error;
+    _sim5x2.ultimaEfet = (data||[])[0] || null;
+  }catch(e){ _sim5x2.ultimaEfet = undefined; }
+  // Painel das lojas: só pra quem cobra a rede (mestre/supervisão).
+  if(_sim5x2EhSupervisao()){
+    try{
+      const [aud, cen] = await Promise.all([
+        sb.from('gn_chk_auditoria').select('loja,usuario,acao,criado_em,semana_ini:detalhes->>semana_ini,n_semanas:detalhes->>n_semanas')
+          .in('acao', SIM5X2_ACOES).gte('criado_em','2026-12-01').order('criado_em',{ascending:false}),
+        sb.from('gn_escala_simulacao').select('loja,nome,criado_por,atualizado_em').order('atualizado_em',{ascending:false})
+      ]);
+      if(aud.error) throw aud.error; if(cen.error) throw cen.error;
+      _sim5x2.painel = { aud: aud.data||[], cen: cen.data||[] };
+    }catch(e){ _sim5x2.painel = { erro: true }; }
+  }
+}
+function _sim5x2Quando2(iso){
+  const t = new Date(iso); if(isNaN(t)) return '';
+  const p = n => String(n).padStart(2,'0');
+  return `${p(t.getDate())}/${p(t.getMonth()+1)} ${p(t.getHours())}h${p(t.getMinutes())}`;
+}
+function _sim5x2UltimaHtml(){
+  const u = _sim5x2 && _sim5x2.ultimaEfet;
+  if(!u) return '';
+  const esc = escHtml, d = u;
+  if(u.acao === 'DESFAZER_ESCALA_5X2')
+    return `<div style="background:rgba(245,158,11,.08);border-left:3px solid #b45309;border-radius:8px;padding:6px 9px;margin-bottom:6px;font-size:11px;line-height:1.45;color:var(--t1)">
+      ↩ A última efetivação (semana ${esc(d.semana_ini||'')}) foi <b>desfeita</b> por ${esc(u.usuario||'')} em ${esc(_sim5x2Quando2(u.criado_em))}. A Escala está como era antes dela.</div>`;
+  const pode = !!u.semanas_desfazer;
+  return `<div style="background:rgba(22,163,74,.07);border-left:3px solid #16a34a;border-radius:8px;padding:6px 9px;margin-bottom:6px;font-size:11px;line-height:1.45;color:var(--t1);display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <div style="flex:1 1 180px">✅ <b>Efetivada</b> a partir da semana ${esc(d.semana_ini||'')}${d.n_semanas?' ('+esc(String(d.n_semanas))+' semanas)':''} — validada por ${esc(d.validado_por||u.usuario||'')} em ${esc(_sim5x2Quando2(u.criado_em))}.</div>
+      ${pode?`<button onclick="_sim5x2AbrirDesfazer()" style="flex-shrink:0;font-size:10.5px;font-weight:700;background:var(--fill-sutil2);border:1px solid rgba(0,0,0,.14);border-radius:6px;padding:4px 9px;cursor:pointer;color:#b45309;font-family:inherit">↩ Desfazer</button>`:''}
+    </div>`;
+}
+function _sim5x2AbrirDesfazer(){
+  const u = _sim5x2 && _sim5x2.ultimaEfet;
+  if(!u || u.acao !== 'EFETIVAR_ESCALA_5X2' || !u.semanas_desfazer) return;
+  const esc = escHtml, d = u;
+  const hoje = _sim5x2HojeIdx();
+  const idxs = Object.keys(u.semanas_desfazer||{}).map(Number);
+  const passadas = idxs.filter(k=>k<hoje).length;
+  const old = document.getElementById('sim5x2-valida'); if(old) old.remove();
+  const ov = document.createElement('div');
+  ov.id = 'sim5x2-valida'; ov.dataset.modo = 'desfazer';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px';
+  const inp = 'width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid rgba(0,0,0,.15);background:var(--fill-sutil);color:var(--t1);font-size:12px;font-family:inherit;margin-bottom:6px';
+  ov.innerHTML = `<div style="background:var(--s1,#fff);color:var(--t1);border-radius:14px;max-width:380px;width:100%;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.3)">
+    <div style="font-size:14px;font-weight:800;margin-bottom:6px">↩ Desfazer a efetivação</div>
+    <div style="font-size:11.5px;line-height:1.5;margin-bottom:10px">
+      A Escala volta a ter as folgas e os horários de antes da efetivação de ${esc(_sim5x2Quando2(u.criado_em))}
+      (semana ${esc(d.semana_ini||'')}, validada por ${esc(d.validado_por||'')}).
+      ${passadas?`<br><b>${passadas} semana${passadas===1?' já passou e fica':'s já passaram e ficam'} como foi</b> — é gorjeta fechada.`:''}
+      <br>O que foi marcado na Escala depois (falta, férias, horário mexido) não é apagado.</div>
+    <label style="display:flex;gap:6px;align-items:flex-start;font-size:11px;line-height:1.4;margin-bottom:10px;color:#b45309;text-transform:none;letter-spacing:0;font-weight:600">
+      <input type="checkbox" id="sim5x2-ciente" style="margin-top:2px"> Entendi: a escala 5x2 deixa de valer nessas semanas.</label>
+    <input id="sim5x2-val-nome" placeholder="Nome (gerente ou mestre)" autocomplete="off" style="${inp}">
+    <input id="sim5x2-val-senha" type="password" placeholder="Senha" autocomplete="off" onkeydown="if(event.key==='Enter')_sim5x2Validar()" style="${inp}">
+    <div id="sim5x2-val-erro" style="font-size:11px;color:#dc2626;min-height:14px;margin-bottom:6px"></div>
+    <div style="display:flex;gap:6px">
+      <button onclick="document.getElementById('sim5x2-valida').remove()" style="flex:1;padding:9px 0;border-radius:8px;border:1px solid rgba(0,0,0,.12);background:var(--fill-sutil);color:var(--t1);font-size:12px;font-weight:700;font-family:inherit;cursor:pointer">Cancelar</button>
+      <button id="sim5x2-val-ok" onclick="_sim5x2Validar()" style="flex:1;padding:9px 0;border-radius:8px;border:none;background:#b45309;color:#fff;font-size:12px;font-weight:800;font-family:inherit;cursor:pointer">Desfazer</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+  setTimeout(()=>{ const e=document.getElementById('sim5x2-val-nome'); if(e) e.focus(); }, 50);
+}
+async function _sim5x2DesfazerExec(validador){
+  // Confere de novo no banco que ela ainda é a última ação: outro aparelho pode ter
+  // efetivado ou desfeito enquanto esta tela estava aberta.
+  const ref = _sim5x2.ultimaEfet;
+  await _sim5x2CarregarEfetivacoes();
+  const u = _sim5x2.ultimaEfet;
+  if(!u || !ref || u.id !== ref.id || u.acao !== 'EFETIVAR_ESCALA_5X2') throw new Error('a última efetivação mudou');
+  const {data:det, error:eDet} = await sb.from('gn_chk_auditoria').select('desfazer:detalhes->desfazer').eq('id', u.id).limit(1);
+  if(eDet) throw eDet;
+  const pac = ((det||[])[0]||{}).desfazer;
+  if(!pac || !pac.semanas) throw new Error('efetivação sem pacote de desfazer');
+  if(typeof comissoesOpsQueue!=='undefined' && comissoesOpsQueue.length) await flushComissoesOps(true);
+  const lojaKey = comissoesLojaKey();
+  const allData = await fetchComissoesAllData(lojaKey);
+  const hoje = _sim5x2HojeIdx();
+  let revertidos = 0, semanas = 0, puladas = 0;
+  const conflitos = [], tocadas = [];
+  Object.keys(pac.semanas||{}).map(Number).sort((a,b)=>a-b).forEach(idx=>{
+    if(idx < hoje){ puladas++; return; }
+    const wd = allData[String(idx)];
+    if(!wd || !Array.isArray(wd.funcs)) return;
+    const r = window.gnSim5x2Desfazer(wd, window.gnSim5x2MudancasDaSemana(pac, idx));
+    r.wd._lastEdit = Date.now();
+    allData[String(idx)] = r.wd;
+    revertidos += r.revertidos; semanas++; tocadas.push(idx);
+    r.conflitos.forEach(c=>conflitos.push(Object.assign({semana:idx}, c)));
+  });
+  await patchComissoesAllData(lojaKey, allData);
+  escalaAllData = null;
+  if(comissoesWeekIdx!=null && tocadas.includes(comissoesWeekIdx) && allData[String(comissoesWeekIdx)]) comissoesWD = allData[String(comissoesWeekIdx)];
+  try{
+    await sb.from('gn_chk_auditoria').insert([{ loja: LOJA, usuario: validador.nome, acao: 'DESFAZER_ESCALA_5X2',
+      detalhes: { ref_id: u.id, semana_ini: u.semana_ini, idx_ini: u.idx_ini==null?null:Number(u.idx_ini), semanas, puladas, revertidos,
+                  conflitos: conflitos.slice(0, 100), n_conflitos: conflitos.length,
+                  validado_por: validador.nome, cargo: String(validador.cargo||'').toLowerCase(),
+                  registrado_por: (usuarioLogado&&usuarioLogado.nome)||null } }]);
+  }catch(e){ console.error('auditoria desfazer 5x2:', e); }
+  await _sim5x2CarregarEfetivacoes();
+  return { semanas, puladas, revertidos, conflitos: conflitos.length };
+}
+function _sim5x2PainelHtml(){
+  if(!_sim5x2EhSupervisao() || !_sim5x2) return '';
+  const pn = _sim5x2.painel, esc = escHtml;
+  const titulo = `<div style="font-size:11px;font-weight:800;color:var(--t2);letter-spacing:.4px;text-transform:uppercase;margin:18px 0 4px">📋 Escala 5x2 nas lojas</div>`;
+  if(!pn) return titulo + `<div style="font-size:11px;color:var(--t3)">Carregando…</div>`;
+  if(pn.erro) return titulo + `<div style="font-size:11px;color:#dc2626">Não consegui carregar a situação das lojas agora.</div>`;
+  // Lojas que operam, sem a Maglia (regra do CLAUDE.md: a efetivação não foi ligada nela).
+  const lojas = window.gnLojasOperando().filter(l=>l.chkKey!=='Maglia');
+  let ok = 0;
+  const linhas = lojas.map(l=>{
+    const ult = pn.aud.find(a=>a.loja===l.chkKey);
+    const cen = pn.cen.filter(c=>c.loja===l.chkKey && !/^✅ Efetivada/.test(c.nome||''))[0];
+    let ic, txt, cor;
+    if(ult && ult.acao==='EFETIVAR_ESCALA_5X2'){ ok++; ic='✅'; cor='#16a34a';
+      txt = `efetivada a partir de ${esc(String(ult.semana_ini||'').split(' a ')[0])}${ult.n_semanas?' · '+esc(ult.n_semanas)+' sem.':''} — ${esc(ult.usuario||'')}, ${esc(_sim5x2Quando2(ult.criado_em))}`; }
+    else if(ult){ ic='↩'; cor='#b45309'; txt = `desfeita por ${esc(ult.usuario||'')} em ${esc(_sim5x2Quando2(ult.criado_em))} — falta efetivar de novo`; }
+    else if(cen){ ic='📝'; cor='#b45309'; txt = `rascunho "${esc(cen.nome)}" salvo ${esc(_sim5x2Quando2(cen.atualizado_em))}${cen.criado_por?' por '+esc(cen.criado_por):''} — falta efetivar`; }
+    else { ic='⏳'; cor='#dc2626'; txt = 'nada ainda'; }
+    return `<div style="display:flex;gap:6px;align-items:baseline;padding:3px 0;border-bottom:1px solid rgba(0,0,0,.04);font-size:11px;line-height:1.4">
+      <span style="width:16px;flex-shrink:0">${ic}</span>
+      <b style="width:96px;flex-shrink:0;color:${l.cor||'var(--t1)'}">${esc(l.display)}</b>
+      <span style="flex:1;min-width:0;color:${cor}">${txt}</span></div>`;
+  }).join('');
+  return titulo + `<div style="font-size:10.5px;color:var(--t2);margin-bottom:4px">${ok} de ${lojas.length} lojas com a escala 5x2 efetivada.</div>${linhas}`;
 }
 
 // ── CENÁRIOS SALVOS ────────────────────────────────────────────────────────

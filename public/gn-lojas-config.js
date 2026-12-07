@@ -1833,17 +1833,37 @@ window.gnSim5x2RevezarDomingos = function (funcs, base, nSemanas, perfil) {
 //
 // `plano`: [{ id, nome, folgas:[d,d], horario:{entrada,saida,dias:{d:{entrada,saida}}} }]
 // Casa pela id da vaga (a identidade da pessoa na Escala) e, sem id, pelo nome.
+// Quem do plano é esta pessoa da semana. O `id` da vaga NÃO é estável entre semanas: semana
+// gravada vazia é completada pela herança e as vagas são renumeradas (Boulevard, 07/12: o
+// Jonatan era 25 na semana 48 e 26 da 51 em diante — casar só por id daria a folga de outra
+// pessoa pra ele). Por isso: id + nome; depois só nome; e só id quando o nome do plano não
+// existe na semana (nome corrigido entre a simulação e a validação).
+window.gnSim5x2Casar = function (funcs, plano, ok) {
+  const norm = s => String(s || '').trim().toLowerCase();
+  const mesmoId = (a, b) => a.id != null && b.id != null && String(a.id) === String(b.id);
+  const lista = plano || [], usados = new Set(), par = new Map();
+  const vivos = (funcs || []).map((f, k) => ({ f, k })).filter(x => x.f && (!ok || ok(x.f)));
+  const nomesSemana = new Set(vivos.map(x => norm(x.f.nome)));
+  const passo = teste => vivos.forEach(({ f, k }) => {
+    if (par.has(k)) return;
+    const p = lista.find(x => !usados.has(x) && teste(x, f));
+    if (p) { usados.add(p); par.set(k, p); }
+  });
+  passo((x, f) => mesmoId(x, f) && norm(x.nome) === norm(f.nome));
+  passo((x, f) => norm(x.nome) === norm(f.nome));
+  passo((x, f) => mesmoId(x, f) && !nomesSemana.has(norm(x.nome)));
+  return { par, usados };
+};
+
 window.gnSim5x2AplicarSemana = function (wd, plano) {
   const PRES = new Set(window.GN_SIM5X2_PRESENCA);
-  const norm = s => String(s || '').trim().toLowerCase();
   const novo = Object.assign({}, wd, { funcs: (wd && wd.funcs || []).slice() });
-  const usados = new Set(), aplicados = [], mantidos = [], semPlano = [];
+  const aplicados = [], mantidos = [], semPlano = [];
+  const { par, usados } = window.gnSim5x2Casar(novo.funcs, plano, f => f.nome && String(f.nome).trim() && !f.arquivado);
   novo.funcs.forEach((f, k) => {
     if (!f || !f.nome || !String(f.nome).trim() || f.arquivado) return;
-    let p = (plano || []).find(x => x.id != null && f.id != null && String(x.id) === String(f.id));
-    if (!p) p = (plano || []).find(x => !usados.has(x) && norm(x.nome) === norm(f.nome));
+    const p = par.get(k);
     if (!p) { semPlano.push(f.nome); return; }
-    usados.add(p);
     const dias = (f.dias || []).slice(); while (dias.length < 7) dias.push('PRESENTE');
     // A presença "de sempre" da pessoa (horista continua horista), pra devolver ao dia que
     // era folga e passa a ser de trabalho. Meio turno é do dia, não da pessoa.
@@ -1870,6 +1890,103 @@ window.gnSim5x2AplicarSemana = function (wd, plano) {
   });
   return { wd: novo, aplicados, mantidos, semPlano,
            naoEncontrados: (plano || []).filter(x => !usados.has(x)).map(x => x.nome) };
+};
+
+// ── DESFAZER A EFETIVAÇÃO ─────────────────────────────────────────────────────────────
+// A efetivação guarda, por semana, só o que ELA mudou: dia a dia o status de antes e o que
+// gravou, e o horário (base e por dia) de antes e o gravado. Desfazer devolve o "antes" só
+// onde a Escala ainda está com o que a efetivação gravou — a falta lançada na quarta depois
+// de efetivar é dado real e fica (vira "conflito", contado, não sobrescrito).
+// A chave da pessoa é o `id` da vaga (o nome vai junto só pra mensagem e como reserva).
+window.gnSim5x2Mudancas = function (antes, depois) {
+  const out = [];
+  const lista = (antes && antes.funcs) || [];
+  ((depois && depois.funcs) || []).forEach((f, k) => {
+    if (!f || !f.nome) return;
+    // Antes e depois são a MESMA semana (a efetivação não mexe na ordem das vagas): a posição é
+    // a identidade aqui.
+    const a = lista[k];
+    if (!a) return;
+    const d = [];
+    for (let i = 0; i < 7; i++) {
+      const va = (a.dias || [])[i] == null ? null : a.dias[i], vd = (f.dias || [])[i] == null ? null : f.dias[i];
+      if (va !== vd) d.push([i, va, vd]);
+    }
+    const h = (a.horario || '') !== (f.horario || '') ? [a.horario || '', f.horario || ''] : null;
+    const ja = JSON.stringify(a.horario_dias || null), jd = JSON.stringify(f.horario_dias || null);
+    const hd = ja !== jd ? [a.horario_dias || null, f.horario_dias || null] : null;
+    if (d.length || h || hd) out.push(Object.assign({ id: f.id == null ? null : f.id, nome: f.nome, d }, h ? { h } : {}, hd ? { hd } : {}));
+  });
+  return out;
+};
+
+// Guarda as mudanças de todas as semanas sem repetir. Na Bangu (semanas criadas até 2027) a
+// mesma pessoa tem a mesma mudança semana após semana: cada mudança de pessoa entra UMA vez
+// em `pessoas`, e a semana guarda só os índices dela — 517 KB viraram poucos KB.
+window.gnSim5x2PacoteDesfazer = function (porSemana) {
+  const pessoas = [], chaves = {}, semanas = {};
+  Object.keys(porSemana || {}).forEach(idx => {
+    const s = porSemana[idx];
+    semanas[idx] = { criada: !!s.criada, p: (s.mud || []).map(m => {
+      const j = JSON.stringify(m);
+      if (!(j in chaves)) { chaves[j] = pessoas.length; pessoas.push(m); }
+      return chaves[j];
+    }) };
+  });
+  return { v: 2, pessoas, semanas };
+};
+// As mudanças de UMA semana do pacote (v1, do primeiro dia no ar, guardava listas inteiras).
+window.gnSim5x2MudancasDaSemana = function (pac, idx) {
+  const s = pac && pac.semanas && pac.semanas[idx];
+  if (!s) return [];
+  if (Array.isArray(s.p)) return s.p.map(k => pac.pessoas[k]).filter(Boolean);
+  return (pac.unicos || [])[s.u] || [];
+};
+
+window.gnSim5x2Desfazer = function (wd, mud) {
+  const novo = Object.assign({}, wd, { funcs: (wd && wd.funcs || []).slice() });
+  let revertidos = 0;
+  const conflitos = [], sumiram = [];
+  const { par } = window.gnSim5x2Casar(novo.funcs, mud, f => f.nome);
+  const deQuem = new Map([...par].map(([k, m]) => [m, k]));
+  (mud || []).forEach(m => {
+    const k = deQuem.has(m) ? deQuem.get(m) : -1;
+    if (k < 0) { sumiram.push(m.nome); return; }
+    const f = Object.assign({}, novo.funcs[k]);
+    const dias = (f.dias || []).slice();
+    (m.d || []).forEach(([i, antes, gravado]) => {
+      const cur = dias[i] == null ? null : dias[i];
+      if (cur === gravado) { dias[i] = antes; revertidos++; }
+      else if (cur !== antes) conflitos.push({ nome: f.nome, dia: i, agora: cur });
+    });
+    f.dias = dias;
+    if (m.h) {
+      if ((f.horario || '') === m.h[1]) f.horario = m.h[0];
+      else if ((f.horario || '') !== m.h[0]) conflitos.push({ nome: f.nome, campo: 'horario', agora: f.horario || '' });
+    }
+    if (m.hd) {
+      const cur = JSON.stringify(f.horario_dias || null);
+      if (cur === JSON.stringify(m.hd[1])) f.horario_dias = m.hd[0];
+      else if (cur !== JSON.stringify(m.hd[0])) conflitos.push({ nome: f.nome, campo: 'horario_dias' });
+    }
+    novo.funcs[k] = f;
+  });
+  return { wd: novo, revertidos, conflitos, sumiram };
+};
+
+// Horário igual pra um setor inteiro (cozinha costuma ter um turno só). Devolve os índices
+// que mudaram; os ajustes por dia de cada um saem, porque o horário do setor é um recomeço.
+window.gnSim5x2HorarioSetor = function (funcs, horarios, setor, entrada, saida) {
+  const mudou = [];
+  let ajustesLimpos = 0;
+  (funcs || []).forEach((f, i) => {
+    if (!f || !f.nome || String(f.setor || '—') !== String(setor || '—')) return;
+    const h = horarios[i] || { entrada: '', saida: '', dias: {} };
+    ajustesLimpos += Object.keys(h.dias || {}).length;
+    horarios[i] = { entrada, saida, dias: {} };
+    mudou.push(i);
+  });
+  return { mudou, ajustesLimpos };
 };
 
 // ── ORDEM ALFABÉTICA DE PESSOAS ────────────────────────────────────────────────────────

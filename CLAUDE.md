@@ -142,3 +142,16 @@ e `gnSim5x2DiasSeguidos`.
   pra PRESENTE apagaria a escala efetivada.
 - `sexo` agora é herdado e recuperado do histórico (`COMISSOES_CAMPOS_CADASTRO`): antes
   sumia toda segunda, e é ele que faz a conta da folga de domingo.
+- **Pessoa do plano × vaga da semana: `gnSim5x2Casar`** (id + nome → só nome → só id quando o
+  nome do plano não existe na semana). O `id` da vaga NÃO é estável entre semanas: semana
+  gravada vazia é completada pela herança e renumera as vagas (Boulevard: Jonatan 25 na 48, 26
+  da 51 em diante). Casar só por id dava a folga de outra pessoa.
+- **↩ Desfazer**: a efetivação grava em `detalhes.desfazer` (v2) só o que mudou, por pessoa e
+  sem repetir (`gnSim5x2Mudancas`/`gnSim5x2PacoteDesfazer`; Bangu 52 semanas = 67 KB). Desfazer
+  (gerente/mestre, `DESFAZER_ESCALA_5X2`) só vale pra **última** ação da loja, nunca mexe em
+  semana que já passou, e só devolve o "antes" onde a Escala ainda tem o que a efetivação
+  gravou — falta/férias/horário mexidos depois ficam (contados como conflito). O pacote não
+  desce ao abrir o simulador, só na hora de desfazer.
+- Horário por setor ("Aplicar a todos", `gnSim5x2HorarioSetor`) limpa os ajustes por dia.
+  Painel "📋 Escala 5x2 nas lojas" (mestre/supervisão): última ação de cada loja que opera,
+  sem a Maglia.
