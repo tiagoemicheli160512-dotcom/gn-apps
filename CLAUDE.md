@@ -93,6 +93,11 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   (`gn-nf-acesso.js`, carregado junto do `gn-semlanc-acesso.js`) fecha tudo pra gerente e sub
   até lançar. Motivo: na Caxias quem abre o Lojas é a estoquista (sem Entradas) e a trava de
   dentro do Lojas nunca pegava ninguém. Script novo que cobre lojas precisa entrar nos dois.
+- **Liberação manual** (desde 07/12/2026): linha em `gn_nf_liberacoes (loja_slug, semana)` tira
+  o recebido daquela loja/semana de dentro do `gn_nf_semana` — a semana some da cobrança em
+  todos os apps de uma vez, sem mexer em nota nem em Entrega. Só por SQL, com motivo e auditoria
+  `LIBERAR_TRAVA_NF` em `gn_chk_auditoria`. Primeira: Norte Shopping 23/11 (JBS 1240966 e 3686711
+  recebidas e nunca lançadas — a trava estava certa; liberada pra não parar a loja).
 
 ## Horário do funcionário — base e diário divergem de propósito
 
