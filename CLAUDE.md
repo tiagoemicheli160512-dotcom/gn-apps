@@ -116,3 +116,22 @@ Mostrar a base como se fosse o dia é o erro que o banco de horas torna prováve
 Commits vão pra branch `claude/repository-migrations-7xps6s`, PR em draft até o usuário
 pedir "mergear" explicitamente (webhooks de deploy do Vercel não contam como aprovação).
 Após um PR mergear, reiniciar a branch a partir de `origin/main` antes do próximo commit.
+
+## Simulador 5x2 → Efetivar (escrita na escala)
+
+A aba Simular 5x2 (`gn-checklist.html`) era só rascunho. Desde 07/12/2026 ela tem **uma**
+escrita em `gn_comissoes`: o "✅ Efetivar", com nome + senha de **gerente da loja ou mestre**
+(sub-gerente não), conferidos por `verificar_login`. As regras (puras, testáveis) moram em
+`gn-lojas-config.js`: `gnSim5x2Pontos` e `gnSim5x2AplicarSemana`.
+
+- Ponto **grave** bloqueia o botão: folgas ≠ 2, dia sem horário, mais de 10h líquidas no dia,
+  menos de 11h entre um dia e o seguinte (domingo → segunda conta), gente na Escala que não
+  está na simulação. **Atenção** só avisa: fora das 42h, domingo, sexo em branco.
+- Grava a semana escolhida (atual ou futura, nunca passada) **e toda semana seguinte que já
+  exista** (Bangu e Boulevard têm semanas de 2027 criadas). Só troca PRESENTE/FOLGA e o
+  horário; férias, afastamento, atestado, falta e banco ficam.
+- A 5x2 atravessa as semanas porque a FOLGA é herdada. Por isso o Gorjetas
+  (`getFuncsHerdados`) passou a herdar FOLGA/NT/AFASTAMENTO igual ao Check-list — zerar tudo
+  pra PRESENTE apagaria a escala efetivada.
+- `sexo` agora é herdado e recuperado do histórico (`COMISSOES_CAMPOS_CADASTRO`): antes
+  sumia toda segunda, e é ele que faz a conta da folga de domingo.

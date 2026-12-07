@@ -1609,6 +1609,180 @@ window.gnSim5x2HorasTexto = function (hr) {
   return t;
 };
 
+// ── EFETIVAR A 5x2: HORÁRIO, PONTOS DE ATENÇÃO E A GRAVAÇÃO NA ESCALA ──────────────────
+//
+// Pedido de 07/12/2026, às vésperas do 5x2 começar: o simulador deixa de ser só rascunho e
+// ganha a finalização — horário de cada um ("pra saber se bate"), os pontos de atenção da
+// regra nova e um botão que, com a senha do GERENTE da loja ou de um MESTRE, faz a escala
+// planejada passar a valer na Escala de Funcionários.
+//
+// As funções daqui são puras (sem banco, sem tela) pra o teste poder cobrar cada regra.
+window.GN_SIM5X2_INTERJORNADA_MIN = 11;   // CLT art. 66: 11h entre o fim de um dia e o início do outro
+window.GN_SIM5X2_CARGOS_EFETIVAR  = ['gerente', 'mestre'];   // sub-gerente NÃO valida
+// O que a efetivação pode trocar. Qualquer outro status do dia (férias, afastamento,
+// atestado, falta, suspensão, banco de horas, NT…) é fato daquela semana, não planejamento,
+// e fica como está — a 5x2 não apaga férias de ninguém.
+window.GN_SIM5X2_PRESENCA = ['PRESENTE', 'HORISTA', 'JOVEM APRENDIZ', 'MEIO TURNO'];
+
+const _gnHHMM = t => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || '').trim());
+  if (!m) return null;
+  const h = +m[1], mi = +m[2];
+  return (h > 23 || mi > 59) ? null : h * 60 + mi;
+};
+// Minutos LÍQUIDOS do dia (1h de almoço descontada), igual ao _calcHorasSemanais da Escala
+// e ao _sim5x2HorasDoDia — senão o simulador e a escala dariam totais diferentes pro mesmo
+// horário. Saída menor que a entrada = virou a meia-noite. Saída IGUAL à entrada não é
+// turno de 24h: é campo preenchido errado ("00:00–00:00" na escala real de Pedreira,
+// Rancho e Boulevard) — conta como sem horário, em vez de acusar 23h de trabalho.
+window.gnSim5x2MinutosDia = function (entrada, saida) {
+  const e = _gnHHMM(entrada), s = _gnHHMM(saida);
+  if (e == null || s == null || e === s) return null;
+  let m = s - e; if (m < 0) m += 1440;
+  return Math.max(0, m - 60);
+};
+// Horário do dia d de uma pessoa no plano: o ajuste daquele dia, ou o horário geral dela.
+window.gnSim5x2HorarioDia = function (hor, d) {
+  const aj = hor && hor.dias && hor.dias[d];
+  if (aj && aj.entrada && aj.saida) return { entrada: aj.entrada, saida: aj.saida, ajuste: true };
+  if (hor && hor.entrada && hor.saida) return { entrada: hor.entrada, saida: hor.saida, ajuste: false };
+  return null;
+};
+
+// Os pontos da regra nova, pessoa a pessoa.
+//   graves  → bloqueiam a validação (a escala estaria errada ou ilegal)
+//   atencao → avisam; o gerente valida ciente
+// `foraDaSimulacao` são nomes que estão na Escala e não na simulação: a efetivação não teria
+// o que gravar pra eles, e eles seguiriam no 6x1 sem ninguém perceber.
+window.gnSim5x2Pontos = function (funcs, folgas, horarios, opts) {
+  opts = opts || {};
+  const META = window.GN_SIM5X2_META_SEMANAL, TETO = window.GN_SIM5X2_TETO_DIA;
+  const INTER = window.GN_SIM5X2_INTERJORNADA_MIN * 60;
+  const DOM = window.GN_SIM5X2_DOM_IDX, DIAS = window.GN_SIM5X2_DIAS;
+  const f1 = n => (Math.round(n * 10) / 10).toString().replace('.', ',');
+  const graves = [], atencao = [], porPessoa = [];
+  const domSemFolga = { F: [], M: [] };
+
+  (funcs || []).forEach((f, i) => {
+    if (!f || !f.nome) return;
+    const nome = f.nome;
+    const fol = ((folgas || {})[i] || []);
+    const hor = (horarios || {})[i] || null;
+    const trab = [0, 1, 2, 3, 4, 5, 6].filter(d => !fol.includes(d));
+    if (fol.length !== window.GN_SIM5X2_FOLGAS) {
+      graves.push({ i, tipo: 'folgas', msg: `${nome}: ${fol.length} folga${fol.length === 1 ? '' : 's'} na semana — o 5x2 pede exatamente 2.` });
+    }
+    let min = 0; const semHor = [];
+    trab.forEach(d => {
+      const h = window.gnSim5x2HorarioDia(hor, d);
+      const m = h ? window.gnSim5x2MinutosDia(h.entrada, h.saida) : null;
+      if (m == null) { semHor.push(DIAS[d]); return; }
+      min += m;
+      if (m > TETO * 60) graves.push({ i, tipo: 'teto', msg: `${nome}: ${DIAS[d].toLowerCase()} com ${f1(m / 60)}h de trabalho — passa do teto legal de ${TETO}h por dia.` });
+    });
+    if (semHor.length) {
+      graves.push({ i, tipo: 'sem_horario', msg: `${nome}: sem horário ${semHor.length === trab.length ? 'nos dias de trabalho' : 'em ' + semHor.join(', ').toLowerCase()}.` });
+    }
+    // Descanso entre um dia e o seguinte. A semana se repete, então domingo → segunda conta.
+    trab.forEach(d => {
+      const prox = (d + 1) % 7;
+      if (fol.includes(prox)) return;
+      const a = window.gnSim5x2HorarioDia(hor, d), b = window.gnSim5x2HorarioDia(hor, prox);
+      if (!a || !b) return;
+      const ea = _gnHHMM(a.entrada), sa = _gnHHMM(a.saida), eb = _gnHHMM(b.entrada);
+      if (ea == null || sa == null || eb == null) return;
+      const fim = sa <= ea ? sa + 1440 : sa;      // saída depois da meia-noite
+      const descanso = 1440 + eb - fim;
+      if (descanso < INTER) graves.push({ i, tipo: 'interjornada',
+        msg: `${nome}: de ${DIAS[d].toLowerCase()} pra ${DIAS[prox].toLowerCase()} são só ${f1(descanso / 60)}h de descanso (sai ${a.saida}, volta ${b.entrada}) — a lei pede ${window.GN_SIM5X2_INTERJORNADA_MIN}h.` });
+    });
+    const semanaH = semHor.length ? null : min / 60;
+    porPessoa.push({ i, nome, semanaH, dias: trab.length });
+    if (semanaH != null && fol.length === window.GN_SIM5X2_FOLGAS) {
+      if (semanaH > META + 0.05) atencao.push({ i, tipo: 'acima_42', msg: `${nome}: ${f1(semanaH)}h na semana — ${f1(semanaH - META)}h acima das ${META}h, vai pro banco toda semana.` });
+      else if (semanaH < META - 0.05) atencao.push({ i, tipo: 'abaixo_42', msg: `${nome}: ${f1(semanaH)}h na semana — ${f1(META - semanaH)}h abaixo das ${META}h, fica devendo ao banco.` });
+    }
+    const sx = String(f.sexo || '').toUpperCase();
+    if (!fol.includes(DOM) && (sx === 'F' || sx === 'M')) domSemFolga[sx].push(nome);
+  });
+
+  // No começo quase a loja inteira cai aqui: o horário vem do 6x1 de hoje (7h20 × 5 dias ≈
+  // 36h40). Trinta linhas iguais escondem o resto da lista, então acima de 3 vira uma só.
+  ['abaixo_42', 'acima_42'].forEach(tipo => {
+    const its = atencao.filter(a => a.tipo === tipo);
+    if (its.length <= 3) return;
+    const ph = its.map(a => porPessoa.find(p => p.i === a.i)).filter(Boolean);
+    const md = ph.reduce((a, p) => a + p.semanaH, 0) / ph.length;
+    const resumo = { tipo, pessoas: its.map(a => a.i), msg: tipo === 'abaixo_42'
+      ? `${its.length} pessoas abaixo das ${META}h na semana (média ${f1(md)}h) — ficam devendo ao banco. Em 5x2 cada dia precisa de ${f1(META / 5)}h líquidas (ex.: 08:00 às 17:24 com 1h de almoço).`
+      : `${its.length} pessoas acima das ${META}h na semana (média ${f1(md)}h) — vai pro banco toda semana.` };
+    for (let k = atencao.length - 1; k >= 0; k--) if (atencao[k].tipo === tipo) atencao.splice(k, 1);
+    atencao.push(resumo);
+  });
+
+  // A escala efetivada se REPETE toda semana (a Escala herda a folga pra semana seguinte).
+  // Quem não folga domingo aqui nunca folgaria — e a folga dominical é direito: mulher a cada
+  // 15 dias, homem uma por mês. O revezamento é troca semana a semana na Escala, não algo que
+  // uma semana-modelo resolva; o aviso existe pra isso não ser descoberto na fiscalização.
+  const nF = domSemFolga.F.length, nM = domSemFolga.M.length;
+  if (nF || nM) {
+    const partes = [];
+    if (nF) partes.push(`${nF} ${nF === 1 ? 'mulher' : 'mulheres'} (direito: um domingo sim, outro não)`);
+    if (nM) partes.push(`${nM} ${nM === 1 ? 'homem' : 'homens'} (direito: um domingo por mês)`);
+    atencao.push({ tipo: 'domingo', msg: `Domingo: ${partes.join(' e ')} não folgam domingo nesta escala. Ela se repete toda semana — a folga de domingo de cada um tem que ser trocada na Escala, semana a semana.` });
+  }
+  // Sem o sexo a conta do domingo não sai — e o aviso acima se cala justamente onde mais falta.
+  const semSexo = (funcs || []).filter(f => f && f.nome && !['F', 'M'].includes(String(f.sexo || '').toUpperCase())).length;
+  if (semSexo) atencao.push({ tipo: 'sem_sexo', msg: `${semSexo} pessoa${semSexo === 1 ? '' : 's'} sem sexo informado — sem isso não dá pra conferir a folga de domingo de direito. Preencha na aba Escala, no cadastro do funcionário.` });
+  (opts.foraDaSimulacao || []).forEach(nome => graves.push({ tipo: 'fora', msg: `${nome} está na Escala e não está na simulação — sem isso ficaria no horário antigo.` }));
+  (opts.saiuDaEscala || []).forEach(nome => atencao.push({ tipo: 'saiu', msg: `${nome} está na simulação mas não está mais na Escala — vai ser ignorado.` }));
+  return { graves, atencao, porPessoa };
+};
+
+// Aplica o plano numa semana da Escala (gn_comissoes.all_data[idx]). Pura: devolve a semana
+// nova e o que mudou, sem tocar na original.
+//
+// `plano`: [{ id, nome, folgas:[d,d], horario:{entrada,saida,dias:{d:{entrada,saida}}} }]
+// Casa pela id da vaga (a identidade da pessoa na Escala) e, sem id, pelo nome.
+window.gnSim5x2AplicarSemana = function (wd, plano) {
+  const PRES = new Set(window.GN_SIM5X2_PRESENCA);
+  const norm = s => String(s || '').trim().toLowerCase();
+  const novo = Object.assign({}, wd, { funcs: (wd && wd.funcs || []).slice() });
+  const usados = new Set(), aplicados = [], mantidos = [], semPlano = [];
+  novo.funcs.forEach((f, k) => {
+    if (!f || !f.nome || !String(f.nome).trim() || f.arquivado) return;
+    let p = (plano || []).find(x => x.id != null && f.id != null && String(x.id) === String(f.id));
+    if (!p) p = (plano || []).find(x => !usados.has(x) && norm(x.nome) === norm(f.nome));
+    if (!p) { semPlano.push(f.nome); return; }
+    usados.add(p);
+    const dias = (f.dias || []).slice(); while (dias.length < 7) dias.push('PRESENTE');
+    // A presença "de sempre" da pessoa (horista continua horista), pra devolver ao dia que
+    // era folga e passa a ser de trabalho. Meio turno é do dia, não da pessoa.
+    const presenca = dias.find(s => PRES.has(s) && s !== 'MEIO TURNO') || 'PRESENTE';
+    const hd = [];
+    for (let d = 0; d < 7; d++) {
+      const st = dias[d] || 'PRESENTE';
+      const folga = (p.folgas || []).includes(d);
+      if (folga) {
+        if (PRES.has(st) || st === 'FOLGA') dias[d] = 'FOLGA';
+        else mantidos.push({ nome: f.nome, dia: d, status: st });
+      } else if (st === 'FOLGA') {
+        dias[d] = presenca;
+      } else if (!PRES.has(st)) {
+        mantidos.push({ nome: f.nome, dia: d, status: st });
+      }
+      const h = folga ? null : window.gnSim5x2HorarioDia(p.horario, d);
+      hd.push(h ? { entrada: h.entrada, saida: h.saida } : { entrada: '', saida: '' });
+    }
+    const base = p.horario && p.horario.entrada && p.horario.saida
+      ? p.horario.entrada + '-' + p.horario.saida : (f.horario || '');
+    novo.funcs[k] = Object.assign({}, f, { dias, horario_dias: hd, horario: base });
+    aplicados.push(f.nome);
+  });
+  return { wd: novo, aplicados, mantidos, semPlano,
+           naoEncontrados: (plano || []).filter(x => !usados.has(x)).map(x => x.nome) };
+};
+
 // ── ORDEM ALFABÉTICA DE PESSOAS ────────────────────────────────────────────────────────
 // "Os funcionários em ordem alfabética, fica mais fácil pra conferir."
 //
