@@ -105,8 +105,21 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   não é nota. Aparece em Lojas › Entradas (some na hora o que já foi lançado no aparelho) e no
   Painel › Atenção (recebida há 2 dias ou mais). Motivo: a regra por valor deixava passar
   nota lançada com valor errado cobrindo as que faltavam (Nova Iguaçu: 3 de 41 lançadas, sem
-  trava). A Entrega recusa "000001"/"1" — sem nota é "Chegou sem nota". Virar trava é decisão
-  do dono, depois de limpar a digitação.
+  trava). A Entrega recusa "000001"/"1" — sem nota é "Chegou sem nota".
+- **Nota por nota vira trava a partir de 21/12/2026** (`gnNfSemana.NOTAS_COMECA`, decisão do
+  dono): nota digitada na Entrega e sem lançar há **mais de 7 dias** (`NOTAS_DIAS`) fecha os
+  outros apps pra gerente/sub (`gn-nf-acesso.js`, `notasAtrasadas`) e, no Lojas, entra na
+  trava leve (`_calcularNotasFiscaisPendentes` embrulha a de semana). Antes de 21/12 é só aviso.
+  Cada nota libera sozinha quando o número aparece nas Entradas.
+- **Valor diferente** (só aviso, nunca trava): `gn_nf_notas_faltando(..., p_incluir_valor
+  true)` devolve também `situacao='valor'` — nota lançada (número único no campo) cujo total
+  fica fora de 70–130% e a mais de R$ 50 tanto da soma quanto do maior valor da Entrega (a
+  mesma NF pode vir dividida em dois fornecedores na Entrega). Lojas › Entradas (`#nfValor`,
+  recalcula com as Entradas do aparelho) e Painel › Atenção (⚖️).
+- **Liberar nota a nota**: `gn_nf_nota_liberar(nome, senha, slug, numero, motivo)` — só
+  mestre (`_gn_estoque_autorizador`), grava `gn_nf_liberacoes_nota` e auditoria
+  `LIBERAR_NOTA_NF`; a nota some do aviso, do valor e da trava. Botão 🔓 em Lojas › Entradas
+  (mestre) e no modal "🧾 Ver notas / liberar" do Painel › Atenção.
 
 ## Horário do funcionário — base e diário divergem de propósito
 

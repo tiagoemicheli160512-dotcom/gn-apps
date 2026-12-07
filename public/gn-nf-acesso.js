@@ -88,7 +88,97 @@
   }
   function pendentes(res) { return res && res.semanas ? res.semanas.filter(function (s) { return s.pendente; }) : []; }
 
-  window.gnNfSemana = { DESDE: DESDE, COMECA: COMECA, MINIMO: MINIMO, CARGOS: CARGOS, calcular: calcular, pendentes: pendentes, _semanas: _semanas };
+
+  // ── NOTA POR NOTA (07/12/2026) ─────────────────────────────────────────────────────
+  // Cada número de nota digitado na Entrega tem que existir nas Entradas da loja (rpc
+  // gn_nf_notas_faltando). Aviso desde 07/12; vira TRAVA em NOTAS_COMECA pra nota recebida
+  // há mais de NOTAS_DIAS dias ("Pode fazer assim": aviso 2 semanas pra limpar a digitação,
+  // depois trava). Mesma porta da trava por semana: gerente e sub, todos os apps menos o
+  // Lojas (que tem a dele, leve). Nota liberada pelo mestre (gn_nf_liberacoes_nota) já vem
+  // fora da RPC.
+  var NOTAS_COMECA = '2026-12-21';
+  var NOTAS_DIAS = 7;
+  function tokens(txt) {
+    return String(txt || '').replace(/[.,\s]/g, '').split(/\D+/).map(function (t) { return t.replace(/^0+/, ''); })
+      .filter(function (t) { return t.length >= 3; });
+  }
+  function _diasEntre(a, b) { return Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000); }
+  // Notas que faltam há mais de NOTAS_DIAS dias. [] = nenhuma; null = não deu pra ler.
+  function notasAtrasadas(lojaKey, opts) {
+    opts = opts || {};
+    try {
+      var info = _lojaInfo(lojaKey);
+      if (info && info.inativa) return Promise.resolve([]);
+      var uk = String(info && info.userKey ? info.userKey : lojaKey).toUpperCase();
+      if (LOJAS_FORA.indexOf(uk) >= 0) return Promise.resolve([]);
+      var slug = info && info.lojaSlug ? info.lojaSlug : uk.toLowerCase().replace(/ /g, '_');
+      var mapa = {}; mapa[uk] = slug;
+      var hoje = _iso(new Date(opts.hoje || new Date()));
+      return fetch(SB_URL + '/rest/v1/rpc/gn_nf_notas_faltando', {
+        method: 'POST',
+        headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_lojas: mapa }),
+      }).then(function (r) { return r.ok ? r.json() : null; }).then(function (rows) {
+        if (!Array.isArray(rows)) return null;
+        return rows.filter(function (r) { return (r.situacao || 'falta') === 'falta'; })
+          .map(function (r) { var o = {}; for (var k in r) o[k] = r[k]; o.dias = _diasEntre(String(r.recebido_em), hoje); return o; })
+          .filter(function (r) { return r.dias > NOTAS_DIAS; });
+      }).catch(function (e) { _log('nfAcesso:notas', e); return null; });
+    } catch (e) { _log('nfAcesso:notas', e); return Promise.resolve(null); }
+  }
+  function notasValendo(hoje) { return _iso(new Date(hoje || new Date())) >= NOTAS_COMECA; }
+
+  // Liberar UMA nota (só mestre; nome + senha conferidos no banco pela RPC). Abre o modal e
+  // resolve true quando liberou, false quando cancelou.
+  function liberarNota(o) {
+    return new Promise(function (resolve) {
+      var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+      var m = document.createElement('div');
+      m.id = 'gn-nf-liberar';
+      m.setAttribute('style', 'position:fixed;inset:0;z-index:2147483646;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif');
+      var inp = 'width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:9px;padding:9px;font-size:14px;margin-top:3px;font-family:inherit;background:#fff;color:#111';
+      m.innerHTML = '<div style="background:#fff;color:#111;border-radius:16px;padding:18px;width:100%;max-width:380px">' +
+        '<div style="font-size:15px;font-weight:800">🔓 Liberar nota</div>' +
+        '<div style="font-size:12px;color:#475569;margin-top:4px;line-height:1.45">' + esc(o.lojaNome || o.slug) + ' · ' + esc(o.fornecedor || '') + ' · NF <b>' + esc(o.numero) + '</b>' +
+          (o.valor ? ' · ' + _rs(o.valor) : '') + '<br>A nota sai da cobrança (aviso e trava). Fica registrado quem liberou e por quê.</div>' +
+        '<label style="display:block;font-size:11px;font-weight:700;color:#475569;margin-top:12px">Motivo</label>' +
+        '<input id="gn-nf-lib-motivo" style="' + inp + '" placeholder="Ex.: nota devolvida ao fornecedor">' +
+        '<label style="display:block;font-size:11px;font-weight:700;color:#475569;margin-top:10px">Nome (mestre)</label>' +
+        '<input id="gn-nf-lib-nome" autocomplete="off" style="' + inp + '">' +
+        '<label style="display:block;font-size:11px;font-weight:700;color:#475569;margin-top:10px">Senha</label>' +
+        '<input id="gn-nf-lib-senha" type="password" autocomplete="off" style="' + inp + '">' +
+        '<div id="gn-nf-lib-erro" style="font-size:12px;color:#b91c1c;font-weight:700;min-height:16px;margin-top:8px"></div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">' +
+          '<button id="gn-nf-lib-cancelar" style="border:none;border-radius:11px;padding:11px;font-weight:700;background:#e2e8f0;color:#111;font-family:inherit;cursor:pointer">Cancelar</button>' +
+          '<button id="gn-nf-lib-ok" style="border:none;border-radius:11px;padding:11px;font-weight:800;background:#047857;color:#fff;font-family:inherit;cursor:pointer">Liberar</button>' +
+        '</div></div>';
+      document.body.appendChild(m);
+      var q = function (id) { return m.querySelector('#' + id); };
+      var fim = function (v) { m.remove(); resolve(v); };
+      q('gn-nf-lib-cancelar').onclick = function () { fim(false); };
+      q('gn-nf-lib-ok').onclick = function () {
+        var motivo = q('gn-nf-lib-motivo').value.trim(), nome = q('gn-nf-lib-nome').value.trim(), senha = q('gn-nf-lib-senha').value;
+        var erro = q('gn-nf-lib-erro');
+        if (motivo.length < 5) { erro.textContent = 'Escreva o motivo (pelo menos 5 letras).'; return; }
+        if (!nome || !senha) { erro.textContent = 'Nome e senha de um usuário mestre.'; return; }
+        var bt = q('gn-nf-lib-ok'); bt.disabled = true; bt.textContent = 'Liberando…'; erro.textContent = '';
+        fetch(SB_URL + '/rest/v1/rpc/gn_nf_nota_liberar', {
+          method: 'POST',
+          headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ p_nome: nome, p_senha: senha, p_loja_slug: o.slug, p_numero: String(o.numero), p_motivo: motivo, p_loja_nome: o.lojaNome || null }),
+        }).then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (j) {
+            if (r.ok) { _cacheLimpar(); fim(true); return; }
+            bt.disabled = false; bt.textContent = 'Liberar';
+            erro.textContent = (j && j.message) || 'Não deu pra liberar agora. Tente de novo.';
+          });
+        }).catch(function () { bt.disabled = false; bt.textContent = 'Liberar'; erro.textContent = 'Sem conexão. Tente de novo.'; });
+      };
+    });
+  }
+
+  window.gnNfSemana = { DESDE: DESDE, COMECA: COMECA, MINIMO: MINIMO, CARGOS: CARGOS, calcular: calcular, pendentes: pendentes, _semanas: _semanas,
+    NOTAS_COMECA: NOTAS_COMECA, NOTAS_DIAS: NOTAS_DIAS, tokens: tokens, notasAtrasadas: notasAtrasadas, notasValendo: notasValendo, liberarNota: liberarNota };
 
   // ── A trava dos apps (menos o Lojas, que tem a dele) ─────────────────────────────────
   var _ss = document.currentScript && document.currentScript.getAttribute('data-sessao');
@@ -126,14 +216,16 @@
       if (_iso(new Date(hoje)) < COMECA) return Promise.resolve(livre);
       var chave = [sess.id, loja, _iso(hoje)].join('|');
       if (!opts.semCache && _cacheOk(chave)) return Promise.resolve(livre);
-      return calcular(sess.loja, { hoje: hoje }).then(function (res) {
-        if (!res) return livre;
-        var pend = pendentes(res);
+      var pNotas = notasValendo(hoje) ? notasAtrasadas(sess.loja, { hoje: hoje }) : Promise.resolve([]);
+      return Promise.all([calcular(sess.loja, { hoje: hoje }), pNotas]).then(function (x) {
+        var res = x[0], notas = x[1] || [];
+        var pend = res ? pendentes(res) : [];
         if (window.gnTravasRegistro) window.gnTravasRegistro('nf_acesso', sess.loja, ['nota_fiscal'],
-          pend.length ? [{ tipo: 'nota_fiscal', detalhe: rotulo(pend[0]) }] : []);
-        if (!pend.length) { _cacheGravar(chave); return livre; }
+          pend.length ? [{ tipo: 'nota_fiscal', detalhe: rotulo(pend[0]) }]
+            : notas.length ? [{ tipo: 'nota_fiscal', detalhe: notas.length + ' nota(s) sem lançar há mais de ' + NOTAS_DIAS + ' dias' }] : []);
+        if (!pend.length && !notas.length) { _cacheGravar(chave); return livre; }
         _cacheLimpar();
-        return { bloqueado: true, pend: pend };
+        return { bloqueado: true, pend: pend, notas: notas };
       }).catch(function (e) { _log('nfAcesso:verificar', e); return livre; });
     } catch (e) { _log('nfAcesso:verificar', e); return Promise.resolve(livre); }
   }
@@ -146,20 +238,31 @@
     el.id = 'gn-nf-bloqueio';
     el.setAttribute('style', 'position:fixed;inset:0;z-index:2147483642;background:#7f1d1d;color:#fff;' +
       'font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-y:auto;padding:22px 18px;box-sizing:border-box');
-    var linhas = r.pend.map(function (s) {
+    var pend = r.pend || [], notas = r.notas || [];
+    var linhas = pend.map(function (s) {
       return '<div class="gn-nf-semana" style="background:rgba(0,0,0,.22);border-radius:12px;padding:11px 13px;margin-top:10px">' +
         '<div style="font-size:13px;font-weight:800">' + rotulo(s) + '</div>' +
         '<div style="font-size:12px;opacity:.92;margin-top:3px">Recebido (confirmado na Entrega): <b>' + _rs(s.recebido) + '</b>' + (s.itens ? ' · ' + s.itens + ' itens' : '') + '</div>' +
         '<div style="font-size:12px;opacity:.92;margin-top:1px">NF lançada: <b>' + _rs(s.lancado) + '</b> — mínimo pra liberar: ' + _rs(s.minimo) + '</div>' +
       '</div>';
     }).join('');
+    var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+    var linhasNotas = notas.length ? '<div class="gn-nf-notas" style="background:rgba(0,0,0,.22);border-radius:12px;padding:11px 13px;margin-top:10px">' +
+      '<div style="font-size:13px;font-weight:800">' + notas.length + ' nota' + (notas.length > 1 ? 's' : '') + ' recebida' + (notas.length > 1 ? 's' : '') + ' há mais de ' + NOTAS_DIAS + ' dias e não lançada' + (notas.length > 1 ? 's' : '') + '</div>' +
+      notas.slice(0, 12).map(function (n) {
+        return '<div class="gn-nf-nota" style="font-size:12px;opacity:.92;margin-top:4px">' + esc(n.fornecedor) + ' · NF <b>' + esc(n.numero) + '</b> · ' +
+          _rs(Number(n.nota_valor) || Number(n.recebido) || 0) + ' · recebida ' + _dm(n.recebido_em) + '</div>';
+      }).join('') + (notas.length > 12 ? '<div style="font-size:12px;opacity:.8;margin-top:4px">+ ' + (notas.length - 12) + ' nota(s) — lista completa em Lojas › Entradas</div>' : '') +
+      '</div>' : '';
+    var so = !pend.length;
     el.innerHTML = '<div style="max-width:520px;margin:0 auto">' +
       '<div style="font-size:40px;line-height:1">🧾</div>' +
-      '<div style="font-size:19px;font-weight:800;margin-top:8px">Notas fiscais da semana não lançadas</div>' +
+      '<div style="font-size:19px;font-weight:800;margin-top:8px">' + (so ? 'Notas fiscais recebidas e não lançadas' : 'Notas fiscais da semana não lançadas') + '</div>' +
       '<div style="font-size:13px;line-height:1.5;margin-top:8px;opacity:.95">A loja confirmou o recebimento das mercadorias, mas as notas não foram lançadas. ' +
-        'Até lançar, os apps ficam fechados pra gerente e sub. Lance no app <b>Lojas › Entradas</b>, <b>com a data da nota</b> — ' +
-        'libera quando o lançado chegar à metade do recebido em cada semana.</div>' +
-      linhas +
+        'Até lançar, os apps ficam fechados pra gerente e sub. Lance no app <b>Lojas › Entradas</b>, <b>com a data da nota</b>' +
+        (pend.length ? ' — a semana libera quando o lançado chegar à metade do recebido' : '') +
+        (notas.length ? (pend.length ? '; ' : ' — ') + 'cada nota abaixo libera quando o número dela aparecer nas Entradas (o mesmo número digitado na Entrega)' : '') + '.</div>' +
+      linhas + linhasNotas +
       '<button id="gn-nf-lancar" style="width:100%;margin-top:14px;background:#fff;color:#7f1d1d;border:none;border-radius:12px;padding:13px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit">🧾 Lançar as notas no app Lojas</button>' +
       '<button id="gn-nf-rever" style="width:100%;margin-top:8px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:12px;padding:11px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">Já lancei — verificar de novo</button>' +
       '<div style="font-size:11px;opacity:.75;margin-top:12px;line-height:1.5">Supervisão e Master não são bloqueados.</div>' +
