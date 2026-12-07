@@ -21605,15 +21605,63 @@ async function _loadNfFaltando() {
   if (!Object.keys(mapa).length) return null;
   const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/rpc/gn_nf_notas_faltando`,
     { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' }, 'dash:nfFaltando', null,
-    { method: 'POST', body: JSON.stringify({ p_lojas: mapa }) });
+    { method: 'POST', body: JSON.stringify({ p_lojas: mapa, p_incluir_valor: true }) });
   if (!Array.isArray(rows)) return null;
-  const hoje = _carnesISO(new Date()), por = {};
+  const hoje = _carnesISO(new Date()), por = {}, valor = {};
   rows.forEach(r => {
     const dias = Math.round((new Date(hoje + 'T12:00:00') - new Date(String(r.recebido_em) + 'T12:00:00')) / 86400000);
+    if (r.situacao === 'valor') { (valor[r.loja] = valor[r.loja] || []).push(Object.assign({}, r, { dias })); return; }
     if (dias < NF_NUM_PRAZO_DIAS_HOME) return;
     (por[r.loja] = por[r.loja] || []).push(Object.assign({}, r, { dias }));
   });
+  // `_valor` fica separado: nota lançada com valor muito diferente da Entrega (só aviso).
+  Object.defineProperty(por, '_valor', { value: valor, enumerable: false });
   return por;
+}
+// Valor lançado nas Entradas fora de 70%–130% do valor da nota na Entrega (07/12/2026).
+function _nfValorAlertas(k, nome) {
+  const l = _dashNfFaltando && _dashNfFaltando._valor && _dashNfFaltando._valor[k];
+  if (!l || !l.length || k === 'MAGLIA') return [];
+  const ord = l.slice().sort((a, b) => Math.abs(b.lancado - b.nota_valor) - Math.abs(a.lancado - a.nota_valor));
+  return [{ sev: 3, cor: '#d97706', ico: '⚖️', loja: k, tipo: 'nf', acao: `_nfNotasAbrir('${k}')`,
+    msg: `${nome} com ${l.length} nota${l.length > 1 ? 's' : ''} lançada${l.length > 1 ? 's' : ''} com valor diferente da Entrega`,
+    sub: ord.slice(0, 2).map(r => `${r.fornecedor} NF ${r.numero}: Entrega ${_fmtBRLs(Number(r.nota_valor))} × lançado ${_fmtBRLs(Number(r.lancado))}`).join(' · ') + (l.length > 2 ? ` +${l.length - 2}` : '') + ' · conferir a nota (qtd × caixa, ou valor digitado errado na Entrega)' }];
+}
+// Painel › Atenção › "Ver notas / liberar": lista as notas da loja e deixa o MESTRE liberar
+// uma a uma (nome + senha conferidos no banco — gnNfSemana.liberarNota em gn-nf-acesso.js).
+function _nfNotasAbrir(k) {
+  const falta = (_dashNfFaltando && _dashNfFaltando[k]) || [], valor = (_dashNfFaltando && _dashNfFaltando._valor && _dashNfFaltando._valor[k]) || [];
+  const esc = s => window.escapeHtml ? window.escapeHtml(s) : String(s);
+  const br = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  document.getElementById('nf-notas-modal')?.remove();
+  const m = document.createElement('div');
+  m.id = 'nf-notas-modal';
+  m.style.cssText = 'position:fixed;inset:0;z-index:9990;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center';
+  const linha = (r, extra) => `<div class="nf-nota-linha" data-numero="${esc(String(r.numero))}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--bd,rgba(0,0,0,.08))">
+      <div style="min-width:0"><div style="font-size:12.5px;font-weight:800;color:var(--t1)">${esc(r.fornecedor || 'SEM FORNECEDOR')} · NF ${esc(String(r.numero))}</div>
+      <div style="font-size:11px;color:var(--t2)">${extra}</div></div>
+      <button class="nf-liberar" onclick="_nfNotaLiberarPainel('${k}','${esc(String(r.numero))}')" style="flex-shrink:0;background:none;border:1px solid #047857;color:#047857;border-radius:8px;font-size:11.5px;font-weight:700;padding:6px 9px;cursor:pointer;font-family:inherit">🔓 Liberar</button></div>`;
+  m.innerHTML = `<div style="background:var(--s1,#fff);color:var(--t1);border-radius:18px 18px 0 0;width:100%;max-width:520px;max-height:85vh;overflow:auto;padding:16px 16px 24px;box-sizing:border-box">
+    <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:15px;font-weight:800">🧾 Notas — ${esc(LOJA_DISPLAY[k] || k)}</div>
+      <button onclick="document.getElementById('nf-notas-modal').remove()" style="background:none;border:none;font-size:20px;color:var(--t2);cursor:pointer">✕</button></div>
+    <div style="font-size:11px;color:var(--t2);margin:4px 0 10px;line-height:1.4">Liberar tira a nota do aviso e da trava. Só mestre, com motivo — fica registrado.</div>
+    ${falta.length ? `<div style="font-size:11px;font-weight:800;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;margin-top:6px">Recebidas e não lançadas (${falta.length})</div>` + falta.slice().sort((a, b) => b.dias - a.dias).map(r => linha(r, `${br(Number(r.nota_valor) || Number(r.recebido))} · recebida há ${r.dias} dias`)).join('') : ''}
+    ${valor.length ? `<div style="font-size:11px;font-weight:800;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;margin-top:12px">Valor diferente da Entrega (${valor.length})</div>` + valor.map(r => linha(r, `Entrega ${br(r.nota_valor)} × lançado ${br(r.lancado)}`)).join('') : ''}
+    ${!falta.length && !valor.length ? '<div style="font-size:12px;color:var(--t2);padding:12px 0">Nada pendente.</div>' : ''}
+  </div>`;
+  m.addEventListener('click', e => { if (e.target === m) m.remove(); });
+  document.body.appendChild(m);
+}
+async function _nfNotaLiberarPainel(k, numero) {
+  const todas = ((_dashNfFaltando && _dashNfFaltando[k]) || []).concat((_dashNfFaltando && _dashNfFaltando._valor && _dashNfFaltando._valor[k]) || []);
+  const r = todas.find(x => String(x.numero) === String(numero)) || { numero };
+  if (!window.gnNfSemana || !window.gnNfSemana.liberarNota) return;
+  const ok = await window.gnNfSemana.liberarNota({ slug: LOJA_SLUG_HOME[k], lojaNome: LOJA_DISPLAY[k] || k, numero, fornecedor: r.fornecedor, valor: Number(r.nota_valor) || Number(r.recebido) || 0 });
+  if (!ok) return;
+  const tira = arr => (arr || []).filter(x => String(x.numero) !== String(numero));
+  if (_dashNfFaltando) { _dashNfFaltando[k] = tira(_dashNfFaltando[k]); if (_dashNfFaltando._valor) _dashNfFaltando._valor[k] = tira(_dashNfFaltando._valor[k]); }
+  _nfNotasAbrir(k);
+  try { renderDashboard(); } catch (e) {}
 }
 function _nfFaltandoAlertas(k, nome) {
   const l = _dashNfFaltando && _dashNfFaltando[k];
@@ -21622,7 +21670,7 @@ function _nfFaltandoAlertas(k, nome) {
   const tot = l.reduce((s, r) => { const c = r.fornecedor + '|' + r.nota_digitada; if (vistos.has(c)) return s; vistos.add(c); return s + (Number(r.nota_valor) || Number(r.recebido) || 0); }, 0);
   const velha = l.reduce((m, r) => Math.max(m, r.dias), 0);
   const ord = l.slice().sort((a, b) => (Number(b.nota_valor) || Number(b.recebido) || 0) - (Number(a.nota_valor) || Number(a.recebido) || 0));
-  return [{ sev: 2, cor: '#f97316', ico: '🧾', loja: k, tipo: 'nf',
+  return [{ sev: 2, cor: '#f97316', ico: '🧾', loja: k, tipo: 'nf', acao: `_nfNotasAbrir('${k}')`,
     msg: `${nome} com ${l.length} nota${l.length > 1 ? 's' : ''} recebida${l.length > 1 ? 's' : ''} e não lançada${l.length > 1 ? 's' : ''} · ${_fmtBRLs(tot)}`,
     sub: ord.slice(0, 3).map(r => `${r.fornecedor} NF ${r.numero}`).join(' · ') + (l.length > 3 ? ` +${l.length - 3}` : '') + ` · a mais antiga há ${velha} dias · lançar na aba Entradas do app Lojas` }];
 }
@@ -21648,6 +21696,7 @@ function _computeAlertas() {
     if(_dashXmlPendentes&&_dashXmlPendentes.has(k)) alerts.push({sev:2,cor:'#ef4444',ico:'📄',msg:`${nome} sem XML do mês enviado`,sub:'Pendente pra contabilidade',loja:k});
     alerts.push(..._nfSemanaAlertas(k, nome));
     alerts.push(..._nfFaltandoAlertas(k, nome));
+    alerts.push(..._nfValorAlertas(k, nome));
     alerts.push(..._bloqSeguidosAlertas(k, nome));
     alerts.push(..._divAlertas(k, nome));
     alerts.push(..._dinheiroParadoAlertas(k));
@@ -21737,7 +21786,7 @@ function _buildAlertsFeed() {
   const chips = grupos.map(g=>`<span onclick="document.getElementById('att-loja-${g.loja}')?.scrollIntoView({behavior:'smooth',block:'start'})" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:700;color:var(--t1);background:${g.cor}18;border:1px solid ${g.cor}40;border-radius:999px;padding:3px 9px">${g.nome} <b>${g.items.length}</b></span>`).join('');
   const linha = a => `<div class="alrt" style="border-left-color:${a.cor}">
         <span class="alrt-ico">${a.ico}</span>
-        <div><div class="alrt-msg">${a.msg}</div><div class="alrt-sub">${a.sub}</div></div>
+        <div><div class="alrt-msg">${a.msg}</div><div class="alrt-sub">${a.sub}</div>${a.acao?`<button class="alrt-acao" onclick="${a.acao}" style="margin-top:5px;background:none;border:1px solid var(--t3);border-radius:8px;color:var(--t1);font-size:11px;font-weight:700;padding:4px 9px;cursor:pointer;font-family:inherit">🧾 Ver notas / liberar</button>`:''}</div>
       </div>`;
   const grupoHtml = grupos.map(g=>{
     const aberto=_attLojasAbertas.has(g.loja), resto=g.items.length-ATT_TOP_POR_LOJA;

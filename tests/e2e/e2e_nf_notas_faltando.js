@@ -82,7 +82,7 @@ async function abrir(browser, arq, pronto) {
   }, cfg);
 
   const ns = await entradas({ loja: 'NORTE SHOPPING', rows: LINHAS });
-  check('pede ao banco só a loja aberta, com o slug dela', ns.rpc.length === 1 && JSON.stringify(ns.rpc[0]) === JSON.stringify({ p_lojas: { 'NORTE SHOPPING': 'norte_shopping' } }), ns.rpc);
+  check('pede ao banco só a loja aberta, com o slug dela', ns.rpc.length === 1 && JSON.stringify(ns.rpc[0]) === JSON.stringify({ p_lojas: { 'NORTE SHOPPING': 'norte_shopping' }, p_incluir_valor: true }), ns.rpc);
   check('lista as 3 notas recebidas e não lançadas', ns.existe && ns.numeros.join(',') === '1240966,3686711,25120', ns);
   check('cabeçalho conta só as atrasadas (2 dias ou mais) e soma o valor da nota',
     /2 notas recebidas na Entrega e não lançadas · R\$ 13\.992,11/.test(ns.texto), ns.texto);
