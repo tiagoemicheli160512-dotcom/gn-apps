@@ -93,7 +93,7 @@ const USUARIOS = [
   const pontos = () => page.evaluate(() => { const p = _sim5x2PontosAtuais(); return { g: p.graves.map(x => x.tipo + ':' + x.msg), a: p.atencao.map(x => x.tipo + ':' + x.msg) }; });
 
   await abrir('Bangu');
-  await page.evaluate(f => { _sim5x2.folgas = JSON.parse(JSON.stringify(f)); renderSim5x2(); }, FOLGAS);
+  await page.evaluate(f => { _sim5x2UsarSemanas([JSON.parse(JSON.stringify(f))]); renderSim5x2(); }, FOLGAS);
   let t = await txt();
 
   // ── Horário ───────────────────────────────────────────────────────────────
@@ -217,7 +217,7 @@ const USUARIOS = [
   // Mestre (cargo de rede) também valida, em qualquer loja.
   allData = allDataInicial(); patches.length = 0;
   await abrir('Bangu');
-  await page.evaluate(f => { _sim5x2.folgas = JSON.parse(JSON.stringify(f)); _sim5x2.semEfetivar = 48; renderSim5x2(); }, FOLGAS);
+  await page.evaluate(f => { _sim5x2UsarSemanas([JSON.parse(JSON.stringify(f))]); _sim5x2.semEfetivar = 48; renderSim5x2(); }, FOLGAS);
   r = await tentar('Mário Mestre', '1', true);
   check('mestre valida', r === null && patches.length === 1, r);
   check('e escolhendo "esta semana", a 48 é a que muda', JSON.stringify(allData['48'].funcs[0].dias) === JSON.stringify(['FOLGA', 'PRESENTE', 'PRESENTE', 'PRESENTE', 'PRESENTE', 'PRESENTE', 'FOLGA']),

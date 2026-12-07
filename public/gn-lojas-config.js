@@ -1739,6 +1739,95 @@ window.gnSim5x2Pontos = function (funcs, folgas, horarios, opts) {
   return { graves, atencao, porPessoa };
 };
 
+// ── PLANEJAMENTO DO MÊS: AS SEMANAS NÃO SÃO IGUAIS ─────────────────────────────────────
+//
+// "Cria a semana, porém temos 4, e tem os domingos que são intercalados" (07/12/2026).
+// Uma semana-modelo repetida não cumpre a folga dominical: a mulher folga um domingo sim,
+// outro não; o homem, um domingo por mês. Então o simulador passa a planejar 4 ou 5 semanas
+// — `semanas` é uma lista de mapas de folgas {i:[d,d]}, um por semana, na ordem.
+window.GN_SIM5X2_SEMANAS_MES = [4, 5];
+
+// A conferência do domingo no mês, pessoa a pessoa.
+//   mulher: nunca dois domingos SEGUIDOS de trabalho dentro do plano (um sim, outro não);
+//   homem : pelo menos um domingo de folga no plano.
+window.gnSim5x2DomingoMes = function (funcs, semanas) {
+  const DOM = window.GN_SIM5X2_DOM_IDX;
+  const out = [];
+  (funcs || []).forEach((f, i) => {
+    if (!f || !f.nome) return;
+    const sx = String(f.sexo || '').toUpperCase();
+    const folgaDom = (semanas || []).map(s => ((s || {})[i] || []).includes(DOM));
+    const n = folgaDom.filter(Boolean).length;
+    let ok = null, msg = '';
+    if (sx === 'F') {
+      const seguidos = folgaDom.findIndex((x, k) => k > 0 && !x && !folgaDom[k - 1]);
+      ok = seguidos < 0;
+      if (!ok) msg = `${f.nome}: trabalha os domingos das semanas ${seguidos} e ${seguidos + 1} seguidos — mulher folga um domingo sim, outro não.`;
+    } else if (sx === 'M') {
+      ok = n >= 1;
+      if (!ok) msg = `${f.nome}: nenhum domingo de folga no mês — homem tem direito a um por mês.`;
+    }
+    out.push({ i, nome: f.nome, sexo: sx, folgaDom, domingos: n, ok, msg });
+  });
+  return out;
+};
+
+// Maior sequência de dias de trabalho de uma pessoa no mês, atravessando a virada das
+// semanas. Com as folgas mudando de semana pra semana, a folga de segunda numa semana e a de
+// sábado na seguinte deixam 11 dias seguidos — coisa que nenhuma semana sozinha mostra. A
+// lei pede o descanso semanal dentro de 7 dias: mais de 6 seguidos é irregular.
+window.GN_SIM5X2_MAX_SEGUIDOS = 6;
+window.gnSim5x2DiasSeguidos = function (semanas, i) {
+  let max = 0, cur = 0, ini = 0, maxIni = 0;
+  (semanas || []).forEach((s, k) => {
+    for (let d = 0; d < 7; d++) {
+      const pos = k * 7 + d;
+      if (((s || {})[i] || []).includes(d)) { cur = 0; continue; }
+      if (!cur) ini = pos;
+      cur++;
+      if (cur > max) { max = cur; maxIni = ini; }
+    }
+  });
+  return { max, ini: maxIni, fim: maxIni + max - 1 };
+};
+
+// Monta o revezamento dos domingos a partir das folgas da 1ª semana. Mantém as 2 folgas de
+// cada um: na semana em que a pessoa folga domingo, o domingo entra no lugar de uma folga de
+// semana; na semana em que trabalha, o domingo sai e entra o dia mais fraco de venda que ela
+// ainda não folga. As mulheres são divididas em duas turmas (metade folga num domingo, metade
+// no outro) e os homens espalhados pelas semanas — senão o domingo esvaziava de uma vez.
+// Quem está sem sexo informado fica como na 1ª semana: sem saber o direito, não inventa.
+window.gnSim5x2RevezarDomingos = function (funcs, base, nSemanas, perfil) {
+  const DOM = window.GN_SIM5X2_DOM_IDX;
+  const N = Math.max(1, nSemanas | 0);
+  const venda = d => { const p = (perfil || [])[d]; return p && p.venda > 0 ? p.venda : Infinity; };
+  // Dias de semana, do mais fraco pro mais forte (sem domingo); sem venda conhecida vai pro fim.
+  const fracos = [0, 1, 2, 3, 4, 5].sort((a, b) => venda(a) - venda(b) || a - b);
+  const semanas = Array.from({ length: N }, () => ({}));
+  let nF = 0, nM = 0;
+  (funcs || []).forEach((f, i) => {
+    if (!f || !f.nome) return;
+    const b = ((base || {})[i] || []).slice();
+    const sx = String(f.sexo || '').toUpperCase();
+    let folgaNaSemana;
+    if (sx === 'F') { const t = nF++ % 2; folgaNaSemana = k => k % 2 === t; }
+    else if (sx === 'M') { const t = nM++ % N; folgaNaSemana = k => k === t; }
+    else { for (let k = 0; k < N; k++) semanas[k][i] = b.slice(); return; }
+    const uteis = b.filter(d => d !== DOM);
+    for (let k = 0; k < N; k++) {
+      let fs;
+      if (folgaNaSemana(k)) {
+        fs = [uteis[0] != null ? uteis[0] : fracos[0], DOM];
+      } else {
+        fs = uteis.slice(0, 2);
+        for (const d of fracos) { if (fs.length >= 2) break; if (!fs.includes(d)) fs.push(d); }
+      }
+      semanas[k][i] = [...new Set(fs)].sort((a, c) => a - c);
+    }
+  });
+  return semanas;
+};
+
 // Aplica o plano numa semana da Escala (gn_comissoes.all_data[idx]). Pura: devolve a semana
 // nova e o que mudou, sem tocar na original.
 //

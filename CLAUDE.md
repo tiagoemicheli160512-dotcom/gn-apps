@@ -122,14 +122,21 @@ Após um PR mergear, reiniciar a branch a partir de `origin/main` antes do próx
 A aba Simular 5x2 (`gn-checklist.html`) era só rascunho. Desde 07/12/2026 ela tem **uma**
 escrita em `gn_comissoes`: o "✅ Efetivar", com nome + senha de **gerente da loja ou mestre**
 (sub-gerente não), conferidos por `verificar_login`. As regras (puras, testáveis) moram em
-`gn-lojas-config.js`: `gnSim5x2Pontos` e `gnSim5x2AplicarSemana`.
+`gn-lojas-config.js`: `gnSim5x2Pontos`, `gnSim5x2AplicarSemana`, `gnSim5x2RevezarDomingos`, `gnSim5x2DomingoMes`
+e `gnSim5x2DiasSeguidos`.
 
 - Ponto **grave** bloqueia o botão: folgas ≠ 2, dia sem horário, mais de 10h líquidas no dia,
   menos de 11h entre um dia e o seguinte (domingo → segunda conta), gente na Escala que não
-  está na simulação. **Atenção** só avisa: fora das 42h, domingo, sexo em branco.
-- Grava a semana escolhida (atual ou futura, nunca passada) **e toda semana seguinte que já
-  exista** (Bangu e Boulevard têm semanas de 2027 criadas). Só troca PRESENTE/FOLGA e o
-  horário; férias, afastamento, atestado, falta e banco ficam.
+  está na simulação. **Atenção** só avisa: fora das 42h, domingo de direito no mês, sexo em branco.
+- **Planejamento mensal** (`_sim5x2.semanas`, 4 ou 5 semanas; `_sim5x2.folgas` é sempre a
+  semana da aba ativa). O domingo só fecha no mês: `gnSim5x2RevezarDomingos` alterna as
+  mulheres em 2 grupos (domingo sim, domingo não) e espalha os homens (1 por mês);
+  `gnSim5x2DomingoMes` confere. Grave do mês: mais de 6 dias seguidos de trabalho
+  atravessando semanas (`gnSim5x2DiasSeguidos`). "📅 Mês (RH)" imprime a folha do mês.
+- Grava cada semana do mês com o **seu** plano, a partir da escolhida (atual ou futura, nunca
+  passada), criando a que faltar; **toda semana seguinte que já exista** recebe a última
+  semana do plano (Bangu e Boulevard têm semanas de 2027 criadas). Só troca PRESENTE/FOLGA e
+  o horário; férias, afastamento, atestado, falta e banco ficam.
 - A 5x2 atravessa as semanas porque a FOLGA é herdada. Por isso o Gorjetas
   (`getFuncsHerdados`) passou a herdar FOLGA/NT/AFASTAMENTO igual ao Check-list — zerar tudo
   pra PRESENTE apagaria a escala efetivada.
