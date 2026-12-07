@@ -97,6 +97,14 @@ const cenario = (extra) => Object.assign({ rec: { '2026-11-23': 30604, '2026-11-
   check('sem rede: não trava (falha aberto)', r.t === '', r.t.slice(0, 120));
   r = await so('gn-caixa.html', 'gerente', { cen: cenario({ rec: {} }) });
   check('nada recebido nas semanas: não trava', r.t === '', r.t.slice(0, 120));
+  // 06/12/2026: "a trava já entrou agora, o certo é amanhã" — a tela só fecha a partir da
+  // segunda 07/12, mesmo com a 23/11 fechada desde 30/11.
+  r = await so('gn-caixa.html', 'gerente', { quando: '2026-12-06T22:10:00-03:00' });
+  check('domingo 06/12, 22h10: ainda não trava (começa na segunda 07/12)', r.t === '', r.t.slice(0, 120));
+  r = await so('gn-caixa.html', 'gerente', { quando: '2026-12-05T15:00:00-03:00' });
+  check('sábado 05/12 (dia em que a trava subiu): não trava', r.t === '', r.t.slice(0, 120));
+  r = await so('gn-caixa.html', 'gerente', { quando: '2026-12-07T00:05:00-03:00' });
+  check('segunda 07/12, 00h05 (Brasília): já trava', /Notas fiscais da semana não lançadas/.test(r.t), r.t.slice(0, 120));
   r = await so('gn-caixa.html', 'gerente', { quando: '2026-11-27T10:00:00' });
   check('sexta 27/11 (semana fechada 16/11, antes do início 23/11): não cobra nada', r.t === '' && r.cen.semanasLidas.length === 0, { t: r.t, lidas: r.cen.semanasLidas });
 
