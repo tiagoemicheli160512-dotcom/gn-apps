@@ -22,6 +22,11 @@
   var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jeHR0d3ZwYWZham5pbHBqYm9sIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE4NDcyMDEsImV4cCI6MjA5NzQyMzIwMX0.MGDZNGY8GfSzBKAgdR7OhvOeR71i4fj9YseJRhoh5sE';
 
   var DESDE = '2026-11-23';               // primeira semana cobrada (a mesma da trava do Lojas)
+  // Primeiro dia em que a tela fecha os apps (06/12/2026: "a trava já entrou agora, o certo é
+  // amanhã"). O pedido foi "na segunda, quem não tiver lançado as notas vai precisar lançar",
+  // mas a 23/11 já estava fechada desde 30/11 e a trava passou a bloquear no sábado em que
+  // subiu. Antes deste dia (horário do aparelho, Brasília) não fecha nada; a conta segue igual.
+  var COMECA = '2026-12-07';
   var MINIMO = 0.5;                       // NF abaixo da metade do recebido trava
   var JANELA_SEMANAS = 8;
   var CARGOS = ['gerente', 'sub_gerente', 'subgerente'];
@@ -83,7 +88,7 @@
   }
   function pendentes(res) { return res && res.semanas ? res.semanas.filter(function (s) { return s.pendente; }) : []; }
 
-  window.gnNfSemana = { DESDE: DESDE, MINIMO: MINIMO, CARGOS: CARGOS, calcular: calcular, pendentes: pendentes, _semanas: _semanas };
+  window.gnNfSemana = { DESDE: DESDE, COMECA: COMECA, MINIMO: MINIMO, CARGOS: CARGOS, calcular: calcular, pendentes: pendentes, _semanas: _semanas };
 
   // ── A trava dos apps (menos o Lojas, que tem a dele) ─────────────────────────────────
   var _ss = document.currentScript && document.currentScript.getAttribute('data-sessao');
@@ -118,6 +123,7 @@
       var loja = String(sess.loja).toUpperCase();
       if (LOJAS_FORA.indexOf(loja) >= 0) return Promise.resolve(livre);
       var hoje = opts.hoje || new Date();
+      if (_iso(new Date(hoje)) < COMECA) return Promise.resolve(livre);
       var chave = [sess.id, loja, _iso(hoje)].join('|');
       if (!opts.semCache && _cacheOk(chave)) return Promise.resolve(livre);
       return calcular(sess.loja, { hoje: hoje }).then(function (res) {
