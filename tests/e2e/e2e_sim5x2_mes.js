@@ -92,6 +92,8 @@ const USUARIOS = [
   const tentar = async (nome, senha, ciente) => {
     await page.evaluate(() => _sim5x2AbrirValidacao());
     await page.waitForSelector('#sim5x2-valida');
+    // O modal põe o foco no nome 50 ms depois de abrir: digitar antes disso manda parte da senha pro nome.
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'sim5x2-val-nome');
     if (ciente) await page.check('#sim5x2-ciente');
     await page.fill('#sim5x2-val-nome', nome); await page.fill('#sim5x2-val-senha', senha);
     await page.click('#sim5x2-val-ok');
