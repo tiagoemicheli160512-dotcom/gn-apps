@@ -138,6 +138,47 @@
       return a.num - z.num;
     });
   }
+  // Relatório (08/12/2026, "a opção de relatórios dessas abas"): o que está na tela — a ficha
+  // aberta (ingrediente por ingrediente) ou a lista do filtro (custo de hoje e CMV).
+  // → { titulo, subtitulo, kpis, html (PDF), texto (WhatsApp) } ou null se ainda não carregou.
+  function relatorio(el) {
+    var st = _est.get(el), d = st && st.d;
+    if (!d || d.erro) return null;
+    d._memo = {};
+    var E = window.gnPdfEsc || esc, agora = window.gnPdfAgora ? window.gnPdfAgora() : '';
+    var tdp = 'padding:5px 7px;border-bottom:1px solid #eee;font-size:8.5pt;text-align:right;white-space:nowrap', tdl = tdp.replace('text-align:right', 'text-align:left') + ';white-space:normal';
+    var nomeFiltro = (FILTROS.filter(function (x) { return x[0] === st.filtro; })[0] || [0, 'Todas'])[1];
+    var fonteTxt = { catalogo: 'catálogo', subficha: 'sub-ficha', abril: 'abril', sem: 'sem preço' };
+    var f = st.aberta != null ? d.fichas[st.aberta] : null;
+    if (f) {
+      var c = custoFicha(d, f.num), cm = cmvDe(d, f), n3 = String(f.num).padStart(3, '0');
+      var T = ['📒 *Ficha ' + n3 + ' — ' + f.nome + '*', 'Custo de hoje: ' + brl(c.total) + (c.antigo ? ' (' + brl(c.antigo) + ' ainda de abril)' : '') + (f.rendimento ? ' · rende ' + String(f.rendimento).replace('.', ',') : '')];
+      cm.forEach(function (x) { T.push(x.semPorcao ? x.item + ': falta a ficha da porção' : x.item + ': ' + brl(x.preco) + ' → CMV ' + pct(x.cmv)); });
+      T.push('');
+      c.linhas.forEach(function (l) { T.push('• ' + l.insumo + ' — ' + (l.qtd == null ? '' : String(l.qtd).replace('.', ',') + ' ' + (l.und || '') + ' · ') + brl(l.valor) + ' (' + (fonteTxt[l.fonte] || l.fonte) + ')'); });
+      var html = '<h2 class="sec">Ingredientes</h2><table><thead><tr><th style="text-align:left">Insumo</th><th>Qtd</th><th>Custo</th><th style="text-align:left">Fonte do preço</th></tr></thead><tbody>' +
+        c.linhas.map(function (l) { return '<tr><td style="' + tdl + '">' + E(l.insumo) + '</td><td style="' + tdp + '">' + (l.qtd == null ? '—' : E(String(l.qtd).replace('.', ',') + ' ' + (l.und || ''))) + '</td><td style="' + tdp + ';font-weight:700">' + brl(l.valor) + '</td><td style="' + tdl + '">' + E((fonteTxt[l.fonte] || l.fonte) + (l.det ? ' — ' + l.det : '')) + '</td></tr>'; }).join('') +
+        '</tbody><tfoot><tr><td style="' + tdl + '">Total</td><td></td><td style="' + tdp + '">' + brl(c.total) + '</td><td></td></tr></tfoot></table>';
+      if (cm.length) html += '<h2 class="sec">No cardápio</h2><table><thead><tr><th style="text-align:left">Item</th><th>Preço</th><th>CMV</th></tr></thead><tbody>' + cm.map(function (x) { return '<tr><td style="' + tdl + '">' + E(x.item) + '</td><td style="' + tdp + '">' + brl(x.preco) + '</td><td style="' + tdp + ';font-weight:700;color:' + (x.cmv > 30 ? '#b91c1c' : '#1A1D23') + '">' + (x.semPorcao ? 'falta a porção' : pct(x.cmv)) + '</td></tr>'; }).join('') + '</tbody></table>';
+      html += '<div class="det">Custo de hoje: preço atual do catálogo do Pedido; o que não tem vínculo ainda usa o custo do caderno de abril. Status: ' + (f.status === 'confirmada' ? 'confirmada' : 'a confirmar') + '.</div>';
+      return { titulo: 'Ficha ' + n3 + ' — ' + f.nome, tituloDoc: 'Ficha ' + n3 + ' — ' + f.nome, subtitulo: 'gerado em ' + agora, texto: T.join('\n'), html: html,
+        kpis: [{ label: 'Custo de hoje', valor: brl(c.total), sub: c.antigo ? brl(c.antigo) + ' de abril' : 'tudo pelo catálogo' }, { label: 'CMV', valor: cm.length && !cm[0].semPorcao ? pct(cm[0].cmv) : '—', sub: cm.length ? cm[0].item : 'fora do cardápio' }, { label: 'Ingredientes', valor: String(c.linhas.length), sub: c.linhas.filter(function (l) { return l.fonte === 'sem'; }).length + ' sem preço' }] };
+    }
+    var fl = lista(st), todas = Object.keys(d.fichas).map(function (k) { return d.fichas[k]; });
+    var acima = todas.filter(function (x) { return (x.cardapio || []).length && cmvDe(d, x).some(function (y) { return y.cmv > 30; }); }).length;
+    var pend = todas.filter(function (x) { return x.status !== 'confirmada' && (x.motivos || []).length; }).length;
+    var linhas = fl.map(function (x) { var c = custoFicha(d, x.num), cm = cmvDe(d, x); return { f: x, c: c, cm: cm }; });
+    var cmvTxt = function (cm) { return cm.length && cm[0].semPorcao ? 'falta a porção' : cm.map(function (y) { return pct(y.cmv); }).join(' · '); };
+    var T2 = ['📒 *Fichas técnicas — ' + nomeFiltro + '*' + (st.busca ? ' (busca: ' + st.busca + ')' : ''), fl.length + ' ficha(s) · ' + pend + ' com pendência · ' + acima + ' com CMV > 30%', ''];
+    linhas.slice(0, 60).forEach(function (o) { T2.push(String(o.f.num).padStart(3, '0') + ' ' + o.f.nome + ' — ' + brl(o.c.total) + (o.cm.length ? ' · CMV ' + cmvTxt(o.cm) : '') + (o.f.status === 'confirmada' ? ' ✓' : '')); });
+    if (linhas.length > 60) T2.push('… e mais ' + (linhas.length - 60) + ' no PDF');
+    var html2 = '<table><thead><tr><th style="text-align:left">Nº</th><th style="text-align:left">Ficha</th><th>Custo hoje</th><th>De abril</th><th style="text-align:left">Cardápio</th><th>CMV</th><th style="text-align:left">Status</th></tr></thead><tbody>' +
+      linhas.map(function (o) { var alto = o.cm.some(function (y) { return y.cmv > 30; }); return '<tr><td style="' + tdl + '">' + String(o.f.num).padStart(3, '0') + '</td><td style="' + tdl + ';font-weight:700">' + E(o.f.nome) + (o.f.tipo !== 'prato' ? ' <span style="color:#888">' + (o.f.tipo === 'producao' ? 'produção' : 'funcionário') + '</span>' : '') + '</td><td style="' + tdp + '">' + brl(o.c.total) + '</td><td style="' + tdp + '">' + (o.c.antigo ? brl(o.c.antigo) : '—') + '</td><td style="' + tdl + '">' + E(o.cm.map(function (y) { return y.item + ' ' + brl(y.preco); }).join(' · ')) + '</td><td style="' + tdp + ';font-weight:700;color:' + (alto ? '#b91c1c' : '#1A1D23') + '">' + E(cmvTxt(o.cm) || '—') + '</td><td style="' + tdl + '">' + (o.f.status === 'confirmada' ? '✓ confirmada' : (o.f.motivos || []).length ? '⚠ ' + o.f.motivos.length + ' a ver' : 'a confirmar') + '</td></tr>'; }).join('') + '</tbody></table>' +
+      '<div class="det">Custo de hoje pelo catálogo do Pedido; "de abril" é a parte que ainda usa o caderno (ingrediente sem vínculo). CMV = custo ÷ preço do cardápio; ficha de produção é o lote e não tem CMV.</div>';
+    return { titulo: 'Fichas técnicas — ' + nomeFiltro, tituloDoc: 'Fichas técnicas — ' + nomeFiltro, subtitulo: fl.length + ' ficha(s)' + (st.busca ? ' · busca "' + st.busca + '"' : '') + ' · gerado em ' + agora, texto: T2.join('\n'), html: html2,
+      kpis: [{ label: 'Fichas', valor: String(todas.length), sub: fl.length + ' neste filtro' }, { label: 'Com pendência', valor: String(pend), sub: 'a corrigir' }, { label: 'CMV > 30%', valor: String(acima), sub: 'do cardápio' }] };
+  }
+
   function desenhar(el) {
     var st = _est.get(el), d = st.d;
     if (!d || d.erro) { el.innerHTML = '<div style="padding:16px;font-size:12px;color:' + C.bad + '">Não deu pra carregar as fichas agora. Tente de novo.</div>'; return; }
@@ -295,5 +336,5 @@
       .catch(function (e) { st.erro = 'Não salvou o vínculo: ' + e.message; desenhar(el); });
   }
 
-  window.gnFichas = { carregar: carregar, custoFicha: custoFicha, precoUnit: precoUnit, cmvDe: cmvDe, render: render, CMV_IDEAL: CMV_IDEAL };
+  window.gnFichas = { relatorio: relatorio, carregar: carregar, custoFicha: custoFicha, precoUnit: precoUnit, cmvDe: cmvDe, render: render, CMV_IDEAL: CMV_IDEAL };
 })();

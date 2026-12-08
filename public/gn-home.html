@@ -472,6 +472,7 @@
 <script src="gn-fichas.js"></script>
 <script src="gn-cmv-teorico.js"></script>
 <script src="gn-custo-pratos.js"></script>
+<script src="gn-custo-merc.js"></script>
 <script src="gn-estoque.js"></script>
 <script src="gn-semlanc-acesso.js"></script>
 <script src="gn-nf-acesso.js"></script>
@@ -2792,6 +2793,70 @@ async function _dreRedeSalvarLoja(loja) {
     window.gnLogError && window.gnLogError('dre:redeSalvar', e);
     msg('Não consegui salvar agora. Tente de novo.', true);
   }
+}
+
+// Relatório da DRE da rede (08/12/2026, "a opção de relatórios dessas abas"): o mês escolhido,
+// cada conta real × ideal por loja e o R$ além do teto. Rede = soma das lojas com o real
+// lançado (% da rede pesada pelo faturamento). Maglia fora, como a própria tela.
+function _dreRedeRelatorio() {
+  if (!_dreRedeComp) return null;
+  const lojas = _dreRedeLojas(), E = window.gnPdfEsc || escapeHtml;
+  const fR0 = v => v == null ? '—' : 'R$ ' + Math.round(v).toLocaleString('pt-BR');
+  const fP = v => v == null ? '—' : v.toFixed(2).replace('.', ',') + '%';
+  const tdp = 'padding:5px 7px;border-bottom:1px solid #eee;font-size:8.5pt;text-align:right;white-space:nowrap', tdl = tdp.replace('text-align:right', 'text-align:left');
+  const mes = _dreCompLabel(_dreRedeComp);
+  const rede = {}; DRE_CONTAS.forEach(c => { rede[c.k] = { rs: 0, fat: 0, ideal: 0, acima: 0 }; });
+  let fatTot = 0, lanc = 0;
+  const linhas = lojas.map(l => {
+    const fat = _dreRedeFat[l], r = _dreRealizado(l, _dreRedeComp), tem = _dreTemReal(r);
+    if (fat) fatTot += fat; if (tem) lanc++;
+    const contas = DRE_CONTAS.map(c => {
+      const ideal = _drePct(l, c.k), rc = _dreRealConta(r, c, fat), teto = fat ? fat * ideal / 100 : null;
+      const acima = rc && rc.rs != null && teto != null ? rc.rs - teto : null;
+      if (rc && rc.rs != null && fat) { const R = rede[c.k]; R.rs += rc.rs; R.fat += fat; R.ideal += teto; R.acima += acima; }
+      return { c, ideal, rc, acima };
+    });
+    return { l, nome: LOJA_DISPLAY[l] || l, fat, tem, contas };
+  });
+  const cor = (rc, ideal) => !rc || rc.pct == null ? '#888' : rc.pct > ideal + 0.05 ? '#b91c1c' : '#15803d';
+  let html = '<h2 class="sec">Real × ideal por loja</h2><table><thead><tr><th style="text-align:left">Loja</th><th>Faturamento</th>' +
+    DRE_CONTAS.map(c => `<th>${E(c.label)}</th><th>Além do teto</th>`).join('') + '</tr></thead><tbody>' +
+    linhas.map(x => `<tr><td style="${tdl};font-weight:700">${E(x.nome)}</td><td style="${tdp}">${x.fat == null ? '—' : fR0(x.fat)}</td>` +
+      x.contas.map(o => `<td style="${tdp};font-weight:700;color:${cor(o.rc, o.ideal)}">${o.rc ? fP(o.rc.pct) : '—'} <span style="color:#888;font-weight:400">/ ${fP(o.ideal)}</span></td><td style="${tdp};color:${o.acima > 0 ? '#b91c1c' : '#15803d'}">${o.acima == null ? '—' : (o.acima > 0 ? '+' : '−') + fR0(Math.abs(o.acima)).replace('R$ ', 'R$ ')}</td>`).join('') + '</tr>').join('') +
+    `</tbody><tfoot><tr><td style="${tdl}">Rede</td><td style="${tdp}">${fR0(fatTot)}</td>` +
+    DRE_CONTAS.map(c => { const R = rede[c.k]; return `<td style="${tdp}">${R.fat ? fP(R.rs / R.fat * 100) : '—'}</td><td style="${tdp}">${R.fat ? (R.acima > 0 ? '+' : '−') + fR0(Math.abs(R.acima)) : '—'}</td>`; }).join('') + '</tr></tfoot></table>';
+  const falta = linhas.filter(x => !x.tem).map(x => x.nome);
+  html += `<div class="det">Teto = % ideal × faturamento do mês da loja. "Além do teto" em vermelho = gastou mais que o ideal; em verde, abaixo. Rede = só as lojas com a conta lançada, pesadas pelo faturamento.${falta.length ? ' Sem lançamento no mês: ' + E(falta.join(', ')) + '.' : ''}</div>`;
+  const T = ['💰 *DRE da rede — ' + mes + '*', lanc + ' de ' + lojas.length + ' lojas lançadas · faturamento ' + fR0(fatTot), ''];
+  DRE_CONTAS.forEach(c => { const R = rede[c.k]; if (R.fat) T.push(c.label + ': ' + fP(R.rs / R.fat * 100) + ' (ideal ' + fP(_drePct('REDE', c.k)) + ') · ' + (R.acima > 0 ? '+' : '−') + fR0(Math.abs(R.acima)) + ' do teto'); });
+  T.push('');
+  linhas.forEach(x => { if (!x.tem) { T.push('⬜ ' + x.nome + ': não lançado'); return; } T.push('• ' + x.nome + ': ' + x.contas.map(o => o.c.label + ' ' + (o.rc ? fP(o.rc.pct) : '—') + (o.acima > 0 ? ' 🔴' : '')).join(' · ')); });
+  const kp = DRE_CONTAS.map(c => { const R = rede[c.k]; return { label: c.label, valor: R.fat ? fP(R.rs / R.fat * 100) : '—', sub: 'ideal ' + fP(_drePct('REDE', c.k)) + (R.fat ? ' · ' + (R.acima > 0 ? '+' : '−') + fR0(Math.abs(R.acima)) : '') }; });
+  return { titulo: 'DRE da rede — ' + mes, tituloDoc: 'DRE da rede — ' + mes, subtitulo: lanc + ' de ' + lojas.length + ' lojas lançadas · gerado em ' + (window.gnPdfAgora ? window.gnPdfAgora() : ''), texto: T.join('\n'), html, kpis: kp };
+}
+// Barra de relatório das abas do grupo DRE (08/12/2026). O Estoque já tem a sua (🖨 Relatórios,
+// com o 💲 Preços); estas quatro geram do que está na tela agora.
+const _DRE_REL = {
+  dre: () => _dreRedeRelatorio(),
+  fichas: () => window.gnFichas && _fichasNode && window.gnFichas.relatorio ? window.gnFichas.relatorio(_fichasNode) : null,
+  cmvteo: () => window.gnCmvTeorico && _cmvTeoNode && window.gnCmvTeorico.relatorio ? window.gnCmvTeorico.relatorio(_cmvTeoNode) : null,
+  custo: () => window.gnCustoPratos && _custoNode && window.gnCustoPratos.relatorio ? window.gnCustoPratos.relatorio(_custoNode) : null,
+};
+function _dreRelBarra(tab) {
+  // Cor do texto pelas variáveis do tema (o vermelho fixo some no escuro: 2,8:1).
+  const b = (ac, txt, cor, fundo, tit) => `<button type="button" class="dre-rel-btn" data-dre-rel="${ac}" onclick="_dreRelAcao('${tab}','${ac}')" ${tit ? `title="${tit}"` : ''} style="background:${fundo};border:1px solid ${fundo.replace('.12', '.3')};border-radius:6px;padding:5px 10px;color:${cor};font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">${txt}</button>`;
+  return `<div class="dre-rel-barra" data-tab="${tab}" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+    <span style="font-size:10.5px;font-weight:700;color:var(--t3)">Relatório:</span>
+    ${b('wpp', '📲 WhatsApp', 'var(--txt-green,#15803d)', 'rgba(37,211,102,.12)')}${b('pdf', '📄 PDF', 'var(--txt-red,#b91c1c)', 'rgba(192,57,43,.12)')}${b('pdfwpp', '📄📲 PDF no Whats', 'var(--txt-green,#15803d)', 'rgba(37,211,102,.12)', 'Enviar PDF pelo WhatsApp')}</div>`;
+}
+function _dreRelAcao(tab, ac) {
+  let R = null;
+  try { R = (_DRE_REL[tab] || (() => null))(); } catch (e) { window.gnLogError && window.gnLogError('dre:relatorio:' + tab, e); }
+  if (!R) { alert('Espere a aba terminar de carregar e tente de novo.'); return; }
+  const op = { titulo: R.titulo, tituloDoc: R.tituloDoc, subtitulo: R.subtitulo, kpis: R.kpis, html: R.html };
+  if (ac === 'wpp') window.open('https://wa.me/?text=' + encodeURIComponent(R.texto), '_blank');
+  else if (ac === 'pdfwpp' && window.gnRelatorioPDFCompartilhar) window.gnRelatorioPDFCompartilhar(op);
+  else if (window.gnRelatorioPDF) window.gnRelatorioPDF(op);
 }
 
 function _buildDreRedePanel() {
@@ -23901,16 +23966,16 @@ function renderDashboard() {
     content = _buildExtraPanel();
 
   } else if (_dashTab==='dre') {
-    content = _buildDreRedePanel();
+    content = _dreRelBarra('dre') + _buildDreRedePanel();
 
   } else if (_dashTab==='estoque') {
     content = _buildEstoquePanel();
   } else if (_dashTab==='cmvteo') {
-    content = _buildCmvTeoPanel();
+    content = _dreRelBarra('cmvteo') + _buildCmvTeoPanel();
   } else if (_dashTab==='custo') {
-    content = _buildCustoPanel();
+    content = _dreRelBarra('custo') + _buildCustoPanel();
   } else if (_dashTab==='fichas') {
-    content = _buildFichasPanel();
+    content = _dreRelBarra('fichas') + _buildFichasPanel();
 
   } else { // ⚙ Metas
     const pode=_dreRedeMestreLogado();
