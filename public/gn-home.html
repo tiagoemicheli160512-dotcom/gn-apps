@@ -787,6 +787,18 @@
   </div>
 </div>
 
+<!-- FERIADO TRABALHADO (mestre, senha mestra) -->
+<div class="picker-overlay" id="fer-trab-overlay" onclick="if(event.target===this)fecharFeriadoTrabalhado()">
+  <div class="picker-sheet" style="max-width:560px;max-height:90vh;overflow-y:auto">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+      <div class="picker-title" style="margin:0">🎌 Feriado trabalhado</div>
+      <button onclick="fecharFeriadoTrabalhado()" aria-label="Fechar" style="background:none;border:none;color:var(--t3);font-size:26px;cursor:pointer;line-height:1;padding:0 4px">×</button>
+    </div>
+    <div style="font-size:12px;color:var(--t3);line-height:1.45;margin-bottom:12px">No feriado o app fecha pro <b>estoquista</b> (folga automática). Marque aqui o dia em que o estoque vai trabalhar normalmente: naquele dia, nas lojas escolhidas, ele entra no horário de sempre (08h–17h; sábado 08h–12h). O feriado continua valendo pro resto (vendas, provisão). Exige a senha mestra e fica registrado.</div>
+    <div id="fer-trab-content"></div>
+  </div>
+</div>
+
 <!-- VISITAS POR SUPERVISOR (mestre) -->
 <div class="picker-overlay" id="visitas-sup-overlay" style="align-items:stretch" onclick="if(event.target===this)fecharVisitasSupervisor()">
   <div class="picker-sheet" style="max-width:none;width:100%;height:100dvh;max-height:100dvh;border-radius:0;border-top:none;padding:0 0 28px;display:flex;flex-direction:column">
@@ -9661,6 +9673,9 @@ function renderLojaPickerGrid() {
     </button>`).join('') : '') + (ehMestre ? `
     <button class="pick-btn pick-status-btn" onclick="abrirStatusLojas()" style="grid-column:1/-1;--gi-cor:#64748b;justify-content:center">
       <span class="pick-name">🏬 Ativar / inativar loja</span>
+    </button>
+    <button class="pick-btn pick-fer-trab-btn" onclick="abrirFeriadoTrabalhado()" style="grid-column:1/-1;--gi-cor:#64748b;justify-content:center">
+      <span class="pick-name">🎌 Feriado trabalhado (estoque)</span>
     </button>` : '');
 }
 
@@ -9762,6 +9777,103 @@ async function _stLojasConfirmar(slug, btn) {
   _stLojasAberta = null;
   _stLojasRender(); // a Home redesenha pelo evento 'gn-lojas-status' (gn-lojas-config.js)
 }
+// ── FERIADO TRABALHADO (08/12/2026) ──────────────────────────────────────────
+// "estarão trabalhando normalmente hoje. Hoje é uma exceção" → botão pro mestre marcar o dia
+// sem mexer no código. Grava em gn_feriados_trabalhados (gnFeriadoTrabalhadoDefinir, em
+// gn-lojas-config.js); quem lê é a trava de horário do estoque (gn-escala-acesso.js).
+// Lojas: as 11 que operam (a regra do estoque já deixa a Maglia de fora).
+function _ftLojas() { return (window.gnLojasOperando ? window.gnLojasOperando() : (window.GN_LOJAS || [])).filter(l => l.userKey !== 'MAGLIA'); }
+function _ftHojeISO() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function _ftDataBR(iso) { const p = String(iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : iso; }
+// Feriado de cada loja naquela data (o do calendário, ignorando o que já foi marcado).
+function _ftFeriadoNaData(iso) {
+  const f = window.gnEscalaAcesso && window.gnEscalaAcesso._feriadoDoDia;
+  if (!f || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return [];
+  const dt = new Date(iso + 'T12:00:00');
+  return _ftLojas().map(l => ({ l, nome: f(dt, l.userKey, true) })).filter(x => x.nome);
+}
+let _ftData = null;
+function abrirFeriadoTrabalhado() {
+  closeLojaPicker();
+  if (!_ftData) _ftData = _ftHojeISO();
+  _ftRender();
+  document.getElementById('fer-trab-overlay').classList.add('open');
+  if (window.gnFeriadosTrabalhadosCarregar) window.gnFeriadosTrabalhadosCarregar().then(() => _ftRender());
+}
+function fecharFeriadoTrabalhado() { document.getElementById('fer-trab-overlay').classList.remove('open'); }
+function _ftRender() {
+  const el = document.getElementById('fer-trab-content');
+  if (!el) return;
+  const inp = 'border:1px solid var(--bd,#cbd5e1);border-radius:8px;padding:9px 10px;font-size:14px;background:var(--s1,#fff);color:var(--t1);min-width:0;box-sizing:border-box';
+  const nomeVal = (el.querySelector('.ft-nome') || {}).value || '';
+  const fer = _ftFeriadoNaData(_ftData);
+  const comFer = new Set(fer.map(x => x.l.lojaSlug));
+  const porNome = {};
+  fer.forEach(x => { (porNome[x.nome] = porNome[x.nome] || []).push(x.l.display); });
+  const aviso = fer.length
+    ? `<div class="ft-aviso" style="font-size:12px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px">🎌 ${Object.entries(porNome).map(([n, ls]) => `<b>${_escH(n)}</b>: ${_escH(ls.join(', '))}`).join('<br>')}</div>`
+    : `<div class="ft-aviso" style="font-size:12px;color:var(--t3);background:var(--s1,#f8fafc);border:1px solid var(--bd,#e2e8f0);border-radius:8px;padding:8px 10px">Nenhuma loja tem feriado nessa data — o estoque já trabalha normalmente.</div>`;
+  const hoje = _ftHojeISO();
+  const marcados = (window.GN_FERIADOS_TRABALHADOS_BANCO || []).filter(r => r.data >= hoje);
+  const nomeLoja = slug => slug === '*' ? 'Todas as lojas' : ((_ftLojas().concat(window.GN_LOJAS || [])).find(l => l.lojaSlug === slug) || {}).display || slug;
+  el.innerHTML = `<div style="display:flex;flex-direction:column;gap:9px">
+    <label style="font-size:12px;font-weight:700;color:var(--t2)">Data
+      <input type="date" class="ft-data" value="${_escH(_ftData)}" min="${hoje}" style="${inp};width:100%;margin-top:4px">
+    </label>
+    ${aviso}
+    <div style="font-size:12px;font-weight:700;color:var(--t2)">Lojas que trabalham</div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--t1)"><input type="checkbox" class="ft-todas"> <b>Todas as lojas</b></label>
+    <div class="ft-lojas" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px">
+      ${_ftLojas().map(l => `<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--t1)"><input type="checkbox" class="ft-loja" value="${l.lojaSlug}"${comFer.has(l.lojaSlug) ? ' checked' : ''}> ${_escH(l.display)}${comFer.has(l.lojaSlug) ? ' 🎌' : ''}</label>`).join('')}
+    </div>
+    <textarea class="ft-motivo" rows="2" placeholder="Motivo (ex.: expediente normal no estoque, pedido do dono)" style="${inp};resize:vertical;font-family:inherit"></textarea>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <input class="ft-nome" placeholder="Nome do mestre" autocomplete="username" value="${_escH(nomeVal)}" style="${inp};flex:1 1 140px">
+      <input class="ft-senha" type="password" placeholder="Senha mestra" autocomplete="current-password" style="${inp};flex:1 1 120px">
+    </div>
+    <div class="ft-erro" style="font-size:12px;color:#b91c1c"></div>
+    <button type="button" class="ft-marcar" style="border:0;border-radius:9px;padding:11px;font-weight:800;font-size:13px;cursor:pointer;color:#fff;background:#16a34a">✅ Marcar como dia trabalhado</button>
+    <div style="font-size:12px;font-weight:800;color:var(--t2);margin-top:8px">Já marcados</div>
+    <div class="ft-lista">${marcados.length ? marcados.map(r => `<div class="ft-item" data-data="${r.data}" data-loja="${_escH(r.loja_slug)}" style="display:flex;align-items:center;gap:8px;border:1px solid var(--bd,#e2e8f0);border-radius:10px;padding:8px 10px;margin-bottom:6px">
+        <div style="flex:1;min-width:0;font-size:12.5px;color:var(--t1)"><b>${_ftDataBR(r.data)}</b> · ${_escH(nomeLoja(r.loja_slug))}<div style="font-size:11px;color:var(--t3)">${_escH(r.motivo || '')}${r.criado_por ? ' · por ' + _escH(r.criado_por) : ''}</div></div>
+        <button type="button" class="ft-remover" style="border:1px solid #dc2626;color:#b91c1c;background:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer">Remover</button>
+      </div>`).join('') : '<div style="font-size:12px;color:var(--t3)">Nenhum.</div>'}</div>
+  </div>`;
+  el.querySelector('.ft-data').onchange = e => { _ftData = e.target.value || _ftHojeISO(); _ftRender(); };
+  el.querySelector('.ft-todas').onchange = e => { el.querySelectorAll('.ft-loja').forEach(c => { c.checked = e.target.checked; c.disabled = e.target.checked; }); };
+  el.querySelector('.ft-marcar').onclick = () => _ftEnviar(el, null);
+  el.querySelectorAll('.ft-remover').forEach(b => { b.onclick = () => { const it = b.closest('.ft-item'); _ftEnviar(el, { data: it.dataset.data, loja: it.dataset.loja }); }; });
+}
+async function _ftEnviar(el, remover) {
+  const erro = el.querySelector('.ft-erro');
+  const nome = (el.querySelector('.ft-nome').value || '').trim(), senha = el.querySelector('.ft-senha').value || '';
+  erro.textContent = '';
+  let o;
+  if (remover) {
+    o = { nome, senha, data: remover.data, lojas: [remover.loja], remover: true };
+  } else {
+    const todas = el.querySelector('.ft-todas').checked;
+    const lojas = todas ? [] : [...el.querySelectorAll('.ft-loja:checked')].map(c => c.value);
+    const motivo = (el.querySelector('.ft-motivo').value || '').trim();
+    if (!todas && !lojas.length) { erro.textContent = 'Escolha as lojas (ou "Todas as lojas").'; return; }
+    if (motivo.length < 5) { erro.textContent = 'Escreva o motivo (pelo menos 5 letras).'; return; }
+    o = { nome, senha, data: _ftData, lojas: todas ? null : lojas, motivo };
+  }
+  if (!nome || !senha) { erro.textContent = remover ? 'Para remover, preencha nome e senha mestra acima.' : 'Nome e senha mestra.'; return; }
+  const btn = remover ? null : el.querySelector('.ft-marcar');
+  if (btn) { btn.disabled = true; btn.textContent = 'Gravando…'; }
+  try {
+    await window.gnFeriadoTrabalhadoDefinir(o);
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = '✅ Marcar como dia trabalhado'; }
+    erro.textContent = 'Não gravou: ' + ((e && e.message) || 'conexão');
+    return;
+  }
+  _ftRender();
+  const ok = el.querySelector('.ft-erro');
+  if (ok) { ok.style.color = '#15803d'; ok.textContent = remover ? 'Removido.' : '✅ Marcado. O estoquista dessas lojas entra normalmente nesse dia (recarregando o app).'; }
+}
+
 // O status mudou (aqui ou noutro aparelho): as listas de loja são refeitas e a Home redesenha.
 function _lojasStatusMudou() {
   if (!session) return;

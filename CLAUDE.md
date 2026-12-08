@@ -121,6 +121,18 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   `LIBERAR_NOTA_NF`; a nota some do aviso, do valor e da trava. Botão 🔓 em Lojas › Entradas
   (mestre) e no modal "🧾 Ver notas / liberar" do Painel › Atenção.
 
+## Feriado trabalhado (estoque)
+
+No feriado (nacional, ou estadual/municipal da loja — `gnFeriadosLocais`) o app fecha pro
+**estoquista** (`gnEscalaAcesso._feriadoDoDia`, folga automática). Quando o estoque trabalha
+mesmo assim, o mestre marca em Painel › Trocar loja › **🎌 Feriado trabalhado (estoque)**:
+data, lojas (ou todas = `'*'`), motivo e senha mestra → `gn_feriado_trabalhado_definir`, tabela
+`gn_feriados_trabalhados (data, loja_slug)`, auditoria `FERIADO_TRABALHADO` /
+`FERIADO_TRABALHADO_REMOVER`. `gnFeriadoTrabalhado(iso, loja)` (gn-lojas-config.js) lê o banco
+(cópia em `gn_feriados_trab_v1`) e a lista fixa `GN_FERIADOS_TRABALHADOS`; antes de barrar por
+feriado, a trava busca o banco de novo. Só tira a folga do estoquista: o feriado continua data
+especial em vendas/provisão. Primeiro caso: 08/12/2026 (N. Sra. da Conceição, Rio e Guarulhos).
+
 ## Horário do funcionário — base e diário divergem de propósito
 
 Cada funcionário tem dois campos de horário no cadastro da escala, e eles **não** são a
