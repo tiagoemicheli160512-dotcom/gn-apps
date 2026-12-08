@@ -213,6 +213,14 @@ começou em 07/12 — a Entrega tem desde agosto.
   conta** e aparece à parte (em 08/12: 374 de 15,7 mil linhas, R$ 439 mil). Maglia fora.
 - Itaquera não digita valor na Entrega (todas as linhas com valor 0) e Guarulhos quase não
   recebe pelo app — SP fica sem comparação até isso mudar.
+- **A Entrega recusa preço absurdo** (desde 08/12/2026, `_epPrecoAbsurdo` em `gn-lojas.html`):
+  preço por unidade (valor ÷ qtd) fora de 1/3–3× de **todas** as referências que existem — a
+  mediana da rede em 180 dias (`rpc gn_entrega_preco_ref`, só com 3+ compras) e o preço do
+  pedido (`valor_previsto ÷ qtd_prevista`). Bater com uma basta: troca de embalagem já acertada
+  no catálogo não trava a loja. Sem referência ou valor 0, não confere. Mestre/compras confirmam
+  mesmo assim e o recebimento ganha `PREÇO FORA DO NORMAL CONFERIDO POR …`. Só no app (o banco
+  não recusa: a fila offline reenviaria pra sempre). Maglia fora. Nos 30 dias antes pegaria 13
+  de 3.548 recebimentos, todos erro.
 
 As abas DRE, 📒 Fichas, 🍽️ CMV teórico e 🏷️ Custo e CMV têm a barra "Relatório:" (`_dreRelBarra`
 / `_DRE_REL` em `gn-home.html`; cada módulo exporta `relatorio(el)` e gera do que está na tela).

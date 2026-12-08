@@ -14211,6 +14211,7 @@ async function carregarEntregas(silent) {
     ]);
     provisoesEntrega=rowsPend||[];
     provisoesHistorico=rowsHist||[];
+    _epCarregarPrecoRef();
     const dot=document.getElementById('dot-entrega');
     const _devPend=(devolucoesAll[loja]||[]).filter(d=>d.status!=='finalizado'&&d.status!=='cancelado').length;
     if(dot) dot.classList.toggle('hidden',provisoesEntrega.length===0&&_devPend===0);
@@ -15012,6 +15013,15 @@ function confirmarEntrega(id){
       novaPrevista: qtdRec, novoValorPrev: Math.round((valPrev-restoValor)*100)/100,
       qtdOriginal: qtdPrev, valorOriginal: valPrev };
   }
+  // Preço absurdo (unidade × caixa) não entra: ver _epPrecoAbsurdo. Mestre/compras podem
+  // passar por cima, e fica escrito no recebimento.
+  const absurdo=_epPrecoAbsurdo(prov, qtdRec, valRec);
+  let obsPreco=null;
+  if(absurdo){
+    if(!_epPrecoPodeForcar()){ alert(_epPrecoAbsurdoMsg(prov, absurdo, false)); return; }
+    if(!confirm(_epPrecoAbsurdoMsg(prov, absurdo, true))) return;
+    obsPreco='PREÇO FORA DO NORMAL CONFERIDO POR '+String((usuarioAtual&&usuarioAtual.nome)||'').toUpperCase()+': R$ '+_epPrecoBR(absurdo.pu)+' (normal R$ '+_epPrecoBR(absurdo.ref)+')';
+  }
   const diff=parcial?0:qtdRec-qtdPrev;
   const status=Math.abs(diff)<0.01?'RECEBIDO_OK':'DIVERGENCIA';
   const validado_por=(usuarioAtual&&usuarioAtual.nome)||loja;
@@ -15056,7 +15066,7 @@ function confirmarEntrega(id){
   _epFilaPendente[loja].push({id,qtdRec,valRec,diff,status,validado_por,
     notaNumero: nota.semNota ? '' : nota.numero,
     notaValor:  nota.semNota ? null : nota.valor,
-    obs: _epObsJuntar(_epObsRecebimento(nota), _epObsItem(prov, parcial, und)),
+    obs: _epObsJuntar(_epObsRecebimento(nota), _epObsItem(prov, parcial, und), obsPreco),
     parcial, novaData, chegouEm,
     ts:Date.now(),prov});
   _epFilaSalvar();
@@ -15153,6 +15163,71 @@ async function _epCriarRestanteParcial(item) {
       qtd_prevista: pc.restoQtd, valor_previsto: pc.restoValor,
       status: 'AGUARDANDO', parcial_origem: p.parcial_origem || p.id,
     }) });
+}
+// ── Preço absurdo na Entrega (08/12/2026) ─────────────────────────────────────────────
+// "Pode fazer sobre recusar o preço muito além." O erro que mais sujava o CMV era unidade ×
+// caixa: o valor da caixa digitado num item em UND (Divisória R$ 29,50 a unidade, normal
+// R$ 0,51), o da lata como caixa, o preço de 1 kg como total. Em 08/12 eram 374 linhas e
+// R$ 439 mil fora da faixa no relatório de Preços.
+//
+// Referência: mediana do que a rede recebeu do item nos últimos 180 dias
+// (rpc gn_entrega_preco_ref, mínimo de EP_PRECO_MIN_COMPRAS compras) e o preço do pedido
+// (valor_previsto ÷ qtd_prevista, que vem do catálogo). Recusa só quando o preço por unidade
+// fica fora de 1/EP_PRECO_FATOR–EP_PRECO_FATOR× de TODAS as referências que existem: uma
+// troca de embalagem já acertada no catálogo não trava a loja. Sem referência nenhuma, ou
+// valor zero, não confere. Maglia fora (regra do grupo).
+// Nos 30 dias antes de 08/12 isso pegaria 13 de 3.548 recebimentos — todos erro de digitação.
+const EP_PRECO_FATOR = 3;
+const EP_PRECO_MIN_COMPRAS = 3;
+let _epPrecoRef = {};            // catalogo_id → [mediana, nº de compras]
+let _epPrecoRefPendente = null;
+function _epPrecoBR(v) {
+  const n = Number(v) || 0;
+  return n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 });
+}
+function _epPrecoPodeForcar() {
+  return !!(usuarioAtual && (usuarioAtual.cargo === 'mestre' || usuarioAtual.cargo === 'compras'));
+}
+async function _epCarregarPrecoRef() {
+  const ids = Array.from(new Set((provisoesEntrega || []).map(p => p && p.catalogo_id).filter(Boolean)))
+    .filter(id => !_epPrecoRef[id]);
+  if (!ids.length) return;
+  const req = sbRequest('rpc/gn_entrega_preco_ref', { method: 'POST', body: JSON.stringify({ p_catalogo_ids: ids }) })
+    .then(r => {
+      const j = (r && typeof r === 'object' && !Array.isArray(r)) ? r : {};
+      ids.forEach(id => { _epPrecoRef[id] = j[id] || [0, 0]; });
+    })
+    .catch(e => { if (typeof window.gnLogError === 'function') window.gnLogError('lojas:precoRef', e); })
+    .finally(() => { if (_epPrecoRefPendente === req) _epPrecoRefPendente = null; });
+  _epPrecoRefPendente = req;
+  return req;
+}
+// null = preço normal (ou sem como conferir); senão { pu, ref, refs: [{fonte, v}] }.
+function _epPrecoAbsurdo(prov, qtdRec, valRec) {
+  if (!prov || !(qtdRec > 0) || !(valRec > 0)) return null;
+  const slug = (typeof LOJA_SLUG !== 'undefined' && LOJA_SLUG[loja]) || String(loja || '').toLowerCase();
+  if (slug === 'maglia' || prov.loja_slug === 'maglia') return null;
+  const pu = valRec / qtdRec;
+  const refs = [];
+  const r = _epPrecoRef[prov.catalogo_id];
+  if (r && Number(r[1]) >= EP_PRECO_MIN_COMPRAS && Number(r[0]) > 0) refs.push({ fonte: 'rede', v: Number(r[0]) });
+  const qp = parseFloat(prov.qtd_prevista) || 0, vp = parseFloat(prov.valor_previsto) || 0;
+  if (qp > 0 && vp > 0) refs.push({ fonte: 'pedido', v: vp / qp });
+  if (!refs.length) return null;
+  const dentro = refs.some(x => pu >= x.v / EP_PRECO_FATOR && pu <= x.v * EP_PRECO_FATOR);
+  if (dentro) return null;
+  return { pu, ref: refs[0].v, refs };
+}
+function _epPrecoAbsurdoMsg(prov, a, forcar) {
+  const und = (prov.gn_catalogo && prov.gn_catalogo.und) || 'un';
+  const nome = (prov.gn_catalogo && prov.gn_catalogo.produto) || 'este item';
+  const vezes = a.pu > a.ref ? (a.pu / a.ref) : (a.ref / a.pu);
+  const lado = a.pu > a.ref ? 'acima' : 'abaixo';
+  const linhas = a.refs.map(x => (x.fonte === 'rede' ? '• Normal na rede (últimos 6 meses): R$ ' : '• Preço do pedido: R$ ') + _epPrecoBR(x.v) + ' por ' + und);
+  const topo = `🚫 Preço fora do normal — "${nome}"\n\nVocê digitou R$ ${_epPrecoBR(a.pu)} por ${und}, ${vezes.toFixed(1).replace('.', ',')}× ${lado} do normal.\n${linhas.join('\n')}\n\n`;
+  const dica = `Quase sempre é unidade × caixa:\n• o campo Valor é o TOTAL do item (qtd × preço da ${und});\n• a Qtd é em ${und}, não em caixa/fardo.\nConfira a nota e corrija a Qtd ou o Valor.`;
+  if (forcar) return topo + dica + '\n\nSe o preço é esse mesmo, OK confirma assim mesmo (fica registrado que você conferiu).';
+  return topo + dica + '\n\nSe o preço é esse mesmo, chame o mestre ou compras pra confirmar este item.';
 }
 function _epObsJuntar() {
   const partes = Array.prototype.slice.call(arguments).filter(Boolean);
