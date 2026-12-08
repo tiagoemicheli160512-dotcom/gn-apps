@@ -194,3 +194,25 @@ e `gnSim5x2DiasSeguidos`.
 - Horário por setor ("Aplicar a todos", `gnSim5x2HorarioSetor`) limpa os ajustes por dia.
   Painel "📋 Escala 5x2 nas lojas" (mestre/supervisão): última ação de cada loja que opera,
   sem a Maglia.
+
+## Preços da mercadoria (Estoque › 🖨 Relatórios › 💲 Preços)
+
+Desde 08/12/2026. Fonte: o que a loja **recebeu na Entrega** (`rpc gn_custo_merc(p_de, p_ate)`:
+item × loja × semana × mês, qtd e valor). `valor_recebido` é o **total** da linha (qtd × preço
+da caixa), então preço = valor ÷ qtd na unidade do catálogo. O `gn_catalogo_custo_hist` só
+começou em 07/12 — a Entrega tem desde agosto.
+
+- Comparação é **da loja contra ela mesma** (`gnCustoMerc.comparar`): efeito preço =
+  (preço agora − preço antes) × qtd comprada agora. Nunca comparar a média da rede: mistura RJ
+  com SP e quem comprou mais com quem comprou menos (a Coca "sobe" sem preço mudar). O resto
+  da diferença do gasto é **quantidade/mix**. Preço antes → agora só aparece quando as lojas do
+  item são da mesma região.
+- Semana × semana anterior, Mês × mês anterior (pelo dia em que chegou), Trimestre, Livre;
+  série semana a semana dentro do mês; filtro de loja e grupo; PDF / WhatsApp.
+- Preço fora de 1/3–3× a mediana de 180 dias do item = erro de unidade × caixa: fica **fora da
+  conta** e aparece à parte (em 08/12: 374 de 15,7 mil linhas, R$ 439 mil). Maglia fora.
+- Itaquera não digita valor na Entrega (todas as linhas com valor 0) e Guarulhos quase não
+  recebe pelo app — SP fica sem comparação até isso mudar.
+
+As abas DRE, 📒 Fichas, 🍽️ CMV teórico e 🏷️ Custo e CMV têm a barra "Relatório:" (`_dreRelBarra`
+/ `_DRE_REL` em `gn-home.html`; cada módulo exporta `relatorio(el)` e gera do que está na tela).

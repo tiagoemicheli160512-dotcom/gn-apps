@@ -189,6 +189,45 @@
     el.querySelectorAll('[data-cmv-salvar]').forEach(function (b) { b.onclick = function () { salvarVinculo(el, b); }; });
   }
 
+  // Relatório (08/12/2026): o que está na tela — rede ou a loja escolhida, no período do
+  // Painel: os números, por loja, os itens que mais pesam, o consumo por insumo e as pendências.
+  function relatorio(el) {
+    var st = _est.get(el), D = st && st.dados;
+    if (!D || D.erro || D.vazio || !D.res || D.res.antesDoInicio) return null;
+    var R = D.res, L = st.escopo !== 'REDE' && R.porLoja[st.escopo] ? R.porLoja[st.escopo] : null, S = L || R.rede;
+    var E = window.gnPdfEsc || esc, nome = L ? nomeLoja(L.loja) : 'Rede', per = (D.P && D.P.label) || (R.ini + ' a ' + R.fim);
+    var tdp = 'padding:5px 7px;border-bottom:1px solid #eee;font-size:8.5pt;text-align:right;white-space:nowrap', tdl = tdp.replace('text-align:right', 'text-align:left') + ';white-space:normal';
+    var nDias = L ? L.nDias : R.rede.dias, diasEsp = L ? R.diasPeriodo : R.diasPeriodo * D.lojas.length;
+    var difTxt = S.dif == null ? '—' : (S.dif > 0 ? '+' : '') + S.dif.toFixed(1).replace('.', ',') + ' pp';
+    var ps = R.pratos.map(function (p) { if (!L) return p; var q = p.porLoja[L.loja] || 0; return q ? Object.assign({}, p, { qtd: q, custo: p.unit != null ? p.unit * q : 0 }) : null; }).filter(Boolean)
+      .sort(function (a, z) { return (z.custo - a.custo) || (z.qtd - a.qtd); });
+    var tot = ps.reduce(function (s0, p) { return s0 + p.custo; }, 0);
+    var T = ['🍽️ *CMV teórico × real — ' + nome + '*', per, '',
+      'Custo teórico: ' + brl0(S.custo) + ' (' + nDias + ' de ' + diasEsp + ' dias lançados)',
+      'CMV teórico: ' + pct(S.teo) + ' sobre ' + brl0(S.fat),
+      'CMV real: ' + pct(S.real) + (D.P && D.P.mesesInteiros ? '' : ' (fecha no mês)'),
+      'Diferença: ' + difTxt + (S.dif == null ? '' : ' ≈ ' + brl0(S.dif / 100 * S.fat))];
+    if (S.semCustoQtd) T.push('⚠ ' + qtdTxt(S.semCustoQtd) + ' vendido(s) sem custo — o teórico está abaixo do que seria.');
+    if (!L) { T.push('', 'Por loja:'); Object.keys(R.porLoja).map(function (k) { return R.porLoja[k]; }).sort(function (a, z) { return (z.dif == null ? -99 : z.dif) - (a.dif == null ? -99 : a.dif) || ((z.teo || 0) - (a.teo || 0)); })
+      .forEach(function (x) { T.push('  ' + nomeLoja(x.loja) + ': teórico ' + pct(x.teo) + ' · real ' + pct(x.real) + (x.dif == null ? '' : ' · dif. ' + (x.dif > 0 ? '+' : '') + x.dif.toFixed(1).replace('.', ',') + ' pp') + ' (' + x.nDias + '/' + R.diasPeriodo + ' dias)'); }); }
+    if (ps.length) { T.push('', 'O que mais pesa no custo:'); ps.slice(0, 10).forEach(function (p, i) { T.push('  ' + (i + 1) + '. ' + p.nome + ' — ' + (p.unit == null ? 'sem custo' : brl0(p.custo)) + ' (' + qtdTxt(p.qtd) + ' vend.' + (p.cmv != null ? ', CMV ' + pct(p.cmv) : '') + ')'); }); }
+    var pendV = R.pend.filter(function (x) { return x.vendido; });
+    if (pendV.length) { T.push('', 'Pendências vendidas (' + pendV.length + '):'); T.push('  ' + pendV.slice(0, 12).map(function (x) { return x.c.nome + ' (' + qtdTxt(x.vendido) + ')'; }).join(' · ')); }
+    var cor = function (v) { return v == null ? '#1A1D23' : v > 2 ? '#b91c1c' : v > 0.5 ? '#b45309' : '#15803d'; };
+    var html = '';
+    if (!L) html += '<h2 class="sec">Por loja</h2><table><thead><tr><th style="text-align:left">Loja</th><th>Dias</th><th>Custo teórico</th><th>Faturamento</th><th>Teórico</th><th>Real</th><th>Dif.</th></tr></thead><tbody>' +
+      Object.keys(R.porLoja).map(function (k) { return R.porLoja[k]; }).sort(function (a, z) { return (z.dif == null ? -99 : z.dif) - (a.dif == null ? -99 : a.dif) || ((z.teo || 0) - (a.teo || 0)); })
+        .map(function (x) { return '<tr><td style="' + tdl + ';font-weight:700">' + E(nomeLoja(x.loja)) + '</td><td style="' + tdp + '">' + x.nDias + '/' + R.diasPeriodo + '</td><td style="' + tdp + '">' + brl0(x.custo) + '</td><td style="' + tdp + '">' + brl0(x.fat) + '</td><td style="' + tdp + '">' + pct(x.teo) + '</td><td style="' + tdp + '">' + pct(x.real) + '</td><td style="' + tdp + ';font-weight:700;color:' + cor(x.dif) + '">' + (x.dif == null ? '—' : (x.dif > 0 ? '+' : '') + x.dif.toFixed(1).replace('.', ',') + ' pp') + '</td></tr>'; }).join('') + '</tbody></table>';
+    if (ps.length) html += '<h2 class="sec">Por item — do que mais pesa no custo</h2><table><thead><tr><th style="text-align:left">Item</th><th>Qtd</th><th>Custo un.</th><th>Custo total</th><th>% do custo</th><th>CMV item</th></tr></thead><tbody>' +
+      ps.slice(0, 60).map(function (p) { return '<tr><td style="' + tdl + '">' + E(p.nome) + (p.unit == null ? ' <span style="color:#b91c1c">sem custo</span>' : p.abril ? ' <span style="color:#b45309">parte abril</span>' : '') + '</td><td style="' + tdp + '">' + qtdTxt(p.qtd) + '</td><td style="' + tdp + '">' + brl(p.unit) + '</td><td style="' + tdp + ';font-weight:700">' + (p.unit == null ? '—' : brl0(p.custo)) + '</td><td style="' + tdp + '">' + (tot && p.unit != null ? pct(p.custo / tot * 100) : '—') + '</td><td style="' + tdp + ';color:' + (p.cmv > 35 ? '#b91c1c' : '#1A1D23') + '">' + pct(p.cmv) + '</td></tr>'; }).join('') + '</tbody></table>' + (ps.length > 60 ? '<div class="det">… e mais ' + (ps.length - 60) + ' itens.</div>' : '');
+    if (!L && R.insumos.length) html += '<h2 class="sec">Consumo teórico por insumo (os 30 de maior custo)</h2><table><thead><tr><th style="text-align:left">Insumo</th><th>Consumo</th><th>Custo</th><th>Itens</th></tr></thead><tbody>' +
+      R.insumos.slice(0, 30).map(function (i) { return '<tr><td style="' + tdl + '">' + E(i.insumo) + '</td><td style="' + tdp + '">' + qtdTxt(i.qtd) + ' ' + E(String(i.und || '').toLowerCase()) + '</td><td style="' + tdp + ';font-weight:700">' + brl0(i.custo) + '</td><td style="' + tdp + '">' + i.nPratos + '</td></tr>'; }).join('') + '</tbody></table>';
+    if (R.pend.length) html += '<h2 class="sec">Pendências (' + R.pend.length + ')</h2><div class="det">' + R.pend.slice(0, 40).map(function (x) { return E(x.c.nome) + (x.vendido ? ' (' + qtdTxt(x.vendido) + ' vend.)' : '') + ' — ' + (x.semCusto ? 'sem custo' : x.semPreco ? 'sem preço' : 'conferir'); }).join(' · ') + (R.pend.length > 40 ? ' … e mais ' + (R.pend.length - 40) : '') + '</div>';
+    html += '<div class="det">Teórico = vendido no Vendidos × custo de hoje da ficha (ou do catálogo, nas bebidas) ÷ faturamento dos mesmos dias. Real = CMV da DRE do mês. Dia sem lançamento fica fora do custo e do faturamento.</div>';
+    return { titulo: 'CMV teórico × real — ' + nome, tituloDoc: 'CMV teórico — ' + nome + ' — ' + per, subtitulo: per + ' · gerado em ' + (window.gnPdfAgora ? window.gnPdfAgora() : ''), texto: T.join('\n'), html: html,
+      kpis: [{ label: 'CMV teórico', valor: pct(S.teo), sub: brl0(S.custo) + ' de custo' }, { label: 'CMV real', valor: pct(S.real), sub: D.P && D.P.mesesInteiros ? 'DRE' : 'fecha no mês' }, { label: 'Diferença', valor: difTxt, sub: nDias + ' de ' + diasEsp + ' dias lançados' }] };
+  }
+
   function corpo(st, R, L) {
     var wrap = function (t) { return '<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%">' + t + '</table></div>'; };
     if (st.vista === 'lojas') {
@@ -254,5 +293,5 @@
       .catch(function (e) { window.gnLogError && window.gnLogError('cmvteo:salvar', e); btn.disabled = false; btn.textContent = 'Salvar'; alert('Não gravou (conexão). Tente de novo.'); });
   }
 
-  window.gnCmvTeorico = { INICIO: INICIO, calcular: calcular, custoItem: custoItem, render: render, recarregar: function (el) { var st = _est.get(el); if (st) { st.dados = null; return render(el, st.opts); } } };
+  window.gnCmvTeorico = { INICIO: INICIO, relatorio: relatorio, calcular: calcular, custoItem: custoItem, render: render, recarregar: function (el) { var st = _est.get(el); if (st) { st.dados = null; return render(el, st.opts); } } };
 })();

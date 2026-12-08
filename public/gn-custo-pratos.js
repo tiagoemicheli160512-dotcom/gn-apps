@@ -145,6 +145,40 @@
       }).join('') : '<div style="font-size:11px;color:' + C.mut + '">Nada no período.</div>') + '</div>';
   }
 
+  // Relatório (08/12/2026): CMV de cada grupo, onde o custo mais pesa, piores, melhores e o
+  // ranking inteiro (todos os grupos), no período do Painel.
+  function relatorio(el) {
+    var st = _est.get(el), D = st && st.dados;
+    if (!D || D.erro || !D.res) return null;
+    var R = D.res, G = R.grupos, IDEAL = ideal(), E = window.gnPdfEsc || esc, per = (D.P && D.P.label) || '';
+    var tdp = 'padding:5px 7px;border-bottom:1px solid #eee;font-size:8.5pt;text-align:right;white-space:nowrap', tdl = tdp.replace('text-align:right', 'text-align:left') + ';white-space:normal';
+    var cozinha = R.itens.filter(function (x) { return x.g !== 'revenda'; });
+    var minQ = cozinha.some(function (x) { return x.q >= 10; }) ? 10 : 1;
+    var peso = R.itens.filter(function (x) { return x.acima > 0; }).sort(function (a, z) { return z.acima - a.acima; }).slice(0, 10);
+    var piores = cozinha.slice().sort(function (a, z) { return z.cmv - a.cmv; }).slice(0, 10);
+    var melhores = cozinha.filter(function (x) { return x.q >= minQ; }).sort(function (a, z) { return a.cmv - z.cmv; }).slice(0, 10);
+    var gTxt = function (k) { return R.comVenda ? pct(G[k].cmv) : '—'; };
+    var T = ['🏷️ *Custo e CMV por item*', per + ' · ideal ' + IDEAL + '%', '',
+      'CMV geral: ' + gTxt('geral') + ' · ' + GRUPOS.map(function (g) { return g[1] + ' ' + gTxt(g[0]); }).join(' · '),
+      G.geral.altos + ' de ' + G.geral.n + ' itens acima de ' + ALTO + '%'];
+    if (peso.length) { T.push('', 'Onde o custo mais pesa (R$ além do ideal):'); peso.forEach(function (x, i) { T.push('  ' + (i + 1) + '. ' + x.nome + ' — ' + brl0(x.acima) + ' (CMV ' + pct(x.cmv) + ', ' + x.q + ' vend.)'); }); }
+    if (piores.length) { T.push('', 'Piores pratos e drinks:'); piores.forEach(function (x, i) { T.push('  ' + (i + 1) + '. ' + x.nome + ' — ' + pct(x.cmv) + ' (custo ' + brl(x.unit) + ', preço ' + brl(x.preco) + ')'); }); }
+    if (melhores.length) { T.push('', 'Melhores que vendem:'); melhores.forEach(function (x, i) { T.push('  ' + (i + 1) + '. ' + x.nome + ' — ' + pct(x.cmv)); }); }
+    if (R.semPreco.length || R.semCusto.length) T.push('', 'Fora do ranking: ' + R.semPreco.length + ' sem preço de venda, ' + R.semCusto.length + ' sem custo.');
+    var tab = function (tit, arr, extra) {
+      return arr.length ? '<h2 class="sec">' + tit + '</h2><table><thead><tr><th style="text-align:left">#</th><th style="text-align:left">Item</th><th>Custo</th><th>Preço</th><th>CMV</th><th>Vendidos</th>' + (extra ? '<th>Além do ideal</th>' : '') + '</tr></thead><tbody>' +
+        arr.map(function (x, i) { return '<tr><td style="' + tdl + '">' + (i + 1) + '</td><td style="' + tdl + '">' + E(x.nome) + (x.parcial ? ' <span style="color:#b45309">⚠ parcial</span>' : '') + '</td><td style="' + tdp + '">' + brl(x.unit) + '</td><td style="' + tdp + '">' + brl(x.preco) + '</td><td style="' + tdp + ';font-weight:700;color:' + (x.cmv > ALTO ? '#b91c1c' : '#1A1D23') + '">' + pct(x.cmv) + '</td><td style="' + tdp + '">' + x.q + '</td>' + (extra ? '<td style="' + tdp + '">' + (x.acima > 0 ? brl0(x.acima) : '—') + '</td>' : '') + '</tr>'; }).join('') + '</tbody></table>' : '';
+    };
+    var html = '<h2 class="sec">CMV por grupo (pesado pelo que vendeu)</h2><table><thead><tr><th style="text-align:left">Grupo</th><th>Itens</th><th>Acima de ' + ALTO + '%</th><th>Venda</th><th>CMV</th></tr></thead><tbody>' +
+      GRUPOS.concat([['geral', 'Geral']]).map(function (g) { var x = G[g[0]]; return '<tr><td style="' + tdl + ';font-weight:700">' + g[1] + '</td><td style="' + tdp + '">' + x.n + '</td><td style="' + tdp + '">' + x.altos + '</td><td style="' + tdp + '">' + (R.comVenda ? brl0(x.venda) : '—') + '</td><td style="' + tdp + ';font-weight:700">' + (R.comVenda ? pct(x.cmv) : '—') + '</td></tr>'; }).join('') + '</tbody></table>';
+    html += tab('Onde o custo mais pesa', peso, true) + tab('Piores pratos e drinks', piores) + tab('Melhores que vendem', melhores);
+    GRUPOS.forEach(function (g) { html += tab('Ranking — ' + g[1] + ' (pior CMV primeiro)', R.itens.filter(function (x) { return x.g === g[0]; }).sort(function (a, z) { return z.cmv - a.cmv; }), true); });
+    if (R.semPreco.length || R.semCusto.length) html += '<h2 class="sec">Fora do ranking</h2><div class="det">' + (R.semPreco.length ? '<b>Sem preço de venda:</b> ' + R.semPreco.map(function (x) { return E(x.nome); }).join(' · ') + '<br>' : '') + (R.semCusto.length ? '<b>Sem custo:</b> ' + R.semCusto.map(function (x) { return E(x.nome); }).join(' · ') : '') + '</div>';
+    html += '<div class="det">Custo de hoje = ficha × preço atual do catálogo (revenda: preço do catálogo × fator). CMV = custo ÷ preço de venda. Além do ideal = (custo − ' + IDEAL + '% do preço) × vendidos no período.</div>';
+    return { titulo: 'Custo e CMV por item', tituloDoc: 'Custo e CMV por item — ' + per, subtitulo: per + ' · gerado em ' + (window.gnPdfAgora ? window.gnPdfAgora() : ''), texto: T.join('\n'), html: html,
+      kpis: [{ label: 'CMV geral', valor: gTxt('geral'), sub: 'ideal ' + IDEAL + '%' }, { label: 'Pratos', valor: gTxt('prato'), sub: G.prato.altos + ' acima de ' + ALTO + '%' }, { label: 'Drinks e sucos', valor: gTxt('drink'), sub: 'revenda ' + gTxt('revenda') }] };
+  }
+
   function desenhar(el) {
     var st = _est.get(el), D = st.dados || {}, IDEAL = ideal();
     var cab = '<div style="font-size:13px;font-weight:800;color:' + C.t1 + '">🏷️ Custo e CMV por item</div>' +
@@ -193,5 +227,5 @@
     el.querySelectorAll('[data-cu-o]').forEach(function (b) { b.onclick = function () { st.ordem = b.getAttribute('data-cu-o'); desenhar(el); }; });
   }
 
-  window.gnCustoPratos = { INICIO: INICIO, ALTO: ALTO, JANELA: JANELA, calcular: calcular, acimaDoLimite: acimaDoLimite, carregarAlertas: carregarAlertas, render: render, recarregar: function (el) { var st = _est.get(el); if (st) { st.dados = null; return render(el, st.opts); } } };
+  window.gnCustoPratos = { INICIO: INICIO, relatorio: relatorio, ALTO: ALTO, JANELA: JANELA, calcular: calcular, acimaDoLimite: acimaDoLimite, carregarAlertas: carregarAlertas, render: render, recarregar: function (el) { var st = _est.get(el); if (st) { st.dados = null; return render(el, st.opts); } } };
 })();

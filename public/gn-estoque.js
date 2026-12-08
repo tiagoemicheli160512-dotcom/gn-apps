@@ -828,7 +828,7 @@
   function vRel(el, st) {
     var r = st.rel = st.rel || { tipo: 'semana', off: 0, loja: '', qual: 'estoque' }, P = periodoRel(r, st.d.hoje);
     var tipos = [['semana', 'Semana'], ['mes', 'Mês'], ['tri', 'Trimestre'], ['livre', 'Livre']];
-    var cab = '<div class="rel-qual" style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">' + [['estoque', '📦 Estoque'], ['fichas', '📋 Fichas']].map(function (q) { return chip((r.qual || 'estoque') === q[0], 'data-rel-qual="' + q[0] + '"', q[1]); }).join('') + '</div>' +
+    var cab = '<div class="rel-qual" style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">' + [['estoque', '📦 Estoque'], ['fichas', '📋 Fichas'], ['precos', '💲 Preços']].map(function (q) { return chip((r.qual || 'estoque') === q[0], 'data-rel-qual="' + q[0] + '"', q[1]); }).join('') + '</div>' +
       '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">' + tipos.map(function (t) { return chip(r.tipo === t[0], 'data-rel-tipo="' + t[0] + '"', t[1]); }).join('') + '</div>' +
       (r.tipo === 'livre' ? '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:11px;color:' + C.mut + '">de <input type="date" class="rel-de" value="' + P.de + '" style="' + inp + '"> até <input type="date" class="rel-ate" value="' + P.ate + '" style="' + inp + '"></div>'
         : '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><button type="button" data-rel-nav="-1" style="border:1px solid ' + C.b1 + ';background:transparent;border-radius:8px;padding:3px 10px;cursor:pointer;color:inherit">‹</button><div class="rel-periodo" style="font-size:12px;font-weight:800;color:' + C.t1 + '">' + esc(P.label) + '</div><button type="button" data-rel-nav="1" ' + ((r.off || 0) >= 0 ? 'disabled' : '') + ' style="border:1px solid ' + C.b1 + ';background:transparent;border-radius:8px;padding:3px 10px;cursor:pointer;color:inherit' + ((r.off || 0) >= 0 ? ';opacity:.35;cursor:default' : '') + '">›</button></div>') +
@@ -837,6 +837,7 @@
       '<button type="button" data-rel-acao="wpp" style="background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.3);border-radius:6px;padding:5px 10px;color:var(--txt-green,#15803d);font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">📲 WhatsApp</button>' +
       '<button type="button" data-rel-acao="pdf" style="background:rgba(192,57,43,.12);border:1px solid rgba(192,57,43,.3);border-radius:6px;padding:5px 10px;color:var(--txt-red,#b91c1c);font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">📄 PDF</button>' +
       '<button type="button" data-rel-acao="pdfwpp" title="Enviar PDF pelo WhatsApp" style="background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.3);border-radius:6px;padding:5px 10px;color:var(--txt-green,#15803d);font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">📄📲 PDF no Whats</button></div>';
+    if (r.qual === 'precos') return vPrecos(el, st, r, cab, btns);
     var expl = '<div style="font-size:10.5px;color:' + C.mut + ';margin-bottom:6px;line-height:1.45">O estoque fecha por semana (contagem de segunda a segunda). Mês e trimestre juntam as semanas que <b>começam</b> neles; não há relatório por dia — entre duas contagens não existe estoque contado pra comparar.</div>';
     if (!P.semanas.length) return cab + expl + '<div class="rel-vazio" style="font-size:12px;color:' + C.mut + '">Nenhuma semana do motor nesse período' + (P.futura ? ' ainda — a primeira começa em ' + dm(P.futura) : P.antes ? ' (o motor começa na semana de ' + dm(INICIO_MOTOR) + ')' : '') + '.</div>';
     var falta = P.semanas.filter(function (w) { return !st.sem[w]; });
@@ -850,6 +851,39 @@
     }
     var R = (r.qual === 'fichas' ? montarRelFichas : montarRel)(st, P, r.loja);
     return cab + btns + expl + '<div class="rel-previa" style="border:1px solid ' + C.b1 + ';border-radius:10px;padding:8px;font-size:11px;line-height:1.5;white-space:pre-wrap;color:' + C.t2 + '">' + esc(R.texto) + '</div>';
+  }
+  // 💲 Preços (08/12/2026, gn-custo-merc.js): o preço pago na Entrega, período × o anterior
+  // do mesmo tamanho (semana × semana anterior, mês × mês anterior…). Tem período próprio
+  // (o do estoque é "semanas que começam no período"; aqui mês é mês do dia da compra) e não
+  // depende do motor — tem dado desde agosto.
+  function vPrecos(el, st, r, cab, btns) {
+    var M = window.gnCustoMerc;
+    if (!M) return cab + '<div style="font-size:12px;color:' + C.bad + '">Preços indisponíveis (arquivo não carregou).</div>';
+    var P = M.periodos(r, st.d.hoje);
+    // A linha do período mostra o período DOS PREÇOS (mês do dia da compra, semana × anterior).
+    cab = cab.replace(/<div class="rel-periodo"([^>]*)>[^<]*<\/div>/, '<div class="rel-periodo"$1>' + esc(P.B.label) + ' <span style="font-weight:600;color:' + C.mut + '">× ' + esc(P.A.label) + '</span></div>');
+    var expl = '<div style="font-size:10.5px;color:' + C.mut + ';margin-bottom:6px;line-height:1.45">Preço pago na <b>Entrega</b> (valor ÷ quantidade), cada loja contra ela mesma, ' + (r.tipo === 'semana' ? 'semana × semana anterior' : r.tipo === 'mes' ? 'mês × mês anterior (pelo dia em que chegou)' : r.tipo === 'tri' ? 'trimestre × trimestre anterior' : 'período × as mesmas semanas logo antes') + '. <b>Efeito preço</b> = quanto a mais (ou a menos) se pagou pelo que se comprou agora só por causa do preço.</div>';
+    if (P.futuro) return cab + expl + '<div class="rel-vazio" style="font-size:12px;color:' + C.mut + '">Período ainda não começou.</div>';
+    var k = P.busca.de + '|' + P.busca.ate; st.precos = st.precos || {};
+    var D = st.precos[k];
+    if (!D) {
+      if (st.precosCarregando !== k) {
+        st.precosCarregando = k;
+        M.carregar(P.busca.de, P.busca.ate).then(function (x) { st.precos[k] = x; }, function (e) { window.gnLogError && window.gnLogError('estoque:precos', e); st.precos[k] = { erro: true }; })
+          .then(function () { st.precosCarregando = null; if (el.isConnected !== false && st.vista === 'rel') desenhar(el); });
+      }
+      return cab + expl + '<div style="padding:12px;text-align:center;font-size:12px;color:' + C.mut + '">Carregando as entregas…</div>';
+    }
+    if (D.erro) return cab + expl + '<div style="font-size:12px;color:' + C.bad + '">Não deu pra carregar os preços agora. <button type="button" data-precos-recarregar style="border:1px solid ' + C.b1 + ';background:transparent;border-radius:7px;padding:2px 8px;cursor:pointer;color:inherit;font-size:11px">Tentar de novo</button></div>';
+    var grupos = {}; Object.keys(D.itens).forEach(function (i) { grupos[D.itens[i].grupo] = 1; });
+    var gsel = '<select class="rel-grupo" style="' + inp + ';width:100%;margin-bottom:6px"><option value="">Todos os grupos</option>' + Object.keys(grupos).sort().map(function (g) { return '<option value="' + esc(g) + '"' + (r.grupo === g ? ' selected' : '') + '>' + esc(g) + '</option>'; }).join('') + '</select>';
+    var R = M.montar(D, P, { loja: r.loja, grupo: r.grupo });
+    return cab + gsel + btns + expl + '<div class="rel-precos">' + M.tela(R, { loja: r.loja, grupo: r.grupo }) + '</div>';
+  }
+  function relDe(st) {
+    var r = st.rel;
+    if (r.qual === 'precos') { var M = window.gnCustoMerc, P = M.periodos(r, st.d.hoje), D = (st.precos || {})[P.busca.de + '|' + P.busca.ate]; return D && !D.erro ? M.montar(D, P, { loja: r.loja, grupo: r.grupo }) : null; }
+    return (r.qual === 'fichas' ? montarRelFichas : montarRel)(st, periodoRel(r, st.d.hoje), r.loja);
   }
   // Junta as semanas do período → {titulo, sub, texto (WhatsApp/prévia), kpis, html (PDF)}.
   function montarRel(st, P, slug) {
@@ -1000,13 +1034,15 @@
     el.querySelectorAll('[data-rel-tipo]').forEach(function (b) { b.onclick = function () { st.rel.tipo = b.getAttribute('data-rel-tipo'); st.rel.off = 0; desenhar(el); }; });
     el.querySelectorAll('[data-rel-nav]').forEach(function (b) { b.onclick = function () { st.rel.off = (st.rel.off || 0) + (+b.getAttribute('data-rel-nav')); desenhar(el); }; });
     var lj = el.querySelector('.rel-loja'); if (lj) lj.onchange = function () { st.rel.loja = lj.value; desenhar(el); };
+    var gr = el.querySelector('.rel-grupo'); if (gr) gr.onchange = function () { st.rel.grupo = gr.value; desenhar(el); };
+    el.querySelectorAll('[data-precos-recarregar]').forEach(function (b) { b.onclick = function () { st.precos = {}; desenhar(el); }; });
     var de = el.querySelector('.rel-de'), ate = el.querySelector('.rel-ate');
     // O que aparece no campo é sempre o que vale: início depois do fim puxa o fim junto (e vice-versa).
     if (de) de.onchange = function () { if (!de.value) return; st.rel.de = de.value; st.rel.ate = ate.value < de.value ? de.value : ate.value; desenhar(el); };
     if (ate) ate.onchange = function () { if (!ate.value) return; st.rel.ate = ate.value; st.rel.de = de.value > ate.value ? ate.value : de.value; desenhar(el); };
     el.querySelectorAll('[data-rel-acao]').forEach(function (b) {
       b.onclick = function () {
-        var R = (st.rel.qual === 'fichas' ? montarRelFichas : montarRel)(st, periodoRel(st.rel, st.d.hoje), st.rel.loja), ac = b.getAttribute('data-rel-acao');
+        var R = relDe(st), ac = b.getAttribute('data-rel-acao'); if (!R) return;
         var op = { titulo: R.titulo, tituloDoc: R.tituloDoc, subtitulo: R.subtitulo, kpis: R.kpis, html: R.html };
         if (ac === 'wpp') window.open('https://wa.me/?text=' + encodeURIComponent(R.texto), '_blank');
         else if (ac === 'pdfwpp' && window.gnRelatorioPDFCompartilhar) window.gnRelatorioPDFCompartilhar(op);
