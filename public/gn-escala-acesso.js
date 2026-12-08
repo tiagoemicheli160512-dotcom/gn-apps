@@ -85,6 +85,8 @@
   // estaduais/municipais da loja (gn-lojas-config.js, mesma fonte do Check-list).
   function _feriadoDoDia(dt, lojaDoLogin) {
     var ano = dt.getFullYear(), iso = _hojeISO(dt);
+    // Exceção do dia: feriado em que o estoque trabalha (GN_FERIADOS_TRABALHADOS).
+    try { if (window.gnFeriadoTrabalhado && window.gnFeriadoTrabalhado(iso, lojaDoLogin)) return null; } catch (_) {}
     var p = _pascoa(ano), mais = function (n) { var x = new Date(p); x.setDate(x.getDate() + n); return _hojeISO(x); };
     var nac = {};
     nac[ano + '-01-01'] = 'Confraternização Universal'; nac[mais(-48)] = 'Carnaval'; nac[mais(-47)] = 'Carnaval';
