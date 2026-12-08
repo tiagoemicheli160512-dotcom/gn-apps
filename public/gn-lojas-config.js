@@ -53,6 +53,24 @@ window.GN_FERIADOS_MUNICIPAIS = {
   GUARULHOS:       [{ dm: '12-08', nome: 'N. Sra. da Conceição (padroeira)' }],
 };
 
+// ── Feriado TRABALHADO (exceção do dia) ────────────────────────────────────
+// Data em que é feriado mas o estoque trabalha normalmente: o estoquista NÃO é barrado
+// (gnEscalaAcesso._feriadoDoDia) e a terça seguinte não conta como "segunda foi feriado"
+// no Estoque. O feriado continua aparecendo como data especial nos outros apps (vendas e
+// provisão seguem sabendo que é feriado). lojas: null = todas; ou lista de userKey.
+// 08/12/2026 (N. Sra. da Conceição — Rio e Guarulhos): "estarão trabalhando normalmente
+// hoje. Hoje é uma exceção" (dono).
+window.GN_FERIADOS_TRABALHADOS = {
+  '2026-12-08': { lojas: null, motivo: 'Expediente normal no estoque (exceção pedida pelo dono)' },
+};
+window.gnFeriadoTrabalhado = function (iso, chaveLoja) {
+  var e = (window.GN_FERIADOS_TRABALHADOS || {})[String(iso || '').slice(0, 10)];
+  if (!e) return false;
+  if (!e.lojas) return true;
+  var l = window.gnLojaPorChave ? window.gnLojaPorChave(chaveLoja) : null;
+  return !!(l && e.lojas.indexOf(l.userKey) >= 0);
+};
+
 // Aceita qualquer chave de loja em uso nos apps (userKey do login, chkKey do Check-list,
 // comKey das comissões ou o slug do pedido) — cada app guarda a loja de um jeito.
 window.gnLojaPorChave = function (chave) {
