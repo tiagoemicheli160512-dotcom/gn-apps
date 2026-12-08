@@ -63,13 +63,55 @@ window.GN_FERIADOS_MUNICIPAIS = {
 window.GN_FERIADOS_TRABALHADOS = {
   '2026-12-08': { lojas: null, motivo: 'Expediente normal no estoque (exceção pedida pelo dono)' },
 };
+// Desde 08/12/2026 o mestre marca pelo Painel (Trocar loja › 🎌 Feriado trabalhado), sem
+// mexer no código: as linhas moram em gn_feriados_trabalhados (data, loja_slug; '*' = todas)
+// e chegam aqui por gnFeriadosTrabalhadosCarregar — cópia local em gn_feriados_trab_v1, pra
+// o estoquista já abrir liberado sem esperar a rede. A lista acima fica pro que já existia.
 window.gnFeriadoTrabalhado = function (iso, chaveLoja) {
-  var e = (window.GN_FERIADOS_TRABALHADOS || {})[String(iso || '').slice(0, 10)];
-  if (!e) return false;
-  if (!e.lojas) return true;
+  var dia = String(iso || '').slice(0, 10);
   var l = window.gnLojaPorChave ? window.gnLojaPorChave(chaveLoja) : null;
-  return !!(l && e.lojas.indexOf(l.userKey) >= 0);
+  var e = (window.GN_FERIADOS_TRABALHADOS || {})[dia];
+  if (e && (!e.lojas || (l && e.lojas.indexOf(l.userKey) >= 0))) return true;
+  var rows = window.GN_FERIADOS_TRABALHADOS_BANCO || [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (r && r.data === dia && (r.loja_slug === '*' || (l && r.loja_slug === l.lojaSlug))) return true;
+  }
+  return false;
 };
+(function () {
+  var CACHE = 'gn_feriados_trab_v1';
+  try { window.GN_FERIADOS_TRABALHADOS_BANCO = JSON.parse(localStorage.getItem(CACHE) || '[]'); } catch (e) { window.GN_FERIADOS_TRABALHADOS_BANCO = []; }
+  function guardar(rows) {
+    window.GN_FERIADOS_TRABALHADOS_BANCO = rows || [];
+    try { localStorage.setItem(CACHE, JSON.stringify(rows || [])); } catch (e) {}
+  }
+  var H = function (json) { var h = { apikey: window.GN_SB_KEY, Authorization: 'Bearer ' + window.GN_SB_KEY }; if (json) h['Content-Type'] = 'application/json'; return h; };
+  // Só de 7 dias atrás pra frente: é o que muda alguma coisa (o Estoque olha a segunda da semana).
+  window.gnFeriadosTrabalhadosCarregar = function () {
+    if (!window.GN_SB_URL || typeof fetch !== 'function') return Promise.resolve(false);
+    var d = new Date(); d.setDate(d.getDate() - 7);
+    var desde = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    return fetch(window.GN_SB_URL + '/rest/v1/gn_feriados_trabalhados?select=data,loja_slug,motivo,criado_por,criado_em&data=gte.' + desde + '&order=data', { headers: H() })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (rows) { if (!Array.isArray(rows)) return false; guardar(rows); return true; })
+      .catch(function () { return false; });
+  };
+  // Marca (ou remove) — quem confere a senha mestra é o banco.
+  window.gnFeriadoTrabalhadoDefinir = function (o) {
+    return fetch(window.GN_SB_URL + '/rest/v1/rpc/gn_feriado_trabalhado_definir', {
+      method: 'POST', headers: H(true),
+      body: JSON.stringify({ p_nome: o.nome, p_senha: o.senha, p_data: o.data, p_lojas: o.lojas && o.lojas.length ? o.lojas : null,
+                             p_motivo: o.motivo || null, p_remover: !!o.remover })
+    }).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (b) {
+        if (!r.ok) throw new Error((b && (b.message || b.hint)) || ('HTTP ' + r.status));
+        return window.gnFeriadosTrabalhadosCarregar().then(function () { return b; });
+      });
+    });
+  };
+  if (typeof window !== 'undefined' && typeof setTimeout === 'function') setTimeout(function () { window.gnFeriadosTrabalhadosCarregar(); }, 0);
+})();
 
 // Aceita qualquer chave de loja em uso nos apps (userKey do login, chkKey do Check-list,
 // comKey das comissões ou o slug do pedido) — cada app guarda a loja de um jeito.

@@ -176,12 +176,17 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
     loja = 'Bangu';
     // 80 itens de urgência é o número real da Bangu hoje; aqui bastam alguns do catálogo.
     const ids = PRODUTOS_PEDIDO.slice(0, 5).map(p => String(p.item));
+    // A lista única da rede (urgenciaGlobal) vem do banco de verdade e, quando chega, passa
+    // por cima do template (_urgItensLoja). Chegando no meio do teste, a lista virava a real
+    // (3 bebidas) — corrida que só aparecia no CI. O teste mede a regra com a lista DELE.
+    urgenciaGlobal = null;
     urgenciaTemplate['Bangu'] = ids;
     return { aplicavel: _urgAplicavel(), ids };
   });
   check('com itens marcados, a regra de urgência se aplica à loja', urg.aplicavel === true);
 
   const semMarcados = await page.evaluate(() => {
+    urgenciaGlobal = null;
     const salvo = urgenciaTemplate['Bangu'];
     urgenciaTemplate['Bangu'] = [];
     const r = _urgAplicavel();
@@ -203,6 +208,11 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
   const lista = await page.evaluate(() => {
     _barrisSemPendente = false;
     _renderTravaBarrisSemanal();
+    urgenciaGlobal = null;   // ver acima: a lista real do banco não pode entrar no meio
+    // O catálogo também é sincronizado do banco depois que a página abre (PRODUTOS_PEDIDO é
+    // reescrito no lugar — hoje sem a Bhoemia e a Brahma Duplo Malte). Escolher os 5 lá em
+    // cima e medir aqui dava 3 quando a sincronização caía no meio. Escolhe na hora.
+    urgenciaTemplate['Bangu'] = PRODUTOS_PEDIDO.filter(p => p.grupo === 'BEBIDAS').slice(0, 5).map(p => String(p.item));
     _urgPendente = true;
     _urgSemanaIni = wkKey(getMonday(new Date()));
     tab = 'pedido';
