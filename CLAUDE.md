@@ -288,6 +288,15 @@ começou em 07/12 — a Entrega tem desde agosto.
   não recusa: a fila offline reenviaria pra sempre). Maglia fora. Nos 30 dias antes pegaria 13
   de 3.548 recebimentos, todos erro.
 
+**Relatório da loja na 🧮 Semana** (desde 10/12/2026, `montarRelLoja`/`vRelLoja` em `gn-estoque.js`):
+ao abrir uma loja, "🖨 Relatório desta loja" — 📦 só saldo ou 📋 completo, filtro por categoria
+(`gn_catalogo.grupo`: PETISCOS, BEBIDAS…), WhatsApp/PDF, agrupado por categoria. Saldo = contado
+(semana fechada) ou teórico até ontem (aberta). Item que nenhuma ficha baixa não ganha saldo
+teórico (seria contagem + entradas sem venda): sai à parte com a contagem; item sem conversão
+confiável sai sem número, só com o motivo. Em 10/12, 11 dos 18 petiscos da Bangu não tinham
+baixa: as fichas usam a sub-ficha de produção ("BOLINHO ACARAJE PROD", "VATAPA PROD"…) e não o
+item comprado pronto (ACARAJÉ 500G).
+
 As abas DRE, 📒 Fichas, 🍽️ CMV teórico e 🏷️ Custo e CMV têm a barra "Relatório:" (`_dreRelBarra`
 / `_DRE_REL` em `gn-home.html`; cada módulo exporta `relatorio(el)` e gera do que está na tela).
 
