@@ -245,7 +245,9 @@ na Entrega e a mercadoria virava sobra na contagem. Agora é a aba **🚨 Urgent
   o semanal (`carregarPedidoAtual`, Lojas, "Já pedido") filtra `RJ`/`SP` e não o enxerga.
 - Só **compras e mestre** (`PED_URG_CARGOS`, `_podePedUrg`) veem a aba e criam o pedido — e,
   por pessoa, quem tem `'urgente'` em `permissoes.pedidos_abas` (Eduardo, liberado pelo dono em
-  10/12/2026). Lista nula ("todas as abas") não libera quem não é compras/mestre.
+  10/12/2026). Lista nula ("todas as abas") não libera quem não é compras/mestre. No app Usuários
+  a 🚨 Urgente é aba "explícita" (só fica marcada se estiver na lista); a tela agora conhece
+  todas as abas do Pedidos — antes salvar o Eduardo/Oseas por lá apagava Edu/Carnes/Trios/etc.
 - Confirmar pergunta a data de entrega (padrão **amanhã**, editável) e grava todas as provisões
   com ela. A loja confirma na Entrega normalmente — o fornecedor e o item ganham "🚨" lá.
 - **Somar ao principal = mostrar junto, sem mover** (decisão do dono): o pedido principal mostra
