@@ -185,7 +185,16 @@ pela data prevista; `rec`/`nf` = as linhas do `gn_nf_semana`) + `gn_travas_regis
 - Não diz "a trava melhorou X%" (dezembro mexe em tudo): mostra o número e a data da trava.
   Loja que não mudou e segue abaixo de 80% de NF ganha aviso (São Gonçalo, 10/12: passa no corte
   de 50% sem lançar tudo). Carnes/caixa/validade não têm "antes" (registro começou em 26/11).
-- Trava nova que mude comportamento medível: acrescentar a data em `EFT_TRAVAS` e a série no rpc.
+- **Nota por nota** (trava 21/12): `rpc gn_efeito_notas(p_lojas {userKey: slug}, p_de, p_ate)` — por
+  loja × semana do 1º recebimento: notas digitadas na Entrega (separação do `gn_nf_notas_faltando`,
+  sem as liberadas), quantas existem nas Entradas e quantas foram lançadas em **até 7 dias** (a hora
+  sai do `id` da entrada, que começa por `Date.now()`). Semana conta depois de fechada + 7 dias, então
+  o bloco só aparece em **04/01/2027**; até lá fica em "📅 Programado" com a base (10/12: 56%).
+- **Travas do registro** (carnes, caixa, validade, abertura…; entrega/NF fora — `EFT_REG_FORA`):
+  dias-loja travados, base `EFT_REG_BASE` 30/11–27/12 × as 4 últimas semanas fechadas. Entra sozinho
+  em **25/01/2027** (`_eftRegEntra`). Menos é melhor. Puras: `_eftNotas`, `_eftRegistro`.
+- Trava nova que mude comportamento medível: acrescentar a data em `EFT_TRAVAS` e a série no rpc
+  (ou um rpc próprio, como o das notas). Sem semana fechada depois, ela vai pro "📅 Programado".
 - Nova Iguaçu é `RANCHO` no `gn_lojas`; a linha `SÃO GONÇALO` guarda uma cópia antiga das notas
   da Caxias (`CAXIAS|…`), igual à da Caxias e ignorada por toda conta — não é dado perdido.
 
