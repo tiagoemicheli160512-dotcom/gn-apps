@@ -297,6 +297,15 @@ confiável sai sem número, só com o motivo. Em 10/12, 11 dos 18 petiscos da Ba
 baixa: as fichas usam a sub-ficha de produção ("BOLINHO ACARAJE PROD", "VATAPA PROD"…) e não o
 item comprado pronto (ACARAJÉ 500G).
 
+**Petisco pronto = vínculo no item comprado** (dono, 10/12/2026: "a loja recebe tudo pronto"):
+o "…PROD" da ficha aponta pro item do catálogo, igual ao Boi Bumbá (`gn_fichas_vinculos`,
+auditoria `VINCULO_PETISCO_PRONTO`): acarajé ×0,5 (1 unid = pacote de 500 g), vatapá ×1 (kg),
+chip ×0,08, coalho de jaqueta e macaxeira arrepiada ×2 (0,5 da ficha = 1 pacote), carne de
+hambúrguer 120g ×0,12 e 40g ×0,04 (kg). Fator conferido pelo custo do caderno (bate com o preço
+do catálogo). `precoUnit` lê "120G (6)" como 6 × 120 g (só PCT, "(N)" logo após o peso) — antes o
+pacote inteiro custava como 120 g. Ainda sem baixa: Xique de Camarão e Loucura do Gigante (o prato
+usa os ingredientes crus) e Molho Ferrugem / Massa de Aipim (nenhum prato os usa).
+
 As abas DRE, 📒 Fichas, 🍽️ CMV teórico e 🏷️ Custo e CMV têm a barra "Relatório:" (`_dreRelBarra`
 / `_DRE_REL` em `gn-home.html`; cada módulo exporta `relatorio(el)` e gera do que está na tela).
 
