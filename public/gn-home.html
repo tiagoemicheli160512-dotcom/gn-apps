@@ -476,6 +476,7 @@
 <script src="gn-estoque.js"></script>
 <script src="gn-semlanc-acesso.js"></script>
 <script src="gn-nf-acesso.js"></script>
+<script src="gn-entrega-acesso.js"></script>
 <script src="gn-avaliacoes-pesos.js"></script>
 <script src="gn-comissoes-calendario.js"></script>
 <script src="gn-presenca.js"></script>
@@ -1423,6 +1424,16 @@ async function _renderContagemSegundaHome(mostrar, sess, isMasterAtivo) {
 // verdade). A trava do app continua na sexta da semana seguinte (regra de antes); este card
 // cobra já no dia seguinte, sem travar. Urgente na segunda (dia da contagem) e quando a entrega
 // é de uma semana que já passou (já atravessou uma contagem). Maglia fora (não citada).
+// A partir de gnEntregaAcesso.COMECA, item que passa da sexta seguinte fecha os OUTROS apps pra
+// gerente e sub (gn-entrega-acesso.js). Antes disso o card avisa a data.
+function _entregaTravaAviso(hoje) {
+  const E = window.gnEntregaAcesso;
+  if (!E || !E.COMECA) return '';
+  const dm = E.COMECA.slice(8, 10) + '/' + E.COMECA.slice(5, 7);
+  return hoje < E.COMECA
+    ? ` <b>A partir de ${dm}, item que passar da sexta da semana seguinte fecha os apps de gerente e sub até confirmar.</b>`
+    : ' <b>Item que passa da sexta da semana seguinte fecha os apps de gerente e sub até confirmar.</b>';
+}
 const ENTREGAS_CONF_DESDE = '2026-11-30';   // início do controle semanal de estoque
 async function _renderEntregasConfHome(mostrar, sess, isMasterAtivo) {
   const el = document.getElementById('entregas-conf-home-card');
@@ -1454,7 +1465,7 @@ async function _renderEntregasConfHome(mostrar, sess, isMasterAtivo) {
   el.innerHTML = `<div class="entregas-conf-card" onclick="navTo('gn-lojas.html?tab=entrega')" style="background:rgba(${cor},.06);border:1px solid rgba(${cor},.2);border-left:3px solid rgb(${cor});border-radius:18px;padding:14px 16px;margin:0 14px 14px;box-shadow:0 1px 10px rgba(0,0,0,.05);cursor:pointer">
     <div style="font-size:12px;font-weight:800;color:var(--t1);margin-bottom:4px">🚚 ${titulo}</div>
     <div style="font-size:11px;color:var(--t2);line-height:1.5">Passou o dia da entrega e ninguém disse no app se <b>chegou</b>, <b>chegou em parte</b> ou <b>não chegou</b>.
-      O estoque só conta o que foi confirmado: mercadoria que chegou sem confirmação aparece na contagem de segunda como sobra que não existe.${antigas ? ` <b>${antigas === 1 ? '1 já passou' : antigas + ' já passaram'} por uma contagem.</b>` : ''} Toque aqui pra abrir a aba Entrega.</div>
+      O estoque só conta o que foi confirmado: mercadoria que chegou sem confirmação aparece na contagem de segunda como sobra que não existe.${antigas ? ` <b>${antigas === 1 ? '1 já passou' : antigas + ' já passaram'} por uma contagem.</b>` : ''} Toque aqui pra abrir a aba Entrega.${_entregaTravaAviso(hoje)}</div>
     <div style="font-size:10.5px;color:var(--t3);margin-top:6px">${forn.slice(0, 6).map(([f, q]) => esc(f) + ' (' + q + ')').join(' · ')}${forn.length > 6 ? ' · +' + (forn.length - 6) : ''}</div>
   </div>`;
 }
@@ -13952,6 +13963,7 @@ async function _loadDashAll() {
     const pCustoAlto = window.gnCustoPratos ? window.gnCustoPratos.carregarAlertas(_dreRedeLojas()).catch(e => { window.gnLogError && window.gnLogError('dash:custoAlto', e); return null; }) : Promise.resolve(null);
     _dashNfSemana = await _loadNfSemana();
     _dashNfFaltando = await _loadNfFaltando().catch(() => null);
+    _dashNaoChegou = await _loadNaoChegou().catch(() => null);
     // Mesma trava 3 dias seguidos (registro dos bloqueios) — também complemento.
     _dashBloqSeguidos = await _loadBloqSeguidos();
     // Divergência de caixa parada há mais de 7 dias (Caixa › 🚨 Divergências) — complemento.
@@ -21851,6 +21863,38 @@ function _nfFaltandoAlertas(k, nome) {
     msg: `${nome} com ${l.length} nota${l.length > 1 ? 's' : ''} recebida${l.length > 1 ? 's' : ''} e não lançada${l.length > 1 ? 's' : ''} · ${_fmtBRLs(tot)}`,
     sub: ord.slice(0, 3).map(r => `${r.fornecedor} NF ${r.numero}`).join(' · ') + (l.length > 3 ? ` +${l.length - 3}` : '') + ` · a mais antiga há ${velha} dias · lançar na aba Entradas do app Lojas` }];
 }
+/* ❌ "Não chegou" fora do normal (10/12/2026, "tem que cobrar Itaquera sim"). A trava de
+   Entrega (agora também nos outros apps — gn-entrega-acesso.js) se resolve dizendo se chegou,
+   e "não chegou" encerra na hora: em 30/11 a Itaquera saiu da trava marcando 105 itens assim
+   em 16 minutos (107 de 107 em 14 dias, R$ 20 mil). Na rede fica entre 0% e 8%. Acusa a loja
+   com 10+ itens "não chegou" em 14 dias e 25%+ do que respondeu (rpc gn_entrega_nao_chegou).
+   Só aviso. Maglia fora; loja inativa fora (LOJAS_LISTA). */
+const NAO_CHEGOU_DIAS = 14, NAO_CHEGOU_MIN = 10, NAO_CHEGOU_PCT = 0.25;
+let _dashNaoChegou = null;
+async function _loadNaoChegou() {
+  const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/rpc/gn_entrega_nao_chegou`,
+    { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' }, 'dash:naoChegou', null,
+    { method: 'POST', body: JSON.stringify({ p_dias: NAO_CHEGOU_DIAS }) });
+  if (!Array.isArray(rows)) return null;
+  const por = {};
+  let tot = 0, nc = 0;
+  rows.forEach(r => { if (r.loja_slug === 'maglia') return; por[r.loja_slug] = r; tot += Number(r.respondidos) || 0; nc += Number(r.nao_chegou) || 0; });
+  Object.defineProperty(por, '_rede', { value: { tot, nc }, enumerable: false });
+  return por;
+}
+function _naoChegouAlertas(k, nome) {
+  if (!_dashNaoChegou || k === 'MAGLIA') return [];
+  const r = _dashNaoChegou[LOJA_SLUG_HOME[k]];
+  if (!r) return [];
+  const n = Number(r.nao_chegou) || 0, t = Number(r.respondidos) || 0;
+  if (n < NAO_CHEGOU_MIN || !t || n / t < NAO_CHEGOU_PCT) return [];
+  // Comparação com o RESTO da rede (sem a própria loja, senão ela puxa a média pra perto dela).
+  const R = _dashNaoChegou._rede || { tot: 0, nc: 0 }, oT = R.tot - t, oN = R.nc - n;
+  const pct = Math.round(n / t * 100), rede = oT > 0 ? Math.round(oN / oT * 1000) / 10 : 0;
+  return [{ sev: 1, cor: '#ef4444', ico: '❌', loja: k, tipo: 'entrega',
+    msg: `${nome} marcou "não chegou" em ${n} de ${t} itens da Entrega (${pct}%) · ${_fmtBRLs(Number(r.valor) || 0)}`,
+    sub: `Últimos ${NAO_CHEGOU_DIAS} dias · marcado por ${r.quem || '—'} · no resto da rede é ${String(rede).replace('.', ',')}% · conferir com compras/fornecedor se a mercadoria chegou mesmo` }];
+}
 function _computeAlertas() {
   const fat=_dashFat, fatP=_dashFatPrev, metas=_dashMetas;
   const alerts=[];
@@ -21874,6 +21918,7 @@ function _computeAlertas() {
     alerts.push(..._nfSemanaAlertas(k, nome));
     alerts.push(..._nfFaltandoAlertas(k, nome));
     alerts.push(..._nfValorAlertas(k, nome));
+    alerts.push(..._naoChegouAlertas(k, nome));
     alerts.push(..._bloqSeguidosAlertas(k, nome));
     alerts.push(..._divAlertas(k, nome));
     alerts.push(..._dinheiroParadoAlertas(k));
