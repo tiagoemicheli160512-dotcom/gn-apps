@@ -303,8 +303,11 @@ auditoria `VINCULO_PETISCO_PRONTO`): acarajé ×0,5 (1 unid = pacote de 500 g), 
 chip ×0,08, coalho de jaqueta e macaxeira arrepiada ×2 (0,5 da ficha = 1 pacote), carne de
 hambúrguer 120g ×0,12 e 40g ×0,04 (kg). Fator conferido pelo custo do caderno (bate com o preço
 do catálogo). `precoUnit` lê "120G (6)" como 6 × 120 g (só PCT, "(N)" logo após o peso) — antes o
-pacote inteiro custava como 120 g. Ainda sem baixa: Xique de Camarão e Loucura do Gigante (o prato
-usa os ingredientes crus) e Molho Ferrugem / Massa de Aipim (nenhum prato os usa).
+pacote inteiro custava como 120 g. Fichas acertadas com o dono no mesmo dia (`FICHA_PETISCO_PRONTO`):
+Xique Xique de Camarão leva 1 XIQUE DE CAMARÃO 200G no lugar de camarão cru + panko + parmesão;
+MOLHO FERRUGEM (ml ≈ g) 150 no Deu Cupim 2p, 300 no 4p, 50 no Cabra Bão e Rei do Cangaço (Cabrinha
+não leva); Loucura do Gigante = 1 pacote (2UND) = 1 porção de 2 bolinhos, R$ 5 (CMV ~12%, conta-se
+em pacotes). Massa de Aipim (bolinho do rodízio) sai da lista — fica sem baixa.
 
 As abas DRE, 📒 Fichas, 🍽️ CMV teórico e 🏷️ Custo e CMV têm a barra "Relatório:" (`_dreRelBarra`
 / `_DRE_REL` em `gn-home.html`; cada módulo exporta `relatorio(el)` e gera do que está na tela).
