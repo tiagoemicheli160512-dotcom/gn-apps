@@ -194,6 +194,11 @@ e `gnSim5x2DiasSeguidos`.
 - Horário por setor ("Aplicar a todos", `gnSim5x2HorarioSetor`) limpa os ajustes por dia.
   Painel "📋 Escala 5x2 nas lojas" (mestre/supervisão): última ação de cada loja que opera,
   sem a Maglia.
+- **Avisos na tela** (desde 10/12/2026 — Nova América efetivou certo pra 14/12 e achou que não
+  salvou; Norte Shopping abriu 4 vezes e nunca gravou): motivo do bloqueio colado no botão
+  (`#sim5x2-bloqueio`, até 3 graves); "Salvar" sem nome destaca o campo e diz que nada foi salvo;
+  salvar diz que é **rascunho** e que a Escala não mudou; efetivar pra semana futura avisa que a
+  atual não mudou (`_sim5x2AvisoSemanaAtual`).
 
 ## Preços da mercadoria (Estoque › 🖨 Relatórios › 💲 Preços)
 
