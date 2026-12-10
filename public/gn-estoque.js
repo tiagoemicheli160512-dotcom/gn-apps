@@ -571,6 +571,18 @@
     el.querySelectorAll('[data-sem-nav]').forEach(function (b) { b.onclick = function () { st.semIni = addDias(st.semIni || semanaIni(d.hoje), +b.getAttribute('data-sem-nav')); st.semLoja = null; desenhar(el); }; });
     el.querySelectorAll('[data-sem-loja]').forEach(function (b) { b.onclick = function () { st.semLoja = b.getAttribute('data-sem-loja'); desenhar(el); }; });
     el.querySelectorAll('[data-sem-volta]').forEach(function (b) { b.onclick = function () { st.semLoja = null; desenhar(el); }; });
+    el.querySelectorAll('[data-semrel-modo]').forEach(function (b) { b.onclick = function () { st.semRel.modo = b.getAttribute('data-semrel-modo'); desenhar(el); }; });
+    var sg = el.querySelector('.semrel-grupo'); if (sg) sg.onchange = function () { st.semRel.grupo = sg.value; desenhar(el); };
+    el.querySelectorAll('[data-semrel-acao]').forEach(function (b) {
+      b.onclick = function () {
+        var ini = st.semIni || semanaIni(d.hoje), S = st.sem && st.sem[ini]; if (!S || S.erro) return;
+        var R = montarRelLoja(S, st.semLoja, d.cat, st.semRel.modo, st.semRel.grupo), ac = b.getAttribute('data-semrel-acao'); if (!R) return;
+        var op = { titulo: R.titulo, tituloDoc: R.tituloDoc, subtitulo: R.subtitulo, kpis: R.kpis, html: R.html };
+        if (ac === 'wpp') window.open('https://wa.me/?text=' + encodeURIComponent(R.texto), '_blank');
+        else if (ac === 'pdfwpp' && window.gnRelatorioPDFCompartilhar) window.gnRelatorioPDFCompartilhar(op);
+        else if (window.gnRelatorioPDF) window.gnRelatorioPDF(op);
+      };
+    });
     ligarRel(el, st);
     el.querySelectorAll('[data-pn-loja]').forEach(function (b) { b.onclick = function () { st.vista = 'semana'; st.semLoja = b.getAttribute('data-pn-loja'); desenhar(el); window.scrollTo && el.scrollIntoView && el.scrollIntoView({ block: 'start' }); }; });
     if (st.vista === 'semana' || st.vista === 'painel') {
@@ -1102,6 +1114,93 @@
       '<ul style="margin:0;padding-left:16px;font-size:11px;color:' + C.t2 + ';line-height:1.5">' + lista.map(function (o) { return '<li data-conf-tipo="' + o.tipo + '">' + o.txt + '</li>'; }).join('') + '</ul></div>';
   }
 
+  // ── Relatório da loja na 🧮 Semana (10/12/2026) ────────────────────────────────────
+  // "Precisava da quantidade em estoque dos petiscos": por loja, completo (a tabela da tela)
+  // ou só o saldo. Saldo = o CONTADO quando a semana fechou; com a semana aberta, o TEÓRICO
+  // até ontem (contagem que abriu + entradas ± transf. − avarias − consumo pelas fichas).
+  // Item que o motor não calcula não ganha número inventado: sai à parte, com o que foi
+  // contado na abertura. Filtro por grupo do catálogo (PETISCOS, BEBIDAS…). Só leitura.
+  function grupoDo(cat, id) { var c = (cat || {})[id]; return (c && c.grupo) || 'SEM GRUPO'; }
+  function montarRelLoja(S, slug, cat, modo, grupo) {
+    var x = (S.lojas || []).filter(function (y) { return y.loja.lojaSlug === slug; })[0];
+    if (!x || !x.res) return null;
+    var r = x.res, fech = r.fechada, saldo = modo !== 'completo';
+    var w0 = S.ini || x.A.data, sem = 'Semana de ' + dm(w0) + ' a ' + dm(addDias(w0, 6));
+    var quando = fech ? 'contado na contagem de ' + dm(x.F.data) : 'teórico até ' + dm(r.fimVendas) + ' (semana aberta)';
+    var itens = r.itens.filter(function (i) { return !i.naoContado && (!grupo || grupoDo(cat, i.item_id) === grupo); });
+    // semBaixa: semana aberta e nenhuma ficha baixa o item — o "teórico" seria contagem +
+    // entradas sem descontar venda nenhuma. Não vira saldo: sai à parte com os dois números.
+    var ok = [], semCalc = [], semBaixa = [];
+    itens.forEach(function (i) {
+      var g = grupoDo(cat, i.item_id);
+      if (i.calculado && !fech && !i.coberto) semBaixa.push({ i: i, g: g });
+      else if (i.calculado) ok.push({ i: i, g: g, q: fech ? i.fim : i.teo });
+      // Sem conversão confiável a quantidade contada em base não existe (maionese "a confirmar"
+      // viraria 0 kg): aí só o motivo.
+      else { var mo = i.motivos || {}; semCalc.push({ i: i, g: g, ini: mo.semContA || mo.semConv || mo.convConfirmar || mo.convSP ? null : i.ini }); }
+    });
+    var ordem = function (a, z) { return a.g.localeCompare(z.g, 'pt-BR') || String(a.i.produto).localeCompare(String(z.i.produto), 'pt-BR', { sensitivity: 'base' }); };
+    ok.sort(ordem); semCalc.sort(ordem); semBaixa.sort(ordem);
+    var entTxt = function (i) { var e = i.ent + i.trIn - i.trOut - i.av + i.aj, u = i.base ? ' ' + i.base : ''; return 'contado ' + f1(i.ini) + u + ' em ' + dm(x.A.data) + (Math.abs(e) >= 0.05 ? (e > 0 ? ' · entrou ' : ' · saiu ') + f1(Math.abs(e)) + u : ''); };
+    var und = function (i) { return i.base || ''; };
+    var nome = x.loja.display, gTxt = grupo ? ' · ' + grupo : '';
+    var titulo = (saldo ? 'Saldo em estoque — ' : 'Estoque da semana — ') + nome + gTxt;
+    // Texto (WhatsApp)
+    var T = ['📦 *' + titulo + '*', sem + ' · ' + quando, ''];
+    var gAtual = null;
+    ok.forEach(function (o) {
+      if (o.g !== gAtual) { gAtual = o.g; T.push('*' + o.g + '*'); }
+      var i = o.i;
+      if (saldo) T.push('• ' + i.produto + ': ' + f1(o.q) + ' ' + und(i) + (o.q < -0.05 ? ' ⚠ negativo' : ''));
+      else T.push('• ' + i.produto + ' (' + und(i) + '): inicial ' + f1(i.ini) + ' · entradas ' + f1(i.ent) + ((i.trIn - i.trOut) ? ' · transf. ' + f1(i.trIn - i.trOut) : '') + (i.av ? ' · avarias −' + f1(i.av) : '') + (i.aj ? ' · ajuste ' + f1(i.aj) : '') + ' · consumo ' + f1(i.cons) + ' · teórico ' + f1(i.teo) + (fech ? ' · contado ' + f1(i.fim) + (i.dif != null ? ' · dif. ' + (i.dif > 0 ? '+' : '') + f1(i.dif) : '') : ''));
+    });
+    if (!ok.length) T.push('Nenhum item calculado' + (grupo ? ' em ' + grupo : '') + '.');
+    if (semCalc.length) {
+      T.push('', '_Sem saldo calculado (' + semCalc.length + ')_');
+      semCalc.forEach(function (o) { T.push('• ' + o.i.produto + ': ' + (o.ini != null ? 'contado ' + f1(o.ini) + ' ' + und(o.i) + ' em ' + dm(x.A.data) : 'sem número') + ' — ' + Object.keys(o.i.motivos || {}).map(function (m) { return MOTIVOS[m] || m; }).join(', ')); });
+    }
+    if (semBaixa.length) {
+      T.push('', '_Sem baixa pelas fichas (' + semBaixa.length + ') — as vendas não descontam; vale a contagem de ' + dm(x.A.data) + ':_');
+      semBaixa.forEach(function (o) { T.push('• ' + o.i.produto + ': ' + entTxt(o.i)); });
+    }
+    // PDF
+    var E = window.gnPdfEsc || esc, tdp = 'padding:5px 7px;border-bottom:1px solid #eee;font-size:9pt;text-align:right;white-space:nowrap', tdl = tdp.replace('text-align:right', 'text-align:left') + ';white-space:normal';
+    var cols = saldo ? ['Saldo', 'Unid.'] : ['Inicial', 'Entradas', 'Transf.', 'Avarias', 'Consumo', 'Teórico'].concat(fech ? ['Contado', 'Dif.'] : []).concat(['Unid.']);
+    var html = '', g2 = null, abriu = false;
+    ok.forEach(function (o) {
+      var i = o.i;
+      if (o.g !== g2) { if (abriu) html += '</tbody></table>'; g2 = o.g; abriu = true; html += '<h2 class="sec">' + E(o.g) + '</h2><table><thead><tr><th style="text-align:left">Item</th>' + cols.map(function (c) { return '<th>' + c + '</th>'; }).join('') + '</tr></thead><tbody>'; }
+      var cel = function (v, extra) { return '<td style="' + tdp + (extra || '') + '">' + v + '</td>'; };
+      html += '<tr><td style="' + tdl + '">' + E(i.produto) + '</td>' + (saldo
+        ? cel(f1(o.q), ';font-weight:700' + (o.q < -0.05 ? ';color:#b91c1c' : '')) + cel(E(und(i)))
+        : cel(f1(i.ini)) + cel(f1(i.ent)) + cel((i.trIn - i.trOut) ? f1(i.trIn - i.trOut) : '—') + cel(i.av ? '−' + f1(i.av) : '—') + cel(f1(i.cons)) + cel(f1(i.teo), ';font-weight:700') +
+          (fech ? cel(f1(i.fim)) + cel(i.dif == null ? '—' : (i.dif > 0 ? '+' : '') + f1(i.dif), ';font-weight:700;color:' + (i.dif == null || Math.abs(i.dif) < 0.05 ? '#15803d' : i.dif < 0 ? '#b91c1c' : '#b45309')) : '') + cel(E(und(i)))) + '</tr>';
+    });
+    if (abriu) html += '</tbody></table>';
+    if (!ok.length) html += '<div class="lin">Nenhum item calculado' + (grupo ? ' em ' + E(grupo) : '') + '.</div>';
+    if (semBaixa.length) html += '<h2 class="sec">Sem baixa pelas fichas (' + semBaixa.length + ')</h2><div class="det">As vendas não descontam destes itens (nenhuma ficha ligada a eles), então não há saldo teórico — vale a contagem de ' + dm(x.A.data) + ' e o que entrou depois.<br>' + semBaixa.map(function (o) { return '<b>' + E(o.i.produto) + '</b>: ' + E(entTxt(o.i)); }).join('<br>') + '</div>';
+    if (semCalc.length) html += '<h2 class="sec">Sem saldo calculado (' + semCalc.length + ')</h2><div class="det">' + semCalc.map(function (o) { return '<b>' + E(o.i.produto) + '</b>: ' + (o.ini != null ? 'contado ' + f1(o.ini) + ' ' + E(und(o.i)) + ' em ' + dm(x.A.data) : 'sem número') + ' — ' + E(Object.keys(o.i.motivos || {}).map(function (m) { return MOTIVOS[m] || m; }).join(', ')); }).join('<br>') + '</div>';
+    html += '<div class="det">' + (fech ? 'Saldo = o que a loja contou na contagem de ' + dm(x.F.data) + '.' : 'Saldo teórico = contagem de ' + dm(x.A.data) + ' + entradas conferidas ± transferências − avarias − consumo (vendas lançadas × ficha), até ' + dm(r.fimVendas) + '. A venda de hoje entra amanhã.') +
+      ' Itens que a loja não conta na segunda ficam fora.</div>';
+    var neg = ok.filter(function (o) { return o.q < -0.05; }).length;
+    return { titulo: titulo, tituloDoc: titulo + ' — ' + sem, subtitulo: sem + ' · ' + quando + ' · gerado em ' + (window.gnPdfAgora ? window.gnPdfAgora() : ''),
+      texto: T.join('\n'), html: html, ok: ok, semCalc: semCalc, semBaixa: semBaixa,
+      kpis: [{ label: 'Itens com saldo', valor: String(ok.length), sub: grupo || 'todas as categorias' }, { label: 'Sem baixa pelas fichas', valor: String(semBaixa.length), sub: 'só contagem + entradas' }, { label: 'Sem saldo calculado', valor: String(semCalc.length) }].concat(neg ? [{ label: 'Saldo negativo', valor: String(neg), sub: 'entrega sem conferência ou ficha errada' }] : []) };
+  }
+  function vRelLoja(S, slug, st) {
+    var x = (S.lojas || []).filter(function (y) { return y.loja.lojaSlug === slug; })[0];
+    if (!x || !x.res) return '';
+    var R = st.semRel = st.semRel || { modo: 'saldo', grupo: '' };
+    var gs = {}; x.res.itens.forEach(function (i) { if (!i.naoContado) gs[grupoDo(st.d.cat, i.item_id)] = 1; });
+    var inp = 'border:1px solid ' + C.b1 + ';border-radius:6px;padding:4px 6px;font-size:11px;background:transparent;color:inherit;font-family:inherit';
+    var bt = function (ac, txt, cor, fundo, tit) { return '<button type="button" data-semrel-acao="' + ac + '"' + (tit ? ' title="' + tit + '"' : '') + ' style="background:' + fundo + ';border:1px solid ' + fundo.replace('.12', '.3') + ';border-radius:6px;padding:5px 10px;color:' + cor + ';font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">' + txt + '</button>'; };
+    return '<div class="est-rel-loja" style="border:1px solid ' + C.b1 + ';border-radius:10px;padding:8px 9px;margin-bottom:8px">' +
+      '<div style="font-size:11.5px;font-weight:800;color:' + C.t1 + ';margin-bottom:5px">🖨 Relatório desta loja</div>' +
+      '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">' + chip(R.modo === 'saldo', 'data-semrel-modo="saldo"', '📦 Só saldo em estoque') + chip(R.modo === 'completo', 'data-semrel-modo="completo"', '📋 Completo') + '</div>' +
+      '<select class="semrel-grupo" style="' + inp + ';width:100%;margin-bottom:6px"><option value="">Todas as categorias</option>' + Object.keys(gs).sort().map(function (g) { return '<option value="' + esc(g) + '"' + (R.grupo === g ? ' selected' : '') + '>' + esc(g) + '</option>'; }).join('') + '</select>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">' + bt('wpp', '📲 WhatsApp', 'var(--txt-green,#15803d)', 'rgba(37,211,102,.12)') + bt('pdf', '📄 PDF', 'var(--txt-red,#b91c1c)', 'rgba(192,57,43,.12)') + bt('pdfwpp', '📄📲 PDF no Whats', 'var(--txt-green,#15803d)', 'rgba(37,211,102,.12)', 'Enviar PDF pelo WhatsApp') + '</div>' +
+      '<div style="font-size:10px;color:' + C.mut + ';margin-top:5px;line-height:1.4">' + (x.res.fechada ? 'Saldo = o contado na contagem de ' + dm(x.F.data) + '.' : 'Semana aberta: saldo = teórico até ' + dm(x.res.fimVendas) + ' (não é contagem).') + '</div></div>';
+  }
   function vSemanaLoja(S, slug, st) {
     var x = S.lojas.filter(function (y) { return y.loja.lojaSlug === slug; })[0];
     var volta = '<button type="button" data-sem-volta style="border:0;background:none;color:var(--accent,#2563eb);font-weight:700;font-size:12px;cursor:pointer;padding:0;margin-bottom:6px">‹ todas as lojas</button>';
@@ -1142,7 +1241,7 @@
     var ing = Object.keys(r.naoCalc.vendas || {}).filter(function (k) { return r.naoCalc.vendas[k] > 0; }).sort();
     var outrosNomes = Object.keys(r.naoCalc.avarias || {}).concat(Object.keys(r.naoCalc.transf || {}));
     var ajs = []; r.itens.forEach(function (i) { (i.ajustes || []).forEach(function (a) { ajs.push(Object.assign({ produto: i.produto, base: i.base }, a, { qtd: num(a.qtd) })); }); });
-    return volta + cab + kpis + hojeBox + (conf ? vConferencia(conf) : '') +
+    return volta + cab + kpis + vRelLoja(S, slug, st) + hojeBox + (conf ? vConferencia(conf) : '') +
       '<div style="font-size:11.5px;font-weight:800;color:' + C.t1 + ';margin:4px 0">✅ Calculados (' + calc.length + ') — em ordem alfabética</div>' +
       (neg ? '<div style="font-size:10.5px;color:' + C.bad + ';margin-bottom:4px">' + neg + ' item(ns) com teórico negativo: saiu mais do que tinha — quase sempre entrega sem conferência ou ficha errada, não furo.</div>' : '') +
       (calc.length ? t : '<div style="font-size:12px;color:' + C.mut + '">Nenhum item calculado.</div>') +
@@ -1253,5 +1352,5 @@
       .catch(function (e) { window.gnLogError && window.gnLogError('estoque:nome', e); btn.disabled = false; btn.textContent = 'Salvar'; alert('Não gravou: ' + (e.message || 'conexão')); });
   }
 
-  window.gnEstoque = { lojas: lojas, CONTAGEM_MIN: CONTAGEM_MIN, semanaIni: semanaIni, contagemOficial: contagemOficial, converter: converter, carregar: carregar, render: render, calcularSemana: calcularSemana, carregarSemana: carregarSemana, fotoSemana: fotoSemana, conferir: conferir, periodoRel: periodoRel, montarRel: montarRel, montarRelFichas: montarRelFichas, expandirFicha: expandirFicha, consumoVenda: consumoVenda, feriadoDaLoja: feriadoDaLoja };
+  window.gnEstoque = { lojas: lojas, CONTAGEM_MIN: CONTAGEM_MIN, semanaIni: semanaIni, contagemOficial: contagemOficial, converter: converter, carregar: carregar, render: render, calcularSemana: calcularSemana, carregarSemana: carregarSemana, fotoSemana: fotoSemana, conferir: conferir, periodoRel: periodoRel, montarRel: montarRel, montarRelFichas: montarRelFichas, montarRelLoja: montarRelLoja, expandirFicha: expandirFicha, consumoVenda: consumoVenda, feriadoDaLoja: feriadoDaLoja };
 })();
