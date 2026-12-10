@@ -1890,6 +1890,92 @@ window.gnSim5x2RevezarDomingos = function (funcs, base, nSemanas, perfil) {
   return semanas;
 };
 
+// ── REVEZAMENTO QUE CONTINUA SOZINHO (10/12/2026) ─────────────────────────────────────
+// Antes, depois das semanas do plano a Escala repetia a ÚLTIMA aba pra sempre (e a semana
+// nova herdava a FOLGA da anterior): o domingo congelava — a mulher que trabalhou o último
+// domingo do plano trabalhava todos dali pra frente. Agora cada pessoa leva na Escala o seu
+// ciclo (`rev5x2`) e as semanas depois do plano seguem o revezamento sozinhas.
+//
+// Qual aba do plano vale pra pessoa na semana k (0 = 1ª semana do plano). Dentro do plano, a
+// própria. Depois:
+//  - quem folga domingo sim, domingo não (mulher): continua alternando — num plano de 5
+//    semanas, repetir as 5 juntaria dois domingos iguais na virada;
+//  - quem folga 1 domingo no plano (homem): um a cada 4 semanas, contando do dele — garante
+//    ao menos um por mês mesmo depois de um plano de 5 semanas;
+//  - o resto (sem sexo, ajuste à mão): repete o plano em ciclo.
+// Escolhe a aba de mesma situação de domingo mais perto da posição no ciclo.
+window.GN_SIM5X2_CICLO_HOMEM = 4;
+window.gnSim5x2CicloSemana = function (seq, k) {
+  const N = (seq || []).length;
+  if (!N) return -1;
+  if (k < N) return Math.max(0, k);
+  const DOM = window.GN_SIM5X2_DOM_IDX;
+  const D = seq.map(s => (s || []).includes(DOM));
+  const qtd = D.filter(Boolean).length;
+  const alterna = N >= 2 && D.every((x, i) => i === 0 || x !== D[i - 1]);
+  let alvo;
+  if (alterna) alvo = D[k % 2];
+  else if (qtd === 1) { const t = D.indexOf(true), P = window.GN_SIM5X2_CICLO_HOMEM; alvo = ((k - t) % P + P) % P === 0; }
+  else return k % N;
+  const j0 = k % N;
+  if (D[j0] === alvo) return j0;
+  for (let d = 1; d < N; d++) {
+    const a = (j0 - d + N) % N, b = (j0 + d) % N;
+    if (D[a] === alvo) return a;
+    if (D[b] === alvo) return b;
+  }
+  return j0;
+};
+// O plano estendido: `total` semanas a partir da 1ª, com o que cada pessoa folgaria. Serve
+// pra conferir a virada do plano pro revezamento automático (dias seguidos) antes de gravar.
+window.gnSim5x2Continuar = function (semanas, total) {
+  const sem = semanas || [], out = [];
+  const pessoas = new Set();
+  sem.forEach(s => Object.keys(s || {}).forEach(i => pessoas.add(i)));
+  for (let k = 0; k < total; k++) {
+    const o = {};
+    pessoas.forEach(i => {
+      const seq = sem.map(s => ((s || {})[i] || []).slice());
+      const j = window.gnSim5x2CicloSemana(seq, k);
+      o[i] = j < 0 ? [] : seq[j].slice();
+    });
+    out.push(o);
+  }
+  return out;
+};
+// O ciclo que vai junto da pessoa na Escala: semana de início (índice do calendário), as
+// folgas de cada aba e o horário de cada dia da semana (pra refazer o horario_dias quando
+// a folga troca de dia).
+window.gnSim5x2RevDaPessoa = function (ini, seq, horario) {
+  const hd = [];
+  for (let d = 0; d < 7; d++) {
+    const h = window.gnSim5x2HorarioDia(horario, d);
+    hd.push(h ? { entrada: h.entrada, saida: h.saida } : { entrada: '', saida: '' });
+  }
+  return { ini, seq: (seq || []).map(s => (s || []).slice()), hd };
+};
+// A pessoa herdada pra semana `idx`: se ela tem ciclo, as folgas e o horário do dia saem
+// dele. Só troca PRESENTE/FOLGA, igual ao Efetivar — férias, afastamento etc. ficam.
+window.gnSim5x2HerdarRevezamento = function (f, idx) {
+  const r = f && f.rev5x2;
+  if (!r || !Array.isArray(r.seq) || !r.seq.length || idx == null || idx < r.ini) return f;
+  const j = window.gnSim5x2CicloSemana(r.seq, idx - r.ini);
+  if (j < 0) return f;
+  const folgas = r.seq[j] || [];
+  const PRES = new Set(window.GN_SIM5X2_PRESENCA);
+  const dias = (f.dias || []).slice(); while (dias.length < 7) dias.push('PRESENTE');
+  const presenca = dias.find(s => PRES.has(s) && s !== 'MEIO TURNO') || 'PRESENTE';
+  const hd = [];
+  for (let d = 0; d < 7; d++) {
+    const st = dias[d] || 'PRESENTE', folga = folgas.includes(d);
+    if (folga && (PRES.has(st) || st === 'FOLGA')) dias[d] = 'FOLGA';
+    else if (!folga && st === 'FOLGA') dias[d] = presenca;
+    const h = (r.hd || [])[d];
+    hd.push(folga || !h ? { entrada: '', saida: '' } : { entrada: h.entrada || '', saida: h.saida || '' });
+  }
+  return Object.assign({}, f, { dias, horario_dias: r.hd ? hd : f.horario_dias });
+};
+
 // Aplica o plano numa semana da Escala (gn_comissoes.all_data[idx]). Pura: devolve a semana
 // nova e o que mudou, sem tocar na original.
 //
@@ -1947,7 +2033,7 @@ window.gnSim5x2AplicarSemana = function (wd, plano) {
     }
     const base = p.horario && p.horario.entrada && p.horario.saida
       ? p.horario.entrada + '-' + p.horario.saida : (f.horario || '');
-    novo.funcs[k] = Object.assign({}, f, { dias, horario_dias: hd, horario: base });
+    novo.funcs[k] = Object.assign({}, f, { dias, horario_dias: hd, horario: base }, p.rev ? { rev5x2: p.rev } : {});
     aplicados.push(f.nome);
   });
   return { wd: novo, aplicados, mantidos, semPlano,
@@ -1977,7 +2063,11 @@ window.gnSim5x2Mudancas = function (antes, depois) {
     const h = (a.horario || '') !== (f.horario || '') ? [a.horario || '', f.horario || ''] : null;
     const ja = JSON.stringify(a.horario_dias || null), jd = JSON.stringify(f.horario_dias || null);
     const hd = ja !== jd ? [a.horario_dias || null, f.horario_dias || null] : null;
-    if (d.length || h || hd) out.push(Object.assign({ id: f.id == null ? null : f.id, nome: f.nome, d }, h ? { h } : {}, hd ? { hd } : {}));
+    // O ciclo do revezamento também volta no desfazer — senão as semanas criadas depois
+    // continuariam revezando um plano desfeito.
+    const ra = JSON.stringify(a.rev5x2 || null), rd = JSON.stringify(f.rev5x2 || null);
+    const r = ra !== rd ? [a.rev5x2 || null, f.rev5x2 || null] : null;
+    if (d.length || h || hd || r) out.push(Object.assign({ id: f.id == null ? null : f.id, nome: f.nome, d }, h ? { h } : {}, hd ? { hd } : {}, r ? { r } : {}));
   });
   return out;
 };
@@ -2030,6 +2120,10 @@ window.gnSim5x2Desfazer = function (wd, mud) {
       const cur = JSON.stringify(f.horario_dias || null);
       if (cur === JSON.stringify(m.hd[1])) f.horario_dias = m.hd[0];
       else if (cur !== JSON.stringify(m.hd[0])) conflitos.push({ nome: f.nome, campo: 'horario_dias' });
+    }
+    if (m.r) {
+      const cur = JSON.stringify(f.rev5x2 || null);
+      if (cur === JSON.stringify(m.r[1])) { if (m.r[0]) f.rev5x2 = m.r[0]; else delete f.rev5x2; }
     }
     novo.funcs[k] = f;
   });

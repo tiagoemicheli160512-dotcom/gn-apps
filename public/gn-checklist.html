@@ -2786,7 +2786,7 @@ function _comissoesHerdarFunc(f, semAlvo){
   // _nomesAnteriores e cadastro_em viajam junto: sem o primeiro, a fusão da semana que vem
   // ressuscitaria o nome antigo de novo; sem o segundo, um cadastro novo perderia a data
   // que decide se ele já nasce obrigado a ter nome completo (ver CADASTRO_FUNC_REGRA_DESDE).
-  return {id:f.id, nome:f.nome, _nomesAnteriores:f._nomesAnteriores||undefined, cadastro_em:f.cadastro_em||undefined, tipo:f.tipo, setor:f.setor||'', turno:f.turno||'', sexo:f.sexo||'', horario:f.horario||'', ferias_ini:f.ferias_ini||'', ferias_fim:f.ferias_fim||'', afastamento_just:f.afastamento_just||'', inicio_contrato:f.inicio_contrato||'', fim_contrato:f.fim_contrato||'', horario_dias:f.horario_dias||null, aval_exp_45:f.aval_exp_45||null, aval_exp_90:f.aval_exp_90||null, encerramento_solicitado:f.encerramento_solicitado||false, encerramento_data:f.encerramento_data||'', dias:diasHerd};
+  return {id:f.id, nome:f.nome, _nomesAnteriores:f._nomesAnteriores||undefined, cadastro_em:f.cadastro_em||undefined, tipo:f.tipo, setor:f.setor||'', turno:f.turno||'', sexo:f.sexo||'', horario:f.horario||'', ferias_ini:f.ferias_ini||'', ferias_fim:f.ferias_fim||'', afastamento_just:f.afastamento_just||'', inicio_contrato:f.inicio_contrato||'', fim_contrato:f.fim_contrato||'', horario_dias:f.horario_dias||null, aval_exp_45:f.aval_exp_45||null, aval_exp_90:f.aval_exp_90||null, encerramento_solicitado:f.encerramento_solicitado||false, encerramento_data:f.encerramento_data||'', rev5x2:f.rev5x2||undefined, dias:diasHerd};
 }
 function getComissoesFuncsHerdados(allData, idx){
   for(let i=idx-1;i>=0;i--){
@@ -2797,7 +2797,8 @@ function getComissoesFuncsHerdados(allData, idx){
         const semAlvo = COMISSOES_CAL[idx];
         const herdados = wd.funcs.map(f=>{
           const h = _comissoesHerdarFunc(f, semAlvo);
-          return h || _comissoesBlankFunc(f.id);
+          // Revezamento 5x2 efetivado continua sozinho (gnSim5x2HerdarRevezamento).
+          return h ? window.gnSim5x2HerdarRevezamento(h, idx) : _comissoesBlankFunc(f.id);
         });
         while(herdados.length<COMISSOES_MAX_FUNC) herdados.push(_comissoesBlankFunc(herdados.length));
         return herdados;
@@ -2920,8 +2921,9 @@ function _comissoesMesclarFuncsFaltantes(funcs, allData, idx){
     let vi = 0;
     for(const f of faltantes){
       if(vi>=vazios.length) break;
-      const h = _comissoesHerdarFunc(f, semAlvo);
-      if(!h) continue;
+      const h0 = _comissoesHerdarFunc(f, semAlvo);
+      if(!h0) continue;
+      const h = window.gnSim5x2HerdarRevezamento(h0, idx);
       const slot = vazios[vi];
       resultado[slot] = {...h, id: resultado[slot].id};
       vi++;
@@ -13152,6 +13154,15 @@ function _sim5x2PontosAtuais(){
       if(r.max > window.GN_SIM5X2_MAX_SEGUIDOS) porMsg.set('seguidos'+i, { i, tipo:'seguidos', semanas:[],
         msg:`${f.nome}: ${r.max} dias seguidos de trabalho (${dt(r.ini)} a ${dt(r.fim)}) — a lei pede folga dentro de 7 dias.` });
     });
+    // A virada do plano pro revezamento automático (que continua sozinho depois do plano)
+    // também não pode deixar ninguém sem folga dentro de 7 dias.
+    const ext = window.gnSim5x2Continuar(semanas, N * 3);
+    (_sim5x2.funcs||[]).forEach((f, i) => {
+      if(!f || !f.nome || porMsg.has('seguidos'+i)) return;
+      const r = window.gnSim5x2DiasSeguidos(ext, i);
+      if(r.max > window.GN_SIM5X2_MAX_SEGUIDOS) porMsg.set('seguidos'+i, { i, tipo:'seguidos', semanas:[],
+        msg:`${f.nome}: ${r.max} dias seguidos de trabalho quando o revezamento continua sozinho depois do plano (${dt(r.ini)} a ${dt(r.fim)}) — ajuste as folgas das abas.` });
+    });
   }
   const graves = [...porMsg.values()].map(g => N > 1 && g.tipo !== 'fora' && g.tipo !== 'seguidos'
     ? Object.assign({}, g, {msg: (g.semanas.length === N ? 'Todas as semanas' : (g.semanas.length > 1 ? 'Semanas ' : 'Semana ') + g.semanas.join(', ')) + ' — ' + g.msg})
@@ -13271,8 +13282,9 @@ function _sim5x2AvisoSemanaAtual(idxIni){
 }
 // O que o Efetivar grava, semana a semana (10/12/2026: "hoje não fica visível claramente" —
 // a gerência achava que só a 1ª semana era gravada e as outras viravam cópia dela). Na
-// verdade: cada aba do plano vai pra sua semana; depois do plano, toda semana repete a ÚLTIMA
-// aba. E as abas 2 em diante NÃO acompanham a Sem 1: nascem do ☀ Revezar ao abrir e só mudam
+// verdade: cada aba do plano vai pra sua semana; depois do plano o revezamento continua
+// sozinho (rev5x2 em cada pessoa — gnSim5x2CicloSemana, desde 10/12/2026; antes repetia a
+// ÚLTIMA aba e o domingo congelava). E as abas 2 em diante NÃO acompanham a Sem 1: nascem do ☀ Revezar ao abrir e só mudam
 // se alguém mexer nelas ou tocar ☀ Revezar de novo.
 function _sim5x2PadraoHtml(ini){
   const sem = _sim5x2.semanas || [_sim5x2.folgas || {}], N = sem.length;
@@ -13290,7 +13302,11 @@ function _sim5x2PadraoHtml(ini){
     <div style="font-weight:800;margin-bottom:3px">📌 O que o Efetivar grava na Escala</div>
     <div>As <b>${N} semanas</b> do planejamento, <b>cada uma com as folgas da sua aba</b>:</div>
     ${linhas}
-    ${depois ? `<div style="margin-top:4px">Da semana de <b>${esc(depois)}</b> em diante, a Escala <b>repete a Sem ${N}</b> (a última aba), até alguém mudar de novo.</div>` : ''}
+    ${depois ? `<div id="sim5x2-auto" style="margin-top:5px;background:rgba(22,163,74,.08);border-left:3px solid #16a34a;border-radius:6px;padding:5px 8px">🔁 <b>Depois do plano o revezamento continua sozinho.</b> Da semana de <b>${esc(depois)}</b> em diante a Escala segue revezando os domingos sem ninguém precisar efetivar de novo:
+      <div style="margin-top:2px">• mulheres: domingo sim, domingo não;</div>
+      <div>• homens: um domingo de folga a cada 4 semanas;</div>
+      <div>• quem está sem sexo informado: repete as ${N} abas em ciclo.</div>
+      <div style="margin-top:2px;color:var(--t2)">Troca feita à mão na Escala vale só pra aquela semana. Pra mudar o revezamento, efetive um plano novo.</div></div>` : ''}
     <div style="margin-top:4px;color:var(--t2)">⚠️ Mexer na Sem 1 <b>não muda</b> as outras abas. Se quiser que elas sigam a Sem 1, toque em <b>☀ Revezar domingos</b> (refaz 2 em diante a partir da 1) e confira cada aba antes de efetivar.</div>
     <div style="margin-top:2px;color:var(--t2)">💾 <b>Salvar</b> só guarda o rascunho — a Escala não muda.</div>
   </div>`;
@@ -13369,7 +13385,7 @@ function _sim5x2AbrirValidacao(){
     <div style="font-size:11.5px;line-height:1.5;color:var(--t1);margin-bottom:10px">
       <b>${n} pessoas</b> passam a seguir esta escala na Escala de Funcionários:
       <b>${_sim5x2.nSemanas} semana${_sim5x2.nSemanas===1?'':'s'}</b>, de ${esc(_sim5x2SemanaRotulo(idx).split(' a ')[0])} a ${esc(_sim5x2SemanaRotulo(idx+_sim5x2.nSemanas-1).split(' a ')[1]||'')}.
-      Folgas e horários delas são trocados por estes. Depois do mês, a Escala repete a última semana até o próximo planejamento.</div>
+      Folgas e horários delas são trocados por estes. Depois do mês, <b>o revezamento dos domingos continua sozinho</b> (mulheres domingo sim, domingo não; homens um a cada 4 semanas) até o próximo planejamento.</div>
     ${pts.atencao.length ? `<label style="display:flex;gap:6px;align-items:flex-start;font-size:11px;line-height:1.4;margin-bottom:10px;color:#b45309;text-transform:none;letter-spacing:0;font-weight:600">
       <input type="checkbox" id="sim5x2-ciente" style="margin-top:2px"> Li os ${pts.atencao.length} ponto${pts.atencao.length===1?'':'s'} de atenção e valido mesmo assim.</label>` : ''}
     <input id="sim5x2-val-nome" placeholder="Nome (gerente ou mestre)" autocomplete="off"
@@ -13462,7 +13478,16 @@ async function _sim5x2Efetivar(validador, idxIni){
   // plano — é o mesmo que a herança faria com uma semana nova.
   const N = (_sim5x2.semanas || [0]).length;
   const planos = Array.from({length:N}, (_, k) => _sim5x2Plano(k));
-  const planoDe = idx => planos[Math.min(idx - idxIni, N - 1)];
+  // Cada pessoa leva o seu ciclo (rev5x2): as semanas depois do plano — as que já existem,
+  // aqui, e as que nascerem depois, pela herança — seguem o revezamento sozinhas, em vez de
+  // repetir a última aba (que congelava o domingo).
+  const seqDe = pi => planos.map(pl => (pl[pi] && pl[pi].folgas) || []);
+  planos[0].forEach((p, pi) => { const rev = window.gnSim5x2RevDaPessoa(idxIni, seqDe(pi), p.horario); planos.forEach(pl => { if(pl[pi]) pl[pi].rev = rev; }); });
+  const planoDe = idx => {
+    const k = idx - idxIni;
+    if(k < N) return planos[k];
+    return planos[0].map((p, pi) => Object.assign({}, p, { folgas: seqDe(pi)[window.gnSim5x2CicloSemana(seqDe(pi), k)].slice() }));
+  };
   const plano = planos[0];
   const mes = Array.from({length:N}, (_, k) => idxIni + k).filter(k => k < COMISSOES_CAL.length);
   const seguintes = Object.keys(allData).filter(k=>/^\d+$/.test(k)).map(Number).filter(k=>k>idxIni+N-1).sort((a,b)=>a-b);
