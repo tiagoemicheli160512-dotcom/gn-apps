@@ -160,6 +160,17 @@ Pedido/Entrega (`_abasComDerivadas`) e aparecem travadas, sem ser gravadas à pa
 Estoque" (`permissoes.estoque`/`estoque_abas`) não é lido por app nenhum — o app de estoque
 é o GN Lojas (que no celular se chama "GN Estoque"); o bloco de abas dele saiu em 10/12/2026.
 
+## Mestre vê as travas da loja ao entrar (só leitura, desde 10/12/2026)
+
+As travas liberam mestre/supervisão, então o mestre nunca via o que a loja estava enfrentando.
+`gnTravasMestre` (no `gn-travas-registro.js`, carregado em 13 apps) mostra **só pro cargo mestre**,
+ao abrir uma loja (`gn_last_loja`), as travas abertas **hoje** em `gn_travas_registro` (resolvido_em
+nulo): rótulo, se fecha o app, desde quando e quando foi vista travando. Não trava nada e não grava
+nada. Aparece a cada troca de loja; ao abrir um app, só se a mesma loja não foi mostrada há 20 min
+(sessionStorage `gn_travas_mestre_v1`). OK fecha e deixa a pílula 🔒 N. GERAL, Maglia e inativa fora.
+Limite: o registro só sabe o que os apps avaliaram quando alguém **da loja** abriu um app hoje — loja
+que ninguém abriu aparece "nenhuma trava registrada hoje".
+
 ## Workflow de PR
 
 Commits vão pra branch `claude/repository-migrations-7xps6s`, PR em draft até o usuário
