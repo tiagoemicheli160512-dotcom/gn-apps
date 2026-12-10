@@ -160,7 +160,9 @@ const USUARIOS = [
   check('as semanas criadas agora (49, 51) ficam marcadas como criadas', pac.semanas && pac.semanas['49'].criada && pac.semanas['51'].criada && !pac.semanas['50'].criada);
   const nMud = Object.values(pac.semanas || {}).reduce((n, x) => n + x.p.length, 0);
   check('a mudança de cada pessoa que se repete entre semanas é guardada uma vez só',
-    pac.v === 2 && pac.pessoas.length < nMud && JSON.stringify(pac.semanas['52'].p) === JSON.stringify(pac.semanas['55'].p), JSON.stringify([pac.pessoas && pac.pessoas.length, nMud]));
+    // (a 55 segue o ciclo do revezamento desde 10/12/2026, não é mais cópia da 52 — mas a
+    // mudança dela que já apareceu noutra semana continua guardada uma vez só)
+    pac.v === 2 && pac.pessoas.length < nMud && (pac.semanas['55'].p || []).some(k => ['49', '50', '51', '52'].some(s => pac.semanas[s].p.includes(k))), JSON.stringify([pac.pessoas && pac.pessoas.length, nMud]));
   check('abrir o simulador não baixa o pacote de desfazer', await page.evaluate(() => !('desfazer' in (_sim5x2.ultimaEfet || {})) && !!_sim5x2.ultimaEfet.semanas_desfazer));
   check('e o pacote é pequeno (só o que mudou)', JSON.stringify(pac).length < 20000, JSON.stringify(pac).length);
   t = await txt();
