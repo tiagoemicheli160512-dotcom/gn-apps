@@ -150,6 +150,16 @@ Quem mostra horário usa o do **dia**; quando aquele dia não foi preenchido e s
 base, a tela tem que dizer que é base (ver `_sim5x2HorarioDoDia` em `gn-checklist.html`).
 Mostrar a base como se fosse o dia é o erro que o banco de horas torna provável.
 
+## Permissão de abas (app Usuários)
+
+`permissoes.<app>_abas` = lista (só essas abas) ou ausente (todas). O bloco de cada app no
+Usuários (`ABAS_CONFIG`) tem que listar **todas** as abas que o app confere — aba sem caixinha
+some de quem tiver qualquer restrição. Lojas: 16 abas (a lista de `renderNav` em
+`gn-lojas.html`; `LOJAS_TABS_CONFIG` do próprio Lojas é a mesma); Hortifruti/Notas vêm com
+Pedido/Entrega (`_abasComDerivadas`) e aparecem travadas, sem ser gravadas à parte. O "GN
+Estoque" (`permissoes.estoque`/`estoque_abas`) não é lido por app nenhum — o app de estoque
+é o GN Lojas (que no celular se chama "GN Estoque"); o bloco de abas dele saiu em 10/12/2026.
+
 ## Workflow de PR
 
 Commits vão pra branch `claude/repository-migrations-7xps6s`, PR em draft até o usuário
@@ -173,9 +183,18 @@ e `gnSim5x2DiasSeguidos`.
   `gnSim5x2DomingoMes` confere. Grave do mês: mais de 6 dias seguidos de trabalho
   atravessando semanas (`gnSim5x2DiasSeguidos`). "📅 Mês (RH)" imprime a folha do mês.
 - Grava cada semana do mês com o **seu** plano, a partir da escolhida (atual ou futura, nunca
-  passada), criando a que faltar; **toda semana seguinte que já exista** recebe a última
-  semana do plano (Bangu e Boulevard têm semanas de 2027 criadas). Só troca PRESENTE/FOLGA e
-  o horário; férias, afastamento, atestado, falta e banco ficam.
+  passada), criando a que faltar. Só troca PRESENTE/FOLGA e o horário; férias, afastamento,
+  atestado, falta e banco ficam.
+- **Depois do plano o revezamento continua sozinho** (desde 10/12/2026 — antes toda semana
+  seguinte repetia a ÚLTIMA aba e o domingo congelava). Cada pessoa leva `rev5x2 {ini, seq,
+  hd}` na Escala; `gnSim5x2CicloSemana` dá a aba da semana: mulher alterna domingo sim/não
+  (mesmo com plano de 5), homem 1 domingo a cada 4 semanas (`GN_SIM5X2_CICLO_HOMEM`), o resto
+  repete as abas. Semana que já existe é gravada pelo ciclo no Efetivar; semana que nasce
+  depois herda pelo ciclo (`gnSim5x2HerdarRevezamento` no `getComissoesFuncsHerdados`/fusão
+  do Check-list e no `getFuncsHerdados` do Gorjetas). Troca à mão na Escala vale só pra
+  aquela semana. Desfazer devolve o `rev5x2` de antes. Grave novo: a virada do plano pro
+  automático (`gnSim5x2Continuar`, 3× o plano) com mais de 6 dias seguidos. Efetivações de
+  antes de 10/12 não têm `rev5x2` (congelam até efetivar de novo).
 - A 5x2 atravessa as semanas porque a FOLGA é herdada. Por isso o Gorjetas
   (`getFuncsHerdados`) passou a herdar FOLGA/NT/AFASTAMENTO igual ao Check-list — zerar tudo
   pra PRESENTE apagaria a escala efetivada.

@@ -756,7 +756,10 @@ elModalLoja.addEventListener("change", () => {
 
 const APP_KEYS = [
   ["lojas", "GN Lojas"],
-  ["estoque", "GN Estoque"],
+  // "GN Estoque" é só a chave antiga: nenhum app lê permissoes.estoque (nem estoque_abas).
+  // O app de estoque das lojas é o GN Lojas (no celular ele aparece como "GN Estoque") e
+  // quem manda nele é a linha "GN Lojas" + as abas do bloco Lojas. Conferido em 10/12/2026.
+  ["estoque", "GN Estoque (sem uso — vale o GN Lojas)"],
   ["pedidos", "GN Pedidos"],
   ["checklist", "GN Check-list"],
   ["comissoes", "GN Gorjetas"],
@@ -774,11 +777,6 @@ const ABAS_CONFIG = [
     {id:"manutencao",lb:"Manutenção"},{id:"caixa",lb:"Caixa"},{id:"fichas",lb:"Fichas"},
     {id:"banco",lb:"Banco Hrs"},{id:"supervisao",lb:"Supervisão"},{id:"historico",lb:"Histórico"},
     {id:"banda",lb:"Banda"},{id:"vendas",lb:"Vendas"},{id:"escala",lb:"Escala"},{id:"gestao",lb:"Gestão"}
-  ]},
-  { key: "estoque", label: "Estoque", abas: [
-    {id:"home",lb:"Home"},{id:"pedido",lb:"Pedido"},{id:"fichas",lb:"Fichas"},
-    {id:"estoque",lb:"Estoque"},{id:"vendas",lb:"Vendas"},{id:"contagem",lb:"Contagem"},
-    {id:"entradas",lb:"Entradas"},{id:"transf",lb:"Transfer."},{id:"relatorio",lb:"Relatório"}
   ]},
   // Todas as abas que o app Pedidos conhece (ALL_TABS em gn-pedidos.html). Antes só 8 estavam
   // aqui: salvar o Eduardo ou o Oseas por esta tela apagava Edu/Oseas/Carnes/Trios/Terceiros/
@@ -801,12 +799,17 @@ const ABAS_CONFIG = [
     {id:"resumo",lb:"Resumo"},{id:"relatorio",lb:"Relatório"},{id:"whatsapp",lb:"WhatsApp"},
     {id:"saldo",lb:"Saldo"},{id:"backup",lb:"Dados"},{id:"log",lb:"Log"}
   ]},
-  { key: "lojas", label: "Lojas", abas: [
-    {id:"home",lb:"Home"},{id:"pedido",lb:"Pedido"},{id:"fichas",lb:"Fichas"},
-    {id:"estoque",lb:"Estoque"},{id:"vendas",lb:"Vendas"},{id:"contagem",lb:"Contagem"},
-    {id:"entradas",lb:"Entradas"},{id:"transf",lb:"Transfer."},
-    {id:"entrega",lb:"Entrega"},{id:"relatorio",lb:"Relatório"}
-  ]},
+  // Todas as abas que o GN Lojas confere (lista de permissão em gn-lojas.html). Antes faltavam
+  // Hortifruti, Vínculos, Notas, Barris, Avarias e Gestão: marcar "quase tudo" aqui travava
+  // essas seis sem ninguém ver. Hortifruti e Notas vêm sozinhas com Pedido e Entrega
+  // (_abasComDerivadas no Lojas) — aparecem marcadas e travadas, e não são gravadas à parte.
+  { key: "lojas", label: "Lojas (app de estoque da loja)", abas: [
+    {id:"home",lb:"Home"},{id:"pedido",lb:"Pedido"},{id:"hortifruti",lb:"Hortifruti",derivadaDe:"pedido"},
+    {id:"fichas",lb:"Fichas"},{id:"estoque",lb:"Estoque"},{id:"vendas",lb:"Vendas"},{id:"contagem",lb:"Contagem"},
+    {id:"entradas",lb:"Entradas"},{id:"vinculos",lb:"Vínculos"},{id:"transf",lb:"Transfer."},
+    {id:"entrega",lb:"Entrega"},{id:"notas",lb:"Notas",derivadaDe:"entrega"},{id:"barris",lb:"Barris"},
+    {id:"avarias",lb:"Avarias"},{id:"relatorio",lb:"Relatório"},{id:"gestao",lb:"Gestão"}
+  ], nota: "Hortifruti vem junto com Pedido e Notas com Entrega. Barris entra sozinha pra quem é de loja (cobrança dos barris). Fichas e Gestão só abrem pra compras e mestre."},
   { key: "rh", label: "GN RH", abas: [
     {id:"operacoes",lb:"Operações"},{id:"financeiro",lb:"Financeiro"},{id:"rh",lb:"RH / BH"},{id:"comparativo",lb:"Comparativo"},
     {id:"vencimentos",lb:"Boletos"}
@@ -851,15 +854,35 @@ function renderizarAbas(p) {
       <div class="abas-grid">
         ${app.abas.map(aba => `
           <label class="aba-chip">
-            <input type="checkbox" id="aba-${app.key}-${aba.id}" value="${aba.id}"${aba.explicito ? ' data-explicito="1"' : ''}
+            <input type="checkbox" id="aba-${app.key}-${aba.id}" value="${aba.id}"${aba.explicito ? ' data-explicito="1"' : ''}${aba.derivadaDe ? ` data-derivada-de="${aba.derivadaDe}"` : ''}
+              onchange="atualizarDerivadas('${app.key}')"
               ${(allChecked && !aba.explicito) || (Array.isArray(abasArr) && abasArr.includes(aba.id)) ? "checked" : ""}>
             ${aba.lb}
           </label>
         `).join("")}
       </div>
+      ${app.nota ? `<div class="abas-nota" style="font-size:10px;color:var(--mut);margin-top:6px;line-height:1.4">${app.nota}</div>` : ""}
     </div>`;
   }).join("");
+  ABAS_CONFIG.forEach(app => atualizarDerivadas(app.key));
   atualizarAbas();
+}
+
+// Aba derivada (Hortifruti ← Pedido, Notas ← Entrega no Lojas): com a origem marcada ela já
+// está liberada no app, então aparece marcada e travada. Sem a origem, volta a ser escolha
+// livre, com o valor que estava gravado.
+function atualizarDerivadas(appKey) {
+  const bloco = document.getElementById("abas-bloco-" + appKey);
+  if (!bloco) return;
+  bloco.querySelectorAll('input[data-derivada-de]').forEach(c => {
+    const origem = document.getElementById("aba-" + appKey + "-" + c.dataset.derivadaDe);
+    const automatica = !!(origem && origem.checked);
+    if (automatica && !c.disabled) { c.dataset.antes = c.checked ? "1" : ""; c.checked = true; }
+    if (!automatica && c.disabled) c.checked = c.dataset.antes === "1";
+    c.disabled = automatica;
+    c.parentElement.title = automatica ? "Vem junto com " + (origem.parentElement.textContent || "").trim() : "";
+    c.parentElement.style.opacity = automatica ? ".6" : "";
+  });
 }
 
 function atualizarAbas() {
@@ -883,7 +906,8 @@ function coletarPermissoes() {
     const bloco = document.getElementById("abas-bloco-" + app.key);
     if (!bloco) return;
     const checks = [...bloco.querySelectorAll('input[type="checkbox"]')];
-    const marcados = checks.filter(c => c.checked).map(c => c.value);
+    // Derivada travada (vem com a origem) não é gravada à parte: o app já concede sozinha.
+    const marcados = checks.filter(c => c.checked && !c.disabled).map(c => c.value);
     // Aba explícita (🚨 Urgente) não conta pro "todas marcadas": marcada, a lista é gravada
     // (é ela que libera); desmarcada com o resto todo marcado, continua "sem restrição".
     const normais = checks.filter(c => !c.dataset.explicito);

@@ -198,8 +198,11 @@ const USUARIOS = [
     JSON.stringify([49, 50, 51, 52].map(idx => folgasDe(idx, 'a'))) + ' vs ' + JSON.stringify(plano.map(s => s[0])));
   check('a 51, que não existia, nasce no meio do mês', !!allData['51']);
   check('as férias do Davi na 50 continuam', diasDe(50, 'd')[2] === 'FÉRIAS' && diasDe(50, 'd')[3] === 'FÉRIAS', JSON.stringify(diasDe(50, 'd')));
-  check('a semana que já existia depois do mês (55) recebe a última semana do plano',
-    JSON.stringify(folgasDe(55, 'a')) === JSON.stringify(plano[3][0]), JSON.stringify(folgasDe(55, 'a')));
+  // Desde 10/12/2026 o revezamento continua sozinho depois do plano (gnSim5x2CicloSemana);
+  // antes a 55 recebia a última semana e o domingo congelava.
+  const jCiclo = await page.evaluate((seq) => window.gnSim5x2CicloSemana(seq, 6), plano.map(s => s[0]));
+  check('a semana que já existia depois do mês (55) segue o ciclo do revezamento',
+    jCiclo >= 0 && JSON.stringify(folgasDe(55, 'a')) === JSON.stringify(plano[jCiclo][0]), JSON.stringify([jCiclo, folgasDe(55, 'a')]));
   check('esta semana (48) fica como estava', diasDe(48, 'a')[0] === 'FOLGA' && diasDe(48, 'a')[6] === 'PRESENTE');
   const au = (auditorias[0] || [])[0] || auditorias[0] || {};
   check('a auditoria guarda o mês inteiro', au.detalhes && au.detalhes.n_semanas === 4 && au.detalhes.semanas_folgas.length === 4, JSON.stringify(au.detalhes || {}).slice(0, 200));

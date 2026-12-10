@@ -1,7 +1,8 @@
 // Simular 5x2 — o que o Efetivar grava, visível na tela (10/12/2026). O dono achava que só a
 // semana escolhida era gravada e as seguintes viravam cópia dela "se não tivesse nada nas 2, 3,
-// 4 e 5". O certo: cada aba do plano vai pra sua semana; depois do plano, a Escala repete a
-// ÚLTIMA aba; mexer na Sem 1 não muda as outras. Este teste cobra o quadro azul (#sim5x2-padrao)
+// 4 e 5". O certo: cada aba do plano vai pra sua semana; depois do plano o revezamento continua
+// sozinho (desde 10/12/2026 — antes repetia a ÚLTIMA aba e o domingo congelava; ver
+// e2e_sim5x2_continua.js); mexer na Sem 1 não muda as outras. Este teste cobra o quadro azul (#sim5x2-padrao)
 // e confere que o que ele diz é o que o Efetivar de fato grava.
 // (arnês copiado de e2e_sim5x2_avisos.js)
 const CAMINHOS = require('../_env');
@@ -98,7 +99,7 @@ const USUARIOS = [
   check('quadro: as 4 semanas, cada uma com as folgas da sua aba', /O que o Efetivar grava na Escala/.test(q) && /As 4 semanas do planejamento, cada uma com as folgas da sua aba/.test(q), q);
   check('…Sem 1 = semana de 14/12 (a base), Sem 2 = 21/12 igual à Sem 1', /Sem 1 semana de 14\/12 — a base/.test(q) && /Sem 2 semana de 21\/12 — igual à Sem 1/.test(q), q);
   check('…Sem 3 = 28/12 e Sem 4 = 04/01 com folgas próprias', /Sem 3 semana de 28\/12 — folgas próprias/.test(q) && /Sem 4 semana de 04\/01 — folgas próprias/.test(q), q);
-  check('…depois do plano (11/01 em diante) repete a Sem 4', /Da semana de 11\/01 em diante, a Escala repete a Sem 4 \(a última aba\)/.test(q), q);
+  check('…depois do plano (11/01 em diante) o revezamento continua sozinho', /Depois do plano o revezamento continua sozinho\. Da semana de 11\/01 em diante/.test(q) && /mulheres: domingo sim, domingo não/.test(q) && /homens: um domingo de folga a cada 4 semanas/.test(q), q);
   check('…avisa que mexer na Sem 1 não muda as outras e aponta o ☀ Revezar', /Mexer na Sem 1 não muda as outras abas/.test(q) && /Revezar domingos/.test(q), q);
   check('…e que Salvar é só rascunho', /Salvar só guarda o rascunho — a Escala não muda/.test(q), q);
   const ordem = await page.evaluate(() => { const q = document.getElementById('sim5x2-padrao'); const btn = [...document.querySelectorAll('#sim5x2-corpo button')].find(x => /Validar e efetivar/.test(x.textContent));
@@ -112,10 +113,10 @@ const USUARIOS = [
   check('mexeu na Sem 1: a Sem 2 NÃO acompanhou (passa a "folgas próprias")', /Sem 2 semana de 21\/12 — folgas próprias/.test(q), q);
   await page.evaluate(() => { _sim5x2Toggle(0, 0); _sim5x2Toggle(0, 2); renderSim5x2(); });
 
-  // 5 semanas: muda o "repete a Sem N".
+  // 5 semanas: muda a semana em que o automático começa.
   await page.evaluate(() => _sim5x2SetNSemanas(5));
   q = await quadro();
-  check('com 5 semanas: Sem 5 = 11/01 e "da semana de 18/01 em diante repete a Sem 5"', /Sem 5 semana de 11\/01/.test(q) && /Da semana de 18\/01 em diante, a Escala repete a Sem 5/.test(q), q);
+  check('com 5 semanas: Sem 5 = 11/01 e o automático começa em 18/01', /Sem 5 semana de 11\/01/.test(q) && /Da semana de 18\/01 em diante a Escala segue revezando/.test(q), q);
   await page.evaluate(({ A, B, C }) => { const c = o => JSON.parse(JSON.stringify(o)); _sim5x2UsarSemanas([c(A), c(A), c(B), c(C)]); _sim5x2.semEfetivar = 49; renderSim5x2(); }, { A, B, C });
 
   // ── Efetivar e conferir que o quadro disse a verdade ──
@@ -129,7 +130,9 @@ const USUARIOS = [
   const bate = (idx, plano) => ['a', 'b', 'c', 'e'].every((id, j) => { const i = ['a', 'b', 'c', 'd', 'e'].indexOf(id); return folgasDe(allData[String(idx)], id) === plano[i].join(','); });
   check('gravou: 14/12 e 21/12 = Sem 1', patches.length === 1 && bate(49, A) && bate(50, A), JSON.stringify(Object.keys(allData)));
   check('gravou: 28/12 = Sem 3 e 04/01 = Sem 4', bate(51, B) && bate(52, C));
-  check('semana que já existia depois do plano (18/01) = Sem 4, a última aba', bate(54, C), folgasDe(allData['54'], 'a'));
+  // Aqui todo mundo folga todo domingo nas 4 abas (nem alterna nem é 1 por mês): o ciclo
+  // repete as abas — 18/01 é a 6ª semana a partir de 14/12 → Sem 2.
+  check('semana que já existia depois do plano (18/01) segue o ciclo (= Sem 2), não congela na última', bate(54, A), folgasDe(allData['54'], 'a'));
   check('a semana atual (07/12) não mudou', folgasDe(allData['48'], 'a') === '0');
 
   check('sem erro de JavaScript', erros.length === 0, erros.join(' | '));
