@@ -199,6 +199,10 @@ e `gnSim5x2DiasSeguidos`.
   (`#sim5x2-bloqueio`, até 3 graves); "Salvar" sem nome destaca o campo e diz que nada foi salvo;
   salvar diz que é **rascunho** e que a Escala não mudou; efetivar pra semana futura avisa que a
   atual não mudou (`_sim5x2AvisoSemanaAtual`).
+- **Quadro "📌 O que o Efetivar grava"** (`#sim5x2-padrao`, `_sim5x2PadraoHtml`, desde 10/12/2026 —
+  o dono achava que só a 1ª semana era gravada e as outras viravam cópia): lista cada aba com a
+  data da semana e se é igual à Sem 1, diz que depois do plano a Escala repete a **última** aba
+  e que mexer na Sem 1 não muda as outras (só o ☀ Revezar refaz).
 
 ## Preços da mercadoria (Estoque › 🖨 Relatórios › 💲 Preços)
 
