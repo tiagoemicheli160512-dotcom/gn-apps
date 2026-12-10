@@ -216,8 +216,8 @@ começou em 07/12 — a Entrega tem desde agosto.
   série semana a semana dentro do mês; filtro de loja e grupo; PDF / WhatsApp.
 - Preço fora de 1/3–3× a mediana de 180 dias do item = erro de unidade × caixa: fica **fora da
   conta** e aparece à parte (em 08/12: 374 de 15,7 mil linhas, R$ 439 mil). Maglia fora.
-- Itaquera não digita valor na Entrega (todas as linhas com valor 0) e Guarulhos quase não
-  recebe pelo app — SP fica sem comparação até isso mudar.
+- Itaquera nunca recebe pela Entrega (marca tudo "não chegou" — ver abaixo) e Guarulhos quase
+  não recebe pelo app — SP fica sem comparação até isso mudar.
 - **A Entrega recusa preço absurdo** (desde 08/12/2026, `_epPrecoAbsurdo` em `gn-lojas.html`):
   preço por unidade (valor ÷ qtd) fora de 1/3–3× de **todas** as referências que existem — a
   mediana da rede em 180 dias (`rpc gn_entrega_preco_ref`, só com 3+ compras) e o preço do
@@ -229,3 +229,18 @@ começou em 07/12 — a Entrega tem desde agosto.
 
 As abas DRE, 📒 Fichas, 🍽️ CMV teórico e 🏷️ Custo e CMV têm a barra "Relatório:" (`_dreRelBarra`
 / `_DRE_REL` em `gn-home.html`; cada módulo exporta `relatorio(el)` e gera do que está na tela).
+
+## Entrega sem confirmar — trava em todos os apps (desde 14/12/2026)
+
+A trava de Entrega (item AGUARDANDO passou da **sexta da semana seguinte** à data prevista,
+desde 16/11; `_entregaPrazoVencido` em `gn-lojas.html`) era só dentro do Lojas. A Itaquera
+quase não abre o Lojas e saiu da trava em 30/11 marcando 105 itens "não chegou" em 16 minutos.
+Agora `gn-entrega-acesso.js` (carregado junto do `gn-nf-acesso.js`, menos no Lojas) fecha os
+**outros** apps pra gerente e sub com a **mesma regra**, a partir de `COMECA` (14/12). Resolve
+confirmando no Lojas › Entrega. Falha aberto; Maglia e loja inativa fora; registra no ranking
+de bloqueios (`entrega_acesso`, tipo `entrega`). O card de entregas da Home avisa a data.
+
+- **"Não chegou" fora do normal** (só aviso): `rpc gn_entrega_nao_chegou(p_dias)` dá, por loja,
+  itens respondidos × "não chegou" (qtd 0 e obs `NÃO CHEGOU…`), valor e quem marcou. Painel ›
+  Atenção (❌) acusa 10+ itens e 25%+ em 14 dias, comparando com o resto da rede (que fica entre
+  0% e 8%). Em 10/12: só Itaquera, 107 de 107 (R$ 20 mil).
