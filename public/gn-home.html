@@ -24399,9 +24399,18 @@ async function enviarPDFBloqueiosWpp() { await _pdfWppComo(gerarPDFBloqueios); }
      Semana conta depois que o prazo passou.
    - Horas travada: últimos 28 dias do registro (mesma conta da aba 🔒 Bloqueios). Não tem
      "antes": o registro começou em 26/11.
+   - Nota por nota (trava 21/12): % das notas digitadas na Entrega lançadas nas Entradas em até
+     7 dias (rpc gn_efeito_notas; mesma separação de número do gn_nf_notas_faltando). Semana conta
+     depois de fechada + os 7 dias. Antes de ter semana depois, fica em "📅 Programado".
+   - Travas do registro (carnes, caixa, validade…): dias-loja travados por semana. Não há "antes"
+     (registro começou em 26/11): base = 4 primeiras semanas cheias (EFT_REG_BASE), comparada com
+     as 4 últimas fechadas. Entra sozinho quando houver 4 semanas fechadas depois da base.
    Não diz "a trava melhorou X%": dezembro mexe em tudo; mostra o número e a data da trava.
    Maglia fora; loja inativa fora (LOJAS_LISTA). */
-const EFT_TRAVAS = { entrega: '2026-11-16', nf: '2026-11-23' };
+const EFT_TRAVAS = { entrega: '2026-11-16', nf: '2026-11-23', nota: '2026-12-21' };
+const EFT_NOTA_DIAS = 7;                                  // a trava da nota cobra depois de 7 dias
+const EFT_REG_BASE = '2026-11-30', EFT_REG_SEM = 4;       // base: 30/11–27/12; entra em 25/01/2027
+const EFT_REG_FORA = ['entrega', 'nota_fiscal'];          // já têm medida própria acima
 const EFT_SEM_ANTES = 4, EFT_SEM_DEPOIS = 8, EFT_HORAS_DIAS = 28;
 const EFT_SUSP_MIN = 10, EFT_SUSP_PCT = 0.25;
 let _eftDados = null, _eftCarregando = false, _eftAberta = null;
@@ -24418,12 +24427,22 @@ async function _loadEfeitoTravas() {
   const iniMax = EFT_TRAVAS.entrega > EFT_TRAVAS.nf ? EFT_TRAVAS.entrega : EFT_TRAVAS.nf;
   const recente = _eftAddDias(_eftSegunda(hoje), -7 * (EFT_SEM_DEPOIS + 2));
   const hDe = _eftAddDias(hoje, -(EFT_HORAS_DIAS - 1));
-  const [antes, depois, trav] = await Promise.all([
+  // Registro: os últimos 28 dias (horas) e, quando a comparação já entrou, a base + as 4 últimas fechadas.
+  const regAtivo = hoje >= _eftRegEntra();
+  const regDe = regAtivo ? _eftAddDias(_eftSegunda(hoje), -7 * EFT_REG_SEM) : hDe;
+  const tDe = regDe < hDe ? regDe : hDe;
+  const regUrl = (de, ate) => `${SB_URL}/rest/v1/gn_travas_registro?dia=gte.${de}&dia=lte.${ate}&select=loja,tipo,dia,hard,primeiro_em,ultimo_visto_em,resolvido_em`;
+  const HG = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
+  const mapa = {};
+  _lojasFatConsolidado(LOJAS_LISTA).forEach(k => { if (LOJA_SLUG_HOME[k]) mapa[k] = LOJA_SLUG_HOME[k]; });
+  const [antes, depois, trav, notas, regBase] = await Promise.all([
     rpc(_eftAddDias(iniMin, -7 * EFT_SEM_ANTES), _eftAddDias(iniMax, -1), 'efeito:antes'),
     rpc(recente > iniMin ? recente : iniMin, hoje, 'efeito:depois'),
-    window.gnFetchJson(`${SB_URL}/rest/v1/gn_travas_registro?dia=gte.${hDe}&dia=lte.${hoje}&select=loja,tipo,dia,hard,primeiro_em,ultimo_visto_em,resolvido_em`,
-      { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, 'efeito:travas', null)]);
-  _eftDados = { hoje, hDe, rows: antes && depois ? antes.concat(depois) : null, trav, em: Date.now() };
+    window.gnFetchJson(regUrl(tDe, hoje), HG, 'efeito:travas', null),
+    window.gnFetchJson(`${SB_URL}/rest/v1/rpc/gn_efeito_notas`, H, 'efeito:notas', null,
+      { method: 'POST', body: JSON.stringify({ p_lojas: mapa, p_de: _eftAddDias(EFT_TRAVAS.nota, -7 * EFT_SEM_ANTES), p_ate: hoje }) }),
+    regAtivo ? window.gnFetchJson(regUrl(EFT_REG_BASE, _eftAddDias(EFT_REG_BASE, 7 * EFT_REG_SEM - 1)), HG, 'efeito:regbase', null) : null]);
+  _eftDados = { hoje, hDe, rows: antes && depois ? antes.concat(depois) : null, trav, notas, regBase, em: Date.now() };
   _eftCarregando = false;
   if (_dashTab === 'efeito') renderDashboard();
 }
@@ -24484,6 +24503,60 @@ function _eftCalcular(rows, lojas, hoje) {
   });
   return { lojas: Object.values(out), rede };
 }
+// Quando a comparação do registro entra: base + 4 semanas fechadas depois dela (25/01/2027).
+function _eftRegEntra() { return _eftAddDias(EFT_REG_BASE, 7 * EFT_REG_SEM * 2); }
+// Pura: nota por nota. Semana conta quando fechou E passaram os 7 dias pra lançar a última nota.
+function _eftNotas(rows, lojas, hoje) {
+  const ini = EFT_TRAVAS.nota, de = _eftAddDias(ini, -7 * EFT_SEM_ANTES);
+  const fech = sem => _eftAddDias(sem, 7 + EFT_NOTA_DIAS) <= hoje;
+  const out = {}, porSlug = {};
+  lojas.forEach(k => { out[k] = { k, nome: LOJA_DISPLAY[k] || k, antes: { n: 0, ok: 0, lanc: 0, sems: [] }, depois: { n: 0, ok: 0, lanc: 0, sems: [] } }; porSlug[LOJA_SLUG_HOME[k]] = out[k]; });
+  const vistos = new Set(); let semDepois = 0;
+  (rows || []).forEach(r => {
+    const id = r.chave + '|' + r.semana; if (vistos.has(id)) return; vistos.add(id);
+    const x = porSlug[r.chave]; if (!x || r.semana < de || !fech(r.semana) || !(r.n1 > 0)) return;
+    const per = r.semana < ini ? 'antes' : 'depois';
+    x[per].sems.push({ sem: r.semana, n: r.n1, ok: r.n3 || 0, lanc: r.n2 || 0 });
+  });
+  const todasDepois = new Set();
+  Object.values(out).forEach(x => ['antes', 'depois'].forEach(per => {
+    const p = x[per]; p.sems.sort((a, b) => a.sem < b.sem ? -1 : 1);
+    if (per === 'depois') p.sems = p.sems.slice(-EFT_SEM_DEPOIS);
+    p.sems.forEach(w => { p.n += w.n; p.ok += w.ok; p.lanc += w.lanc; w.pct = Math.round(w.ok / w.n * 100); if (per === 'depois') todasDepois.add(w.sem); });
+    p.pct = p.n ? Math.round(p.ok / p.n * 100) : null;
+  }));
+  semDepois = todasDepois.size;
+  const rede = {};
+  ['antes', 'depois'].forEach(per => {
+    const ls = Object.values(out), n = ls.reduce((t, x) => t + x[per].n, 0), ok = ls.reduce((t, x) => t + x[per].ok, 0);
+    rede[per] = { n, ok, pct: n ? Math.round(ok / n * 100) : null };
+  });
+  // Primeira semana depois da trava entra quando fecha + 7 dias.
+  return { lojas: Object.values(out), rede, ativo: semDepois > 0, entra: _eftAddDias(ini, 7 + EFT_NOTA_DIAS) };
+}
+// Pura: travas do registro por tipo — dias-loja travados por semana, base × 4 últimas semanas fechadas.
+function _eftRegistro(baseRows, recRows, lojas, hoje) {
+  const entra = _eftRegEntra();
+  if (hoje < entra) return { ativo: false, entra };
+  const ok = new Set(lojas), segAtual = _eftSegunda(hoje);
+  const bDe = EFT_REG_BASE, bAte = _eftAddDias(EFT_REG_BASE, 7 * EFT_REG_SEM - 1);
+  const dDe = _eftAddDias(segAtual, -7 * EFT_REG_SEM), dAte = _eftAddDias(segAtual, -1);
+  const tipos = {};
+  const soma = (rows, de, ate, per) => {
+    const vistos = new Set();
+    (rows || []).forEach(r => {
+      const k = _normLoja(r.loja); if (!ok.has(k) || EFT_REG_FORA.includes(r.tipo) || r.dia < de || r.dia > ate) return;
+      const id = k + '|' + r.tipo + '|' + r.dia; if (vistos.has(id)) return; vistos.add(id);
+      const t = tipos[r.tipo] = tipos[r.tipo] || { tipo: r.tipo, base: 0, depois: 0, lojas: {} };
+      const l = t.lojas[k] = t.lojas[k] || { k, nome: LOJA_DISPLAY[k] || k, base: 0, depois: 0 };
+      t[per]++; l[per]++;
+    });
+  };
+  soma(baseRows, bDe, bAte, 'base'); soma(recRows, dDe, dAte, 'depois');
+  const lista = Object.values(tipos).map(t => ({ ...t, lojas: Object.values(t.lojas).sort((a, b) => (b.depois - b.base) - (a.depois - a.base) || b.depois - a.depois) }))
+    .sort((a, b) => (b.depois - b.base) - (a.depois - a.base) || b.depois - a.depois);
+  return { ativo: true, entra, bDe, bAte, dDe, dAte, tipos: lista };
+}
 function _eftPct(v) { return v === null || v === undefined ? '—' : v + '%'; }
 function _eftDif(a, d, inverso) {
   if (a === null || d === null || a === undefined || d === undefined) return '';
@@ -24498,13 +24571,53 @@ function _buildEfeitoTravasPanel() {
   if (!_eftDados.rows) return '<div style="padding:16px;font-size:12px;color:var(--txt-red)">Não deu pra carregar o efeito das travas agora.</div>';
   const lojas = _lojasFatConsolidado(LOJAS_LISTA);
   const c = _eftCalcular(_eftDados.rows, lojas, _eftDados.hoje), R = c.rede;
+  const N = _eftNotas(_eftDados.notas, lojas, _eftDados.hoje);
+  const G = _eftRegistro(_eftDados.regBase, _eftDados.trav, lojas, _eftDados.hoje);
   const card = (t, v, sub) => `<div style="flex:1 1 130px;min-width:0;background:var(--fill-sutil);border-radius:11px;padding:8px 10px"><div style="font-size:15px;font-weight:900;color:var(--t1);white-space:nowrap">${v}</div><div style="font-size:10px;color:var(--t3);line-height:1.35">${t}${sub ? '<br>' + sub : ''}</div></div>`;
   const parados = c.lojas.filter(x => x.nf.antes.pct !== null && x.nf.depois.pct !== null && Math.abs(x.nf.depois.pct - x.nf.antes.pct) < 5 && x.nf.depois.pct < 80);
   const kpis = `<div class="eft-kpis" style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px">
     ${card('do valor recebido virou NF lançada', `${_eftPct(R.nf.antes)} → ${_eftPct(R.nf.depois)}`)}
     ${card('itens da Entrega respondidos', `${_eftPct(R.ent.antes.pResp)} → ${_eftPct(R.ent.depois.pResp)}`)}
     ${card('respondidos como “não chegou”', `${_eftPct(R.ent.antes.pNc)} → ${_eftPct(R.ent.depois.pNc)}`, R.ent.depois.pNcSemSusp !== R.ent.depois.pNc ? `sem as suspeitas: ${_eftPct(R.ent.depois.pNcSemSusp)}` : '')}
+    ${N.ativo ? card(`notas lançadas em até ${EFT_NOTA_DIAS} dias`, `${_eftPct(N.rede.antes.pct)} → ${_eftPct(N.rede.depois.pct)}`) : ''}
   </div>`;
+  // Nota por nota — mesma régua da NF (halteres), por número de nota.
+  const notaHtml = !N.ativo ? '' : N.lojas.filter(x => x.antes.n || x.depois.n)
+    .sort((a, b) => ((b.depois.pct ?? 0) - (b.antes.pct ?? b.depois.pct ?? 0)) - ((a.depois.pct ?? 0) - (a.antes.pct ?? a.depois.pct ?? 0)))
+    .map(x => {
+      const a = x.antes.pct, d = x.depois.pct, ab = _eftAberta === 'nota|' + x.k;
+      const lo = a === null || d === null ? (a ?? d) : Math.min(a, d), hi = a === null || d === null ? lo : Math.max(a, d);
+      const seq = s => s.map(w => `<span style="display:inline-block;padding:1px 5px;margin:1px;border-radius:5px;background:${w.pct < 80 ? 'rgba(220,38,38,.12)' : 'var(--fill-sutil)'}">${_carnesDM(w.sem)} <b>${w.ok}/${w.n}</b></span>`).join('');
+      return `<div class="eft-nota" data-loja="${x.k}" style="border-top:1px solid var(--b1)">
+        <div onclick="_eftToggle('nota|${x.k}')" style="display:grid;grid-template-columns:minmax(0,7.5em) minmax(0,1fr) max-content;gap:8px;align-items:center;padding:7px 2px;cursor:pointer">
+          <span style="font-size:12px;font-weight:800;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${window.escapeHtml(x.nome)}</span>
+          <span style="position:relative;height:16px">
+            <span style="position:absolute;left:0;right:0;top:7px;border-top:1px dashed var(--b1)"></span>
+            ${a !== null && d !== null ? `<span style="position:absolute;top:6px;height:4px;border-radius:2px;left:${lo}%;width:${hi - lo}%;background:rgba(234,88,12,.35)"></span>` : ''}
+            ${a !== null ? `<span style="position:absolute;top:3px;left:${a}%;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:#a8adb3"></span>` : ''}
+            ${d !== null ? `<span style="position:absolute;top:3px;left:${d}%;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:#ea580c"></span>` : ''}
+          </span>
+          <span class="eft-nota-num" style="font-size:11.5px;color:var(--t2);white-space:nowrap">${a === null ? 'sem antes · ' : a + '% → '}<b style="color:var(--t1)">${_eftPct(d)}</b>${_eftDif(a, d)}</span>
+        </div>
+        ${ab ? `<div class="eft-serie" style="font-size:10.5px;color:var(--t2);padding:0 2px 8px">Lançadas em ${EFT_NOTA_DIAS} dias / digitadas · Antes: ${seq(x.antes.sems) || '—'}<br>Depois: ${seq(x.depois.sems) || '—'}</div>` : ''}
+      </div>`;
+    }).join('');
+  // Travas do registro (carnes, caixa…) — dias-loja travados, base × últimas semanas. Menos é melhor.
+  const regHtml = !G.ativo ? '' : G.tipos.map(t => {
+    const ab = _eftAberta === 'reg|' + t.tipo, dif = t.depois - t.base;
+    const cor = dif <= -2 ? 'var(--txt-green)' : dif >= 2 ? 'var(--txt-red)' : 'var(--t3)';
+    return `<div class="eft-reg" data-tipo="${t.tipo}" style="border-top:1px solid var(--b1)">
+      <div onclick="_eftToggle('reg|${t.tipo}')" style="display:flex;justify-content:space-between;gap:8px;padding:7px 2px;cursor:pointer;font-size:12px">
+        <span style="font-weight:800;color:var(--t1);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${window.escapeHtml(_bloqRotulo(t.tipo))}</span>
+        <span class="eft-reg-num" style="color:var(--t2);white-space:nowrap">${t.base} → <b style="color:var(--t1)">${t.depois}</b> <span style="font-weight:800;color:${cor}">${dif > 0 ? '+' : ''}${dif}</span></span>
+      </div>
+      ${ab ? `<div class="eft-serie" style="font-size:10.5px;color:var(--t2);padding:0 2px 8px">${t.lojas.map(l => `<span style="display:inline-block;padding:1px 5px;margin:1px;border-radius:5px;background:${l.depois > l.base ? 'rgba(220,38,38,.12)' : 'var(--fill-sutil)'}">${window.escapeHtml(l.nome)} <b>${l.base} → ${l.depois}</b></span>`).join('')}</div>` : ''}
+    </div>`;
+  }).join('');
+  // 📅 Programado — o que ainda não tem semana pra comparar, com a data em que entra sozinho.
+  const prog = [];
+  if (!N.ativo) prog.push(`<div class="eft-prog" data-id="nota" style="padding:6px 0;border-top:1px solid var(--b1)"><b style="color:var(--t1)">🧾 Nota por nota</b> · trava desde ${_carnesDM(EFT_TRAVAS.nota)} · <b>entra em ${_carnesDM(N.entra)}</b><br><span style="color:var(--t3)">% das notas digitadas na Entrega lançadas em até ${EFT_NOTA_DIAS} dias.${N.rede.antes.n ? ` Antes, até agora: <b style="color:var(--t1)">${N.rede.antes.ok} de ${N.rede.antes.n} (${N.rede.antes.pct}%)</b>.` : ''}</span></div>`);
+  if (!G.ativo) prog.push(`<div class="eft-prog" data-id="registro" style="padding:6px 0;border-top:1px solid var(--b1)"><b style="color:var(--t1)">🥩 Carnes, caixa, validade, abertura e as outras travas do registro</b> · <b>entra em ${_carnesDM(G.entra)}</b><br><span style="color:var(--t3)">Dias-loja travados: base ${_carnesDM(EFT_REG_BASE)} a ${_carnesDM(_eftAddDias(EFT_REG_BASE, 7 * EFT_REG_SEM - 1))} (o registro começou em 26/11, não existe “antes”) × as ${EFT_REG_SEM} últimas semanas fechadas.</span></div>`);
   // NF — halteres antes → depois, ordenados pelo ganho.
   const nfL = c.lojas.filter(x => x.nf.antes.pct !== null || x.nf.depois.pct !== null)
     .sort((a, b) => ((b.nf.depois.pct ?? 0) - (b.nf.antes.pct ?? b.nf.depois.pct ?? 0)) - ((a.nf.depois.pct ?? 0) - (a.nf.antes.pct ?? a.nf.depois.pct ?? 0)));
@@ -24559,9 +24672,16 @@ function _buildEfeitoTravasPanel() {
     box(`🚚 Entrega · trava desde ${_carnesDM(EFT_TRAVAS.entrega)}`,
       `Itens pela data prevista. Antes: ${ant(EFT_TRAVAS.entrega)}. “Não chegou” é o contrapeso: responder “não chegou” tira a loja da trava sem conferir nada. <b>Suspeito</b> = ${EFT_SUSP_MIN}+ respondidos e ${EFT_SUSP_PCT * 100}%+ “não chegou” depois da trava.`,
       `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11.5px;color:var(--t2)"><thead><tr style="color:var(--t3);font-size:10px"><th style="text-align:left;padding:4px">Loja</th><th style="text-align:right;padding:4px">Respondeu</th><th style="text-align:right;padding:4px">No prazo</th><th style="text-align:right;padding:4px">Não chegou</th></tr></thead><tbody>${entHtml}</tbody></table></div>`) +
+    (N.ativo ? box(`🧾 Nota por nota · trava desde ${_carnesDM(EFT_TRAVAS.nota)}`,
+      `% das notas digitadas na Entrega (número por número) lançadas nas Entradas em até ${EFT_NOTA_DIAS} dias — a regra da trava. Pega o que a conta por valor deixa passar (nota lançada com valor errado cobrindo as que faltam). Antes: ${ant(EFT_TRAVAS.nota)}. Toque na loja pra ver semana a semana.`,
+      `<div style="display:flex;gap:12px;font-size:10px;color:var(--t3);margin-bottom:2px"><span>● <span style="color:#a8adb3">antes</span></span><span>● <span style="color:#ea580c">depois</span></span></div>${notaHtml}`) : '') +
+    (G.ativo ? box(`🥩 Travas do registro · dias-loja travados`,
+      `Soma de dias em que cada trava apareceu nas lojas. Base ${_carnesDM(G.bDe)} a ${_carnesDM(G.bAte)} × ${_carnesDM(G.dDe)} a ${_carnesDM(G.dAte)}. Menos é melhor. Só conta dia em que alguém da loja abriu um app. Toque pra ver por loja.`,
+      regHtml || '<div style="font-size:12px;color:var(--txt-green)">✓ Nenhuma trava nos dois períodos.</div>') : '') +
     box(`⏱ Quanto cada loja ficou travada · últimos ${EFT_HORAS_DIAS} dias`,
       `Mesma conta da aba 🔒 Bloqueios, todos os tipos de trava. Ao lado, o ganho na NF. Trava muito e melhora pouco = conversa com o gerente, não mais trava.`,
-      hrsHtml || '<div style="font-size:12px;color:var(--txt-green)">✓ Nenhuma loja travou no período.</div>');
+      hrsHtml || '<div style="font-size:12px;color:var(--txt-green)">✓ Nenhuma loja travou no período.</div>') +
+    (prog.length ? box('📅 Programado · entra sozinho na data', 'Já está pronto no app; aparece aqui quando houver semana fechada pra comparar.', `<div style="font-size:11.5px;color:var(--t2);line-height:1.5">${prog.join('')}</div>`) : '');
 }
 function _eftRelatorioTexto(wpp) {
   if (!_eftDados || !_eftDados.rows) return null;
@@ -24572,6 +24692,16 @@ function _eftRelatorioTexto(wpp) {
   c.lojas.filter(x => x.nf.depois.pct !== null).forEach(x => { msg += `${x.nome}: ${_eftPct(x.nf.antes.pct)} → ${_eftPct(x.nf.depois.pct)}\n`; });
   msg += `\n${b('Entrega (trava desde ' + _carnesDM(EFT_TRAVAS.entrega) + ')')} respondeu · não chegou\n`;
   c.lojas.filter(x => x.ent.depois.n).forEach(x => { msg += `${x.nome}: ${_eftPct(x.ent.antes.pResp)} → ${_eftPct(x.ent.depois.pResp)} · ${_eftPct(x.ent.antes.pNc)} → ${_eftPct(x.ent.depois.pNc)}${x.suspeito ? ' ⚠ suspeito' : ''}\n`; });
+  const lojasR = _lojasFatConsolidado(LOJAS_LISTA), N = _eftNotas(_eftDados.notas, lojasR, _eftDados.hoje);
+  if (N.ativo) {
+    msg += `\n${b('Nota por nota (trava desde ' + _carnesDM(EFT_TRAVAS.nota) + ')')} lançadas em ${EFT_NOTA_DIAS} dias\nRede: ${_eftPct(N.rede.antes.pct)} → ${_eftPct(N.rede.depois.pct)}\n`;
+    N.lojas.filter(x => x.depois.n).forEach(x => { msg += `${x.nome}: ${_eftPct(x.antes.pct)} → ${_eftPct(x.depois.pct)}\n`; });
+  }
+  const G = _eftRegistro(_eftDados.regBase, _eftDados.trav, lojasR, _eftDados.hoje);
+  if (G.ativo && G.tipos.length) {
+    msg += `\n${b('Travas do registro')} dias-loja, ${_carnesDM(G.bDe)}–${_carnesDM(G.bAte)} → ${_carnesDM(G.dDe)}–${_carnesDM(G.dAte)}\n`;
+    G.tipos.forEach(t => { msg += `${_bloqRotulo(t.tipo)}: ${t.base} → ${t.depois}\n`; });
+  }
   return { msg, titulo: 'Efeito das travas', c };
 }
 function gerarWppEfeito() { const r = _eftRelatorioTexto(true); if (!r) { alert('Aguarde os dados carregarem.'); return; } window.open('https://wa.me/?text=' + encodeURIComponent(r.msg), '_blank'); }

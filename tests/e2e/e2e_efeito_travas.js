@@ -99,8 +99,8 @@ const TRAV = [
   check('linha repetida entre as duas buscas conta uma vez só', r.ent[0].includes('0% → 100%'), r.ent);
   check('horas: últimos 28 dias, Itaquera (10h) antes de Caxias (2h, com o ganho da NF)', r.hrs.length === 2 && /^ITAQUERA: .*10h/.test(r.hrs[0]) && /^CAXIAS: .*2h.*NF \+75/.test(r.hrs[1]), r.hrs);
   check('Maglia fora de tudo', !r.maglia && !/Maglia/.test(r.wpp));
-  check('busca: antes 19/10–22/11 e depois desde 16/11 até hoje', rpcs.length === 3 && JSON.parse(rpcs[0].body).p_de === '2026-10-19' && JSON.parse(rpcs[0].body).p_ate === '2026-11-22' && JSON.parse(rpcs[1].body).p_de === '2026-11-16' && JSON.parse(rpcs[1].body).p_ate === '2026-12-10' && /dia=gte\.2026-11-13/.test(rpcs[2].url), rpcs);
-  check('só leitura: nada além das 2 consultas rpc e 1 GET', rpcs.filter(c => c.metodo === 'POST').every(c => /rpc\/gn_efeito_travas/.test(c.url)) && rpcs[2].metodo === 'GET', rpcs.map(c => c.metodo + ' ' + c.url));
+  check('busca: antes 19/10–22/11 e depois desde 16/11 até hoje (+ notas; base do registro ainda não)', rpcs.length === 4 && JSON.parse(rpcs[0].body).p_de === '2026-10-19' && JSON.parse(rpcs[0].body).p_ate === '2026-11-22' && JSON.parse(rpcs[1].body).p_de === '2026-11-16' && JSON.parse(rpcs[1].body).p_ate === '2026-12-10' && /dia=gte\.2026-11-13/.test(rpcs[2].url) && rpcs[3].nome === 'efeito:notas', rpcs);
+  check('só leitura: nada além das consultas rpc e 1 GET', rpcs.filter(c => c.metodo === 'POST').every(c => /rpc\/gn_efeito_(travas|notas)$/.test(c.url)) && rpcs[2].metodo === 'GET', rpcs.map(c => c.metodo + ' ' + c.url));
   check('nada estoura a tela do celular', r.estouro === 0 && r.pagLarg <= 390, [r.estouro, r.pagLarg]);
   check('WhatsApp: rede, NF por loja e Itaquera suspeita', /EFEITO DAS TRAVAS/.test(r.wpp) && /Caxias: 20% → 95%/.test(r.wpp) && /Itaquera: .*suspeito/.test(r.wpp), r.wpp);
   check('PDF: KPIs da rede', r.pdf && r.pdf.kpis[0].valor === '60% → 84%', r.pdf && r.pdf.kpis);
