@@ -158,6 +158,19 @@ function filtra(rows, params) {
   check('gerente: a aba 🚨 Urgente fica escondida e setTab("urgente") não entra', !vGer.vis && vGer.tab !== 'urgente', vGer);
   await ger.ctx.close();
 
+  // Liberação por pessoa: administrador com 'urgente' na lista de abas (Eduardo) entra; outro
+  // administrador sem a aba na lista (abas restritas ou "todas" = nula) não.
+  for (const [nome, abas, espera] of [['Eduardo', ['pedido', 'edu', 'urgente'], true], ['Alan', null, false], ['Outro', ['pedido', 'edu'], false]]) {
+    const a = await abrir({ nome, cargo: 'administrador', permissoes: { pedidos: true, pedidos_abas: abas } });
+    const v = await a.page.evaluate(async () => {
+      const vis = [...document.querySelectorAll('[data-sidebar-tab="urgente"],.nav-btn[data-tab="urgente"]')].some(b => b.style.display !== 'none');
+      await setTab('urgente');
+      return { vis, tab: S.tab };
+    });
+    check(`administrador ${nome} (abas ${JSON.stringify(abas)}): ${espera ? 'vê e entra na' : 'não vê nem entra na'} aba 🚨 Urgente`, v.vis === espera && (v.tab === 'urgente') === espera, v);
+    await a.ctx.close();
+  }
+
   const { ctx, page } = await abrir({ nome: 'Matheus', cargo: 'compras' });
   const vis = await page.evaluate(() => [...document.querySelectorAll('[data-sidebar-tab="urgente"],.nav-btn[data-tab="urgente"]')].every(b => b.style.display !== 'none'));
   check('compras: a aba 🚨 Urgente aparece (menu lateral e barra de baixo)', vis);
