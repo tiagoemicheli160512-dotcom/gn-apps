@@ -43,6 +43,11 @@
     // e a ficha, que pede kg, baixava metade; 05/12/2026).
     var m = nome.match(/(\d+(?:[.,]\d+)?)\s*(KG|L|LT|LITROS|G|GM|GR|GRAMAS|ML)\b/i);
     var q = m ? num(m[1]) : null, uq = m ? m[2].toUpperCase() : null;
+    // Pacote com N peças do peso do nome ("CARNE HAMBURGUER 120G (6)" = 6 × 120 g = 0,72 kg):
+    // sem isso o preço do pacote virava o preço de 120 g e cada hambúrguer custava o pacote
+    // inteiro (10/12/2026). Só vale com o "(N)" logo depois do peso.
+    var mp = m && u === 'PCT' ? nome.slice(m.index + m[0].length).match(/^\s*\(\s*(\d+)\s*(?:UN\w*)?\s*\)/i) : null;
+    if (mp && num(mp[1]) > 1) q = q * num(mp[1]);
     if (u === 'KG') return { preco: custo, base: 'kg' };
     if (u === 'SC' && m && uq === 'KG') return { preco: custo / q, base: 'kg' };
     if (u === 'CX' && x) return { preco: custo / x, base: 'un' };
