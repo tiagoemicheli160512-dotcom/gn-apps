@@ -298,7 +298,9 @@ window.gnRegiaoLabel = function (r) { return r === 'SP' ? 'São Paulo' : 'Rio de
 // pedido. O semanal usa 'RJ'/'SP'; o hortifruti tem lote próprio por dia de envio e usa
 // 'HORTIFRUTI' (Rio) / 'HORTIFRUTI_SP'. Parece estranho, mas é o que mantém os quatro
 // lotes separados sem coluna nova — e o RJ fica com a chave que sempre teve, então nenhum
-// pedido de hortifruti já enviado muda de lugar.
+// pedido de hortifruti já enviado muda de lugar. Desde 10/12/2026 o 🚨 Pedido urgente do
+// Compras (aba Urgente do app Pedidos, um por dia) usa 'URGENTE' / 'URGENTE_SP' pelo mesmo
+// motivo — quem lê o semanal filtra 'RJ'/'SP' e não o enxerga.
 window.gnPedidoRegiaoHortifruti = function (regiao) {
   return regiao === 'SP' ? 'HORTIFRUTI_SP' : 'HORTIFRUTI';
 };

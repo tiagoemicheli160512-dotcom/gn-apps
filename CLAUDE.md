@@ -234,6 +234,26 @@ começou em 07/12 — a Entrega tem desde agosto.
 As abas DRE, 📒 Fichas, 🍽️ CMV teórico e 🏷️ Custo e CMV têm a barra "Relatório:" (`_dreRelBarra`
 / `_DRE_REL` em `gn-home.html`; cada módulo exporta `relatorio(el)` e gera do que está na tela).
 
+## 🚨 Pedido urgente (app Pedidos, desde 10/12/2026)
+
+O Matheus pede na segunda alguns itens pra chegar na terça, e o pedido principal só sai na terça
+depois da conferência. Esse pedido era feito por fora do app — sem provisão, a loja não confirmava
+na Entrega e a mercadoria virava sobra na contagem. Agora é a aba **🚨 Urgente** do Pedidos:
+
+- Pedido **separado** do semanal, mesmo esquema da Hortifruti: `gn_pedidos.regiao` = `URGENTE`
+  (Rio) / `URGENTE_SP`, **um por dia** (`data_pedido`), `semana_inicio` = segunda do dia. Quem lê
+  o semanal (`carregarPedidoAtual`, Lojas, "Já pedido") filtra `RJ`/`SP` e não o enxerga.
+- Só **compras e mestre** (`PED_URG_CARGOS`, `_podePedUrg`) veem a aba e criam o pedido.
+- Confirmar pergunta a data de entrega (padrão **amanhã**, editável) e grava todas as provisões
+  com ela. A loja confirma na Entrega normalmente — o fornecedor e o item ganham "🚨" lá.
+- **Somar ao principal = mostrar junto, sem mover** (decisão do dono): o pedido principal mostra
+  `🚨 Urg: N` por item e loja (`S.pedUrgSemana`, provisões não canceladas dos urgentes da semana).
+  Nada é descontado sozinho do rascunho das lojas. O Prov.ant da semana seguinte já soma tudo.
+- Não confundir com a ⚡ urgência das lojas (`urgenciaGlobal`/`urgencia_em`): aquela é a lista de
+  itens de giro que a loja manda antes de fechar o pedido da semana, dentro do semanal.
+- Trocar de aba grava antes a quantidade ainda no debounce (`_flushQtdTimersPendentes` no
+  `setTab`) — senão ela cairia no pedido que a tela passou a mostrar.
+
 ## Entrega sem confirmar — trava em todos os apps (desde 14/12/2026)
 
 A trava de Entrega (item AGUARDANDO passou da **sexta da semana seguinte** à data prevista,

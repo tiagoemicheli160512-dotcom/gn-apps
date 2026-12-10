@@ -430,6 +430,7 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
   <button class="sidebar-link" data-sidebar-tab="oseas" onclick="setTab('oseas')"><span class="sl-icon">👤</span>Oseas</button>
   <button class="sidebar-link" data-sidebar-tab="matheus" onclick="setTab('matheus')"><span class="sl-icon">👤</span>Matheus</button>
   <button class="sidebar-link" data-sidebar-tab="hortifruti" onclick="setTab('hortifruti')"><span class="sl-icon">🥬</span>Hortifruti</button>
+  <button class="sidebar-link" data-sidebar-tab="urgente" onclick="setTab('urgente')" style="display:none"><span class="sl-icon">🚨</span>Urgente</button>
   <button class="sidebar-link" data-sidebar-tab="catalogo" onclick="setTab('catalogo')"><span class="sl-icon">📦</span>Catálogo</button>
   <button class="sidebar-link" data-sidebar-tab="fornecedores" onclick="setTab('fornecedores')"><span class="sl-icon">🏭</span>Fornecedores</button>
   <button class="sidebar-link" data-sidebar-tab="provisoes" onclick="setTab('provisoes')"><span class="sl-icon">🧾</span>Provisões</button>
@@ -524,6 +525,10 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
     <button class="nav-btn" data-tab="hortifruti" onclick="setTab('hortifruti')">
       <span class="nav-icon">&#129388;</span>
       <span class="nav-label">Hortifruti</span>
+    </button>
+    <button class="nav-btn" data-tab="urgente" onclick="setTab('urgente')" style="display:none">
+      <span class="nav-icon">&#128680;</span>
+      <span class="nav-label">Urgente</span>
     </button>
     <button class="nav-btn" data-tab="catalogo" onclick="setTab('catalogo')">
       <span class="nav-icon">&#128722;</span>
@@ -776,7 +781,19 @@ let S = {
   hortifrutiCarregando: false,
   hortifrutiData: null, // dia sendo visto na aba Hortifruti (YYYY-MM-DD) — null = ainda não escolhido, carregarPedidoHortifruti() usa hoje
   hortifrutiDiasPendentes: [], // dias com pedido RASCUNHO (+ hoje sempre) — pro navegador de dias
-  _pedidoAtualSemanal: null, // guarda S.pedidoAtual enquanto a aba Hortifruti está ativa
+  _pedidoAtualSemanal: null, // guarda S.pedidoAtual enquanto a aba Hortifruti (ou 🚨 Urgente) está ativa
+  // aba "🚨 Urgente" (10/12/2026) — pedido FORA do semanal, que o Compras faz antes do pedido
+  // principal (ex.: segunda pra chegar terça). Mesmo esquema da Hortifruti: pedido próprio,
+  // com região própria (URGENTE / URGENTE_SP), um por dia. Nunca encosta no rascunho semanal
+  // das lojas: carregarPedidoAtual, o app Lojas e o "Já pedido" filtram regiao=RJ/SP. As
+  // provisões vão pra Entrega da loja normalmente; no pedido principal o que já foi pedido
+  // na urgência aparece como "🚨 Urg: N" (S.pedUrgSemana) — mostra junto, não mexe em nada.
+  // Não confundir com a ⚡ urgência das lojas (urgenciaGlobal/urgencia_em), que é outra coisa.
+  pedUrgAtivo: false,
+  pedUrgCarregando: false,
+  pedUrgData: null,     // dia sendo visto (YYYY-MM-DD); null = hoje
+  pedUrgDias: [],       // dias com pedido urgente da semana / em rascunho (+ hoje)
+  pedUrgSemana: {},     // { catalogoId: { lojaSlug: qtd } } — provisionado pela urgência na semana ativa
   pedFiltro: '',    // '' | 'urgencia' | 'vazios' | 'preenchidos'
   relLojasFiltro: null,   // null = todas as lojas | [slug_pedido,...] — filtro dos relatórios pra fornecedor (todas as lojas)
   triosRelFiltro: null,   // null = todas as lojas | [slug_pedido,...] — filtro do relatório de Trios
@@ -1107,14 +1124,18 @@ async function trocarRegiaoPedido(nova) {
   // pendente no Rio pode nem existir em SP. Volta pro padrão (hoje) na região nova.
   S.hortifrutiData = null;
   S.hortifrutiDiasPendentes = [];
+  S.pedUrgData = null;
+  S.pedUrgSemana = {};
   await Promise.all([carregarCatalogo(), carregarLojas(), carregarContagens()]);
   // Cada aba tem o seu pedido: na aba Hortifruti o que vale é o lote do dia, não o
   // semanal. Sem isto, trocar de região ali carregava o pedido semanal por baixo e a tela
   // continuava mostrando o hortifruti da região anterior.
   if (S.hortifrutiAtivo) await carregarPedidoHortifruti();
+  else if (S.pedUrgAtivo) await carregarPedUrg();
   else await carregarPedidoAtual();
-  if (typeof renderPedido === 'function') renderPedido();
-  if (typeof renderCatalogo === 'function') renderCatalogo();
+  // Redesenha a aba ABERTA. Antes chamava renderPedido() e depois renderCatalogo() direto —
+  // os dois escrevem no #content, então quem trocava de região na aba Pedido via o Catálogo.
+  renderContent();
   toast('Região: ' + (nova === 'SP' ? 'São Paulo' : 'Rio de Janeiro'), 'ok');
 }
 
@@ -1342,6 +1363,7 @@ async function carregarPedidoAtual() {
   // nesta semana.
   await carregarPedidoReferencia();
   await carregarConfirmadosSemana();
+  await carregarPedUrgSemana();
   await carregarFornecedoresConfirmados();
   await carregarEstadoAuditoriaFornecedores();
 }
@@ -1405,6 +1427,166 @@ async function carregarPedidoHortifruti() {
     console.error('carregarPedidoHortifruti:', e.message);
     S.pedidoAtual = null;
   }
+}
+
+// ═══════════════════════════════════════════════
+// 🚨 PEDIDO URGENTE (10/12/2026)
+// ═══════════════════════════════════════════════
+// O Matheus pede na segunda alguns itens pra chegar na terça, e o pedido principal só sai
+// na terça depois da conferência. Esse pedido de segunda era feito fora do app — não virava
+// provisão, a loja não confirmava na Entrega e a mercadoria aparecia como sobra na contagem.
+//
+// Aqui ele vira um pedido de verdade, SEPARADO do semanal (mesmo esquema da Hortifruti):
+// região própria (URGENTE no Rio, URGENTE_SP em São Paulo), um por dia, criado só por
+// Compras ou mestre. Confirmar gera provisão com a data escolhida (padrão: amanhã) e a loja
+// confirma na Entrega como qualquer outra. Nada aqui mexe no rascunho semanal das lojas: o
+// pedido principal só MOSTRA o que já saiu na urgência ("🚨 Urg: N"), pra não pedir em dobro.
+const PED_URG_CARGOS = ['compras', 'mestre'];
+function _podePedUrg() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+    return !!(s && PED_URG_CARGOS.includes(String(s.cargo || '').toLowerCase()));
+  } catch (e) { return false; }
+}
+function _regiaoPedUrg() { return S.regiao === 'SP' ? 'URGENTE_SP' : 'URGENTE'; }
+function _amanhaISO() { const d = new Date(); d.setDate(d.getDate() + 1); return _dataISOLocal(d); }
+
+async function carregarPedUrg() {
+  try {
+    const hojeStr = hoje();
+    const semIni = _dataISOLocal(getMondayOfWeek());
+    // Dias navegáveis: hoje, os desta semana e qualquer rascunho que tenha ficado pra trás.
+    const { data: lista } = await db.from('gn_pedidos')
+      .select('data_pedido,status')
+      .eq('regiao', _regiaoPedUrg())
+      .neq('status', 'CANCELADO')
+      .or(`status.eq.RASCUNHO,data_pedido.gte.${semIni}`);
+    const dias = new Set((lista || []).map(p => p.data_pedido));
+    dias.add(hojeStr);
+    S.pedUrgDias = [...dias].sort();
+    const dataAlvo = S.pedUrgData || hojeStr;
+    S.pedUrgData = dataAlvo;
+    // Mais de um no mesmo dia (corrida entre dois aparelhos): vale o mais antigo.
+    const { data } = await db.from('gn_pedidos')
+      .select('*')
+      .eq('regiao', _regiaoPedUrg())
+      .eq('data_pedido', dataAlvo)
+      .neq('status', 'CANCELADO')
+      .order('criado_em', { ascending: true })
+      .limit(1);
+    S.pedidoAtual = (data && data[0]) || null;
+    if (S.pedidoAtual) {
+      await carregarItensPedido();
+      await carregarFornecedoresConfirmados();
+      await carregarEstadoAuditoriaFornecedores();
+    } else {
+      S.pedidoItens = {};
+      S.fornecedoresConfirmados = new Set();
+      S.fornecedoresRevertidos = {};
+      S.fornecedoresReabertos = new Set();
+      calcularTotais();
+    }
+  } catch (e) {
+    console.error('carregarPedUrg:', e.message);
+    S.pedidoAtual = null;
+    S.pedidoItens = {};
+  }
+}
+
+async function selecionarDataPedUrg(data) {
+  await _flushQtdTimersPendentes();
+  S.pedUrgData = data;
+  S.pedUrgCarregando = true;
+  renderContent();
+  await carregarPedUrg();
+  S.pedUrgCarregando = false;
+  renderContent();
+}
+
+async function criarPedUrgHoje() {
+  if (!_podePedUrg()) { toast('Só Compras ou mestre lançam pedido urgente.', 'err'); return; }
+  const h = hoje();
+  let nome = null;
+  try { nome = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null')?.nome || null; } catch (e) {}
+  try {
+    const { data: novo, error } = await db.from('gn_pedidos')
+      .insert([{ data_pedido: h, semana_inicio: _dataISOLocal(getMondayOfWeek()), status: 'RASCUNHO',
+                 regiao: _regiaoPedUrg(), comprador: nome, observacao: '🚨 Pedido urgente' }])
+      .select().single();
+    if (error) throw error;
+    // Corrida: dois aparelhos criando ao mesmo tempo — todo mundo fica no mais antigo.
+    const { data: mesmos } = await db.from('gn_pedidos').select('id')
+      .eq('regiao', _regiaoPedUrg()).eq('data_pedido', h).neq('status', 'CANCELADO')
+      .order('criado_em', { ascending: true });
+    if (mesmos && mesmos.length > 1 && mesmos[0].id !== novo.id) {
+      await db.from('gn_pedidos').delete().eq('id', novo.id);
+    } else {
+      _logAuditoria('CRIAR_PEDIDO_URGENTE', { regiao: _regiaoPedUrg(), data: h }, { pedido_id: novo.id });
+    }
+    S.pedUrgData = h;
+    await carregarPedUrg();
+    renderPedido();
+    toast('🚨 Pedido urgente de hoje aberto — lance as quantidades e confirme.', 'ok');
+  } catch (e) {
+    toast('Erro ao abrir o pedido urgente: ' + (e.message || e), 'err');
+  }
+}
+
+function _pedUrgDiaNavHtml() {
+  if (!S.pedUrgAtivo) return '';
+  const hojeStr = hoje();
+  const dias = S.pedUrgDias && S.pedUrgDias.length ? S.pedUrgDias : [hojeStr];
+  const chips = dias.map(d => {
+    const label = d === hojeStr ? `Hoje (${_fmtDDMM(d)})` : _fmtDDMM(d);
+    const ativo = d === (S.pedUrgData || hojeStr);
+    return `<button class="store-tab${ativo ? ' ativo' : ''}" onclick="selecionarDataPedUrg('${d}')">${label}</button>`;
+  }).join('');
+  return `<div class="store-tabs" style="margin-bottom:8px">${chips}</div>`;
+}
+
+function _pedUrgCardHtml() {
+  if (!S.pedUrgAtivo) return '';
+  return `<div id="pedurg-info" style="background:var(--card2);border:1px solid var(--border);border-left:3px solid #dc2626;border-radius:var(--r);padding:12px 14px;margin-bottom:10px;font-size:11px;line-height:1.5">
+    <div style="font-size:12px;font-weight:800;margin-bottom:3px">🚨 Pedido urgente — ${S.regiao === 'SP' ? 'São Paulo' : 'Rio de Janeiro'}</div>
+    É um pedido <b>à parte</b> do semanal: não mexe no que as lojas lançaram nem no pedido principal.
+    Confirmar gera a entrega (padrão: <b>amanhã</b>, dá pra trocar) e a loja confirma na <b>Entrega</b> como qualquer outra.
+    No pedido principal o que saiu aqui aparece como <b>🚨 Urg: N</b> em cada item e loja — desconte de lá pra não chegar em dobro.
+  </div>`;
+}
+
+// Provisionado pelos pedidos urgentes da semana ativa (o que de fato saiu, sem os cancelados),
+// por item e loja — é o "🚨 Urg: N" do pedido principal.
+async function carregarPedUrgSemana() {
+  S.pedUrgSemana = {};
+  if (!S.semanaAtiva) return;
+  try {
+    const semIso = S.semanaAtiva.toISOString().split('T')[0];
+    const { data: peds } = await db.from('gn_pedidos').select('id')
+      .eq('semana_inicio', semIso).eq('regiao', _regiaoPedUrg()).neq('status', 'CANCELADO');
+    const ids = (peds || []).map(p => p.id);
+    if (!ids.length) return;
+    const provs = await _fetchTodasPaginas(() => db.from('gn_provisoes')
+      .select('id,catalogo_id,loja_slug,qtd_prevista')
+      .in('pedido_id', ids).neq('status', 'CANCELADO').order('id'));
+    (provs || []).forEach(p => {
+      if (!S.pedUrgSemana[p.catalogo_id]) S.pedUrgSemana[p.catalogo_id] = {};
+      S.pedUrgSemana[p.catalogo_id][p.loja_slug] = (S.pedUrgSemana[p.catalogo_id][p.loja_slug] || 0) + (parseFloat(p.qtd_prevista) || 0);
+    });
+  } catch (e) { S.pedUrgSemana = {}; }
+}
+
+function _pedUrgChip(catalogoId, lojaSlug) {
+  if (S.pedUrgAtivo || S.hortifrutiAtivo) return '';
+  const q = S.pedUrgSemana?.[catalogoId]?.[lojaSlug];
+  if (!q) return '';
+  return `<span class="pedurg-chip" title="Já pedido no 🚨 Pedido urgente desta semana — vai chegar à parte. Desconte daqui pra não pedir em dobro." style="background:rgba(220,38,38,.12);border:1px solid rgba(220,38,38,.45);color:#991b1b;border-radius:6px;padding:0 5px;font-size:10px;font-weight:700;white-space:nowrap">🚨 Urg: ${fmtQtd(q)}</span>`;
+}
+
+// O que a loja lançou no rascunho SEMANAL (guardado ao entrar na aba) — referência pra quem
+// está decidindo o que adiantar na urgência.
+function _pedUrgLojaPediu(catalogoId, lojaSlug) {
+  const q = S._pedidoItensSemanal?.[catalogoId]?.[lojaSlug]?.qtd;
+  return q ? `<span style="font-size:10px;color:var(--muted);white-space:nowrap" title="Quantidade que a loja lançou no pedido semanal">Loja pediu: ${fmtQtd(q)}</span>` : '';
 }
 
 async function selecionarDataHortifruti(data) {
@@ -2375,7 +2557,7 @@ async function confirmarPedido() {
 
   // Na aba Edu/Oseas/Matheus, só entram os fornecedores dessa aba — impede confirmar (e
   // gerar provisões de) fornecedores de quem ainda está lançando o pedido em outra aba.
-  const escopoAtivo = S.eduAtivo || S.oseasAtivo || S.matheusAtivo || S.hortifrutiAtivo;
+  const escopoAtivo = S.eduAtivo || S.oseasAtivo || S.matheusAtivo || S.hortifrutiAtivo || S.pedUrgAtivo;
   let comItens = _fornecedoresComItensPedido();
   if (escopoAtivo) comItens = comItens.filter(f => _fornecedorNoEscopoAtivo(f));
   // Fornecedor reaberto pra uma 2ª rodada (ver _limparFornecedoresAba) volta a contar
@@ -2393,10 +2575,15 @@ async function confirmarPedido() {
   const itensZerados = _itensZeradosComContagem(pendentes);
 
   abrirModal(`
-    <div class="modal-titulo">✓ Confirmar Pedido — ${S.regiao === 'SP' ? '🏙 SÃO PAULO' : '🌉 RIO DE JANEIRO'}${escopoAtivo?' · '+(S.eduAtivo?'Edu':S.oseasAtivo?'Oseas':S.hortifrutiAtivo?'Hortifruti':'Matheus'):''}
+    <div class="modal-titulo">✓ Confirmar Pedido — ${S.regiao === 'SP' ? '🏙 SÃO PAULO' : '🌉 RIO DE JANEIRO'}${escopoAtivo?' · '+(S.eduAtivo?'Edu':S.oseasAtivo?'Oseas':S.hortifrutiAtivo?'Hortifruti':S.pedUrgAtivo?'🚨 Urgente':'Matheus'):''}
       <button class="modal-close" onclick="$('modal-bg').classList.remove('ativo')">×</button>
     </div>
     ${_avisoRegiaoConfirmarHtml()}
+    ${S.pedUrgAtivo ? `<div style="background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.35);border-radius:8px;padding:9px 11px;margin-bottom:10px;font-size:12px">
+      <label for="pedurg-data" style="font-weight:700">🚨 Entrega do pedido urgente</label>
+      <input id="pedurg-data" type="date" value="${_amanhaISO()}" min="${hoje()}" style="margin-left:6px;padding:5px;border:1px solid var(--border);border-radius:6px">
+      <div style="font-size:10px;color:var(--muted);margin-top:4px">Vale pra todos os itens deste pedido. É a data que a loja vê na Entrega.</div>
+    </div>` : ''}
     ${_htmlAvisoZerados(itensZerados)}
     <div style="font-size:11px;color:var(--muted);margin-bottom:10px">Selecione os fornecedores pra gerar as provisões agora. Os demais continuam em aberto pra confirmar depois.</div>
     <div style="display:flex;justify-content:flex-end;margin-bottom:6px">
@@ -2458,6 +2645,13 @@ async function _confirmarFornecedoresSelecionados() {
   if (selecionados.length === 0) {
     toast('Selecione ao menos um fornecedor.', 'err'); return;
   }
+  // 🚨 Urgente: uma data só pro pedido inteiro, escolhida no modal (padrão amanhã).
+  let dataPedUrg = null;
+  if (S.pedUrgAtivo) {
+    dataPedUrg = String(document.getElementById('pedurg-data')?.value || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dataPedUrg)) { toast('Escolha a data de entrega do pedido urgente.', 'err'); return; }
+    if (dataPedUrg < hoje()) { toast('A entrega do pedido urgente não pode ser antes de hoje.', 'err'); return; }
+  }
 
   // Tudo que foi digitado precisa estar GRAVADO no banco antes de gerar as provisões: o
   // passo 1 aqui embaixo recarrega os itens (carregarItensPedido) e sobrescreve o estado
@@ -2483,7 +2677,8 @@ async function _confirmarFornecedoresSelecionados() {
   // real: um pedido de SP confirmado como RJ manda caminhão pro estado errado.
   const _regLbl = S.regiao === 'SP' ? 'SÃO PAULO' : 'RIO DE JANEIRO';
   const _regLojas = (S.lojas || []).map(l => l.nome_display).join(', ');
-  if (!confirm(`Confirmar pedido de ${selecionados.length} fornecedor${selecionados.length>1?'es':''} para ${_regLbl}?\n\n`
+  const _urgLbl = dataPedUrg ? ` — 🚨 PEDIDO URGENTE, entrega ${_fmtDDMM(dataPedUrg)}` : '';
+  if (!confirm(`Confirmar pedido de ${selecionados.length} fornecedor${selecionados.length>1?'es':''} para ${_regLbl}${_urgLbl}?\n\n`
     + `Fornecedores: ${selecionados.join(', ')}\n`
     + `Lojas: ${_regLojas}\n\nIsso gera as provisões de entrega pra cada um.`)) return;
   if (!confirm(`Tem certeza mesmo? Depois de confirmar, os itens desses fornecedores ficam travados pra edição (dá pra desfazer com o botão "↩️ Reverter" depois, mas só enquanto a entrega ainda não foi recebida).`)) return;
@@ -2568,7 +2763,9 @@ async function _confirmarFornecedoresSelecionados() {
         // Sem nenhum dos dois: data (ou janela) de entrega do fornecedor — prazo em dias
         // após o pedido tem prioridade sobre o cálculo por dia da semana, quando cadastrado.
         let dataEntrega = null, dataEntregaFim = null, forcadoHoje = false;
-        if (_pedidoItemUrgente(prod, loja.slug_pedido) || item.entregaSemana) {
+        if (dataPedUrg) {
+          dataEntrega = dataPedUrg; forcadoHoje = true;   // 🚨 Urgente: a data escolhida no modal
+        } else if (_pedidoItemUrgente(prod, loja.slug_pedido) || item.entregaSemana) {
           dataEntrega = isoDate(new Date()); forcadoHoje = true;
         } else if (forn?.prazo_dias_min != null) {
           const ref = new Date();
@@ -2671,7 +2868,8 @@ async function _confirmarFornecedoresSelecionados() {
     // conta como pendente, senão o pedido fecharia com uma rodada ainda em andamento.
     const aindaPendentes = _fornecedoresComItensPedido().filter(f => !S.fornecedoresConfirmados.has(f) || S.fornecedoresReabertos.has(f));
     if (aindaPendentes.length === 0) {
-      const semIsoStr = S.semanaAtiva.toISOString().split('T')[0];
+      // Urgente: a semana é a do dia do pedido (gravada ao criar), não a semana aberta na tela.
+      const semIsoStr = (S.pedUrgAtivo && S.pedidoAtual.semana_inicio) || S.semanaAtiva.toISOString().split('T')[0];
       try {
         await _tentarComRetry(async () => {
           const { error: errPed } = await db.from('gn_pedidos')
@@ -2967,6 +3165,7 @@ async function carregarPedidoReferencia() {
 // ao lado do campo é um número sem procedência — e comparar com o número errado é pior que
 // não ter comparação nenhuma.
 function _avisoPedidoRefHtml() {
+  if (S.pedUrgAtivo) return ''; // a referência é do semanal; na urgência confundiria
   const ref = (S.pedidoRefOrigem && Object.keys(S.pedidoRef || {}).length)
     ? (S.pedidoRefOrigem === 'zerado'
         ? { cor: 'rgba(180,83,9,', borda: '.3', txt: '🔄 <b>Mostrando o que tinha no pedido refeito</b> — o número <b style="color:#b45309">Refeito: N</b> na linha é a quantidade que estava lançada antes de zerar. Use pra conferir antes de lançar de novo.' }
@@ -3229,11 +3428,23 @@ async function setTab(tab) {
   // "guia" é documentação, não uma ação restrita — sempre acessível, independente das
   // permissões de aba do usuário.
   if (tab !== 'guia' && S.abasPermitidas && !S.abasPermitidas.has(tab)) return;
+  if (tab === 'urgente' && !_podePedUrg()) return;
   // Hortifruti troca S.pedidoAtual pro pedido ad-hoc (fora da semana RJ normal) — precisa
   // guardar/restaurar o pedido semanal ao entrar/sair dessa aba, senão as duas abas
   // pisam no mesmo estado (ver carregarPedidoHortifruti()).
+  // A 🚨 Urgente usa o mesmo esquema: as duas são "avulsas" (pedido próprio, fora do
+  // semanal). Ir de uma avulsa direto pra outra NÃO pode guardar o pedido avulso como se
+  // fosse o semanal — por isso o guardar/restaurar olha avulsa × não avulsa.
+  const _avulsa = t => t === 'hortifruti' || t === 'urgente';
+  const entrandoAvulsa = _avulsa(tab) && !_avulsa(S.tab);
+  const saindoAvulsa = !_avulsa(tab) && _avulsa(S.tab);
   const entrandoHortifruti = tab === 'hortifruti' && S.tab !== 'hortifruti';
-  const saindoHortifruti = tab !== 'hortifruti' && S.tab === 'hortifruti';
+  const entrandoPedUrg = tab === 'urgente' && S.tab !== 'urgente';
+  const saindoHortifruti = saindoAvulsa;
+  // Quantidade digitada há menos de 500ms ainda está no debounce e grava no S.pedidoAtual
+  // de QUANDO dispara — trocar o pedido da tela antes disso jogaria a quantidade no pedido
+  // errado (o semanal digitado caindo na urgência, ou o contrário). Grava antes de trocar.
+  if ((_avulsa(tab) || _avulsa(S.tab)) && tab !== S.tab) await _flushQtdTimersPendentes();
   S.tab = tab;
   document.querySelectorAll('.sidebar-link').forEach(l => l.classList.remove('active'));
   const sl = document.querySelector(`.sidebar-link[data-sidebar-tab="${tab}"]`);
@@ -3241,15 +3452,25 @@ async function setTab(tab) {
   document.querySelectorAll('.nav-btn').forEach(b => {
     b.classList.toggle('ativo', b.dataset.tab === tab);
   });
-  if (entrandoHortifruti) {
+  if (entrandoAvulsa) {
     S._pedidoAtualSemanal = S.pedidoAtual;
+    S._pedidoItensSemanal = S.pedidoItens;
+    S._todosModoAnterior = S.todosModo;
+  }
+  if (entrandoPedUrg) {
+    // Urgência é poucos itens pra várias lojas: "Todos" mostra as lojas lado a lado.
+    S.todosModo = true;
+    S.pedUrgCarregando = true;
+    renderContent();
+    await carregarPedUrg();
+    S.pedUrgCarregando = false;
+  } else if (entrandoHortifruti) {
     // Hortifruti é pedido ad-hoc por loja (cada dia só algumas lojas mandam, não as 11) —
     // o modo "por loja" (S.todosModo=false) começa na primeira loja da lista (ordem 1),
     // que quase nunca é uma das que pediu naquele dia. Isso fazia a tela aparecer
     // "zerada" pro Matheus mesmo com pedido real de outras lojas — bastava trocar a loja
     // ativa pra ver, mas nada indicava isso. Forçar "Todos" ao entrar mostra todas as
     // lojas com pedido de uma vez, sem depender de adivinhar qual loja olhar.
-    S._todosModoAnterior = S.todosModo;
     S.todosModo = true;
     S.hortifrutiCarregando = true;
     renderContent();
@@ -3264,6 +3485,9 @@ async function setTab(tab) {
     await carregarEstadoAuditoriaFornecedores();
   }
   if (saindoHortifruti) S.hortifrutiData = null; // volta a mostrar hoje por padrão na próxima entrada
+  if (saindoAvulsa) S.pedUrgData = null;
+  // Voltando pro semanal: o "🚨 Urg: N" pode ter mudado (acabou de confirmar urgência).
+  if (saindoAvulsa) await carregarPedUrgSemana();
   renderContent();
 }
 
@@ -3272,6 +3496,7 @@ function renderContent() {
   S.oseasAtivo = S.tab === 'oseas';
   S.matheusAtivo = S.tab === 'matheus';
   S.hortifrutiAtivo = S.tab === 'hortifruti';
+  S.pedUrgAtivo = S.tab === 'urgente';
   // Some por padrão — só a aba Pedido (e Edu/Oseas/Matheus/Hortifruti, que reaproveitam o
   // mesmo render) volta a mostrar, via renderPedido(), se fizer sentido (loja selecionada
   // e fora do modo "Todas as lojas").
@@ -3281,8 +3506,13 @@ function renderContent() {
     document.getElementById('content').innerHTML = `<div class="section"><div style="text-align:center;padding:30px;color:var(--muted)">Carregando pedido de Hortifruti...</div></div>`;
     return;
   }
+  if (S.pedUrgAtivo && S.pedUrgCarregando) {
+    document.getElementById('content').innerHTML = `<div class="section"><div style="text-align:center;padding:30px;color:var(--muted)">Carregando pedido urgente...</div></div>`;
+    return;
+  }
   switch(S.tab) {
     case 'pedido':      renderPedido(); break;
+    case 'urgente':     renderPedido(); break;
     case 'edu':         renderPedido(); break;
     case 'oseas':       renderPedido(); break;
     case 'matheus':     renderPedido(); break;
@@ -3419,6 +3649,7 @@ async function carregarCarneObrigatorios() {
 }
 
 function _carneObrigatorioCardHtml() {
+  if (S.pedUrgAtivo) return '';
   const hojeStr = hoje();
   // Sugere a PRÓXIMA segunda: é o dia que o pedido trata, e o feriado que estraga a conta é
   // justamente o que cai nela. Quem quiser outro dia troca no campo.
@@ -3771,6 +4002,7 @@ function _ehFornecedorMatheus(forn) {
 // (o app Lojas só manda HORTIFRUTI por aquele caminho).
 function _fornecedorNoEscopoAtivo(forn, grupo) {
   if (S.hortifrutiAtivo) return grupo === undefined ? true : grupo === 'HORTIFRUTI';
+  if (S.pedUrgAtivo) return grupo !== 'HORTIFRUTI'; // urgência: qualquer fornecedor do semanal
   if (grupo === 'HORTIFRUTI') return false; // saiu do ciclo semanal, só aparece na aba própria
   if (S.eduAtivo) return EDU_FORNECEDORES.includes(forn);
   if (S.oseasAtivo) return OSEAS_FORNECEDORES.includes(forn);
@@ -3919,7 +4151,7 @@ async function _carregarTotalRedeOseas(semanaISO) {
 // numa semana já fechada e vê tudo em branco precisa saber que está num rascunho novo, não
 // que o pedido confirmado se perdeu.
 function _outroPedidoSemanaCardHtml() {
-  if (S.hortifrutiAtivo) return '';
+  if (S.hortifrutiAtivo || S.pedUrgAtivo) return '';
   const outros = (S.pedidosDaSemana || []).filter(p => p.id !== S.pedidoAtual?.id);
   if (!outros.length || !S.pedidoAtual) return '';
   const fechado = outros.find(p => p.status === 'CONFIRMADO' || p.status === 'ENVIADO');
@@ -4150,7 +4382,7 @@ async function _carregarPendSemanaAnterior(mondayHoje) {
   }
 }
 function _avisoFornSemConfirmarHtml() {
-  if (S.hortifrutiAtivo) return '';
+  if (S.hortifrutiAtivo || S.pedUrgAtivo) return '';
   const disp = _pendFornDispensados();
   const dm = iso => String(iso).slice(8, 10) + '/' + String(iso).slice(5, 7);
   const btnDisp = chave => `<button data-chave="${esc(chave)}" onclick="_pendFornDispensar(this.dataset.chave)" style="margin-left:6px;background:none;border:1px solid var(--muted);border-radius:6px;padding:1px 7px;font-size:10px;color:var(--muted);cursor:pointer">não vai ser pedido</button>`;
@@ -4477,11 +4709,21 @@ function renderPedido() {
   // aqui e ainda confundia (mostrava "Semana X" enquanto o pedido era de outro dia). Troca
   // pelo navegador de dias (_hortifrutiDiaNavHtml), que também resolve o pedido ficar
   // "preso" num dia antigo: mostra hoje por padrão, com chips pra voltar nos pendentes.
-  const semNavHtmlAtivo = S.hortifrutiAtivo ? _hortifrutiDiaNavHtml() : semNavHtml;
+  const semNavHtmlAtivo = S.hortifrutiAtivo ? _hortifrutiDiaNavHtml() : S.pedUrgAtivo ? _pedUrgDiaNavHtml() : semNavHtml;
 
   if (!S.pedidoAtual) {
     // O painel de status entra aqui também: "nenhum pedido nesta semana" é exatamente quando
     // saber que nenhuma loja enviou nada importa mais, e sem isto a tela ficava muda.
+    if (S.pedUrgAtivo) {
+      const ehHoje = (S.pedUrgData || hoje()) === hoje();
+      $('content').innerHTML = semNavHtmlAtivo + _pedUrgCardHtml() + _painelEnvioSemanaHtml() + `
+      <div class="empty" style="margin-top:20px">
+        <div class="empty-icon">🚨</div>
+        <div class="empty-texto">Nenhum pedido urgente ${ehHoje ? 'hoje' : 'nesse dia'}</div>
+        ${ehHoje ? `<button id="pedurg-criar" class="btn-sm btn-success" style="margin-top:12px" onclick="criarPedUrgHoje()">🚨 Abrir pedido urgente de hoje</button>` : ''}
+      </div>`;
+      return;
+    }
     $('content').innerHTML = semNavHtmlAtivo + _datasEspeciaisCardHtml() + _carneObrigatorioCardHtml() + _hortifrutiBloqueioCardHtml() + _hortifrutiLiberacaoCardHtml() + _vendaSemanaAntCardHtml() +
       (S.hortifrutiAtivo ? '' : _painelEnvioSemanaHtml() + _avisoFornSemConfirmarHtml()) + `
       <div class="empty" style="margin-top:20px">
@@ -4611,13 +4853,14 @@ function renderPedido() {
           // divergência/urgência/semana são conceitos do ciclo semanal normal e só
           // poluíam a tela aqui sem informação nenhuma por trás (sempre mostrando
           // "0"/selos vazios).
-          if (S.hortifrutiAtivo) {
+          if (S.hortifrutiAtivo || S.pedUrgAtivo) {
             return `<div class="prod-row${jaPedido?' ja-pedido':''}" data-cid="${prod.id}" data-loja="${lojaAtiva}">
               <div class="prod-info">
                 <div class="prod-nome" title="${prod.produto}">${prod.produto}</div>
                 <div class="prod-meta">
                   <span class="prod-und">${prod.und}</span>
                   ${prod.custo?`<span class="prod-custo num">R$${fmt(prod.custo)}</span>`:''}
+                  ${S.pedUrgAtivo ? _pedUrgLojaPediu(prod.id, lojaAtiva) : ''}
                 </div>
               </div>
               ${qtyCtrlHtml}
@@ -4631,6 +4874,7 @@ function renderPedido() {
                 ${prod.custo?`<span class="prod-custo num">R$${fmt(prod.custo)}</span>`:''}
                 <span class="prod-est">Est.ant: ${ulEstDisp}</span>
                 <span class="prod-prov" title="Provisionado pelo Compras na semana anterior, independente de entrada de nota">Prov.ant: ${provAntDisp}</span>
+                ${_pedUrgChip(prod.id, lojaAtiva)}
                 <span class="prod-vig">Est.vig: ${estVigDisp} ${contInfoBtn}${corrigirBtn}</span>
                 ${_jaPedidoChip(prod.id, lojaAtiva)}
                 ${_pedidoRefChip(prod.id, lojaAtiva)}
@@ -4730,10 +4974,11 @@ function renderPedido() {
             // Mesma simplificação da visão "por loja" — Hortifruti não tem contagem
             // física, então Est.ant/Prov.ant/Est.vig e os botões de
             // divergência/urgência/semana são ruído sem informação real por trás aqui.
-            if (S.hortifrutiAtivo) {
+            if (S.hortifrutiAtivo || S.pedUrgAtivo) {
               return `<div class="todos-loja-row${ulPedQtd>0?' ja-pedido':''}" data-cid="${prod.id}" data-loja="${loja.slug_pedido}">
                 <span class="todos-loja-nome">${loja.nome_display}</span>
                 <span class="prod-und">${prod.und}</span>
+                ${S.pedUrgAtivo ? _pedUrgLojaPediu(prod.id, loja.slug_pedido) : ''}
                 ${qtyCtrlSmHtml}
                 ${subT?`<span class="todos-loja-total">${subT}</span>`:''}
               </div>`;
@@ -4742,6 +4987,7 @@ function renderPedido() {
               <span class="todos-loja-nome">${loja.nome_display}</span>
               <span class="todos-loja-est">Est.ant:${ulEstV}</span>
               <span class="todos-loja-prov" title="Provisionado pelo Compras na semana anterior, independente de entrada de nota">Prov.ant:${provAntVL}</span>
+              ${_pedUrgChip(prod.id, loja.slug_pedido)}
               <span class="todos-loja-vig">Est.vig:${vigV}${contInfoBtnL}${corrigirBtnL}</span>
               ${_jaPedidoChip(prod.id, loja.slug_pedido)}
               ${_pedidoRefChip(prod.id, loja.slug_pedido)}
@@ -4830,7 +5076,7 @@ function renderPedido() {
   const escopoAtivoBar = S.eduAtivo || S.oseasAtivo || S.matheusAtivo;
   const fornsPendentes = fornsTodasLojas.filter(f =>
     (!S.fornecedoresConfirmados.has(f) || S.fornecedoresReabertos.has(f)) && (!escopoAtivoBar || _fornecedorNoEscopoAtivo(f)));
-  const labelAba = S.eduAtivo ? ' · 👤 EDU ('+EDU_FORNECEDORES.join('/')+')' : S.oseasAtivo ? ' · 👤 OSEAS ('+OSEAS_FORNECEDORES.join('/')+')' : S.matheusAtivo ? ' · 👤 MATHEUS' : '';
+  const labelAba = S.eduAtivo ? ' · 👤 EDU ('+EDU_FORNECEDORES.join('/')+')' : S.oseasAtivo ? ' · 👤 OSEAS ('+OSEAS_FORNECEDORES.join('/')+')' : S.matheusAtivo ? ' · 👤 MATHEUS' : S.pedUrgAtivo ? ' · 🚨 URGENTE' : '';
 
   // Indicador da loja selecionada, dentro do cabeçalho (que já é sticky/fixo de verdade —
   // o app não tem uma área de rolagem própria, quem rola é a página toda, então um card
@@ -4848,16 +5094,16 @@ function renderPedido() {
     }
   }
 
-  $('content').innerHTML = semNavHtmlAtivo + _datasEspeciaisCardHtml() + _carneObrigatorioCardHtml() + _hortifrutiBloqueioCardHtml() + _hortifrutiLiberacaoCardHtml() + _vendaSemanaAntCardHtml() + `
+  $('content').innerHTML = semNavHtmlAtivo + _pedUrgCardHtml() + _datasEspeciaisCardHtml() + _carneObrigatorioCardHtml() + _hortifrutiBloqueioCardHtml() + _hortifrutiLiberacaoCardHtml() + _vendaSemanaAntCardHtml() + `
     <div class="pedido-bar">
       <div class="pedido-info">
         <div class="pedido-label">PEDIDO${labelAba}</div>
-        <div class="pedido-valor">${statusChip} &nbsp;<span style="font-size:11px;color:var(--muted)">${S.hortifrutiAtivo ? _fmtDDMM(S.hortifrutiData || hoje()) : `Semana ${_fmtDDMM(_semAtivaMonISO)} – ${_fmtDDMM(_semAtivaSunISO)}`}</span></div>
+        <div class="pedido-valor">${statusChip} &nbsp;<span style="font-size:11px;color:var(--muted)">${S.hortifrutiAtivo ? _fmtDDMM(S.hortifrutiData || hoje()) : S.pedUrgAtivo ? _fmtDDMM(S.pedUrgData || hoje()) : `Semana ${_fmtDDMM(_semAtivaMonISO)} – ${_fmtDDMM(_semAtivaSunISO)}`}</span></div>
         <div style="font-size:11px;color:var(--muted);margin-top:2px">${S.todosModo ? 'Total geral' : lojaDisplay} : <span class="num" id="hdr-total">${S.todosModo ? `R$ ${fmt(totalGeral)}` : `R$ ${fmt(totalLoja)}`}</span> · <span style="color:var(--text)">${totalItensGeral} item${totalItensGeral!==1?'s':''}</span></div>
       </div>
       <div class="pedido-acoes">
-        <button class="btn-sm btn-outline" onclick="novoPedido()" title="${escopoAtivoBar?'Limpa só os itens desta aba — não afeta quem ainda está lançando':'Cancela o rascunho inteiro e começa do zero — TODAS as lojas'}">${escopoAtivoBar?'Novo Pedido':'Novo (todas)'}</button>
-        ${escopoAtivoBar ? '' : `<button class="btn-sm btn-outline" onclick="abrirModalNovoPedidoLojas()" title="Refazer o pedido só das lojas que você escolher — as outras continuam com o que lançaram">🔄 Por loja</button>`}
+        ${S.pedUrgAtivo ? '' : `<button class="btn-sm btn-outline" onclick="novoPedido()" title="${escopoAtivoBar?'Limpa só os itens desta aba — não afeta quem ainda está lançando':'Cancela o rascunho inteiro e começa do zero — TODAS as lojas'}">${escopoAtivoBar?'Novo Pedido':'Novo (todas)'}</button>`}
+        ${(escopoAtivoBar || S.pedUrgAtivo) ? '' : `<button class="btn-sm btn-outline" onclick="abrirModalNovoPedidoLojas()" title="Refazer o pedido só das lojas que você escolher — as outras continuam com o que lançaram">🔄 Por loja</button>`}
         <button class="btn-sm" onclick="flushPendingItems(true)" title="Forçar salvamento agora" style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.4);color:#1A1D23">💾 Salvar</button>
         <button class="btn-sm" onclick="gerarWppPedido()" style="background:rgba(37,211,102,.15);border:1px solid rgba(37,211,102,.4);color:#1A1D23">📲</button>
         <button class="btn-sm" onclick="gerarPDFPedido()" style="background:rgba(192,57,43,.15);border:1px solid rgba(192,57,43,.4);color:#1A1D23">📄</button>
@@ -9467,9 +9713,9 @@ async function iniciarApp() {
     S.abasPermitidas = Array.isArray(abasArr) ? new Set(abasArr) : null;
     // A aba Avarias saiu de dentro da Terceiros (19/11/2026): quem tinha Terceiros tem as duas.
     if (S.abasPermitidas && S.abasPermitidas.has('terceiros')) S.abasPermitidas.add('avarias');
-    const ALL_TABS = ['pedido','edu','oseas','matheus','hortifruti','catalogo','fornecedores','provisoes','entrega','barris','fichas','faltas-dia','carnes','trios','historico','producao','terceiros','avarias'];
+    const ALL_TABS = ['pedido','edu','oseas','matheus','hortifruti','urgente','catalogo','fornecedores','provisoes','entrega','barris','fichas','faltas-dia','carnes','trios','historico','producao','terceiros','avarias'];
     ALL_TABS.forEach(t => {
-      const hidden = S.abasPermitidas && !S.abasPermitidas.has(t);
+      const hidden = (S.abasPermitidas && !S.abasPermitidas.has(t)) || (t === 'urgente' && !_podePedUrg());
       document.querySelectorAll(`.sidebar-link[data-sidebar-tab="${t}"], .nav-btn[data-tab="${t}"]`).forEach(b => {
         b.style.display = hidden ? 'none' : '';
       });
