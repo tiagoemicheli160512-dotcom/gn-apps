@@ -171,6 +171,24 @@ nada. Aparece a cada troca de loja; ao abrir um app, só se a mesma loja não fo
 Limite: o registro só sabe o que os apps avaliaram quando alguém **da loja** abriu um app hoje — loja
 que ninguém abriu aparece "nenhuma trava registrada hoje".
 
+## 📈 Efeito das travas (Painel › Operação, desde 10/12/2026)
+
+Cada loja contra **ela mesma**: as 4 semanas antes da trava × as semanas **fechadas** depois (até
+8). Datas em `EFT_TRAVAS` (`gn-home.html`): Entrega 16/11, NF 23/11. Fonte: `rpc
+gn_efeito_travas(p_de, p_ate)` (semana a semana: `ent` = itens/respondidos/no prazo/"não chegou"
+pela data prevista; `rec`/`nf` = as linhas do `gn_nf_semana`) + `gn_travas_registro` (horas dos
+últimos 28 dias, mesma conta da aba 🔒 Bloqueios). Só leitura. Conta pura em `_eftCalcular`.
+
+- NF: lançado conta até o recebido em cada semana; semana entra depois de fechada.
+- Entrega: semana entra depois do prazo (sexta da semana seguinte). "Não chegou" é o contrapeso:
+  10+ respondidos e 25%+ "não chegou" depois da trava = **suspeito** (regra do Atenção).
+- Não diz "a trava melhorou X%" (dezembro mexe em tudo): mostra o número e a data da trava.
+  Loja que não mudou e segue abaixo de 80% de NF ganha aviso (São Gonçalo, 10/12: passa no corte
+  de 50% sem lançar tudo). Carnes/caixa/validade não têm "antes" (registro começou em 26/11).
+- Trava nova que mude comportamento medível: acrescentar a data em `EFT_TRAVAS` e a série no rpc.
+- Nova Iguaçu é `RANCHO` no `gn_lojas`; a linha `SÃO GONÇALO` guarda uma cópia antiga das notas
+  da Caxias (`CAXIAS|…`), igual à da Caxias e ignorada por toda conta — não é dado perdido.
+
 ## Workflow de PR
 
 Commits vão pra branch `claude/repository-migrations-7xps6s`, PR em draft até o usuário
