@@ -1,9 +1,11 @@
-// 11/12/2026 — "No app pedido, na aba do Edu, na opção de selecionar os fornecedores pode
-// liberar todos pra ele também." O seletor da aba Edu listava só os 5 fornecedores dele.
+// 11/12/2026 — "No app pedido, na aba do Edu, ... pode liberar todos pra ele também" e, depois,
+// "pedi pra liberar todos os fornecedores já pra ele" + troca da lista dele (sai JBS; entram
+// NOGMIX - JBS, FRESCATO e TOP ALTO).
 //
-// Cobra: na aba Edu o seletor traz os 5 dele + "Outros fornecedores" (todos do semanal, sem
-// Hortifruti); "Fornec. do Edu" (vazio) continua sendo só os 5; escolher um de fora põe só
-// ele no escopo (lista, confirmar, limpar, rótulo do pedido); Matheus/Oseas/Pedido não mudam.
+// Cobra: a aba Edu abre com TODOS os fornecedores do semanal (sem Hortifruti); o seletor tem
+// "⭐ Só os do Edu" + os dele + "Outros fornecedores"; "Novo Pedido" vale pro fornecedor
+// escolhido ou, sem escolha, só pros dele (não zera o que o Matheus lança); Matheus perde os 3
+// que viraram do Edu; Oseas/Pedido não mudam; o atalho do Edu não vaza pra outra aba.
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
 const PEDIDOS = process.env.ARQ_PEDIDOS || CAMINHOS.pub('gn-pedidos.html');
@@ -24,56 +26,72 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
     S.regiao = 'RJ'; S.hortifrutiAtivo = S.pedUrgAtivo = false;
     S.catalogo = [
       { id: 'c-ambev', produto: 'Brahma 600', fornecedor: 'AMBEV', grupo: 'BEBIDAS', ativo: true },
-      { id: 'c-jbs', produto: 'Picanha', fornecedor: 'JBS', grupo: 'CARNES', ativo: true },
+      { id: 'c-jbs', produto: 'Picanha', fornecedor: 'NOGMIX - JBS', grupo: 'CARNES', ativo: true },
       { id: 'c-coca', produto: 'Coca LT', fornecedor: 'COCA COLA', grupo: 'BEBIDAS', ativo: true },
       { id: 'c-pama', produto: 'Queijo coalho', fornecedor: 'PAMA', grupo: 'FRIOS', ativo: true },
       { id: 'c-pet', produto: 'Bolinho', fornecedor: 'PETISCOS', grupo: 'PETISCOS', ativo: true },
       { id: 'c-hort', produto: 'Tomate', fornecedor: 'CEASA', grupo: 'HORTIFRUTI', ativo: true },
     ];
+    S.fornecedores = [...new Set(S.catalogo.map(p => p.fornecedor))].map(nome => ({ nome }));
     S.lojas = [{ slug_pedido: 'bangu', nome_display: 'Bangu' }];
     S.pedidoAtual = { id: 'ped-1', status: 'RASCUNHO' };
     S.pedidoItens = { 'c-ambev': { bangu: { qtd: 3 } }, 'c-coca': { bangu: { qtd: 5 } }, 'c-pama': { bangu: { qtd: 2 } } };
     S.fornecedoresConfirmados = new Set(); S.fornecedoresReabertos = new Set();
     const aba = (edu, oseas, mat) => { S.eduAtivo = edu; S.oseasAtivo = oseas; S.matheusAtivo = mat; };
-    const sel = () => { renderPedido(); const s = [...document.querySelectorAll('select.filtro-select')].find(x => /fornec/i.test(x.options[0].text) && /_setFornFiltroAtivo/.test(x.getAttribute('onchange') || ''));
+    const sel = () => { renderPedido(); const s = [...document.querySelectorAll('select.filtro-select')].find(x => /_setFornFiltroAtivo/.test(x.getAttribute('onchange') || ''));
       if (!s) return null;
-      return { primeiro: s.options[0].text, todas: [...s.options].slice(1).map(o => o.value), grupo: [...s.querySelectorAll('optgroup option')].map(o => o.value), marcado: s.value }; };
-    const prods = () => document.body.textContent;
+      return { opcoes: [...s.options].map(o => o.value), textos: [...s.options].map(o => o.text), grupos: [...s.querySelectorAll('optgroup')].map(g => [g.label, [...g.querySelectorAll('option')].map(o => o.value)]), marcado: s.value }; };
+    const tela = () => document.body.textContent;
     const out = {};
     aba(true, false, false); S.fornFiltro = '';
-    out.edu = sel(); out.eduTexto = prods();
-    out.escopoVazio = ['AMBEV', 'JBS', 'COCA COLA', 'PAMA', 'CEASA'].map(f => _fornecedorNoEscopoAtivo(f));
-    out.abaVazio = _fornecedoresDaAbaAtiva().slice();
+    out.edu = sel(); out.eduTexto = tela();
+    out.escopo = ['AMBEV', 'NOGMIX - JBS', 'COCA COLA', 'PAMA', 'PETISCOS'].map(f => _fornecedorNoEscopoAtivo(f, 'X'));
+    out.horti = _fornecedorNoEscopoAtivo('CEASA', 'HORTIFRUTI');
+    out.novoSemEscolha = _fornecedoresDaAbaAtiva().slice();
+    S.fornFiltro = '__edu';
+    out.soEdu = sel(); out.soEduTexto = tela();
+    out.novoSoEdu = _fornecedoresDaAbaAtiva().slice();
     S.fornFiltro = 'COCA COLA';
-    out.eduCoca = sel(); out.cocaTexto = prods();
-    out.escopoCoca = ['AMBEV', 'COCA COLA', 'PAMA'].map(f => _fornecedorNoEscopoAtivo(f));
-    out.abaCoca = _fornecedoresDaAbaAtiva().slice();
-    out.hortiNoEscopo = _fornecedorNoEscopoAtivo('CEASA', 'HORTIFRUTI');
-    aba(false, false, true); S.fornFiltro = '';
-    out.mat = sel();
+    out.coca = sel(); out.cocaTexto = tela();
+    out.novoCoca = _fornecedoresDaAbaAtiva().slice();
+    S.fornFiltro = '__edu';
+    aba(false, false, true);
+    out.matFiltro = _fornFiltroAtivo(); out.mat = sel(); out.matTexto = tela();
+    S.fornFiltro = '';
     aba(false, true, false); S.fornFiltroOseas = '';
     out.oseas = sel();
-    aba(false, false, false); S.fornFiltro = 'COCA COLA';
-    out.geralCoca = ['AMBEV', 'PAMA'].map(f => _fornecedorNoEscopoAtivo(f));
+    aba(false, false, false);
+    out.geral = sel();
+    out.lista = EDU_FORNECEDORES.slice();
+    aba(true, false, false); S.fornFiltro = '';
+    out.marcEdu = ['AMBEV', 'COCA COLA'].map(_confirmarMarcadoDeInicio);
+    S.fornFiltro = 'COCA COLA'; out.marcCoca = ['AMBEV', 'COCA COLA'].map(_confirmarMarcadoDeInicio);
+    aba(false, false, true); S.fornFiltro = ''; out.marcMat = ['COCA COLA'].map(_confirmarMarcadoDeInicio);
+    aba(false, false, false);
+    out.matheus = ['NOGMIX - JBS', 'FRESCATO', 'TOP ALTO', 'COCA COLA', 'AMBEV'].map(_ehFornecedorMatheus);
     return out;
   });
 
-  check('aba Edu: seletor existe', !!r.edu, r);
-  check('…a opção vazia diz que são os fornecedores do Edu', r.edu && r.edu.primeiro === 'Fornec. do Edu', r.edu);
-  check('…lista os dele e TODOS os outros do semanal', r.edu && ['AMBEV', 'JBS', 'COCA COLA', 'PAMA', 'PETISCOS'].every(f => r.edu.todas.includes(f)), r.edu);
-  check('…os de fora ficam no grupo "Outros fornecedores", os dele antes', r.edu && JSON.stringify(r.edu.grupo) === JSON.stringify(['COCA COLA', 'PAMA', 'PETISCOS']) && r.edu.todas[0] === 'AMBEV' && r.edu.todas[1] === 'JBS', r.edu);
-  check('…Hortifruti não aparece (tem aba própria)', r.edu && !r.edu.todas.includes('CEASA'), r.edu);
-  check('sem escolher: escopo continua só os 5 dele', JSON.stringify(r.escopoVazio) === JSON.stringify([true, true, false, false, false]) && r.abaVazio.length === 5, { e: r.escopoVazio, a: r.abaVazio });
-  check('sem escolher: a lista mostra Brahma e não a Coca', /Brahma 600/.test(r.eduTexto) && !/Coca LT/.test(r.eduTexto));
-  check('escolhendo COCA COLA: fica selecionada', r.eduCoca && r.eduCoca.marcado === 'COCA COLA', r.eduCoca);
-  check('…a Coca entra no escopo (PAMA não)', JSON.stringify(r.escopoCoca) === JSON.stringify([true, true, false]), r.escopoCoca);
-  check('…a lista mostra a Coca', /Coca LT/.test(r.cocaTexto) && !/Queijo coalho/.test(r.cocaTexto));
-  check('…confirmar/limpar enxergam a Coca', r.abaCoca.includes('COCA COLA') && r.abaCoca.length === 6, r.abaCoca);
-  check('…o rótulo do pedido diz "+ COCA COLA"', /EDU \(AMBEV\/.*\+ COCA COLA\)/.test(r.cocaTexto));
-  check('…Hortifruti continua fora mesmo assim', r.hortiNoEscopo === false);
-  check('aba Matheus não mudou (sem os do Edu, sem grupo extra)', r.mat && !r.mat.todas.includes('AMBEV') && r.mat.grupo.length === 0 && r.mat.primeiro === 'Todos fornec.', r.mat);
-  check('aba Oseas não mudou (só PETISCOS)', r.oseas && JSON.stringify(r.oseas.todas) === JSON.stringify(['PETISCOS']), r.oseas);
-  check('aba Pedido geral sem escopo (filtro não restringe o escopo)', JSON.stringify(r.geralCoca) === JSON.stringify([true, true]), r.geralCoca);
+  check('aba Edu: abre com TODOS os fornecedores no escopo', JSON.stringify(r.escopo) === '[true,true,true,true,true]', r.escopo);
+  check('…Hortifruti continua fora (aba própria)', r.horti === false);
+  check('…a lista abre com Brahma, Coca e Queijo (de outros fornecedores)', /Brahma 600/.test(r.eduTexto) && /Coca LT/.test(r.eduTexto) && /Queijo coalho/.test(r.eduTexto));
+  check('…seletor: "Todos fornec." + "⭐ Só os do Edu"', r.edu && r.edu.textos[0] === 'Todos fornec.' && r.edu.textos[1] === '⭐ Só os do Edu', r.edu);
+  check('…grupos "Do Edu" e "Outros fornecedores", sem Hortifruti', r.edu && JSON.stringify(r.edu.grupos) === JSON.stringify([['Do Edu', ['AMBEV', 'NOGMIX - JBS']], ['Outros fornecedores', ['COCA COLA', 'PAMA', 'PETISCOS']]]), r.edu && r.edu.grupos);
+  check('"Novo Pedido" sem fornecedor escolhido: só os do Edu (não zera o Matheus)', JSON.stringify(r.novoSemEscolha) === JSON.stringify(r.lista), r.novoSemEscolha);
+  check('"⭐ Só os do Edu": lista só os dele', /Brahma 600/.test(r.soEduTexto) && !/Coca LT/.test(r.soEduTexto) && r.soEdu.marcado === '__edu');
+  check('…rótulo do pedido com a lista dele', /EDU \(AMBEV\/NOGMIX - JBS/.test(r.soEduTexto));
+  check('…"Novo Pedido" = os dele', JSON.stringify(r.novoSoEdu) === JSON.stringify(r.lista));
+  check('escolhendo COCA COLA: só ela na lista e no "Novo Pedido"', /Coca LT/.test(r.cocaTexto) && !/Brahma 600/.test(r.cocaTexto) && JSON.stringify(r.novoCoca) === '["COCA COLA"]', r.novoCoca);
+  check('…rótulo "EDU (COCA COLA)"', /EDU \(COCA COLA\)/.test(r.cocaTexto));
+  check('atalho do Edu não vaza pra aba Matheus (vira "todos")', r.matFiltro === '' && /Coca LT/.test(r.matTexto), r.matFiltro);
+  check('aba Matheus: sem atalho do Edu e sem os do Edu', r.mat && !r.mat.opcoes.includes('__edu') && !r.mat.opcoes.includes('AMBEV') && !r.mat.opcoes.includes('NOGMIX - JBS') && r.mat.grupos.length === 0, r.mat);
+  check('aba Oseas não mudou (só PETISCOS)', r.oseas && JSON.stringify(r.oseas.opcoes) === JSON.stringify(['', 'PETISCOS']), r.oseas);
+  check('Pedido geral: todos, sem atalho do Edu', r.geral && !r.geral.opcoes.includes('__edu') && r.geral.opcoes.includes('AMBEV') && r.geral.opcoes.includes('COCA COLA'), r.geral);
+  check('lista do Edu: sem JBS, com NOGMIX - JBS, FRESCATO e TOP ALTO', !r.lista.includes('JBS') && ['AMBEV', 'NOGMIX - JBS', 'FAFS /VILLA PESCADOS', 'SAUDALI/CIACARNE', 'DUGOMES', 'FRESCATO', 'TOP ALTO'].every(f => r.lista.includes(f)) && r.lista.length === 7, r.lista);
+  check('…os três saem da aba do Matheus (COCA continua lá)', JSON.stringify(r.matheus) === '[false,false,false,true,false]', r.matheus);
+  check('Confirmar na aba Edu: só os dele vêm marcados', JSON.stringify(r.marcEdu) === '[true,false]', r.marcEdu);
+  check('…com COCA COLA escolhida, só ela marcada', JSON.stringify(r.marcCoca) === '[false,true]', r.marcCoca);
+  check('…nas outras abas, tudo marcado como antes', JSON.stringify(r.marcMat) === '[true]', r.marcMat);
   check('nenhum erro de JavaScript', erros.length === 0, erros);
   console.log(`\n${ok} OK, ${falhou} falhou`);
   await browser.close();

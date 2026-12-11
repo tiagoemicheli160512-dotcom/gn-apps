@@ -409,14 +409,22 @@ na Entrega e a mercadoria virava sobra na contagem. Agora é a aba **🚨 Urgent
 - Trocar de aba grava antes a quantidade ainda no debounce (`_flushQtdTimersPendentes` no
   `setTab`) — senão ela cairia no pedido que a tela passou a mostrar.
 
-## Aba Edu do Pedidos — seletor com todos os fornecedores (desde 11/12/2026)
+## Aba Edu do Pedidos — todos os fornecedores (desde 11/12/2026)
 
-O seletor de fornecedor da aba Edu lista os 5 dele (`EDU_FORNECEDORES`) e, em "Outros
-fornecedores", todos os outros do semanal (sem Hortifruti). A opção vazia ("Fornec. do Edu")
-continua sendo só os 5. Escolher um de fora põe **só ele** no escopo da aba enquanto estiver
-selecionado (`_eduFornExtra` → `_fornecedorNoEscopoAtivo`/`_fornecedoresDaAbaAtiva`): aparece na
-lista, dá pra confirmar/limpar/enviar e o rótulo do pedido ganha "+ FORNECEDOR". O card de total
-da semana segue só com os 5. Matheus/Oseas/Pedido não mudaram. Teste: `e2e_pedido_edu_todos_forn.js`.
+A aba Edu abre com **todos** os fornecedores do semanal (Hortifruti fora — tem aba própria):
+`_fornecedorNoEscopoAtivo` devolve true pro Edu. `EDU_FORNECEDORES` continua sendo "os dele"
+(AMBEV, NOGMIX - JBS, FAFS, Saudali/Ciacarne, Dugomes, Frescato, Top Alto — JBS saiu e os 3
+últimos vieram do Matheus em 11/12/2026, decisão do dono) e serve pra:
+- atalho do seletor **"⭐ Só os do Edu"** (`EDU_FILTRO`; não vaza pra Pedido/Matheus, que
+  compartilham `S.fornFiltro` — `_fornFiltroAtivo`/`_passaFiltroForn`);
+- **"Novo Pedido"** (`_fornecedoresDaAbaAtiva`): o fornecedor escolhido no seletor; sem escolha,
+  só os dele — nunca zera o que o Matheus ainda está lançando;
+- **Confirmar**: a janela lista todos os pendentes, mas só vêm marcados os dele (ou o escolhido)
+  — `_confirmarMarcadoDeInicio`;
+- card de total da semana e filtro "edu" das Provisões.
+Matheus = o que não é do Edu nem do Oseas. Teste: `e2e_pedido_edu_todos_forn.js`.
+Limite conhecido: depois do "Novo Pedido" o ✓ Confirmar só reaparece quando a tela redesenha
+(trocar de loja, filtro…) — digitar não redesenha a barra.
 
 ## Entrega sem confirmar — trava em todos os apps (desde 14/12/2026)
 
