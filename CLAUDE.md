@@ -285,6 +285,19 @@ e `gnSim5x2DiasSeguidos`.
   (`#sim5x2-bloqueio`, até 3 graves); "Salvar" sem nome destaca o campo e diz que nada foi salvo;
   salvar diz que é **rascunho** e que a Escala não mudou; efetivar pra semana futura avisa que a
   atual não mudou (`_sim5x2AvisoSemanaAtual`).
+- **Dias seguidos atravessando as semanas** (desde 11/12/2026 — Nova América montou o mês aba por
+  aba e não viu 12 pessoas com 7 a 10 dias seguidos na virada). A conta (`_sim5x2Seguidos`) começa
+  na semana da **Escala antes do plano** (`_sim5x2Antes`: quem não está PRESENTE/horista/etc.
+  descansou; ela não se mexe aqui, só cobra a sequência que entra no plano — `desde` em
+  `gnSim5x2DiasSeguidos`), passa pelo plano e pela continuação automática
+  (`gnSim5x2SequenciaCompleta`). Mais de 6 = grave (bloqueia o Efetivar), também com 1 semana só.
+  A grade mostra `N→` (dias que a pessoa chega trabalhando) e borda vermelha do 7º dia em diante;
+  a aba ganha ⚠. `gnSim5x2QuebrarSeguidos` acha a troca: UMA folga de UMA semana do plano pra
+  outro dia da mesma semana (2 folgas mantidas), **nunca** mexe/joga folga no domingo; prefere a
+  que resolve, depois o dia mais perto, depois o mais fraco de venda. Botão "Aplicar" por pessoa e
+  "🔧 Corrigir" (até 3 voltas). A transição 6x1 → 5x2 também cai aqui: folga só na segunda e o
+  plano folgando no fim da semana dá 7+ (é irregular, não falso positivo). Teste:
+  `e2e_sim5x2_seguidos.js` (fixture `sim5x2_nova_america_1112.json` = só índices das folgas).
 - **Quadro "📌 O que o Efetivar grava"** (`#sim5x2-padrao`, `_sim5x2PadraoHtml`, desde 10/12/2026 —
   o dono achava que só a 1ª semana era gravada e as outras viravam cópia): lista cada aba com a
   data da semana e se é igual à Sem 1, diz que depois do plano a Escala repete a **última** aba

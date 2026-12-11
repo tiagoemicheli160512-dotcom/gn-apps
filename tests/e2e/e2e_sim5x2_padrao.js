@@ -27,12 +27,16 @@ const EQUIPE = [
 const semana = (extra) => ({ brutos: Array(7).fill(0), funcs: EQUIPE.map(f => ({
   id: f.id, nome: f.nome, setor: f.setor, sexo: f.sexo, turno: 'MANHÃ', horario: '15:00-23:00',
   dias: seisPorUm(f.st), horario_dias: Array.from({ length: 7 }, () => ({ ...H })), ...(extra && extra[f.id]) })) });
+// A semana ANTES do plano (48) é 6x1 com a folga no domingo: desde 11/12/2026 a conta dos
+// dias seguidos começa nela, e o 6x1 com folga só na segunda deixava o plano com 7 a 9 dias
+// seguidos na virada (era irregular de verdade — a tela é que não via).
+const semanaAntes = () => { const s = semana(); s.funcs.forEach(f => { f.dias = f.dias.slice(); f.dias[6] = 'FOLGA'; if (f.dias[0] === 'FOLGA') f.dias[0] = f.dias[1]; }); return s; };
 function allDataInicial() {
   // 48 = 07/12 (esta semana). 49 ainda não existe. 50 e 52 JÁ existem (há loja com
   // semanas de 2027 criadas) — e o Davi tem férias marcadas na 50.
   const ferias = semana(); const dv = ferias.funcs.find(f => f.id === 'd');
   dv.dias = ['FOLGA', 'PRESENTE', 'FÉRIAS', 'FÉRIAS', 'PRESENTE', 'PRESENTE', 'PRESENTE'];
-  return { '47': semana(), '48': semana(), '50': ferias, '52': semana(), '54': semana() };
+  return { '47': semana(), '48': semanaAntes(), '50': ferias, '52': semana(), '54': semana() };
 }
 const USUARIOS = [
   { nome: 'Gil Gerente', senha: '1', cargo: 'gerente', loja: 'BANGU' },
@@ -133,7 +137,7 @@ const USUARIOS = [
   // Aqui todo mundo folga todo domingo nas 4 abas (nem alterna nem é 1 por mês): o ciclo
   // repete as abas — 18/01 é a 6ª semana a partir de 14/12 → Sem 2.
   check('semana que já existia depois do plano (18/01) segue o ciclo (= Sem 2), não congela na última', bate(54, A), folgasDe(allData['54'], 'a'));
-  check('a semana atual (07/12) não mudou', folgasDe(allData['48'], 'a') === '0');
+  check('a semana atual (07/12) não mudou', folgasDe(allData['48'], 'a') === '6');
 
   check('sem erro de JavaScript', erros.length === 0, erros.join(' | '));
   await browser.close();

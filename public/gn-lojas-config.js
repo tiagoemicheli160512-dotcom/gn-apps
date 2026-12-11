@@ -1895,18 +1895,77 @@ window.gnSim5x2DomingoMes = function (funcs, semanas) {
 // sábado na seguinte deixam 11 dias seguidos — coisa que nenhuma semana sozinha mostra. A
 // lei pede o descanso semanal dentro de 7 dias: mais de 6 seguidos é irregular.
 window.GN_SIM5X2_MAX_SEGUIDOS = 6;
-window.gnSim5x2DiasSeguidos = function (semanas, i) {
-  let max = 0, cur = 0, ini = 0, maxIni = 0;
-  (semanas || []).forEach((s, k) => {
-    for (let d = 0; d < 7; d++) {
-      const pos = k * 7 + d;
-      if (((s || {})[i] || []).includes(d)) { cur = 0; continue; }
+// `desde` (opcional): só conta a sequência que chega até essa posição ou passa dela — serve
+// pra pôr a semana da Escala de ANTES do plano na frente (ela não se mexe aqui) e cobrar só
+// o que o plano encosta.
+window.gnSim5x2DiasSeguidos = function (semanas, i, desde) {
+  desde = desde | 0;
+  let max = 0, maxIni = 0, cur = 0, ini = 0, pos = 0;
+  const fecha = () => { if (cur && pos - 1 >= desde && cur > max) { max = cur; maxIni = ini; } };
+  (semanas || []).forEach(s => {
+    for (let d = 0; d < 7; d++, pos++) {
+      if (((s || {})[i] || []).includes(d)) { fecha(); cur = 0; continue; }
       if (!cur) ini = pos;
       cur++;
-      if (cur > max) { max = cur; maxIni = ini; }
     }
   });
+  fecha();
   return { max, ini: maxIni, fim: maxIni + max - 1 };
+};
+
+// O dia de trabalho de cada posição: 0 na folga, 1, 2, 3… seguidos. É o que a tela pinta: a
+// gerente vê uma semana por vez e não enxerga que a semana chegou com 5 dias nas costas.
+window.gnSim5x2ContagemDias = function (semanas, i) {
+  const out = []; let cur = 0;
+  (semanas || []).forEach(s => {
+    for (let d = 0; d < 7; d++) {
+      cur = ((s || {})[i] || []).includes(d) ? 0 : cur + 1;
+      out.push(cur);
+    }
+  });
+  return out;
+};
+
+// A sequência completa que a conta dos dias seguidos olha: a semana da Escala antes do plano
+// (se veio), as semanas do plano e a continuação automática (3× o plano).
+window.gnSim5x2SequenciaCompleta = function (semanas, antes) {
+  const ext = window.gnSim5x2Continuar(semanas, (semanas || []).length * 3);
+  return antes ? [antes].concat(ext) : ext;
+};
+
+// Uma troca de folga que tira a pessoa de mais de 6 dias seguidos: move UMA folga de UMA
+// semana do plano pra outro dia da mesma semana (continua com 2 folgas). Não mexe na folga
+// de domingo nem joga folga pro domingo — o revezamento do domingo é direito e já foi
+// conferido. Prefere a troca que resolve, depois a menor mudança (dia mais perto), depois o
+// dia mais fraco de venda. Devolve null se nenhuma troca única melhora.
+window.gnSim5x2QuebrarSeguidos = function (semanas, i, antes, perfil) {
+  const DOM = window.GN_SIM5X2_DOM_IDX, LIM = window.GN_SIM5X2_MAX_SEGUIDOS;
+  const desde = antes ? 7 : 0;
+  const medir = sem => window.gnSim5x2DiasSeguidos(window.gnSim5x2SequenciaCompleta(sem, antes), i, desde).max;
+  const atual = medir(semanas);
+  if (atual <= LIM) return null;
+  const venda = d => { const p = (perfil || [])[d]; return p && p.venda > 0 ? p.venda : Infinity; };
+  let melhor = null;
+  (semanas || []).forEach((s, k) => {
+    const fol = ((s || {})[i] || []);
+    fol.forEach(de => {
+      if (de === DOM) return;
+      for (let para = 0; para < 7; para++) {
+        if (para === DOM || fol.includes(para)) continue;
+        const sem = semanas.map(x => Object.assign({}, x));
+        sem[k][i] = fol.filter(x => x !== de).concat(para).sort((a, b) => a - b);
+        const max = medir(sem);
+        if (max >= atual) continue;
+        const c = { k, de, para, max, ok: max <= LIM, dist: Math.abs(de - para), v: venda(para) };
+        const melhorQue = !melhor || (c.ok !== melhor.ok ? c.ok
+          : !c.ok && c.max !== melhor.max ? c.max < melhor.max
+          : c.dist !== melhor.dist ? c.dist < melhor.dist
+          : c.v !== melhor.v ? c.v < melhor.v : false);
+        if (melhorQue) melhor = c;
+      }
+    });
+  });
+  return melhor ? { k: melhor.k, de: melhor.de, para: melhor.para, max: melhor.max, ok: melhor.ok, antes: atual } : null;
 };
 
 // Monta o revezamento dos domingos a partir das folgas da 1ª semana. Mantém as 2 folgas de
