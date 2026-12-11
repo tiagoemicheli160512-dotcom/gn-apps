@@ -1087,6 +1087,7 @@ window.gnPdfAgora = function () {
 // cores trocadas pras do papel; entram logo abaixo dos KPIs, antes do texto.
 // `html` é pra quem já monta tabela própria (o relatório do Painel); `texto` é o caminho
 // dos outros, que mandam texto corrido.
+window.GN_PDF_CEL_LARGURA = 620;
 window.gnRelatorioHtml = function (opts, imprimir) {
   const o = opts || {};
   const esc = window.gnPdfEsc;
@@ -1109,7 +1110,19 @@ window.gnRelatorioHtml = function (opts, imprimir) {
   const corpo = o.html != null ? o.html : window.gnPdfCorpoDeTexto(limpo.texto);
   const rodape = esc(o.rodape || (limpo && limpo.rodape) || ('GN Operações · ' + (o.titulo || '')));
 
-  const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">
+  // Celular (11/12/2026, dono: "a letra fica pequena… pode valer pra todos os relatórios"):
+  // sem <meta viewport> o navegador do celular monta a página com 980px e encolhe tudo — letra
+  // miúda no print que vai pros grupos. Todo relatório agora é montado a GN_PDF_CEL_LARGURA
+  // (620px → letra ~1,6× maior). Tabela que não cabe nisso não é cortada: o script do fim da
+  // página alarga a largura até o conteúdo caber (+ a margem da direita). Computador, impressão e o arquivo PDF
+  // (iframe de 794px) ignoram o viewport — não mudam. `o.viewport` troca a largura.
+  const vpW = Number(o.viewport) > 0 ? Math.round(Number(o.viewport)) : window.GN_PDF_CEL_LARGURA;
+  const vp = `<meta name="viewport" content="width=${vpW}">`;
+  const vpAjuste = `<script>(function(){try{var m=document.querySelector('meta[name=viewport]');` +
+    `var f=function(n){var w=Math.ceil(document.documentElement.scrollWidth),a=window.innerWidth;` +
+    `if(m&&w>a+2){m.setAttribute('content','width='+(w+32));if((n||0)<3)setTimeout(function(){f((n||0)+1)},30)}};` +
+    `f();window.addEventListener('load',function(){f()})}catch(e){}})()<\/script>`;
+  const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">${vp}
 <title>${tituloDoc}</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
@@ -1144,6 +1157,7 @@ window.gnRelatorioHtml = function (opts, imprimir) {
   ${o.visual || ''}
   ${corpo}
   <div class="footer">${rodape}</div>
+  ${vpAjuste}
   ${imprimir ? '<script>window.onload=function(){window.print()}<\/script>' : ''}
 </body></html>`;
   return html;
@@ -1189,7 +1203,7 @@ window.gnRelatorioPDFArquivo = async function (opts) {
     const alturaTotal = Math.ceil(corpo.scrollHeight);
     ifr.style.height = alturaTotal + 'px';
     // Onde dá pra cortar: o fim de cada bloco "inteiro".
-    const cortes = [...d.querySelectorAll('tr, .foto, h1, h2, .sec, .lin, .det, .gap, .kpi-row, .marca, .sub, .footer, table, .vb, p, li')]
+    const cortes = [...d.querySelectorAll('tr, .foto, h1, h2, .sec, .lin, .det, .gap, .kpi-row, .marca, .sub, .footer, table, .vb, p, li, .bq-row')]
       .map(el => Math.round(el.getBoundingClientRect().bottom + (d.defaultView.scrollY || 0)))
       .filter(y => y > 0).sort((a, b) => a - b);
     const escala = 1.6;          // nítido no celular sem passar de uns poucos MB num mês inteiro
