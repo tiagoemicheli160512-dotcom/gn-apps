@@ -423,8 +423,9 @@ A aba Edu abre com **todos** os fornecedores do semanal (Hortifruti fora — tem
   — `_confirmarMarcadoDeInicio`;
 - card de total da semana e filtro "edu" das Provisões.
 Matheus = o que não é do Edu nem do Oseas. Teste: `e2e_pedido_edu_todos_forn.js`.
-Limite conhecido: depois do "Novo Pedido" o ✓ Confirmar só reaparece quando a tela redesenha
-(trocar de loja, filtro…) — digitar não redesenha a barra.
+O ✓ Confirmar (`#ped-btn-confirmar`, `_atualizarBtnConfirmar`) é recalculado a cada quantidade
+salva, sem redesenhar a tela — antes, depois do "Novo Pedido" ele só voltava trocando de loja/filtro
+(11/12/2026). Teste: `e2e_pedido_btn_confirmar.js`.
 
 ## Entrega sem confirmar — trava em todos os apps (desde 14/12/2026)
 
