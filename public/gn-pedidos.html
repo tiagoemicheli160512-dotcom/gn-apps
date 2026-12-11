@@ -2598,7 +2598,7 @@ async function confirmarPedido() {
     <div id="confirmForn-lista" style="display:flex;flex-direction:column;gap:6px;margin-bottom:14px;max-height:40vh;overflow-y:auto">
       ${pendentes.map(f => `
         <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:rgba(0,0,0,.04);border-radius:8px;cursor:pointer">
-          <input type="checkbox" class="confirmForn-chk" value="${f.replace(/"/g,'&quot;')}" checked style="width:16px;height:16px">
+          <input type="checkbox" class="confirmForn-chk" value="${f.replace(/"/g,'&quot;')}"${_confirmarMarcadoDeInicio(f)?' checked':''} style="width:16px;height:16px">
           <span>${f}</span>
         </label>`).join('')}
     </div>
@@ -2608,6 +2608,14 @@ async function confirmarPedido() {
   `);
 }
 
+// Aba Edu enxerga todos os fornecedores: na confirmação só vêm marcados os dele (ou o
+// escolhido no seletor) — os outros aparecem desmarcados, pra não confirmar sem querer o que
+// o Matheus ainda está lançando. Nas outras abas, todos marcados como sempre.
+function _confirmarMarcadoDeInicio(f) {
+  if (!S.eduAtivo) return true;
+  const filtro = S.fornFiltro;
+  return filtro && filtro !== EDU_FILTRO ? f === filtro : EDU_FORNECEDORES.includes(f);
+}
 function _toggleTodosFornConfirm(btn) {
   const marcado = btn.getAttribute('data-marcados') === '1';
   document.querySelectorAll('.confirmForn-chk').forEach(chk => { chk.checked = !marcado; });
@@ -3989,21 +3997,19 @@ function _vendaSemanaAntCardHtml() {
 // Fornecedores da aba "Edu" — espelho do Pedido restrito a esses fornecedores. Tudo que é
 // digitado aqui grava direto em S.pedidoItens, então aparece na aba Pedido normalmente e
 // "Confirmar" gera provisões/pedidos pelas lojas do jeito de sempre (mesma função/estado).
-const EDU_FORNECEDORES = ['AMBEV', 'JBS', 'FAFS /VILLA PESCADOS', 'SAUDALI/CIACARNE', 'DUGOMES'];
+// 11/12/2026 (dono): sai JBS (itens inativos no catálogo); entram NOGMIX - JBS, FRESCATO e
+// TOP ALTO, que o Edu já confirmava (pela aba Pedido geral) e caíam na aba do Matheus.
+const EDU_FORNECEDORES = ['AMBEV', 'NOGMIX - JBS', 'FAFS /VILLA PESCADOS', 'SAUDALI/CIACARNE', 'DUGOMES', 'FRESCATO', 'TOP ALTO'];
 // Fornecedores da aba "Oseas" — mesmo esquema da aba Edu, restrito ao fornecedor PETISCOS.
 const OSEAS_FORNECEDORES = ['PETISCOS'];
 // Fornecedores da aba "Matheus" — todo o resto (não é uma lista fixa, é "tudo que não é
 // do Edu nem do Oseas"), pra nunca precisar atualizar essa lista quando um fornecedor
 // novo for cadastrado.
-// Aba Edu: o seletor de fornecedor lista TODOS (pedido do dono, 11/12/2026). "Todos fornec."
-// continua sendo só os 5 dele; escolher um fornecedor de fora (ex.: COCA COLA) põe só ele no
-// escopo enquanto estiver selecionado — aparece a lista, dá pra lançar, confirmar e enviar.
-// Hortifruti não entra (tem aba própria).
-function _eduFornExtra() {
-  if (!S.eduAtivo) return '';
-  const f = S.fornFiltro;
-  return f && !EDU_FORNECEDORES.includes(f) ? f : '';
-}
+// Aba Edu com TODOS os fornecedores do semanal (dono, 11/12/2026 — Hortifruti fica fora, tem
+// aba própria). EDU_FORNECEDORES continua sendo "os dele": atalho do seletor (EDU_FILTRO), o
+// card de total da semana, o filtro de Provisões e o "Novo Pedido" sem fornecedor escolhido
+// (pra não zerar o que o Matheus ainda está lançando).
+const EDU_FILTRO = '__edu';
 function _ehFornecedorMatheus(forn) {
   return !EDU_FORNECEDORES.includes(forn) && !OSEAS_FORNECEDORES.includes(forn);
 }
@@ -4019,7 +4025,7 @@ function _fornecedorNoEscopoAtivo(forn, grupo) {
   if (S.hortifrutiAtivo) return grupo === undefined ? true : grupo === 'HORTIFRUTI';
   if (S.pedUrgAtivo) return grupo !== 'HORTIFRUTI'; // urgência: qualquer fornecedor do semanal
   if (grupo === 'HORTIFRUTI') return false; // saiu do ciclo semanal, só aparece na aba própria
-  if (S.eduAtivo) return EDU_FORNECEDORES.includes(forn) || (!!_eduFornExtra() && forn === _eduFornExtra());
+  if (S.eduAtivo) return true;
   if (S.oseasAtivo) return OSEAS_FORNECEDORES.includes(forn);
   if (S.matheusAtivo) return _ehFornecedorMatheus(forn);
   return true;
@@ -4027,7 +4033,11 @@ function _fornecedorNoEscopoAtivo(forn, grupo) {
 // Lista de fornecedores "donos" da aba de comprador ativa — universo usado por
 // _limparFornecedoresAba() pra saber quem ainda está pendente vs. já confirmado.
 function _fornecedoresDaAbaAtiva() {
-  if (S.eduAtivo) return _eduFornExtra() ? [...EDU_FORNECEDORES, _eduFornExtra()] : EDU_FORNECEDORES;
+  if (S.eduAtivo) {
+    // "Novo Pedido" (limpar / 2ª rodada): o fornecedor escolhido no seletor; sem escolha, os dele.
+    const f = S.fornFiltro;
+    return f && f !== EDU_FILTRO ? [f] : EDU_FORNECEDORES;
+  }
   if (S.oseasAtivo) return OSEAS_FORNECEDORES;
   if (S.matheusAtivo) return S.fornecedores.map(f => f.nome).filter(_ehFornecedorMatheus);
   return [];
@@ -4689,18 +4699,28 @@ function _pedidoItemPreenchido(prod, lojaSlug) {
 
 // Filtro de fornecedor ativo — isolado por aba só pra Oseas (ver fornFiltroOseas). As
 // demais abas (Pedido geral, Edu, Matheus) continuam compartilhando S.fornFiltro.
-// Opções do seletor de fornecedor. Na aba Edu, os 5 dele primeiro e, num grupo à parte,
-// todos os outros do pedido semanal (sem Hortifruti) — ver _eduFornExtra.
+// Opções do seletor de fornecedor. Na aba Edu, o atalho "⭐ Só os do Edu" (EDU_FILTRO), os
+// dele e, num grupo à parte, os outros do semanal.
 function _opcoesFornFiltroHtml() {
   const opt = f => `<option value="${esc(f)}"${_fornFiltroAtivo()===f?' selected':''}>${esc(f)}</option>`;
-  const ativos = S.catalogo.filter(p => p.ativo);
-  if (!S.eduAtivo) return [...new Set(ativos.filter(p=>_fornecedorNoEscopoAtivo(p.fornecedor, p.grupo)).map(p=>p.fornecedor))].sort().map(opt).join('');
-  const todos = [...new Set(ativos.filter(p => p.grupo !== 'HORTIFRUTI').map(p => p.fornecedor))].sort();
-  const dele = todos.filter(f => EDU_FORNECEDORES.includes(f));
-  const outros = todos.filter(f => !EDU_FORNECEDORES.includes(f));
-  return dele.map(opt).join('') + (outros.length ? `<optgroup label="Outros fornecedores">${outros.map(opt).join('')}</optgroup>` : '');
+  const forns = [...new Set(S.catalogo.filter(p=>p.ativo && _fornecedorNoEscopoAtivo(p.fornecedor, p.grupo)).map(p=>p.fornecedor))].sort();
+  if (!S.eduAtivo) return forns.map(opt).join('');
+  const dele = forns.filter(f => EDU_FORNECEDORES.includes(f));
+  const outros = forns.filter(f => !EDU_FORNECEDORES.includes(f));
+  return `<option value="${EDU_FILTRO}"${_fornFiltroAtivo()===EDU_FILTRO?' selected':''}>⭐ Só os do Edu</option>`
+    + (dele.length ? `<optgroup label="Do Edu">${dele.map(opt).join('')}</optgroup>` : '')
+    + (outros.length ? `<optgroup label="Outros fornecedores">${outros.map(opt).join('')}</optgroup>` : '');
 }
-function _fornFiltroAtivo() { return S.oseasAtivo ? S.fornFiltroOseas : S.fornFiltro; }
+// O atalho do Edu só vale na aba Edu (o filtro é compartilhado com Pedido/Matheus).
+function _fornFiltroAtivo() {
+  if (S.oseasAtivo) return S.fornFiltroOseas;
+  return S.fornFiltro === EDU_FILTRO && !S.eduAtivo ? '' : S.fornFiltro;
+}
+function _passaFiltroForn(forn) {
+  const f = _fornFiltroAtivo();
+  if (!f) return true;
+  return f === EDU_FILTRO ? EDU_FORNECEDORES.includes(forn) : forn === f;
+}
 function _setFornFiltroAtivo(v) { if (S.oseasAtivo) S.fornFiltroOseas = v; else S.fornFiltro = v; }
 
 // ═══════════════════════════════════════════════
@@ -4804,7 +4824,7 @@ function renderPedido() {
       p.ativo && p.grupo === grupo &&
       _fornecedorNoEscopoAtivo(p.fornecedor, p.grupo) &&
       (!S.grupoFiltro || p.grupo === S.grupoFiltro) &&
-      (!_fornFiltroAtivo() || p.fornecedor === _fornFiltroAtivo()) &&
+      _passaFiltroForn(p.fornecedor) &&
       (!busca || p.produto.toLowerCase().includes(busca) || p.fornecedor.toLowerCase().includes(busca))
     );
     const lojaFiltro = S.todosModo ? null : lojaAtiva;
@@ -5102,7 +5122,7 @@ function renderPedido() {
   const escopoAtivoBar = S.eduAtivo || S.oseasAtivo || S.matheusAtivo;
   const fornsPendentes = fornsTodasLojas.filter(f =>
     (!S.fornecedoresConfirmados.has(f) || S.fornecedoresReabertos.has(f)) && (!escopoAtivoBar || _fornecedorNoEscopoAtivo(f)));
-  const labelAba = S.eduAtivo ? ' · 👤 EDU ('+EDU_FORNECEDORES.join('/')+(_eduFornExtra() ? ' + '+_eduFornExtra() : '')+')' : S.oseasAtivo ? ' · 👤 OSEAS ('+OSEAS_FORNECEDORES.join('/')+')' : S.matheusAtivo ? ' · 👤 MATHEUS' : S.pedUrgAtivo ? ' · 🚨 URGENTE' : '';
+  const labelAba = S.eduAtivo ? ' · 👤 EDU'+(S.fornFiltro === EDU_FILTRO ? ' ('+EDU_FORNECEDORES.join('/')+')' : S.fornFiltro ? ' ('+S.fornFiltro+')' : '') : S.oseasAtivo ? ' · 👤 OSEAS ('+OSEAS_FORNECEDORES.join('/')+')' : S.matheusAtivo ? ' · 👤 MATHEUS' : S.pedUrgAtivo ? ' · 🚨 URGENTE' : '';
 
   // Indicador da loja selecionada, dentro do cabeçalho (que já é sticky/fixo de verdade —
   // o app não tem uma área de rolagem própria, quem rola é a página toda, então um card
@@ -5167,7 +5187,7 @@ function renderPedido() {
         ${grupos.map(g=>`<option value="${g}"${S.grupoFiltro===g?' selected':''}>${g}</option>`).join('')}
       </select>
       <select class="filtro-select" onchange="_setFornFiltroAtivo(this.value);renderPedido()">
-        <option value="">${S.eduAtivo ? 'Fornec. do Edu' : 'Todos fornec.'}</option>
+        <option value="">Todos fornec.</option>
         ${_opcoesFornFiltroHtml()}
       </select>
     </div>
@@ -8587,7 +8607,7 @@ const GUIA_SECOES = [
     ]) + _guiaCallout('info','ℹ️','O que é digitado aqui <b>não vira pedido de verdade</b> ainda — é um rascunho compartilhado. Só sai pro fornecedor quando alguém confirma nas abas Edu/Oseas/Matheus.')
   },
   { id:'edu', num:'02', titulo:'Edu', roles:['comprador'],
-    resumo:'A mesma tela de Pedido, filtrada só pros fornecedores do Edu (AMBEV, JBS, FAFS/Villa Pescados, Saudali/Ciacarne, Dugomes) — pra confirmar o pedido com esses fornecedores. No seletor de fornecedor também aparecem todos os outros (em "Outros fornecedores"): escolhendo um, ele entra na aba enquanto estiver selecionado.',
+    resumo:'A mesma tela de Pedido, com todos os fornecedores do semanal (menos Hortifruti). No seletor, "⭐ Só os do Edu" mostra só os dele (AMBEV, Nogmix - JBS, FAFS/Villa Pescados, Saudali/Ciacarne, Dugomes, Frescato, Top Alto). "Novo Pedido" vale pro fornecedor escolhido no seletor — sem escolher, só pros dele.',
     corpo: '<div class="guia-sub">Confirmar um pedido</div>' + _guiaSteps([
       'Confira que as quantidades de todas as lojas já estão lançadas.',
       'Clique em <span class="guia-ui">✓ Confirmar</span> e escolha quais fornecedores confirmar agora (dá pra confirmar só alguns).',
