@@ -1,0 +1,21 @@
+-- Permissões do banco, parte 3 de 3 (11/12/2026): a chave pública deixa de gravar direto
+-- em gn_usuarios.
+--
+-- Antes: qualquer um com a chave pública (que está em todas as páginas) podia mudar cargo,
+-- loja, senha ou bloquear qualquer usuário com um PATCH, ou apagar a tabela inteira.
+-- Desde a parte 2 (PR #1368) nenhuma tela grava mais direto: tudo passa pelas funções da
+-- parte 1, que conferem o crachá de quem pede (gn_usuario_salvar, gn_usuario_minha_conta,
+-- gn_usuario_escala_vincular, gn_usuario_mover_loja). Elas são SECURITY DEFINER e não
+-- dependem destas permissões.
+--
+-- O que NÃO muda:
+--   • a leitura das colunas que já eram liberadas (sem a senha), e a view gn_usuarios_publico;
+--   • o login (verificar_login, gn_sessao_abrir) e as funções do crachá;
+--   • o painel do Supabase e as funções do servidor (usam a chave de serviço): o mestre
+--     continua podendo mudar qualquer coisa por lá;
+--   • a chave pública.
+--
+-- Para desfazer, se for preciso (uma linha, efeito imediato):
+--   grant insert, update, delete on public.gn_usuarios to anon, authenticated;
+revoke insert, update, delete, truncate, trigger, references
+  on public.gn_usuarios from anon, authenticated;
