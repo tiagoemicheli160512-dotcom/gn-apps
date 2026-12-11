@@ -201,16 +201,16 @@
   // botão com data-gn-sair apaga a sessão e recarrega (o app volta pra tela de entrar).
   if (!window.gnTravaSairHtml) {
     window.gnTravaSairHtml = function (cor) {
-      return '<button data-gn-sair="1" style="width:100%;margin-top:8px;background:none;border:none;padding:8px;' +
+      return '<button data-gn-sair="1" onclick="window.gnTravaSair&&window.gnTravaSair()" style="width:100%;margin-top:8px;background:none;border:none;padding:8px;' +
         'font-size:12px;font-weight:700;color:' + (cor || 'rgba(255,255,255,.7)') + ';cursor:pointer;font-family:inherit;text-decoration:underline">' +
         'Sair da conta (entrar com outro usuário)</button>';
     };
-    document.addEventListener('click', function (ev) {
-      var b = ev.target && ev.target.closest && ev.target.closest('[data-gn-sair]');
-      if (!b) return;
+    // Ligado no próprio botão (onclick): a tela da trava pode ser redesenhada no meio do toque e um
+    // botão já fora da página não leva o clique até o document.
+    window.gnTravaSair = function () {
       try { ['gn_session_v1', 'gn_comandas_session_v1'].forEach(function (k) { localStorage.removeItem(k); }); } catch (_) {}
       location.reload();
-    }, true);
+    };
   }
   // Porta da entrega: o Lojas, enquanto houver entrega vencida sem resposta.
   window.gnTravasPortas.entrega = function (app, sess) {

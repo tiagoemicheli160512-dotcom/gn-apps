@@ -92,21 +92,35 @@ function rotas(ctx, cen) {
   check('validade + entrega vencida: o Lojas não ganha a tela da validade', r.telas.indexOf('gn-validade-bloqueio') < 0, r.telas);
 
   // ── "Sair da conta" em toda tela de trava ──────────────────────────────────
+  // Sob file:// o Chromium às vezes perde a última escrita do localStorage no reload (ver
+  // tests/_env.js, recarregarPreservando) — então o teste confere o que o botão FAZ: remove as
+  // sessões (grampo no removeItem, anotado em window.name, que sobrevive ao reload) e recarrega.
   {
     const x = await browser.newContext({ viewport: { width: 390, height: 900 }, timezoneId: 'America/Sao_Paulo' });
     await CAMINHOS.fixarRelogio(x, '2026-12-15T10:00:00');
-    await x.addInitScript(() => { try { if (!localStorage.getItem('ja')) { localStorage.setItem('ja', '1'); localStorage.setItem('gn_session_v1', JSON.stringify({ id: 77, nome: 'Jonas', cargo: 'gerente', loja: 'ITAQUERA', permissoes: {}, ts: Date.now() })); } } catch (e) {} });
+    await x.addInitScript(() => {
+      try {
+        if (location.protocol !== 'file:') return;   // o about:blank inicial não conta
+        if (!/carga:/.test(window.name)) { window.name = 'carga:1'; localStorage.setItem('gn_session_v1', JSON.stringify({ id: 77, nome: 'Jonas', cargo: 'gerente', loja: 'ITAQUERA', permissoes: {}, ts: Date.now() })); }
+        else window.name = window.name.replace(/carga:(\d+)/, (m, n) => 'carga:' + (+n + 1));
+        const rm = Storage.prototype.removeItem;
+        Storage.prototype.removeItem = function (k) { window.name += '|rm:' + k; return rm.call(this, k); };
+      } catch (e) {}
+    });
     await rotas(x, { vencido: true, nf: true, entrega: true });
     const p = await x.newPage(); p.on('pageerror', e => erros.push('sair: ' + String(e)));
     await p.goto('file://' + pub('gn-caixa.html'));
-    await p.waitForTimeout(4000);
+    await p.waitForSelector('#gn-validade-bloqueio [data-gn-sair]', { timeout: 20000 });
+    await p.waitForTimeout(1500);
     const botoes = await p.evaluate(() => ['gn-validade-bloqueio', 'gn-nf-bloqueio', 'gn-entrega-bloqueio']
       .map(id => { const el = document.getElementById(id); return el ? id + ':' + !!el.querySelector('[data-gn-sair]') : id + ':sem tela'; }));
     check('cada tela de trava tem o botão "Sair da conta"', botoes.every(b => /:true$/.test(b)), botoes);
-    await p.evaluate(() => document.querySelector('#gn-nf-bloqueio [data-gn-sair]').click());
-    await p.waitForTimeout(3000);
-    const depois = await p.evaluate(() => ({ sess: localStorage.getItem('gn_session_v1'), telas: ['gn-validade-bloqueio', 'gn-nf-bloqueio', 'gn-entrega-bloqueio'].filter(id => !!document.getElementById(id)) }));
-    check('…e ele apaga o login do gerente e as telas somem (volta pra tela de entrar)', depois.sess === null && depois.telas.length === 0, depois);
+    // Toque de verdade no botão da tela de cima (a validade fica por cima das outras).
+    await Promise.all([p.waitForEvent('load', { timeout: 20000 }).catch(() => {}), p.click('#gn-validade-bloqueio [data-gn-sair]')]);
+    await p.waitForTimeout(1000);
+    const nome = await p.evaluate(() => window.name);
+    check('…e ele apaga o login (gn_session_v1 e o do Comandas) e recarrega a página',
+      /rm:gn_session_v1/.test(nome) && /rm:gn_comandas_session_v1/.test(nome) && /carga:2/.test(nome), nome);
     await x.close();
   }
 
