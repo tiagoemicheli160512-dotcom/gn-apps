@@ -71,7 +71,7 @@ function escalaBangu() {
   // com horário próprio em cada bloco.
   await CAMINHOS.fixarRelogio(ctx, HOJE + 'T16:20:00');
 
-  const req = { patchUsuario: [], patchEscala: [], postPresenca: [], postTrilha: [] };
+  const req = { patchUsuario: [], vincular: [], patchEscala: [], postPresenca: [], postTrilha: [] };
   let escala = escalaBangu();
   let presencaExistente = [];
   let usuarioEscalaNome = null;
@@ -96,6 +96,13 @@ function escalaBangu() {
       req.patchUsuario.push(b);
       usuarioEscalaNome = b.escala_nome;
       return r.fulfill({ status: 204, body: '' });
+    }
+    // Desde 11/12/2026 o vínculo grava pela função do banco, com o crachá de quem está logado.
+    if (/rpc\/gn_usuario_escala_vincular/.test(url)) {
+      const b = JSON.parse(q.postData() || '{}');
+      req.vincular.push(b);
+      usuarioEscalaNome = b.p_escala_nome;
+      return json(true);
     }
     if (/gn_comissoes/.test(url) && m === 'PATCH') {
       const b = JSON.parse(q.postData() || '{}');
@@ -126,6 +133,7 @@ function escalaBangu() {
       try { Object.keys(localStorage).filter(k => k.indexOf('gn_presenca_') === 0).forEach(k => localStorage.removeItem(k)); } catch (e) {}
       const ov = document.getElementById('gate-presenca'); if (ov) ov.remove();
       session = { id: 7, nome, cargo, loja, permissoes: {}, ts: Date.now() };
+      localStorage.setItem('gn_cracha_v1', JSON.stringify({ token: 'cracha-7', usuario_id: 7, ts: Date.now() }));
       masterLoja = null;
       LOJAS_LISTA = _computeLojasVisiveis(session);
       gnPresencaGuardiao({ sbUrl: SB_URL, sbKey: SB_KEY, sessao: session, aoSair: doLogout });
@@ -134,7 +142,7 @@ function escalaBangu() {
   };
   const trava = () => page.locator('#gate-presenca');
   const txt = async () => ((await trava().count()) ? (await trava().textContent()) : '').replace(/\s+/g, ' ').trim();
-  const limpar = () => { req.patchUsuario.length = 0; req.patchEscala.length = 0; req.postPresenca.length = 0; req.postTrilha.length = 0; };
+  const limpar = () => { req.patchUsuario.length = 0; req.vincular.length = 0; req.patchEscala.length = 0; req.postPresenca.length = 0; req.postTrilha.length = 0; };
 
   // ══ 1. QUEM É COBRADO ═══════════════════════════════════════════════════════════
   usuarioEscalaNome = null;
@@ -194,10 +202,12 @@ function escalaBangu() {
   await page.click('#gate-presenca button');
   await page.waitForTimeout(400);
   check('escolher o nome grava o vínculo no cadastro do usuário',
-    req.patchUsuario.length === 1 && req.patchUsuario[0].escala_nome.trim() === 'PEDRO SILVA',
-    JSON.stringify(req.patchUsuario));
-  check('com a hora em que foi escolhido',
-    !!(req.patchUsuario[0] || {}).escala_nome_em, JSON.stringify(req.patchUsuario));
+    req.vincular.length === 1 && req.vincular[0].p_escala_nome.trim() === 'PEDRO SILVA',
+    JSON.stringify(req.vincular));
+  check('pela função do banco, com o crachá de quem está logado (a hora quem marca é o banco)',
+    (req.vincular[0] || {}).p_token === 'cracha-7', JSON.stringify(req.vincular));
+  check('e sem gravar direto na tabela de usuários',
+    req.patchUsuario.length === 0, JSON.stringify(req.patchUsuario));
   check('e a trava segue direto pra confirmação, sem perguntar de novo',
     /Você está na loja/.test(await txt()), await txt());
 
@@ -270,6 +280,7 @@ function escalaBangu() {
     if (/gn_escala_correcao/.test(url) && m === 'POST') { req.postTrilha.push(JSON.parse(q.postData() || '{}')); return r.fulfill({ status: 201, body: '' }); }
     if (/gn_usuarios_publico/.test(url)) return json([{ escala_nome: usuarioEscalaNome }]);
     if (/gn_usuarios\?/.test(url) && m === 'PATCH') { req.patchUsuario.push(JSON.parse(q.postData() || '{}')); return r.fulfill({ status: 204, body: '' }); }
+    if (/rpc\/gn_usuario_escala_vincular/.test(url)) { req.vincular.push(JSON.parse(q.postData() || '{}')); return json(true); }
     if (/gn_comissoes/.test(url) && m === 'PATCH') { const b = JSON.parse(q.postData() || '{}'); req.patchEscala.push(b); escala = b.all_data; return r.fulfill({ status: 204, body: '' }); }
     if (/gn_comissoes/.test(url)) {
       const base = semanaMat ? escala : {};
@@ -287,6 +298,7 @@ function escalaBangu() {
       try { Object.keys(localStorage).filter(k => k.indexOf('gn_presenca_') === 0).forEach(k => localStorage.removeItem(k)); } catch (e) {}
       const ov = document.getElementById('gate-presenca'); if (ov) ov.remove();
       session = { id: 7, nome, cargo, loja, permissoes: {}, ts: Date.now() };
+      localStorage.setItem('gn_cracha_v1', JSON.stringify({ token: 'cracha-7', usuario_id: 7, ts: Date.now() }));
       masterLoja = null; LOJAS_LISTA = _computeLojasVisiveis(session);
       gnPresencaGuardiao({ sbUrl: SB_URL, sbKey: SB_KEY, sessao: session, aoSair: doLogout });
     }, { nome, cargo, loja });

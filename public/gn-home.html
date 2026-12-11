@@ -9278,6 +9278,9 @@ async function doLogin() {
     const u = data[0];
     session = { id: u.id, nome: u.nome, loja: u.loja, cargo: u.cargo, permissoes: u.permissoes || {}, ts: Date.now() };
     localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    // Crachá de sessão (permissões parte 2, 11/12/2026): a troca da própria senha, o
+    // vínculo com a escala e o Xadrez gravam por funções do banco que conferem o crachá.
+    if (window.gnCrachaAbrir) await window.gnCrachaAbrir(nome, senha, 'gn-home');
     _registrarAcesso(u);
     btn.textContent = 'Entrar →'; btn.disabled = false;
     if (['mestre','gerente','admin'].includes((u.cargo||'').toLowerCase()) || u.loja === 'GERAL' || !!(u.permissoes||{}).master) {
@@ -9299,6 +9302,7 @@ async function doLogin() {
 
 function doLogout() {
   localStorage.removeItem(SESSION_KEY);
+  if (window.gnCrachaLimpar) gnCrachaLimpar();
   localStorage.removeItem('gn_nav_loja');
   localStorage.removeItem('gn_last_loja');
   _pararAlertaUrgentePoll();
@@ -16764,16 +16768,24 @@ async function _xadrezValidar(){
   if(_xadrezValidando || !_xadrezMovs.length) return;
   const n=_xadrezMovs.length;
   if(!confirm(`Confirma a movimentação de ${n} pessoa${n>1?'s':''}? Isso atualiza a loja de cada uma no cadastro.`)) return;
+  // Crachá de sessão (permissões parte 2, 11/12/2026): gn_usuario_mover_loja confere no
+  // banco que quem move é mestre ou supervisor. Confirma a senha antes (se este aparelho
+  // ainda não tem crachá) para não mover metade e parar no meio.
+  const quem={ usuarioId:session.id, nome:session.nome, app:'gn-home' };
+  if(!(await window.gnCrachaGarantir(quem))){
+    alert('Senha não confirmada — ninguém foi movido.');
+    return;
+  }
   _xadrezValidando=true;
   renderDashboard();
-  const H={ apikey:SB_KEY, Authorization:'Bearer '+SB_KEY, 'Content-Type':'application/json', Prefer:'return=minimal' };
   try{
     const movs=[..._xadrezMovs];
-    const resultados=await Promise.all(movs.map(mv=>
-      fetch(`${SB_URL}/rest/v1/gn_usuarios?id=eq.${encodeURIComponent(mv.usuarioId)}`, { method:'PATCH', headers:H, body:JSON.stringify({loja:mv.lojaDestino}) })
-        .then(res=>({mv, ok:res.ok}))
-        .catch(()=>({mv, ok:false}))
-    ));
+    // Uma por vez (antes era tudo junto): se o crachá vencer no meio, a senha é pedida uma vez só.
+    const resultados=[];
+    for(const mv of movs){
+      const r=await window.gnRpcCracha('gn_usuario_mover_loja', { p_usuario_id:Number(mv.usuarioId), p_loja:mv.lojaDestino }, quem);
+      resultados.push({mv, ok:r.ok && r.data===true});
+    }
     const falhas=resultados.filter(r=>!r.ok);
     if(falhas.length){
       alert(`Não foi possível mover: ${falhas.map(f=>f.mv.nome).join(', ')}. Tente novamente.`);
@@ -26493,26 +26505,17 @@ async function salvarTrocarSenha() {
   if (!nome) { errEl.textContent = 'Nome não pode ser vazio.'; return; }
   if (_senhaForcada && !senha) { errEl.textContent = 'Defina uma nova senha para continuar.'; return; }
   if (senha && senha !== conf) { errEl.textContent = 'Senhas não conferem.'; return; }
-  const payload = { nome, atualizado_em: new Date().toISOString() };
-  if (senha) { payload.senha = senha; payload.senha_alterada_em = new Date().toISOString(); }
   btn.textContent = 'Salvando...'; btn.disabled = true;
   try {
-    // select=id (não "*"): Prefer:return=representation faz o PostgREST devolver a
-    // linha inteira por padrão, o que exigiria SELECT em "senha" — coluna cuja leitura
-    // direta foi revogada na Fase 2 do hardening. Sem restringir, esse PATCH sempre
-    // falhava com "permission denied", mesmo trocando só o nome.
-    const res = await fetch(
-      `${SB_URL}/rest/v1/gn_usuarios?id=eq.${session.id}&select=id`,
-      { method: 'PATCH', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify(payload) }
-    );
-    // Prefer:return=minimal só confirma que a requisição foi aceita, não que ela bateu em
-    // alguma linha — um id de sessão desatualizado (ex.: usuário reativado/recriado com
-    // outro id, sessão restaurada de um localStorage antigo) fazia esse PATCH "funcionar"
-    // (200/204) sem alterar nenhuma linha de verdade: sem erro nenhum na tela, a troca só
-    // "sumia" no próximo login. Agora confere se a linha voltou antes de dar como sucesso.
-    const rows = res.ok ? await res.json().catch(() => null) : null;
-    if (!res.ok || !rows || !rows.length) {
-      errEl.textContent = '⚠️ Não foi possível confirmar a alteração — faça login novamente e tente de novo.';
+    // Grava pelo banco, com crachá (permissões parte 2, 11/12/2026): gn_usuario_minha_conta
+    // só mexe na conta de quem é dono do crachá, e confere que a linha existe (o antigo
+    // PATCH por id podia "funcionar" sem alterar nada com uma sessão desatualizada).
+    const res = await window.gnRpcCracha('gn_usuario_minha_conta', { p_nome: nome, p_senha: senha || null },
+      { usuarioId: session.id, nome: session.nome, app: 'gn-home' });
+    const rows = res.ok ? res.data : null;
+    if (!res.ok || !Array.isArray(rows) || !rows.length) {
+      errEl.textContent = res.cancelado ? '⚠️ ' + res.erro
+        : '⚠️ Não foi possível confirmar a alteração — faça login novamente e tente de novo.';
       btn.textContent = 'Salvar'; btn.disabled = false; return;
     }
     session.nome = nome;

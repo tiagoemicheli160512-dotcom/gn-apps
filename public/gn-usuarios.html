@@ -418,6 +418,10 @@ async function fazerLogin() {
       return;
     }
     usuarioLogado = user;
+    // Crachá de sessão (permissões parte 2, 11/12/2026): toda gravação de usuário passa
+    // por gn_usuario_salvar, que confere no banco que quem pede é mestre. Pega o crachá
+    // aqui, com a senha que acabou de ser digitada; se falhar, a gravação pede a senha.
+    if (window.gnCrachaAbrir) await window.gnCrachaAbrir(nome, senha, "gn-usuarios");
     iniciarApp();
   } catch(e) {
     showLoginErr(e.message && e.message.includes("Tempo de conexão") ? e.message : "Erro de conexão. Tente novamente.");
@@ -650,12 +654,9 @@ function renderizarUsuarios() {
 
 async function toggleAtivo(id, novoStatus) {
   try {
-    // select= restrito (sem "senha") pelo mesmo motivo do salvar em modal-save — ver
-    // comentário de SELECT_USUARIO ali.
-    await sbFetch(`gn_usuarios?id=eq.${id}&select=id`, {
-      method: "PATCH",
-      body: JSON.stringify({ ativo: novoStatus, atualizado_em: new Date().toISOString() })
-    });
+    const res = await window.gnRpcCracha("gn_usuario_salvar", { p_id: id, p_dados: { ativo: novoStatus } },
+      { usuarioId: usuarioLogado.id, nome: usuarioLogado.nome, app: "gn-usuarios" });
+    if (!res.ok) { mostrarToast(res.erro || "Erro ao atualizar usuário", true); return; }
     const idx = todosUsuarios.findIndex(u => u.id === id);
     if (idx >= 0) todosUsuarios[idx].ativo = novoStatus;
     renderizarUsuarios();
@@ -997,33 +998,27 @@ document.getElementById("modal-save").addEventListener("click", async () => {
     } else {
       delete permissoes.lojas_supervisor;
     }
-    const payload = { nome, cargo, loja, permissoes, atualizado_em: new Date().toISOString() };
-    if (senha) { payload.senha = senha; payload.senha_alterada_em = new Date().toISOString(); }
-    // ?select= restrito às colunas de gn_usuarios_publico (sem "senha"): sem isso, o
-    // Prefer: return=representation (SB_HEADERS) faz o PostgREST devolver a linha
-    // inteira por padrão (RETURNING *), o que exige SELECT em TODAS as colunas —
-    // inclusive "senha", cuja leitura direta foi revogada na Fase 2 do hardening.
-    // Sem o filtro, qualquer PATCH/POST aqui falhava com "permission denied" mesmo
-    // sem mexer na senha.
-    const SELECT_USUARIO = "id,nome,cargo,loja,ativo,criado_em,atualizado_em,permissoes,senha_alterada_em";
+    // Grava pelo banco, com crachá (permissões parte 2, 11/12/2026): gn_usuario_salvar
+    // confere que quem pede é mestre e nunca devolve a senha. p_id nulo = usuário novo.
+    const dados = { nome, cargo, loja, permissoes };
+    if (senha) dados.senha = senha;
+    const res = await window.gnRpcCracha("gn_usuario_salvar", { p_id: id ? Number(id) : null, p_dados: dados },
+      { usuarioId: usuarioLogado.id, nome: usuarioLogado.nome, app: "gn-usuarios" });
+    if (!res.ok) {
+      showModalErr(/não encontrado/i.test(res.erro || "") ? "Usuário não encontrado — atualize a lista e tente de novo." : ("Não foi salvo: " + (res.erro || "erro")));
+      return;
+    }
+    const linha = Array.isArray(res.data) ? res.data[0] : null;
     if (id) {
-      const atualizado = await sbFetch(`gn_usuarios?id=eq.${id}&select=${SELECT_USUARIO}`, { method: "PATCH", body: JSON.stringify(payload) });
-      // sbFetch não lança erro se o PATCH bater em zero linhas (ex.: usuário excluído por
-      // outro dispositivo entre o carregamento da lista e este salvar) — sem checar o
-      // retorno, a tela mostrava "atualizado" mesmo sem gravar nada.
-      if (!atualizado || !atualizado.length) {
+      if (!linha) {
         showModalErr("Usuário não encontrado — atualize a lista e tente de novo.");
         return;
       }
       const idx = todosUsuarios.findIndex(u => u.id === Number(id));
-      if (idx >= 0) todosUsuarios[idx] = { ...todosUsuarios[idx], ...payload };
+      if (idx >= 0) todosUsuarios[idx] = { ...todosUsuarios[idx], ...linha };
       mostrarToast("Usuário atualizado!");
     } else {
-      const criado = await sbFetch(`gn_usuarios?select=${SELECT_USUARIO}`, {
-        method: "POST",
-        body: JSON.stringify({ ...payload, ativo: true, criado_em: new Date().toISOString() })
-      });
-      if (criado && criado[0]) todosUsuarios.push(criado[0]);
+      if (linha) todosUsuarios.push(linha);
       mostrarToast("Usuário criado!");
     }
     fecharModal();

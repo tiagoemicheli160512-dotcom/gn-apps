@@ -9471,6 +9471,10 @@ async function confirmarLogin() {
     }
 
     usuarioAtual = { nome: u.nome, cargo: u.cargo, loja: u.loja, id: u.id, validado: true };
+    // Crachá de sessão (permissões parte 2, 11/12/2026): a aba Usuários (só mestre) e o
+    // vínculo com a escala (Presença, qualquer um) gravam por funções do banco que conferem
+    // o crachá. Pegar na hora do login evita pedir a senha de novo depois.
+    if (window.gnCrachaAbrir) await window.gnCrachaAbrir(nome, senha, 'gn-lojas');
 
     if (typeof LOJA_TRAVADA === 'undefined') {
       // Loja sempre determinada pelo cadastro do usuário — sem seletor manual no login
@@ -13838,41 +13842,31 @@ async function salvarUsuario() {
   const lojas_abas = abasMarcadas.length === todasAbas.length ? null : abasMarcadas;
 
   try {
+    // Grava pelo banco, com crachá (permissões parte 2, 11/12/2026): gn_usuario_salvar
+    // confere que quem pede é mestre. p_id nulo = usuário novo.
+    let permissoes, dados;
     if (id) {
       // Editar existente: mesclar permissoes existentes com lojas_abas atualizado
       const uAtual = _usuariosCache.find(x => x.id === Number(id)) || {};
-      const permissoes = Object.assign({}, uAtual.permissoes || {}, { lojas: true });
+      permissoes = Object.assign({}, uAtual.permissoes || {}, { lojas: true });
       if (lojas_abas) permissoes.lojas_abas = lojas_abas;
       else delete permissoes.lojas_abas;
-      const body = { nome, cargo, loja: lojaU, permissoes, atualizado_em: new Date().toISOString() };
-      if (senha) body.senha = senha;
-      // select=id (não "*"): Prefer:return=representation faz o PostgREST devolver a
-      // linha inteira por padrão, o que exigiria SELECT em "senha" — coluna cuja leitura
-      // direta foi revogada na Fase 2 do hardening. Sem restringir, esse PATCH sempre
-      // falhava com "permission denied", mesmo sem mexer na senha.
-      const respUpd = await fetch(SB_URL + "/rest/v1/gn_usuarios?id=eq." + id + "&select=id", {
-        method: "PATCH", headers: { "apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY, "Content-Type": "application/json", "Prefer": "return=representation" },
-        body: JSON.stringify(body)
-      });
-      // return=minimal + res.ok não avisa se o PATCH bateu em zero linhas (usuário
-      // excluído por outro dispositivo entre abrir a tela e salvar, por exemplo) — a
-      // tela dava "atualizado" mesmo sem gravar nada. Confere se a linha voltou.
-      const linhasUpd = respUpd.ok ? await respUpd.json().catch(() => null) : null;
-      if (!respUpd.ok || !linhasUpd || !linhasUpd.length) {
-        erroEl.textContent = "⚠️ Usuário não encontrado — atualize a lista e tente de novo.";
-        return;
-      }
-      showToast("✅ Usuário atualizado!");
+      dados = { nome, cargo, loja: lojaU, permissoes };
+      if (senha) dados.senha = senha;
     } else {
-      // Criar novo
-      const permissoes = { lojas: true };
+      permissoes = { lojas: true };
       if (lojas_abas) permissoes.lojas_abas = lojas_abas;
-      await fetch(SB_URL + "/rest/v1/gn_usuarios", {
-        method: "POST", headers: { "apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY, "Content-Type": "application/json", "Prefer": "return=minimal" },
-        body: JSON.stringify({ nome, senha, cargo, loja: lojaU, ativo: true, permissoes })
-      });
-      showToast("✅ Usuário criado!");
+      dados = { nome, senha, cargo, loja: lojaU, ativo: true, permissoes };
     }
+    const res = await window.gnRpcCracha('gn_usuario_salvar', { p_id: id ? Number(id) : null, p_dados: dados },
+      { usuarioId: usuarioAtual && usuarioAtual.id, nome: usuarioAtual && usuarioAtual.nome, app: 'gn-lojas' });
+    if (!res.ok || !Array.isArray(res.data) || !res.data.length) {
+      erroEl.textContent = (res.ok || /não encontrado/i.test(res.erro || ''))
+        ? "⚠️ Usuário não encontrado — atualize a lista e tente de novo."
+        : "❌ Não foi salvo: " + (res.erro || 'erro');
+      return;
+    }
+    showToast(id ? "✅ Usuário atualizado!" : "✅ Usuário criado!");
     fecharModalUsuario();
     await renderUsuarios(document.getElementById("content"));
   } catch(e) {
@@ -13905,11 +13899,9 @@ async function toggleUsuario(id, ativo) {
   if (!confirmed) return;
   
   try {
-    await fetch(SB_URL + "/rest/v1/gn_usuarios?id=eq." + id, {
-      method: "PATCH",
-      headers: { "apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY, "Content-Type": "application/json", "Prefer": "return=minimal" },
-      body: JSON.stringify({ ativo: !ativo, atualizado_em: new Date().toISOString() })
-    });
+    const res = await window.gnRpcCracha('gn_usuario_salvar', { p_id: Number(id), p_dados: { ativo: !ativo } },
+      { usuarioId: usuarioAtual && usuarioAtual.id, nome: usuarioAtual && usuarioAtual.nome, app: 'gn-lojas' });
+    if (!res.ok) { showToast("❌ Não foi salvo: " + (res.erro || 'erro'), 'err'); return; }
     showToast(ativo ? "🔴 Usuário desativado." : "🟢 Usuário ativado.");
     await renderUsuarios(document.getElementById("mainContent") || document.getElementById("content"));
   } catch(e) {
