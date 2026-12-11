@@ -10,7 +10,8 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
 (async () => {
   const browser = await chromium.launch(CAMINHOS.CHROMIUM ? { executablePath: CAMINHOS.CHROMIUM } : {});
   const ctx = await browser.newContext({ viewport: { width: 390, height: 700 } });
-  await CAMINHOS.fixarRelogio(ctx, '2026-12-11T12:00:00');
+  // Sem relógio fixo: o botão não depende de data, e a rolagem suave do navegador anda pelo
+  // relógio de animação — fixar o tempo pode deixá-la parada no meio do caminho.
   await ctx.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   const page = await ctx.newPage();
   const erros = []; page.on('pageerror', e => erros.push(String(e.message || e)));
@@ -37,9 +38,16 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   check('a grade começa fora da tela (é o caso que o botão resolve)', antes.gradeForaDaTela, antes);
   check('em 390 px, o botão não alarga a página', antes.largura <= 390, antes.largura);
   await page.click('#hero-apps-btn');
-  await page.waitForTimeout(1200);
-  const depois = await page.evaluate(() => { const r = document.getElementById('mod-list').getBoundingClientRect(); return { top: Math.round(r.top), y: Math.round(scrollY), h: innerHeight }; });
-  check('tocar no botão desce até a grade de apps', depois.y > 0 && depois.top >= -2 && depois.top < depois.h, depois);
+  // A rolagem é suave: espera até 4 s a grade entrar na tela, em vez de um tempo fixo.
+  const depois = await page.evaluate(async () => {
+    const ler = () => { const r = document.getElementById('mod-list').getBoundingClientRect();
+      return { top: Math.round(r.top), y: Math.round(scrollY), h: innerHeight, ov: document.body.style.overflow }; };
+    let m = ler();
+    for (let i = 0; i < 40 && !(m.y > 0 && m.top >= -2 && m.top < m.h); i++) { await new Promise(r => setTimeout(r, 100)); m = ler(); }
+    return m;
+  });
+  const okRolou = depois.y > 0 && depois.top >= -2 && depois.top < depois.h;
+  check('tocar no botão desce até a grade de apps' + (okRolou ? '' : ' ' + JSON.stringify(depois)), okRolou, depois);
 
   check('nenhum erro de JavaScript', erros.length === 0, erros);
   console.log(`\n${ok} OK, ${falhou} falhou`);
