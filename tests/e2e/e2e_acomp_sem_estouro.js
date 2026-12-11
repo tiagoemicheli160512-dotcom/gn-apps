@@ -57,7 +57,10 @@ const CHOPP_JS = `
       const s = { id: 7, nome: 'Ana', cargo: 'gerente', loja: 'PEDREIRA', permissoes: {}, ts: Date.now() };
       session = s; masterLoja = ''; try { showHome(s); } catch (e) {}
       for (let i = 0; i < 40 && !document.querySelector('#acomp-home-loja .acomp-cel'); i++) await new Promise(r => setTimeout(r, 100));
-      const out = { largura, itens: {} };
+      // A grade mora no quadradinho "Carnes e bebidas" (11/12/2026): abre antes de medir,
+      // senão a medida passa com a grade escondida.
+      await new Promise(r => setTimeout(r, 60)); _homeTileAberto = 'acomp'; _homeOrganizar();
+      const out = { largura, itens: {}, aberta: document.getElementById('acomp-home-loja').style.display !== 'none' };
       for (let i = 0; i < 7; i++) {
         const cel = document.querySelector(`#acomp-home-loja .acomp-cel[data-i="${i}"]`);
         cel.click(); await new Promise(r => setTimeout(r, 50));
@@ -66,6 +69,7 @@ const CHOPP_JS = `
       }
       return out;
     }, largura);
+    check(`${largura} px: a grade está aberta durante a medida`, r.aberta, r.aberta);
     const estouros = Object.entries(r.itens).filter(([, v]) => v.w > largura).map(([i, v]) => i + ':' + v.w + 'px');
     check(`${largura} px: nenhum dos 7 detalhes empurra a Home pros lados`, estouros.length === 0, estouros);
     check(`${largura} px: o detalhe do chopp mostra a frase longa inteira (quebrando linha)`, /faltam \d+ canecas — usou mais chopp do que vendeu/.test(r.itens[4].det), r.itens[4].det.slice(0, 300));
