@@ -696,6 +696,49 @@
     } catch (_) { return null; }
   }
 
+  // ── PORTAS DE SAÍDA ENTRE TRAVAS (11/12/2026) ──────────────────────────────
+  // Cada trava deixa aberto o app onde ela se resolve (a "porta"): validade e utensílios →
+  // Check-list; nota fiscal e entrega → Lojas; validação da semana → Página Inicial. Com DUAS
+  // travas ativas uma cobria a porta da outra e a loja ficava presa num laço (Itaquera,
+  // 11/12: validade vencida mandava pro Check-list, a NF fechava o Check-list e mandava pro
+  // Lojas, a validade fechava o Lojas e mandava de volta). Regra: uma trava NÃO cobre o app
+  // que é a porta de outra trava ATIVA agora. Os outros apps continuam fechados. Cada trava
+  // se registra em window.gnTravasPortas[nome](app, sess) → Promise<bool> ("este app é a
+  // minha porta e eu estou travando"); gnPortaDeOutraTrava pergunta a todas menos a própria.
+  // Falha aberto: erro de uma porta conta como "não é porta" (a trava cobre, como antes).
+  window.gnTravasPortas = window.gnTravasPortas || {};
+  if (!window.gnPortaDeOutraTrava) window.gnPortaDeOutraTrava = function (nome, sess, app) {
+    var P = window.gnTravasPortas || {};
+    var ks = Object.keys(P).filter(function (k) { return k !== nome; });
+    return Promise.all(ks.map(function (k) {
+      try { return Promise.resolve(P[k](String(app || ''), sess)).then(function (v) { return !!v; }, function () { return false; }); }
+      catch (_) { return false; }
+    })).then(function (a) { return a.some(Boolean); });
+  };
+  // "Sair da conta" em toda tela de trava (11/12/2026): o mestre entrou com o login do gerente
+  // da Itaquera pra ver a trava e ficou preso — só a tela da escala tinha o botão. Qualquer
+  // botão com data-gn-sair apaga a sessão e recarrega (o app volta pra tela de entrar).
+  if (!window.gnTravaSairHtml) {
+    window.gnTravaSairHtml = function (cor) {
+      return '<button data-gn-sair="1" style="width:100%;margin-top:8px;background:none;border:none;padding:8px;' +
+        'font-size:12px;font-weight:700;color:' + (cor || 'rgba(255,255,255,.7)') + ';cursor:pointer;font-family:inherit;text-decoration:underline">' +
+        'Sair da conta (entrar com outro usuário)</button>';
+    };
+    document.addEventListener('click', function (ev) {
+      var b = ev.target && ev.target.closest && ev.target.closest('[data-gn-sair]');
+      if (!b) return;
+      try { ['gn_session_v1', 'gn_comandas_session_v1'].forEach(function (k) { localStorage.removeItem(k); }); } catch (_) {}
+      location.reload();
+    }, true);
+  }
+  // Porta da escala sem folga: o Check-list (marcar a folga). A escala não cede a porta de
+  // ninguém (a porta dela já fica aberta); só se registra pra NF/entrega/etc. não cobrirem o
+  // Check-list enquanto falta a folga.
+  window.gnTravasPortas.escala = function (app, sess) {
+    if (app.indexOf('gn-checklist') < 0) return Promise.resolve(false);
+    return verificar(sess).then(function (r) { return !!(r && r.bloqueado && r.motivo === 'sem_folga'); });
+  };
+
   var _ultimaBruta = null;
   function _rodada() {
     var bruta = null;

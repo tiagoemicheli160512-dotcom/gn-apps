@@ -171,6 +171,19 @@ nada. Aparece a cada troca de loja; ao abrir um app, só se a mesma loja não fo
 Limite: o registro só sabe o que os apps avaliaram quando alguém **da loja** abriu um app hoje — loja
 que ninguém abriu aparece "nenhuma trava registrada hoje".
 
+## Portas de saída entre travas (desde 11/12/2026)
+
+Cada trava deixa aberto o app onde ela se resolve (a **porta**): validade e utensílios → Check-list;
+nota fiscal e entrega → Lojas; validação da semana → Página Inicial (e Lojas/Check-list pela pendência);
+escala sem folga → Check-list. Com duas ativas uma fechava a porta da outra e a loja ficava num laço
+(Itaquera, 11/12: Molho Gigante vencido + NF de 30/11 — Check-list → Lojas → Check-list). Regra: uma
+trava **não cobre o app que é a porta de outra trava ativa agora**; os outros apps seguem fechados.
+Cada `gn-*-acesso.js` se registra em `window.gnTravasPortas[nome](app, sess)` e, antes de mostrar a
+tela, pergunta `gnPortaDeOutraTrava(nome, sess, app)`. Trava nova com porta: registrar igual, e o
+script tem que ser carregado também no app da porta (por isso o `gn-entrega-acesso.js` entrou no
+Lojas — lá ele só se registra). Toda tela de trava tem **"Sair da conta"** (`data-gn-sair`): o mestre
+entrou com o login do gerente pra ver a trava e não tinha como sair. Teste: `e2e_travas_portas.js`.
+
 ## 📈 Efeito das travas (Painel › Operação, desde 10/12/2026)
 
 Cada loja contra **ela mesma**: as 4 semanas antes da trava × as semanas **fechadas** depois (até
