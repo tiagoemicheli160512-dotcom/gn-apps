@@ -109,11 +109,17 @@ const lerGrade = (page, sel) => page.evaluate((sel) => [...document.querySelecto
   const home = (cargo, lojaK, mestre) => page.evaluate(async ({ cargo, lojaK, mestre }) => {
     const sess = mestre ? { id: 1, nome: 'Tiago', cargo: 'mestre', loja: 'GERAL', permissoes: { master: true }, ts: Date.now() }
                         : { id: 7, nome: 'Ana', cargo, loja: lojaK, permissoes: {}, ts: Date.now() };
-    session = sess; masterLoja = mestre ? lojaK : '';
+    session = sess; masterLoja = mestre ? lojaK : ''; _homeTileAberto = null;
     try { showHome(sess); } catch (e) { window.__errShow = String(e); }
     for (let i = 0; i < 40 && !document.querySelector('#acomp-home-loja .acomp-cel'); i++) await new Promise(r => setTimeout(r, 100));
+    await new Promise(r => setTimeout(r, 60));
     const el = document.getElementById('acomp-home-loja');
-    return { tem: !!el && el.style.display !== 'none' && !!el.querySelector('.acomp-cel'), uma: !!(el && el.querySelector('.acomp-uma')),
+    // 11/12/2026: a grade virou o quadradinho "Carnes e bebidas" — fechada até o toque.
+    const tile = document.querySelector('#home-sec-resultado .home-tile[data-tile="acomp"]');
+    const fechado = !!el && el.style.display === 'none';
+    _homeTileAberto = 'acomp'; _homeOrganizar();
+    return { tile: tile ? tile.textContent.replace(/\s+/g, ' ').trim() : '', fechado,
+      tem: !!el && el.style.display !== 'none' && !!el.querySelector('.acomp-cel'), uma: !!(el && el.querySelector('.acomp-uma')),
       lojas: el ? [...new Set([...el.querySelectorAll('.acomp-cel')].map(b => b.dataset.k))] : [],
       depoisDoResultado: !!el && !!document.getElementById('home-sec-resultado') && !!(document.getElementById('home-sec-resultado').compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) };
   }, { cargo, lojaK, mestre });
@@ -122,10 +128,12 @@ const lerGrade = (page, sel) => page.evaluate((sel) => [...document.querySelecto
   const gL = await lerGrade(page, '#acomp-home-loja');
   check('MESMOS quadradinhos da aba Operação › Acompanhamento (mesma leitura, mesma conta)', JSON.stringify(gL.map(c => [c.i, c.st])) === JSON.stringify(gP.map(c => [c.i, c.st])) &&
     gL.every(c => { const p = cel(gP, c.i); return c.t.replace(/^\S+ /, '').includes(p.t.split(' ')[0]); }), { home: gL, painel: gP });
+  check('a grade vira o quadradinho "Carnes e bebidas" em "Como a loja está", fechado até o toque, com a falta da Pedreira em número',
+    /Carnes e bebidas/.test(ger.tile) && /\d+ com falta/.test(ger.tile) && ger.fechado, ger);
   check('sub-gerente também vê', (await home('sub_gerente', 'PEDREIRA')).tem);
   check('mestre navegando na loja também vê (a da loja escolhida)', (await home(null, 'PEDREIRA', true)).lojas.join() === 'PEDREIRA');
   const est = await home('estoquista', 'PEDREIRA');
-  check('estoquista não vê (pedido: gerentes e subgerentes)', !est.tem, est);
+  check('estoquista não vê (pedido: gerentes e subgerentes) — nem a grade nem o quadradinho', !est.tem && !est.tile, est);
   const mag = await home('gerente', 'MAGLIA');
   check('Maglia não tem o acompanhamento (não foi citada)', !mag.tem, mag);
   erros.push(...page.__erros); await ctx.close();
