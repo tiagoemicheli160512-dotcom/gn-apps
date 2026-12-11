@@ -26,12 +26,16 @@ const EQUIPE = [
 const semana = (extra) => ({ brutos: Array(7).fill(0), funcs: EQUIPE.map(f => ({
   id: f.id, nome: f.nome, setor: f.setor, sexo: f.sexo, turno: 'MANHÃ', horario: '15:00-23:00',
   dias: seisPorUm(f.st), horario_dias: Array.from({ length: 7 }, () => ({ ...H })), ...(extra && extra[f.id]) })) });
+// A semana ANTES do plano (48) é 6x1 com a folga no domingo: desde 11/12/2026 a conta dos
+// dias seguidos começa nela, e o 6x1 com folga só na segunda deixava o plano com 7 a 9 dias
+// seguidos na virada (era irregular de verdade — a tela é que não via).
+const semanaAntes = () => { const s = semana(); s.funcs.forEach(f => { f.dias = f.dias.slice(); f.dias[6] = 'FOLGA'; if (f.dias[0] === 'FOLGA') f.dias[0] = f.dias[1]; }); return s; };
 function allDataInicial() {
   // 48 = 07/12 (esta semana). 49 ainda não existe. 50 e 52 JÁ existem (há loja com
   // semanas de 2027 criadas) — e o Davi tem férias marcadas na 50.
   const ferias = semana(); const dv = ferias.funcs.find(f => f.id === 'd');
   dv.dias = ['FOLGA', 'PRESENTE', 'FÉRIAS', 'FÉRIAS', 'PRESENTE', 'PRESENTE', 'PRESENTE'];
-  return { '47': semana(), '48': semana(), '50': ferias, '52': semana() };
+  return { '47': semana(), '48': semanaAntes(), '50': ferias, '52': semana() };
 }
 const USUARIOS = [
   { nome: 'Gil Gerente', senha: '1', cargo: 'gerente', loja: 'BANGU' },
@@ -203,7 +207,7 @@ const USUARIOS = [
   const jCiclo = await page.evaluate((seq) => window.gnSim5x2CicloSemana(seq, 6), plano.map(s => s[0]));
   check('a semana que já existia depois do mês (55) segue o ciclo do revezamento',
     jCiclo >= 0 && JSON.stringify(folgasDe(55, 'a')) === JSON.stringify(plano[jCiclo][0]), JSON.stringify([jCiclo, folgasDe(55, 'a')]));
-  check('esta semana (48) fica como estava', diasDe(48, 'a')[0] === 'FOLGA' && diasDe(48, 'a')[6] === 'PRESENTE');
+  check('esta semana (48) fica como estava', diasDe(48, 'a')[0] === 'PRESENTE' && diasDe(48, 'a')[6] === 'FOLGA');
   const au = (auditorias[0] || [])[0] || auditorias[0] || {};
   check('a auditoria guarda o mês inteiro', au.detalhes && au.detalhes.n_semanas === 4 && au.detalhes.semanas_folgas.length === 4, JSON.stringify(au.detalhes || {}).slice(0, 200));
   const ce = (cenarios[0] || [])[0] || cenarios[0] || {};

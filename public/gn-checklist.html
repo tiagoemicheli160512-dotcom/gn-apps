@@ -12679,6 +12679,9 @@ function restoreUI(){
 // próprio, bloqueado enquanto houver ponto grave, e só com nome + senha de GERENTE da loja
 // ou MESTRE — ver _sim5x2EfetivarHtml e _sim5x2Efetivar.
 let _sim5x2 = null;   // {perfil, funcs, folgas, cenario, nome, carregando, erro}
+// A Escala da loja como veio do banco ao abrir o simulador: dá a semana ANTES do plano, que
+// entra na conta dos dias seguidos (a semana 1 do plano começa com o que a pessoa já trabalhou).
+let _sim5x2EscalaAll = null;
 
 function _sim5x2El(){ return document.getElementById('sim5x2-corpo'); }
 
@@ -12741,6 +12744,7 @@ async function _sim5x2Vendas(){
 // a simulação começar do que existe e não de um número redondo.
 async function _sim5x2Semanas(){
   const all = await fetchComissoesAllData(comissoesLojaKey());
+  _sim5x2EscalaAll = all || null;
   const idxs = Object.keys(all||{}).filter(k=>/^\d+$/.test(k)).map(Number).sort((a,b)=>a-b).slice(-10);
   const semanas = idxs.map(i=>{
     const fs = _escalaFuncsAtivos((all[String(i)]||{}).funcs||[]);
@@ -12883,18 +12887,32 @@ function renderSim5x2(){
   // ── Quem folga quando ──
   const porSetor = {};
   funcs.forEach((f,i)=>{ (porSetor[f.setor] = porSetor[f.setor] || []).push({f,i}); });
+  const sg = _sim5x2Seguidos();
+  const LIMS = window.GN_SIM5X2_MAX_SEGUIDOS;
+  const oSem = sg.o + (_sim5x2.semAtiva||0)*7;   // posição da segunda desta aba na sequência
+  const ruinsSg = Object.keys(sg.porI).filter(i => sg.porI[i].ruim);
   const pessoas = Object.keys(porSetor).sort().map(setor=>`
     <div style="margin-top:8px">
       <div style="font-size:10px;font-weight:800;color:var(--t2);letter-spacing:.4px;text-transform:uppercase;margin-bottom:3px">${esc(setor)}</div>
       ${porSetor[setor].map(({f,i})=>`
         <div style="display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid rgba(0,0,0,.04)">
           <div style="flex:1;min-width:0;font-size:11.5px;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.nome)}</div>
+          ${(() => {
+            // Quantos dias a pessoa chega trabalhando nesta semana (vindos da anterior). É o
+            // número que a gerente não via: a semana sozinha parece certa.
+            const x = sg.porI[i]; const vem = x && oSem > 0 ? x.cont[oSem-1] : 0;
+            const forte = vem && x.cont.slice(oSem, oSem+7).some(n => n > LIMS);
+            return `<div title="${vem ? `Chega nesta semana com ${vem} dia(s) seguido(s) de trabalho da semana anterior` : 'Chega folgado da semana anterior'}"
+              style="width:22px;text-align:right;font-size:9.5px;font-weight:800;color:${forte?'#dc2626':'var(--t3)'};flex-shrink:0">${vem ? vem+'→' : ''}</div>`;
+          })()}
           <div style="display:flex;gap:2px;flex-shrink:0">
             ${window.GN_SIM5X2_DIAS.map((dn,d)=>{
               const off = (folgas[i]||[]).includes(d);
-              return `<button onclick="_sim5x2Toggle(${i},${d})" title="${esc(dn)}"
-                style="width:25px;height:22px;border-radius:6px;border:1px solid rgba(0,0,0,.1);cursor:pointer;font-size:8.5px;font-weight:800;font-family:inherit;padding:0;
-                       background:${off?'#06b6d4':'var(--fill-sutil)'};color:${off?'#fff':'var(--t3)'}">${window.GN_SIM5X2_DIAS_ABREV[d]}</button>`;
+              const n = sg.porI[i] ? sg.porI[i].cont[oSem+d] : 0;
+              const estoura = !off && n > LIMS;
+              return `<button onclick="_sim5x2Toggle(${i},${d})" title="${esc(dn)}${estoura?` — ${n}º dia seguido de trabalho`:''}"
+                style="width:25px;height:22px;border-radius:6px;border:1px solid ${estoura?'#dc2626':'rgba(0,0,0,.1)'};cursor:pointer;font-size:8.5px;font-weight:800;font-family:inherit;padding:0;
+                       background:${off?'#06b6d4':estoura?'rgba(239,68,68,.16)':'var(--fill-sutil)'};color:${off?'#fff':estoura?'#dc2626':'var(--t3)'}">${window.GN_SIM5X2_DIAS_ABREV[d]}</button>`;
             }).join('')}
           </div>
           ${(() => {
@@ -12906,7 +12924,14 @@ function renderSim5x2(){
             return `<div style="width:42px;text-align:right;font-size:9.5px;font-weight:700;color:${cor}" title="${f1h(p.semana)}h na semana · meta ${hr.meta}h">${f1h(p.semana)}h</div>`;
           })()}
           <div style="width:30px;text-align:right;font-size:10px;font-weight:700;color:${(folgas[i]||[]).length===2?'var(--t3)':'#dc2626'}">${(folgas[i]||[]).length}/2</div>
-        </div>`).join('')}
+        </div>${(() => {
+          const x = sg.porI[i]; if(!x || !x.ruim) return '';
+          const onde = x.deAntes ? ' (vem da escala de antes do plano)' : x.depoisDoPlano ? ' (depois do plano, no revezamento automático)' : '';
+          return `<div class="sim5x2-seg" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:10.5px;color:#dc2626;padding:2px 0 5px;border-bottom:1px solid rgba(0,0,0,.04)">
+            <span>⚠ <b>${x.max} dias seguidos</b>: ${sg.dt(x.ini)} a ${sg.dt(x.fim)}${onde}${x.abas&&x.abas.length?` · Sem ${x.abas.map(k=>k+1).join(', ')}`:''}</span>
+            ${x.quebra ? `<button onclick="_sim5x2AplicarQuebra(${i})" style="padding:2px 8px;border-radius:6px;border:1px solid #dc2626;background:transparent;color:#dc2626;font-size:10px;font-weight:700;font-family:inherit;cursor:pointer">Aplicar: ${esc(_sim5x2QuebraTexto(x.quebra))}</button>` : ''}
+          </div>`;
+        })()}`).join('')}
     </div>`).join('');
 
   const foraDoPadrao = funcs.filter((f,i)=>(folgas[i]||[]).length!==2).length;
@@ -12918,7 +12943,14 @@ function renderSim5x2(){
         <button onclick="_sim5x2Limpar()" style="flex:1;min-width:120px;padding:8px 0;border-radius:8px;border:1px solid rgba(0,0,0,.1);background:var(--fill-sutil);color:var(--t1);font-size:11.5px;font-weight:700;font-family:inherit;cursor:pointer">✖ Zerar e montar do zero</button>
        </div>`
     + `<div style="font-size:11px;font-weight:800;color:var(--t2);letter-spacing:.4px;text-transform:uppercase;margin:12px 0 2px">Folgas de cada um</div>
-       <div style="font-size:10.5px;color:var(--t2);margin-bottom:4px">Toque nos dias pra trocar. ${foraDoPadrao?`<b style="color:#dc2626">${foraDoPadrao} fora do 5x2 (2 folgas).</b>`:'Todos com 2 folgas.'}</div>`
+       <div style="font-size:10.5px;color:var(--t2);margin-bottom:4px">Toque nos dias pra trocar. ${foraDoPadrao?`<b style="color:#dc2626">${foraDoPadrao} fora do 5x2 (2 folgas).</b>`:'Todos com 2 folgas.'}
+         O número antes dos dias (<b>3→</b>) é quantos dias a pessoa já vem trabalhando da semana anterior; dia com borda <b style="color:#dc2626">vermelha</b> é o 7º seguido em diante (segure o dedo pra ver o número).</div>`
+    + (ruinsSg.length ? `<div id="sim5x2-seguidos" style="background:rgba(239,68,68,.08);border-left:3px solid #dc2626;border-radius:8px;padding:8px 10px;margin:4px 0 6px;font-size:11.5px;line-height:1.45;color:var(--t1)">
+         🚨 <b>${ruinsSg.length} ${ruinsSg.length===1?'pessoa passa':'pessoas passam'} de ${LIMS} dias seguidos</b> de trabalho — a conta atravessa a virada das semanas${sg.antes?' (começando pela escala da semana anterior ao plano)':''} e o revezamento depois do plano.
+         ${ruinsSg.filter(i=>sg.porI[i].quebra).length ? `<button onclick="_sim5x2CorrigirSeguidos()" style="display:block;margin-top:6px;width:100%;padding:7px 0;border-radius:8px;border:none;background:#dc2626;color:#fff;font-size:11.5px;font-weight:800;font-family:inherit;cursor:pointer">🔧 Corrigir: trocar 1 folga de cada um</button>
+         <div style="font-size:10px;color:var(--t2);margin-top:4px">Move uma folga dentro da mesma semana (continua 2 folgas), sem mexer na folga de domingo. Depois confira a cobertura dos dias.</div>` : ''}
+       </div>` : '')
+    + (_sim5x2.avisoSeguidos ? `<div id="sim5x2-seguidos-aviso" style="font-size:11px;color:var(--t1);background:${_sim5x2.avisoSeguidos.ok?'rgba(22,163,74,.08)':'rgba(245,158,11,.1)'};border-left:3px solid ${_sim5x2.avisoSeguidos.ok?'#16a34a':'#b45309'};border-radius:8px;padding:6px 10px;margin:4px 0 6px">${esc(_sim5x2.avisoSeguidos.txt)}</div>` : '')
     + pessoas
     + _sim5x2HorariosHtml()
     + _sim5x2EfetivarHtml()
@@ -12941,6 +12973,10 @@ function _sim5x2Toggle(i, d){
   if(at>=0) f.splice(at,1); else f.push(d);
   _sim5x2.folgas[i] = f.sort((a,b)=>a-b);
   _sim5x2.origem = 'manual';
+  _sim5x2.avisoSeguidos = null;
+  // Sem 1: as outras abas acompanham (as que ninguém mexeu). Outra aba: ela para de acompanhar.
+  if((_sim5x2.semAtiva||0) === 0) _sim5x2Seguir();
+  else _sim5x2MarcarEditada(_sim5x2.semAtiva);
   renderSim5x2();
 }
 function _sim5x2Resugerir(){
@@ -12962,11 +12998,35 @@ function _sim5x2Limpar(){
 // `_sim5x2.folgas` é SEMPRE a semana aberta na tela (o mesmo objeto de semanas[semAtiva]):
 // o topo, a tabela dos dias, os alertas e os botões de folga continuam lendo `folgas` e
 // passam a mostrar a semana escolhida sem precisar saber que existe um mês.
-function _sim5x2UsarSemanas(semanas){
+function _sim5x2UsarSemanas(semanas, editadas){
+  if(_sim5x2){ _sim5x2.avisoSeguidos = null; _sim5x2.editadas = Array.isArray(editadas) ? editadas.slice() : []; }
   _sim5x2.semanas = (semanas && semanas.length) ? semanas : [{}];
   _sim5x2.nSemanas = _sim5x2.semanas.length;
   _sim5x2.semAtiva = Math.min(_sim5x2.semAtiva||0, _sim5x2.semanas.length-1);
   _sim5x2.folgas = _sim5x2.semanas[_sim5x2.semAtiva];
+}
+// ── As abas 2 em diante ACOMPANHAM a Sem 1 (11/12/2026) ──────────────────
+// A gerente monta a Sem 1 e espera que o resto siga (Nova América: as outras abas ficaram com
+// a sugestão antiga e deu 7 a 10 dias seguidos na virada). Aba mexida à mão (`editadas`) para
+// de acompanhar até alguém tocar em "↺ Voltar a acompanhar" ou no ☀ Revezar.
+function _sim5x2Seguir(){
+  if(!_sim5x2 || !_sim5x2.semanas || _sim5x2.semanas.length < 2) return;
+  const ed = new Set(_sim5x2.editadas || []);
+  const seg = window.gnSim5x2SeguirSem1(_sim5x2.funcs, _sim5x2.semanas[0], _sim5x2.semanas.length, _sim5x2.perfil);
+  for(let k = 1; k < _sim5x2.semanas.length; k++) if(!ed.has(k)) _sim5x2.semanas[k] = seg[k];
+  _sim5x2.folgas = _sim5x2.semanas[_sim5x2.semAtiva||0];
+}
+function _sim5x2MarcarEditada(k){
+  if(!_sim5x2 || !(k > 0)) return;
+  const ed = new Set(_sim5x2.editadas || []); ed.add(k);
+  _sim5x2.editadas = [...ed].sort((a,b)=>a-b);
+}
+function _sim5x2VoltarAcompanhar(k){
+  if(!_sim5x2) return;
+  _sim5x2.editadas = (_sim5x2.editadas || []).filter(x => x !== k);
+  _sim5x2Seguir();
+  _sim5x2.avisoSeguidos = null;
+  renderSim5x2();
 }
 function _sim5x2AbrirSemana(k){
   if(!_sim5x2 || !_sim5x2.semanas[k]) return;
@@ -12977,12 +13037,12 @@ function _sim5x2SetNSemanas(n){
   if(!_sim5x2) return;
   n = Number(n); if(!window.GN_SIM5X2_SEMANAS_MES.includes(n)) return;
   const s = _sim5x2.semanas.slice(0, n);
-  // Semana nova no fim nasce igual à que ficaria no revezamento se o mês tivesse esse tamanho.
+  // Semana nova no fim nasce acompanhando a Sem 1; as mexidas à mão continuam mexidas.
   if(s.length < n){
-    const rev = window.gnSim5x2RevezarDomingos(_sim5x2.funcs, _sim5x2.semanas[0], n, _sim5x2.perfil);
-    while(s.length < n) s.push(rev[s.length]);
+    const seg = window.gnSim5x2SeguirSem1(_sim5x2.funcs, _sim5x2.semanas[0], n, _sim5x2.perfil);
+    while(s.length < n) s.push(seg[s.length]);
   }
-  _sim5x2UsarSemanas(s);
+  _sim5x2UsarSemanas(s, (_sim5x2.editadas||[]).filter(k => k < n));
   renderSim5x2();
 }
 function _sim5x2Revezar(){
@@ -13002,14 +13062,16 @@ function _sim5x2MesHtml(){
   const N = _sim5x2.nSemanas;
   const dm = window.gnSim5x2DomingoMes(_sim5x2.funcs, _sim5x2.semanas);
   const comSexo = dm.filter(x => x.ok !== null), probl = dm.filter(x => x.ok === false);
+  const sgAbas = Object.values(_sim5x2Seguidos().porI).filter(x => x.ruim);
   const tabs = _sim5x2.semanas.map((_, k) => {
     const on = k === _sim5x2.semAtiva;
-    const g = window.gnSim5x2Pontos(_sim5x2.funcs, _sim5x2.semanas[k], _sim5x2.horarios||{}).graves.length;
+    const g = window.gnSim5x2Pontos(_sim5x2.funcs, _sim5x2.semanas[k], _sim5x2.horarios||{}).graves.length
+            + sgAbas.filter(x => (x.abas||[]).includes(k)).length;
     const w = COMISSOES_CAL[ini+k];
     const rot = w ? String(w.days[0].d).padStart(2,'0')+'/'+String(w.days[0].m).padStart(2,'0') : '—';
     return `<button onclick="_sim5x2AbrirSemana(${k})" style="flex:1;min-width:58px;padding:6px 2px;border-radius:8px;cursor:pointer;font-family:inherit;
       border:1px solid ${on?'var(--gn-color,#E8580A)':'rgba(0,0,0,.12)'};background:${on?'var(--gn-color,#E8580A)':'var(--fill-sutil)'};color:${on?'#fff':'var(--t1)'}">
-      <div style="font-size:10.5px;font-weight:800">Sem ${k+1}${g?' ⚠':''}</div><div style="font-size:9.5px;opacity:.85">${rot}</div></button>`;
+      <div style="font-size:10.5px;font-weight:800">Sem ${k+1}${g?' ⚠':''}${(_sim5x2.editadas||[]).includes(k)?' ✋':''}</div><div style="font-size:9.5px;opacity:.85">${rot}</div></button>`;
   }).join('');
   const dom = !comSexo.length
     ? `<div style="font-size:10.5px;color:var(--t2)">Domingos: ninguém com sexo informado — sem isso não dá pra conferir a folga de direito.</div>`
@@ -13021,8 +13083,14 @@ function _sim5x2MesHtml(){
         ${window.GN_SIM5X2_SEMANAS_MES.map(n=>`<option value="${n}" ${n===N?'selected':''}>${n} semanas</option>`).join('')}</select>
     </div>
     <div style="display:flex;gap:4px;margin-bottom:6px">${tabs}</div>
-    <div style="font-size:10.5px;color:var(--t2);line-height:1.45;margin-bottom:5px">Tudo abaixo mostra a <b>semana ${_sim5x2.semAtiva+1}</b>. Mexer nas folgas muda só ela — as outras abas não acompanham (use ☀ Revezar).
+    <div style="font-size:10.5px;color:var(--t2);line-height:1.45;margin-bottom:5px">Tudo abaixo mostra a <b>semana ${_sim5x2.semAtiva+1}</b>.
+      ${N < 2 ? '' : _sim5x2.semAtiva === 0
+        ? `<b>As outras abas acompanham esta</b>: mexer aqui refaz as semanas 2 a ${N} (revezando o domingo)${(_sim5x2.editadas||[]).length ? `, menos as mexidas à mão (✋ Sem ${_sim5x2.editadas.map(k=>k+1).join(', ')})` : ''}.`
+        : (_sim5x2.editadas||[]).includes(_sim5x2.semAtiva) ? '' : `Esta aba <b>acompanha a Sem 1</b>; se mexer aqui, ela passa a ser sua (✋) e para de acompanhar.`}
       O mês começa na semana escolhida em <b>✅ Efetivar</b> (${esc(_sim5x2SemanaRotulo(ini))}).</div>
+    ${(_sim5x2.editadas||[]).includes(_sim5x2.semAtiva) ? `<div id="sim5x2-editada" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:10.5px;color:var(--t1);background:rgba(245,158,11,.1);border-left:3px solid #b45309;border-radius:6px;padding:5px 8px;margin-bottom:5px">
+      <span>✋ Esta semana foi <b>mexida à mão</b> e não acompanha mais a Sem 1.</span>
+      <button onclick="_sim5x2VoltarAcompanhar(${_sim5x2.semAtiva})" style="padding:3px 9px;border-radius:6px;border:1px solid #b45309;background:transparent;color:#b45309;font-size:10.5px;font-weight:700;font-family:inherit;cursor:pointer">↺ Voltar a acompanhar a Sem 1</button></div>` : ''}
     ${dom}
     ${probl.slice(0, 4).map(x=>`<div style="font-size:10.5px;color:var(--t1);margin-top:3px">⚠️ ${esc(x.msg)}</div>`).join('')}${probl.length>4?`<div style="font-size:10.5px;color:var(--t2);margin-top:3px">… e mais ${probl.length-4}.</div>`:''}
     <div style="display:flex;gap:6px;margin-top:7px;flex-wrap:wrap">
@@ -13128,6 +13196,105 @@ function _sim5x2TrazerFaltantes(){
   _sim5x2.origem = 'manual';
   renderSim5x2();
 }
+// ── DIAS SEGUIDOS atravessando as semanas ─────────────────────────────────
+// A gerente monta uma semana por vez e não vê que a folga de segunda numa semana e a de
+// sábado na seguinte deixam 11 dias seguidos (Nova América, 11/12: 12 pessoas de 7 a 10).
+// A conta olha: a semana da Escala ANTES do plano (não se mexe aqui), as semanas do plano e a
+// continuação automática depois dele.
+//
+// A semana de antes: quem não trabalhou num dia (folga, férias, atestado…) descansou nele.
+// Quem não está nela entra sem histórico (não puxa sequência de lugar nenhum).
+function _sim5x2Antes(ini){
+  if(!_sim5x2EscalaAll || ini == null || ini < 1 || typeof getComissoesWD !== 'function') return null;
+  let wd;
+  try { wd = getComissoesWD(_sim5x2EscalaAll, ini - 1); } catch(e){ return null; }
+  const fs = (wd && wd.funcs) || [];
+  if(!fs.some(f => f && f.nome && String(f.nome).trim())) return null;
+  const PRES = new Set(window.GN_SIM5X2_PRESENCA);
+  const funcs = _sim5x2.funcs || [];
+  const { par } = window.gnSim5x2Casar(fs, funcs, f => f.nome && String(f.nome).trim() && !f.arquivado);
+  const out = {};
+  funcs.forEach((_, i) => { out[i] = [0,1,2,3,4,5,6]; });
+  par.forEach((p, k) => {
+    const i = funcs.indexOf(p); if(i < 0) return;
+    const dias = (fs[k] && fs[k].dias) || [];
+    out[i] = [0,1,2,3,4,5,6].filter(d => !PRES.has(dias[d] || 'PRESENTE'));
+  });
+  return out;
+}
+// Por pessoa: a pior sequência que encosta no plano, a contagem dia a dia (pra pintar a grade)
+// e a troca de folga que resolve. `o` = onde começa a semana 1 do plano na sequência.
+function _sim5x2Seguidos(){
+  const semanas = _sim5x2.semanas || [_sim5x2.folgas];
+  const ini = _sim5x2SemIni();
+  const antes = _sim5x2Antes(ini);
+  const seq = window.gnSim5x2SequenciaCompleta(semanas, antes);
+  const o = antes ? 7 : 0;
+  const LIM = window.GN_SIM5X2_MAX_SEGUIDOS;
+  const p2 = n => String(n).padStart(2,'0');
+  const dt = pos => { const w = COMISSOES_CAL[ini - (antes?1:0) + Math.floor(pos/7)]; const x = w && w.days[pos%7]; return x ? p2(x.d)+'/'+p2(x.m) : ''; };
+  const porI = {};
+  (_sim5x2.funcs||[]).forEach((f, i) => {
+    if(!f || !f.nome) return;
+    const r = window.gnSim5x2DiasSeguidos(seq, i, o);
+    const cont = window.gnSim5x2ContagemDias(seq, i);
+    const x = { max:r.max, ini:r.ini, fim:r.fim, cont, ruim: r.max > LIM };
+    if(x.ruim){
+      x.deAntes = antes && r.ini < 7;
+      // Encosta na continuação automática (atravessa a virada do plano ou fica toda nela).
+      x.depoisDoPlano = !x.deAntes && r.fim >= o + semanas.length*7;
+      x.quebra = window.gnSim5x2QuebrarSeguidos(semanas, i, antes, _sim5x2.perfil);
+      // Semanas do plano (abas) que a sequência atravessa — a aba ganha o ⚠.
+      x.abas = [];
+      for(let k = 0; k < semanas.length; k++){
+        const a = o + k*7, b = a + 6;
+        if(r.ini <= b && r.fim >= a) x.abas.push(k);
+      }
+    }
+    porI[i] = x;
+  });
+  return { porI, o, dt, antes, N: semanas.length };
+}
+function _sim5x2QuebraTexto(q){
+  if(!q) return '';
+  const D = window.GN_SIM5X2_DIAS_ABREV;
+  return `Sem ${q.k+1}: folga de ${D[q.de]} passa pra ${D[q.para]}${q.ok ? '' : ` (melhora pra ${q.max} dias — ainda falta ajustar)`}`;
+}
+function _sim5x2AplicarQuebra(i){
+  if(!_sim5x2) return;
+  const q = _sim5x2Seguidos().porI[i]?.quebra; if(!q) return;
+  _sim5x2MarcarEditada(q.k);
+  const s = _sim5x2.semanas[q.k];
+  s[i] = (s[i]||[]).filter(d => d !== q.de).concat(q.para).sort((a,b)=>a-b);
+  _sim5x2.origem = 'manual'; _sim5x2.avisoSeguidos = null;
+  renderSim5x2();
+}
+// Uma troca por pessoa, refazendo a conta a cada uma (uma troca muda a cobertura do dia e
+// o ciclo depois do plano). Até 3 voltas: quem precisa de duas trocas ganha a segunda.
+function _sim5x2CorrigirSeguidos(){
+  if(!_sim5x2) return;
+  let trocas = 0;
+  for(let volta = 0; volta < 3; volta++){
+    const info = _sim5x2Seguidos();
+    const ruins = Object.keys(info.porI).filter(i => info.porI[i].ruim && info.porI[i].quebra);
+    if(!ruins.length) break;
+    ruins.forEach(i => {
+      const q = window.gnSim5x2QuebrarSeguidos(_sim5x2.semanas, Number(i), info.antes, _sim5x2.perfil);
+      if(!q) return;
+      _sim5x2MarcarEditada(q.k);
+      const s = _sim5x2.semanas[q.k];
+      s[i] = (s[i]||[]).filter(d => d !== q.de).concat(q.para).sort((a,b)=>a-b);
+      trocas++;
+    });
+  }
+  _sim5x2.origem = 'manual';
+  const sobra = Object.values(_sim5x2Seguidos().porI).filter(x => x.ruim).length;
+  _sim5x2.avisoSeguidos = { ok: !sobra, txt: sobra
+    ? `🔧 ${trocas} folga(s) trocada(s). ${sobra} pessoa(s) ainda passam de 6 dias — ajuste à mão (estão em vermelho).`
+    : `🔧 ${trocas} folga(s) trocada(s) — ninguém passa mais de 6 dias seguidos. Confira a cobertura dos dias na tabela acima.` };
+  renderSim5x2();
+}
+
 // Os pontos do MÊS: cada semana é conferida (folga e descanso mudam de semana pra semana)
 // e o grave repetido vira uma linha só dizendo em quais semanas. As 42h saem da 1ª semana
 // (o horário é o mesmo nas outras); o domingo sai da conta do mês, não da semana.
@@ -13145,25 +13312,17 @@ function _sim5x2PontosAtuais(){
       e.semanas.push(k+1); porMsg.set(g.msg, e);
     });
   });
-  if(N > 1){
-    const ini = _sim5x2SemIni(), p2 = n => String(n).padStart(2,'0');
-    const dt = pos => { const w = COMISSOES_CAL[ini + Math.floor(pos/7)]; const x = w && w.days[pos%7]; return x ? p2(x.d)+'/'+p2(x.m) : ''; };
-    (_sim5x2.funcs||[]).forEach((f, i) => {
-      if(!f || !f.nome) return;
-      const r = window.gnSim5x2DiasSeguidos(semanas, i);
-      if(r.max > window.GN_SIM5X2_MAX_SEGUIDOS) porMsg.set('seguidos'+i, { i, tipo:'seguidos', semanas:[],
-        msg:`${f.nome}: ${r.max} dias seguidos de trabalho (${dt(r.ini)} a ${dt(r.fim)}) — a lei pede folga dentro de 7 dias.` });
-    });
-    // A virada do plano pro revezamento automático (que continua sozinho depois do plano)
-    // também não pode deixar ninguém sem folga dentro de 7 dias.
-    const ext = window.gnSim5x2Continuar(semanas, N * 3);
-    (_sim5x2.funcs||[]).forEach((f, i) => {
-      if(!f || !f.nome || porMsg.has('seguidos'+i)) return;
-      const r = window.gnSim5x2DiasSeguidos(ext, i);
-      if(r.max > window.GN_SIM5X2_MAX_SEGUIDOS) porMsg.set('seguidos'+i, { i, tipo:'seguidos', semanas:[],
-        msg:`${f.nome}: ${r.max} dias seguidos de trabalho quando o revezamento continua sozinho depois do plano (${dt(r.ini)} a ${dt(r.fim)}) — ajuste as folgas das abas.` });
-    });
-  }
+  // Dias seguidos: vale com 1 semana também — a semana de antes do plano e a repetição
+  // depois dele atravessam a virada.
+  const sg = _sim5x2Seguidos();
+  (_sim5x2.funcs||[]).forEach((f, i) => {
+    const x = sg.porI[i]; if(!x || !x.ruim) return;
+    const onde = x.deAntes ? ', vindo da escala da semana anterior ao plano'
+               : x.depoisDoPlano ? ' quando o revezamento continua sozinho depois do plano' : '';
+    const sug = x.quebra ? ` Sugestão — ${_sim5x2QuebraTexto(x.quebra)}.` : ' Ajuste as folgas das abas.';
+    porMsg.set('seguidos'+i, { i, tipo:'seguidos', semanas:[],
+      msg:`${f.nome}: ${x.max} dias seguidos de trabalho (${sg.dt(x.ini)} a ${sg.dt(x.fim)}${onde}) — a lei pede folga dentro de 7 dias.${sug}` });
+  });
   const graves = [...porMsg.values()].map(g => N > 1 && g.tipo !== 'fora' && g.tipo !== 'seguidos'
     ? Object.assign({}, g, {msg: (g.semanas.length === N ? 'Todas as semanas' : (g.semanas.length > 1 ? 'Semanas ' : 'Semana ') + g.semanas.join(', ')) + ' — ' + g.msg})
     : g);
@@ -13294,7 +13453,8 @@ function _sim5x2PadraoHtml(ini){
   const k1 = chave(sem[0]);
   const linhas = sem.map((s, k) => {
     const igual = k > 0 && chave(s) === k1;
-    const obs = k === 0 ? 'a base' : igual ? 'igual à Sem 1' : 'folgas próprias (revezamento ou ajuste)';
+    const ed = (_sim5x2.editadas||[]).includes(k);
+    const obs = k === 0 ? 'a base' : ed ? '✋ mexida à mão (não acompanha a Sem 1)' : igual ? 'igual à Sem 1' : 'acompanha a Sem 1 (domingo revezado)';
     return `<div class="sim5x2-padrao-sem" style="display:flex;gap:6px;margin-top:2px"><b style="min-width:44px">Sem ${k+1}</b> <span>semana de ${esc(dm(ini+k))} — ${obs}</span></div>`;
   }).join('');
   const depois = COMISSOES_CAL[ini+N] ? dm(ini+N) : null;
@@ -13307,7 +13467,7 @@ function _sim5x2PadraoHtml(ini){
       <div>• homens: um domingo de folga a cada 4 semanas;</div>
       <div>• quem está sem sexo informado: repete as ${N} abas em ciclo.</div>
       <div style="margin-top:2px;color:var(--t2)">Troca feita à mão na Escala vale só pra aquela semana. Pra mudar o revezamento, efetive um plano novo.</div></div>` : ''}
-    <div style="margin-top:4px;color:var(--t2)">⚠️ Mexer na Sem 1 <b>não muda</b> as outras abas. Se quiser que elas sigam a Sem 1, toque em <b>☀ Revezar domingos</b> (refaz 2 em diante a partir da 1) e confira cada aba antes de efetivar.</div>
+    <div style="margin-top:4px;color:var(--t2)">Mexer na Sem 1 refaz as outras abas — menos as mexidas à mão (✋), que ficam como você deixou. Confira cada aba antes de efetivar.</div>
     <div style="margin-top:2px;color:var(--t2)">💾 <b>Salvar</b> só guarda o rascunho — a Escala não muda.</div>
   </div>`;
 }
@@ -13746,7 +13906,7 @@ async function _sim5x2Salvar(){
   try{
     // A equipe vai junto: reabrir o cenário meses depois com a equipe de hoje mostraria
     // folgas de gente que nem está mais na loja, e os índices não bateriam.
-    const dados = { folgas:_sim5x2.semanas[0], semanas:_sim5x2.semanas, funcs:_sim5x2.funcs, origem:_sim5x2.origem, horarios:_sim5x2.horarios||{}, salvo_em:new Date().toISOString() };
+    const dados = { folgas:_sim5x2.semanas[0], semanas:_sim5x2.semanas, editadas:_sim5x2.editadas||[], funcs:_sim5x2.funcs, origem:_sim5x2.origem, horarios:_sim5x2.horarios||{}, salvo_em:new Date().toISOString() };
     const {error} = await sb.from('gn_escala_simulacao')
       .upsert({ loja:LOJA, nome:n, dados, criado_por:(usuarioLogado&&usuarioLogado.nome)||null, atualizado_em:new Date().toISOString() },
               { onConflict:'loja,nome' });
@@ -13774,7 +13934,10 @@ async function _sim5x2Carregar(id){
     if(Array.isArray(d.funcs) && d.funcs.length) _sim5x2.funcs = d.funcs;
     // Cenário de antes do planejamento mensal tem uma semana só: vira um mês dela repetida.
     _sim5x2.semAtiva = 0;
-    _sim5x2UsarSemanas(Array.isArray(d.semanas) && d.semanas.length ? d.semanas : [d.folgas || {}]);
+    const semC = Array.isArray(d.semanas) && d.semanas.length ? d.semanas : [d.folgas || {}];
+    // Cenário salvo antes do "acompanhar": a aba que não bate com o que a Sem 1 daria foi
+    // mexida à mão e fica como está (nada muda sozinho ao abrir).
+    _sim5x2UsarSemanas(semC, Array.isArray(d.editadas) ? d.editadas : window.gnSim5x2Editadas(_sim5x2.funcs, semC, _sim5x2.perfil));
     _sim5x2.origem = d.origem || 'manual';
     // Cenário salvo antes de existir horário no simulador: começa do horário da Escala.
     _sim5x2.horarios = d.horarios || _sim5x2HorariosIniciais(_sim5x2.funcs);

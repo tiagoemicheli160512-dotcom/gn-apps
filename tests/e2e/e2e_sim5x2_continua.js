@@ -31,7 +31,11 @@ const semana = () => ({ brutos: Array(7).fill(0), funcs: EQUIPE.map(f => ({
   dias: ['FOLGA', 'PRESENTE', 'PRESENTE', 'PRESENTE', 'PRESENTE', 'PRESENTE', 'PRESENTE'],
   horario_dias: Array.from({ length: 7 }, () => ({ ...H })) })) });
 // 48 = 07/12 (esta semana). 54 (18/01) JÁ existe — fica depois de um plano de 4 semanas.
-const allDataInicial = () => ({ '47': semana(), '48': semana(), '50': semana(), '54': semana() });
+// A semana ANTES do plano (48) é 6x1 com a folga no domingo: desde 11/12/2026 a conta dos
+// dias seguidos começa nela, e o 6x1 com folga só na segunda deixava o plano com 7 a 9 dias
+// seguidos na virada (era irregular de verdade — a tela é que não via).
+const semanaAntes = () => { const s = semana(); s.funcs.forEach(f => { f.dias = f.dias.slice(); f.dias[6] = 'FOLGA'; if (f.dias[0] === 'FOLGA') f.dias[0] = f.dias[1]; }); return s; };
+const allDataInicial = () => ({ '47': semana(), '48': semanaAntes(), '50': semana(), '54': semana() });
 const USUARIOS = [{ nome: 'Gil Gerente', senha: '1', cargo: 'gerente', loja: 'BANGU' }];
 
 // Plano de 4 semanas (índice da pessoa → folgas; 6 = domingo).

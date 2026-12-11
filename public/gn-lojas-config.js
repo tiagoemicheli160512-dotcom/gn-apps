@@ -1895,18 +1895,77 @@ window.gnSim5x2DomingoMes = function (funcs, semanas) {
 // sábado na seguinte deixam 11 dias seguidos — coisa que nenhuma semana sozinha mostra. A
 // lei pede o descanso semanal dentro de 7 dias: mais de 6 seguidos é irregular.
 window.GN_SIM5X2_MAX_SEGUIDOS = 6;
-window.gnSim5x2DiasSeguidos = function (semanas, i) {
-  let max = 0, cur = 0, ini = 0, maxIni = 0;
-  (semanas || []).forEach((s, k) => {
-    for (let d = 0; d < 7; d++) {
-      const pos = k * 7 + d;
-      if (((s || {})[i] || []).includes(d)) { cur = 0; continue; }
+// `desde` (opcional): só conta a sequência que chega até essa posição ou passa dela — serve
+// pra pôr a semana da Escala de ANTES do plano na frente (ela não se mexe aqui) e cobrar só
+// o que o plano encosta.
+window.gnSim5x2DiasSeguidos = function (semanas, i, desde) {
+  desde = desde | 0;
+  let max = 0, maxIni = 0, cur = 0, ini = 0, pos = 0;
+  const fecha = () => { if (cur && pos - 1 >= desde && cur > max) { max = cur; maxIni = ini; } };
+  (semanas || []).forEach(s => {
+    for (let d = 0; d < 7; d++, pos++) {
+      if (((s || {})[i] || []).includes(d)) { fecha(); cur = 0; continue; }
       if (!cur) ini = pos;
       cur++;
-      if (cur > max) { max = cur; maxIni = ini; }
     }
   });
+  fecha();
   return { max, ini: maxIni, fim: maxIni + max - 1 };
+};
+
+// O dia de trabalho de cada posição: 0 na folga, 1, 2, 3… seguidos. É o que a tela pinta: a
+// gerente vê uma semana por vez e não enxerga que a semana chegou com 5 dias nas costas.
+window.gnSim5x2ContagemDias = function (semanas, i) {
+  const out = []; let cur = 0;
+  (semanas || []).forEach(s => {
+    for (let d = 0; d < 7; d++) {
+      cur = ((s || {})[i] || []).includes(d) ? 0 : cur + 1;
+      out.push(cur);
+    }
+  });
+  return out;
+};
+
+// A sequência completa que a conta dos dias seguidos olha: a semana da Escala antes do plano
+// (se veio), as semanas do plano e a continuação automática (3× o plano).
+window.gnSim5x2SequenciaCompleta = function (semanas, antes) {
+  const ext = window.gnSim5x2Continuar(semanas, (semanas || []).length * 3);
+  return antes ? [antes].concat(ext) : ext;
+};
+
+// Uma troca de folga que tira a pessoa de mais de 6 dias seguidos: move UMA folga de UMA
+// semana do plano pra outro dia da mesma semana (continua com 2 folgas). Não mexe na folga
+// de domingo nem joga folga pro domingo — o revezamento do domingo é direito e já foi
+// conferido. Prefere a troca que resolve, depois a menor mudança (dia mais perto), depois o
+// dia mais fraco de venda. Devolve null se nenhuma troca única melhora.
+window.gnSim5x2QuebrarSeguidos = function (semanas, i, antes, perfil) {
+  const DOM = window.GN_SIM5X2_DOM_IDX, LIM = window.GN_SIM5X2_MAX_SEGUIDOS;
+  const desde = antes ? 7 : 0;
+  const medir = sem => window.gnSim5x2DiasSeguidos(window.gnSim5x2SequenciaCompleta(sem, antes), i, desde).max;
+  const atual = medir(semanas);
+  if (atual <= LIM) return null;
+  const venda = d => { const p = (perfil || [])[d]; return p && p.venda > 0 ? p.venda : Infinity; };
+  let melhor = null;
+  (semanas || []).forEach((s, k) => {
+    const fol = ((s || {})[i] || []);
+    fol.forEach(de => {
+      if (de === DOM) return;
+      for (let para = 0; para < 7; para++) {
+        if (para === DOM || fol.includes(para)) continue;
+        const sem = semanas.map(x => Object.assign({}, x));
+        sem[k][i] = fol.filter(x => x !== de).concat(para).sort((a, b) => a - b);
+        const max = medir(sem);
+        if (max >= atual) continue;
+        const c = { k, de, para, max, ok: max <= LIM, dist: Math.abs(de - para), v: venda(para) };
+        const melhorQue = !melhor || (c.ok !== melhor.ok ? c.ok
+          : !c.ok && c.max !== melhor.max ? c.max < melhor.max
+          : c.dist !== melhor.dist ? c.dist < melhor.dist
+          : c.v !== melhor.v ? c.v < melhor.v : false);
+        if (melhorQue) melhor = c;
+      }
+    });
+  });
+  return melhor ? { k: melhor.k, de: melhor.de, para: melhor.para, max: melhor.max, ok: melhor.ok, antes: atual } : null;
 };
 
 // Monta o revezamento dos domingos a partir das folgas da 1ª semana. Mantém as 2 folgas de
@@ -1944,6 +2003,55 @@ window.gnSim5x2RevezarDomingos = function (funcs, base, nSemanas, perfil) {
     }
   });
   return semanas;
+};
+
+// As semanas 2 em diante ACOMPANHANDO a 1ª (11/12/2026). A gerente monta a semana 1 e espera
+// que o resto siga — antes as outras abas ficavam com a sugestão antiga e a virada dava 7 a
+// 10 dias seguidos (Nova América). Igual ao Revezar, mas a semana 1 fica EXATAMENTE como a
+// gerente deixou e o domingo de cada um parte dela: mulher que folga domingo na 1ª folga nas
+// semanas ímpares (1, 3, 5), a que trabalha folga nas pares; homem que folga domingo na 1ª já
+// teve o do mês, os outros são espalhados pelas semanas 2 em diante. Sem sexo: repete a 1ª.
+window.gnSim5x2SeguirSem1 = function (funcs, base, nSemanas, perfil) {
+  const DOM = window.GN_SIM5X2_DOM_IDX;
+  const N = Math.max(1, nSemanas | 0);
+  const venda = d => { const p = (perfil || [])[d]; return p && p.venda > 0 ? p.venda : Infinity; };
+  const fracos = [0, 1, 2, 3, 4, 5].sort((a, b) => venda(a) - venda(b) || a - b);
+  const semanas = Array.from({ length: N }, () => ({}));
+  let nM = 0;
+  (funcs || []).forEach((f, i) => {
+    const b = ((base || {})[i] || []).slice().sort((x, y) => x - y);
+    semanas[0][i] = b.slice();
+    if (!f || !f.nome) { for (let k = 1; k < N; k++) semanas[k][i] = b.slice(); return; }
+    const sx = String(f.sexo || '').toUpperCase();
+    const domNa1 = b.includes(DOM);
+    let folgaNaSemana;
+    if (sx === 'F') folgaNaSemana = k => (k % 2 === 0) === domNa1;
+    else if (sx === 'M') {
+      if (domNa1 || N < 2) folgaNaSemana = () => false;
+      else { const t = 1 + (nM++ % (N - 1)); folgaNaSemana = k => k === t; }
+    } else { for (let k = 1; k < N; k++) semanas[k][i] = b.slice(); return; }
+    const uteis = b.filter(d => d !== DOM);
+    for (let k = 1; k < N; k++) {
+      let fs;
+      if (folgaNaSemana(k)) fs = [uteis[0] != null ? uteis[0] : fracos[0], DOM];
+      else {
+        fs = uteis.slice(0, 2);
+        for (const d of fracos) { if (fs.length >= 2) break; if (!fs.includes(d)) fs.push(d); }
+      }
+      semanas[k][i] = [...new Set(fs)].sort((x, y) => x - y);
+    }
+  });
+  return semanas;
+};
+// Quais abas (2 em diante) NÃO estão como a 1ª as deixaria — mexidas à mão. Serve pra cenário
+// salvo antes de existir o "acompanhar": o que bate segue acompanhando, o resto fica.
+window.gnSim5x2Editadas = function (funcs, semanas, perfil) {
+  const sem = semanas || [], seg = window.gnSim5x2SeguirSem1(funcs, sem[0], sem.length, perfil);
+  const chave = o => JSON.stringify(Object.keys(o || {}).filter(i => (o[i] || []).length || (funcs || [])[i])
+    .sort((a, b) => a - b).map(i => [i, (o[i] || []).slice().sort((x, y) => x - y)]));
+  const out = [];
+  for (let k = 1; k < sem.length; k++) if (chave(sem[k]) !== chave(seg[k])) out.push(k);
+  return out;
 };
 
 // ── REVEZAMENTO QUE CONTINUA SOZINHO (10/12/2026) ─────────────────────────────────────
