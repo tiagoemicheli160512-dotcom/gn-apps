@@ -409,6 +409,15 @@ na Entrega e a mercadoria virava sobra na contagem. Agora é a aba **🚨 Urgent
 - Trocar de aba grava antes a quantidade ainda no debounce (`_flushQtdTimersPendentes` no
   `setTab`) — senão ela cairia no pedido que a tela passou a mostrar.
 
+## Aba Edu do Pedidos — seletor com todos os fornecedores (desde 11/12/2026)
+
+O seletor de fornecedor da aba Edu lista os 5 dele (`EDU_FORNECEDORES`) e, em "Outros
+fornecedores", todos os outros do semanal (sem Hortifruti). A opção vazia ("Fornec. do Edu")
+continua sendo só os 5. Escolher um de fora põe **só ele** no escopo da aba enquanto estiver
+selecionado (`_eduFornExtra` → `_fornecedorNoEscopoAtivo`/`_fornecedoresDaAbaAtiva`): aparece na
+lista, dá pra confirmar/limpar/enviar e o rótulo do pedido ganha "+ FORNECEDOR". O card de total
+da semana segue só com os 5. Matheus/Oseas/Pedido não mudaram. Teste: `e2e_pedido_edu_todos_forn.js`.
+
 ## Entrega sem confirmar — trava em todos os apps (desde 14/12/2026)
 
 A trava de Entrega (item AGUARDANDO passou da **sexta da semana seguinte** à data prevista,
