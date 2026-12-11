@@ -68,6 +68,17 @@ const confirmar = (page, tipo, u, p) => page.evaluate(([tipo, u, p]) => {
   check('…e a mesma coisa pros utensílios', /Utensílios da semana 09\/11 a 15\/11: nenhuma quebra lançada/.test(r.ut.txt) && /Lançar quebra/.test(r.ut.txt) && /Não houve quebra/.test(r.ut.txt), r.ut.txt);
   check('os dois em "Precisa de você hoje" (urgente) e avisam que amanhã trava', r.av.estado === 'acao' && /"urgente":true/.test(r.ut.info) && /A partir de amanhã o app trava/.test(r.av.txt), r);
   check('segunda não trava', r.trava === '', r.trava);
+  // 11/12/2026: a marca 'acao' só vale se o id estiver em HOME_ORG_IDS — sem isso os dois
+  // cards ficavam soltos lá embaixo da Home, abaixo de Equipe e agenda.
+  const lugar = await a.page.evaluate(async () => {
+    await new Promise(res => setTimeout(res, 30));
+    const sec = document.getElementById('home-sec-acao');
+    const onde = id => { const el = document.getElementById(id); return !!(el && el.closest('#home-sec-acao .home-acao-gaveta')); };
+    return { av: onde('avarias-semana-home-card'), ut: onde('utensilios-semana-home-card'), visivel: sec.style.display !== 'none',
+      linhas: [...sec.querySelectorAll('[data-home-item]')].map(i => i.dataset.homeItem) };
+  });
+  check('os dois viram linha dentro de "Precisa de você hoje" (não ficam soltos lá embaixo)', lugar.av && lugar.ut && lugar.visivel &&
+    lugar.linhas.includes('avarias-semana-home-card') && lugar.linhas.includes('utensilios-semana-home-card'), lugar);
 
   await confirmar(a.page, 'avarias', 'Carol', 'errada');
   r.av = await a.page.evaluate(() => document.getElementById('avarias-semana-home-card').textContent);
