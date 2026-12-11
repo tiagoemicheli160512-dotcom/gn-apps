@@ -3995,6 +3995,15 @@ const OSEAS_FORNECEDORES = ['PETISCOS'];
 // Fornecedores da aba "Matheus" — todo o resto (não é uma lista fixa, é "tudo que não é
 // do Edu nem do Oseas"), pra nunca precisar atualizar essa lista quando um fornecedor
 // novo for cadastrado.
+// Aba Edu: o seletor de fornecedor lista TODOS (pedido do dono, 11/12/2026). "Todos fornec."
+// continua sendo só os 5 dele; escolher um fornecedor de fora (ex.: COCA COLA) põe só ele no
+// escopo enquanto estiver selecionado — aparece a lista, dá pra lançar, confirmar e enviar.
+// Hortifruti não entra (tem aba própria).
+function _eduFornExtra() {
+  if (!S.eduAtivo) return '';
+  const f = S.fornFiltro;
+  return f && !EDU_FORNECEDORES.includes(f) ? f : '';
+}
 function _ehFornecedorMatheus(forn) {
   return !EDU_FORNECEDORES.includes(forn) && !OSEAS_FORNECEDORES.includes(forn);
 }
@@ -4010,7 +4019,7 @@ function _fornecedorNoEscopoAtivo(forn, grupo) {
   if (S.hortifrutiAtivo) return grupo === undefined ? true : grupo === 'HORTIFRUTI';
   if (S.pedUrgAtivo) return grupo !== 'HORTIFRUTI'; // urgência: qualquer fornecedor do semanal
   if (grupo === 'HORTIFRUTI') return false; // saiu do ciclo semanal, só aparece na aba própria
-  if (S.eduAtivo) return EDU_FORNECEDORES.includes(forn);
+  if (S.eduAtivo) return EDU_FORNECEDORES.includes(forn) || (!!_eduFornExtra() && forn === _eduFornExtra());
   if (S.oseasAtivo) return OSEAS_FORNECEDORES.includes(forn);
   if (S.matheusAtivo) return _ehFornecedorMatheus(forn);
   return true;
@@ -4018,7 +4027,7 @@ function _fornecedorNoEscopoAtivo(forn, grupo) {
 // Lista de fornecedores "donos" da aba de comprador ativa — universo usado por
 // _limparFornecedoresAba() pra saber quem ainda está pendente vs. já confirmado.
 function _fornecedoresDaAbaAtiva() {
-  if (S.eduAtivo) return EDU_FORNECEDORES;
+  if (S.eduAtivo) return _eduFornExtra() ? [...EDU_FORNECEDORES, _eduFornExtra()] : EDU_FORNECEDORES;
   if (S.oseasAtivo) return OSEAS_FORNECEDORES;
   if (S.matheusAtivo) return S.fornecedores.map(f => f.nome).filter(_ehFornecedorMatheus);
   return [];
@@ -4680,6 +4689,17 @@ function _pedidoItemPreenchido(prod, lojaSlug) {
 
 // Filtro de fornecedor ativo — isolado por aba só pra Oseas (ver fornFiltroOseas). As
 // demais abas (Pedido geral, Edu, Matheus) continuam compartilhando S.fornFiltro.
+// Opções do seletor de fornecedor. Na aba Edu, os 5 dele primeiro e, num grupo à parte,
+// todos os outros do pedido semanal (sem Hortifruti) — ver _eduFornExtra.
+function _opcoesFornFiltroHtml() {
+  const opt = f => `<option value="${esc(f)}"${_fornFiltroAtivo()===f?' selected':''}>${esc(f)}</option>`;
+  const ativos = S.catalogo.filter(p => p.ativo);
+  if (!S.eduAtivo) return [...new Set(ativos.filter(p=>_fornecedorNoEscopoAtivo(p.fornecedor, p.grupo)).map(p=>p.fornecedor))].sort().map(opt).join('');
+  const todos = [...new Set(ativos.filter(p => p.grupo !== 'HORTIFRUTI').map(p => p.fornecedor))].sort();
+  const dele = todos.filter(f => EDU_FORNECEDORES.includes(f));
+  const outros = todos.filter(f => !EDU_FORNECEDORES.includes(f));
+  return dele.map(opt).join('') + (outros.length ? `<optgroup label="Outros fornecedores">${outros.map(opt).join('')}</optgroup>` : '');
+}
 function _fornFiltroAtivo() { return S.oseasAtivo ? S.fornFiltroOseas : S.fornFiltro; }
 function _setFornFiltroAtivo(v) { if (S.oseasAtivo) S.fornFiltroOseas = v; else S.fornFiltro = v; }
 
@@ -5082,7 +5102,7 @@ function renderPedido() {
   const escopoAtivoBar = S.eduAtivo || S.oseasAtivo || S.matheusAtivo;
   const fornsPendentes = fornsTodasLojas.filter(f =>
     (!S.fornecedoresConfirmados.has(f) || S.fornecedoresReabertos.has(f)) && (!escopoAtivoBar || _fornecedorNoEscopoAtivo(f)));
-  const labelAba = S.eduAtivo ? ' · 👤 EDU ('+EDU_FORNECEDORES.join('/')+')' : S.oseasAtivo ? ' · 👤 OSEAS ('+OSEAS_FORNECEDORES.join('/')+')' : S.matheusAtivo ? ' · 👤 MATHEUS' : S.pedUrgAtivo ? ' · 🚨 URGENTE' : '';
+  const labelAba = S.eduAtivo ? ' · 👤 EDU ('+EDU_FORNECEDORES.join('/')+(_eduFornExtra() ? ' + '+_eduFornExtra() : '')+')' : S.oseasAtivo ? ' · 👤 OSEAS ('+OSEAS_FORNECEDORES.join('/')+')' : S.matheusAtivo ? ' · 👤 MATHEUS' : S.pedUrgAtivo ? ' · 🚨 URGENTE' : '';
 
   // Indicador da loja selecionada, dentro do cabeçalho (que já é sticky/fixo de verdade —
   // o app não tem uma área de rolagem própria, quem rola é a página toda, então um card
@@ -5147,8 +5167,8 @@ function renderPedido() {
         ${grupos.map(g=>`<option value="${g}"${S.grupoFiltro===g?' selected':''}>${g}</option>`).join('')}
       </select>
       <select class="filtro-select" onchange="_setFornFiltroAtivo(this.value);renderPedido()">
-        <option value="">Todos fornec.</option>
-        ${[...new Set(S.catalogo.filter(p=>p.ativo && _fornecedorNoEscopoAtivo(p.fornecedor, p.grupo)).map(p=>p.fornecedor))].sort().map(f=>`<option value="${esc(f)}"${_fornFiltroAtivo()===f?' selected':''}>${esc(f)}</option>`).join('')}
+        <option value="">${S.eduAtivo ? 'Fornec. do Edu' : 'Todos fornec.'}</option>
+        ${_opcoesFornFiltroHtml()}
       </select>
     </div>
 
@@ -8567,7 +8587,7 @@ const GUIA_SECOES = [
     ]) + _guiaCallout('info','ℹ️','O que é digitado aqui <b>não vira pedido de verdade</b> ainda — é um rascunho compartilhado. Só sai pro fornecedor quando alguém confirma nas abas Edu/Oseas/Matheus.')
   },
   { id:'edu', num:'02', titulo:'Edu', roles:['comprador'],
-    resumo:'A mesma tela de Pedido, filtrada só pros fornecedores do Edu (AMBEV, JBS, FAFS/Villa Pescados, Saudali/Ciacarne, Dugomes) — pra confirmar o pedido com esses fornecedores.',
+    resumo:'A mesma tela de Pedido, filtrada só pros fornecedores do Edu (AMBEV, JBS, FAFS/Villa Pescados, Saudali/Ciacarne, Dugomes) — pra confirmar o pedido com esses fornecedores. No seletor de fornecedor também aparecem todos os outros (em "Outros fornecedores"): escolhendo um, ele entra na aba enquanto estiver selecionado.',
     corpo: '<div class="guia-sub">Confirmar um pedido</div>' + _guiaSteps([
       'Confira que as quantidades de todas as lojas já estão lançadas.',
       'Clique em <span class="guia-ui">✓ Confirmar</span> e escolha quais fornecedores confirmar agora (dá pra confirmar só alguns).',
