@@ -2566,3 +2566,21 @@ window.gnSaudacao = function (quando) {
   var h = (quando instanceof Date ? quando : new Date()).getHours();
   return h >= 5 && h < 12 ? 'Bom dia' : h >= 12 && h < 18 ? 'Boa tarde' : 'Boa noite';
 };
+
+// ── VOLTAR PELO BOTÃO DO CELULAR = PÁGINA NOVA (11/12/2026) ──────────────────────────
+// Os .html passaram de "no-store" (baixar tudo de novo a cada abertura — a Home tem
+// 1,9 MB) para "no-cache": o aparelho guarda a cópia e pergunta à Vercel se mudou; sem
+// mudança vem uma resposta vazia, com deploy novo vem o arquivo novo. Atualização
+// continua imediata.
+// Efeito colateral do "no-store" que NÃO pode sumir junto: o Chrome não guardava a página
+// inteira na memória ao sair dela, então "Voltar" sempre carregava de novo — e é na carga
+// que rodam travas, sessão e o puxar da nuvem. Sem o "no-store" o Chrome pode restaurar a
+// página congelada (bfcache), com trava e dados de minutos atrás. Aqui, se a página veio
+// da memória (persisted), recarrega: mesmo comportamento de antes, agora com o arquivo
+// vindo do cache do aparelho. Todos os apps carregam este arquivo.
+window.gnRecarregarSeVoltouDaMemoria = function (ev) {
+  if (!ev || !ev.persisted) return false;
+  try { window.location.reload(); } catch (e) {}
+  return true;
+};
+window.addEventListener('pageshow', window.gnRecarregarSeVoltouDaMemoria);
