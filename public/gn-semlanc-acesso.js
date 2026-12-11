@@ -207,6 +207,7 @@
       linhas +
       '<button id="gn-semlanc-home" style="width:100%;margin-top:14px;background:#fff;color:#7f1d1d;border:none;border-radius:12px;padding:13px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit">Abrir a Página Inicial pra confirmar</button>' +
       '<button id="gn-semlanc-rever" style="width:100%;margin-top:8px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:12px;padding:11px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">Já resolvi — verificar de novo</button>' +
+      window.gnTravaSairHtml() +
       '<div style="font-size:11px;opacity:.75;margin-top:12px;line-height:1.5">Supervisão e Master não são bloqueados.</div>' +
     '</div>';
     [].forEach.call(el.querySelectorAll('[data-ir]'), function (b) { b.onclick = function () { location.href = b.getAttribute('data-ir'); }; });
@@ -225,10 +226,58 @@
   window.gnSemLanc.mostrar = mostrar;
   window.gnSemLanc.fechar = fechar;
 
+  // ── PORTAS DE SAÍDA ENTRE TRAVAS (11/12/2026) ──────────────────────────────
+  // Cada trava deixa aberto o app onde ela se resolve (a "porta"): validade e utensílios →
+  // Check-list; nota fiscal e entrega → Lojas; validação da semana → Página Inicial. Com DUAS
+  // travas ativas uma cobria a porta da outra e a loja ficava presa num laço (Itaquera,
+  // 11/12: validade vencida mandava pro Check-list, a NF fechava o Check-list e mandava pro
+  // Lojas, a validade fechava o Lojas e mandava de volta). Regra: uma trava NÃO cobre o app
+  // que é a porta de outra trava ATIVA agora. Os outros apps continuam fechados. Cada trava
+  // se registra em window.gnTravasPortas[nome](app, sess) → Promise<bool> ("este app é a
+  // minha porta e eu estou travando"); gnPortaDeOutraTrava pergunta a todas menos a própria.
+  // Falha aberto: erro de uma porta conta como "não é porta" (a trava cobre, como antes).
+  window.gnTravasPortas = window.gnTravasPortas || {};
+  if (!window.gnPortaDeOutraTrava) window.gnPortaDeOutraTrava = function (nome, sess, app) {
+    var P = window.gnTravasPortas || {};
+    var ks = Object.keys(P).filter(function (k) { return k !== nome; });
+    return Promise.all(ks.map(function (k) {
+      try { return Promise.resolve(P[k](String(app || ''), sess)).then(function (v) { return !!v; }, function () { return false; }); }
+      catch (_) { return false; }
+    })).then(function (a) { return a.some(Boolean); });
+  };
+  // "Sair da conta" em toda tela de trava (11/12/2026): o mestre entrou com o login do gerente
+  // da Itaquera pra ver a trava e ficou preso — só a tela da escala tinha o botão. Qualquer
+  // botão com data-gn-sair apaga a sessão e recarrega (o app volta pra tela de entrar).
+  if (!window.gnTravaSairHtml) {
+    window.gnTravaSairHtml = function (cor) {
+      return '<button data-gn-sair="1" onclick="window.gnTravaSair&&window.gnTravaSair()" style="width:100%;margin-top:8px;background:none;border:none;padding:8px;' +
+        'font-size:12px;font-weight:700;color:' + (cor || 'rgba(255,255,255,.7)') + ';cursor:pointer;font-family:inherit;text-decoration:underline">' +
+        'Sair da conta (entrar com outro usuário)</button>';
+    };
+    // Ligado no próprio botão (onclick): a tela da trava pode ser redesenhada no meio do toque e um
+    // botão já fora da página não leva o clique até o document.
+    window.gnTravaSair = function () {
+      try { ['gn_session_v1', 'gn_comandas_session_v1'].forEach(function (k) { localStorage.removeItem(k); }); } catch (_) {}
+      location.reload();
+    };
+  }
+  // Portas da validação da semana: a Página Inicial (onde se confirma "não houve") e o app
+  // de cada pendência (Lojas pra avaria, Check-list pra utensílio).
+  window.gnTravasPortas.semlanc = function (app, sess) {
+    var home = app.indexOf('gn-home') >= 0;
+    if (!home && app.indexOf('gn-lojas') < 0 && app.indexOf('gn-checklist') < 0) return Promise.resolve(false);
+    return verificar(sess, { app: '' }).then(function (r) {
+      return !!(r && r.bloqueado && (home || (r.pend || []).some(function (t) { return app.indexOf(TIPOS[t].app) >= 0; })));
+    });
+  };
+
   function _rodada(forcar) {
     var sess = _lerSessao();
     if (!sess) { fechar(); return; }
-    verificar(sess, forcar ? { semCache: true } : {}).then(function (r) { if (r.bloqueado) mostrar(sess, r); else fechar(); });
+    verificar(sess, forcar ? { semCache: true } : {}).then(function (r) {
+      if (!r.bloqueado) { fechar(); return; }
+      window.gnPortaDeOutraTrava('semlanc', sess, _app()).then(function (porta) { if (porta) fechar(); else mostrar(sess, r); });
+    });
   }
   function _iniciar() {
     if (_app().indexOf('gn-home') >= 0) return;   // a Página Inicial usa só a regra (window.gnSemLanc)

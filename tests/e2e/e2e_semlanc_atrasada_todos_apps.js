@@ -19,7 +19,8 @@ function rotas(ctx, cen) {
     if (/rpc\/verificar_login/.test(u)) { const b = JSON.parse(req.postData() || '{}'); return json(b.p_senha === '1234' ? [{ nome: b.p_nome, cargo: 'gerente' }] : []); }
     if (/gn_lojas\?on_conflict=loja/.test(u) && req.method() === 'POST') { const b = JSON.parse(req.postData() || '{}'); cen.conf[b.loja] = b.all_data; return r.fulfill({ status: 201, body: '' }); }
     if (/gn_lojas\?loja=(in|eq)\.\(?(AVARIAS|UTENSILIOS)_SEM_SEMANA/.test(u)) return json(['AVARIAS_SEM_SEMANA', 'UTENSILIOS_SEM_SEMANA'].filter(l => u.includes(l)).map(l => ({ loja: l, all_data: cen.conf[l] || {} })));
-    if (/gn_lojas\?loja=eq\.BOULEVARD/.test(u)) return json([{ all_data: { avariasAll: { BOULEVARD: [] } } }]);
+    if (/gn_lojas\?loja=eq\.BOULEVARD/.test(u)) { const saldo = {}; for (let i = 0; i < 25; i++) saldo['u' + i] = 1;   // utensílios cadastrados: isola a validação da semana (11/12/2026)
+      return json([{ all_data: { avariasAll: { BOULEVARD: [] }, utensilios_saldo: saldo } }]); }
     if (/checklist_diario/.test(u)) return json(cen.chk);   // utensílio lançado em toda semana
     return json([]);
   });

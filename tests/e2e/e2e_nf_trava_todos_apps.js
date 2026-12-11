@@ -24,6 +24,10 @@ function rotas(ctx, cen) {
       return json(rows);
     }
     if (/rpc\/gn_travas_sync/.test(u)) { cen.sync.push(JSON.parse(req.postData() || '{}')); return json(1); }
+    // Isola a trava de NF (11/12/2026, portas entre travas): utensílios cadastrados e a validação da
+    // semana sem leitura (falha aberto) — senão as portas delas (Check-list, Página Inicial) abrem.
+    if (/gn_lojas\?loja=eq\.CAXIAS&/.test(u)) { const saldo = {}; for (let i = 0; i < 25; i++) saldo['u' + i] = 1; return json([{ all_data: { utensilios_saldo: saldo } }]); }
+    if (/AVARIAS_SEM_SEMANA/.test(u)) return r.fulfill({ status: 500, body: '{}' });
     return json([]);
   });
 }
