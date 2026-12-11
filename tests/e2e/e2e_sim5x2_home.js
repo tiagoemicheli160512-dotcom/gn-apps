@@ -81,6 +81,17 @@ const SIM = {
   check('garçom não vê o card (é recado da gerência)', (await ver(p, 'BANGU', 'garcom')).txt === '');
   check('Maglia não vê o card', (await ver(p, 'MAGLIA', 'gerente')).txt === '');
   check('em 390 px, sem rolagem de lado', bangu.largura <= 390, bangu.largura);
+  // 11/12/2026: o recado ficava abaixo de Fechamentos e de Equipe e agenda. Agora vem logo
+  // depois do "Precisa de você", antes dos números da loja.
+  const ordem = await p.page.evaluate(() => {
+    const el = id => document.getElementById(id);
+    const antes = (a, b) => !!(el(a).compareDocumentPosition(el(b)) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return { depoisDaAcao: antes('home-sec-acao', 'sim5x2-home-card'), antesDosNumeros: antes('sim5x2-home-card', 'home-sec-resultado'),
+      antesDosGrupos: antes('sim5x2-home-card', 'home-sec-fech') && antes('sim5x2-home-card', 'home-sec-equipe'),
+      avisosNoAlto: antes('eleicoes-escala-home-card', 'home-sec-resultado') };
+  });
+  check('o recado da 5x2 (e os avisos do período) fica logo depois do "Precisa de você", antes dos números e dos grupos',
+    ordem.depoisDaAcao && ordem.antesDosNumeros && ordem.antesDosGrupos && ordem.avisosNoAlto, ordem);
   await p.ctx.close();
 
   const sem = await abrir('2026-11-22T10:00:00', { semRede: true });
