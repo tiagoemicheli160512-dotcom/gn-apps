@@ -310,8 +310,17 @@ e `gnSim5x2DiasSeguidos`.
   semanas)` acha, em cada semana do plano, o dia em que **todos** de um setor de 2+ pessoas folgam
   (setor de 1 pessoa e sem setor ficam fora). Vira ponto de **atenção** `setor_vazio`, um por setor
   com os dias e as semanas; o que o 🔧 já avisou (`_sim5x2.cobertura` com `vazio`) não repete. Em
-  11/12: 4 de 17 cenários reais (ASG, Copa/Bar, Sub Gerente). O ☀ Revezar **não olha setor**: em
-  equipe de 2 por setor ele junta folgas (o `e2e_sim5x2_mes.js` mostra isso).
+  11/12: 4 de 17 cenários reais (ASG, Copa/Bar, Sub Gerente).
+- **☀ Revezar e "acompanhar a Sem 1" espalham o setor** (desde 11/12/2026 — antes juntavam folga:
+  turma de domingo distribuída na loja inteira e folga de semana completada com "o dia mais fraco",
+  o mesmo pra todos). A turma da mulher e a semana de domingo do homem saem de
+  `_gnSim5x2EscolherTurma` (menos gente do setor ali; empate → equilíbrio da loja, como antes), e
+  `gnSim5x2EspalharSetor` troca a folga de dia de semana que esvazia o setor pro próximo dia fraco
+  em que ele não esvazia. Não toca domingo, a Sem 1 do acompanhar nem o dia que a gerente já deixou
+  vazio na Sem 1; só aceita a troca que não piora os dias seguidos. Real (11/12, Revezar): Bangu 7→0,
+  Boulevard 8→0, Caxias 3→0, Nova América 4→0, S. Gonçalo 1→0. O que sobra no acompanhar é domingo
+  de 2 mulheres do mesmo setor que trabalham o domingo na Sem 1 (a lei obriga as duas a folgar o
+  seguinte) — só a gerente resolve, na Sem 1; o aviso `setor_vazio` mostra.
 - **Quadro "📌 O que o Efetivar grava"** (`#sim5x2-padrao`, `_sim5x2PadraoHtml`, desde 10/12/2026 —
   o dono achava que só a 1ª semana era gravada e as outras viravam cópia): lista cada aba com a
   data da semana e se é igual à Sem 1, diz que depois do plano a Escala repete a **última** aba

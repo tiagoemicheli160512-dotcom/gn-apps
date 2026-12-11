@@ -274,6 +274,38 @@ const USUARIOS = [
     return _sim5x2PontosAtuais().atencao.filter(a => a.tipo === 'setor_vazio').length; });
   check('mudar a folga da Carla pra sexta tira o aviso na hora', corrigido === 0, corrigido);
 
+  // ── 8. ☀ Revezar e "acompanhar a Sem 1" não juntam folga dentro do setor ──
+  // ASG (Ana, Bia) e Copa (Caio, Davi) com 2 pessoas; Eva e Fábio sozinhos no Salão/Bar. Na
+  // ordem Ana, Eva, Bia o código antigo dava a turma 0 pras duas da ASG (mesmo domingo) e
+  // completava a folga de semana com "o dia mais fraco" — o mesmo pra todo mundo.
+  const rev8 = await page.evaluate(() => {
+    const F = [{ nome: 'Ana', setor: 'ASG', sexo: 'F' }, { nome: 'Eva', setor: 'Salão', sexo: 'F' }, { nome: 'Bia', setor: 'ASG', sexo: 'F' },
+               { nome: 'Caio', setor: 'Copa', sexo: 'M' }, { nome: 'Fábio', setor: 'Bar', sexo: 'M' }, { nome: 'Davi', setor: 'Copa', sexo: 'M' }];
+    const base = { 0: [1, 6], 1: [2, 6], 2: [2, 6], 3: [3, 6], 4: [0, 6], 5: [4, 6] };
+    const R = window.gnSim5x2RevezarDomingos(F, base, 4, null);
+    const domMes = window.gnSim5x2DomingoMes(F, R).filter(x => x.ok === false).map(x => x.nome);
+    const doisFolgas = R.every(sem => F.every((f, i) => (sem[i] || []).length === 2));
+    const seg = Math.max(...F.map((f, i) => window.gnSim5x2DiasSeguidos(R, i).max));
+    const domPorSemana = R.map(sem => F.filter((f, i) => (sem[i] || []).includes(6)).length);
+    // Acompanhar: a Sem 1 da gerente deixa a Copa sem ninguém na sexta (Caio e Davi folgam 4) —
+    // escolha dela, que tem de continuar; o resto não pode criar setor vazio novo.
+    const base2 = { 0: [1, 6], 1: [2, 6], 2: [3, 5], 3: [4, 5], 4: [0, 6], 5: [4, 6] };
+    const S = window.gnSim5x2SeguirSem1(F, base2, 4, null);
+    return { vaz: window.gnSim5x2SetoresVazios(F, R), doisFolgas, domMes, seg, domPorSemana,
+      vazS: window.gnSim5x2SetoresVazios(F, S), sem1: JSON.stringify(S[0]) === JSON.stringify(base2),
+      copaSexta: S.map(sem => (sem[3] || []).includes(4) && (sem[5] || []).includes(4)),
+      segS: Math.max(...F.map((f, i) => window.gnSim5x2DiasSeguidos(S, i).max)) };
+  });
+  check('Revezar: nenhum setor de 2 fica sem ninguém em nenhum dia do mês', rev8.vaz.length === 0, JSON.stringify(rev8.vaz));
+  check('Revezar: todo mundo continua com 2 folgas por semana', rev8.doisFolgas);
+  check('Revezar: domingo de direito no mês continua certo pra todos', rev8.domMes.length === 0, JSON.stringify(rev8.domMes));
+  check('Revezar: ninguém passa de 6 dias seguidos', rev8.seg <= 6, rev8.seg);
+  check('Revezar: domingo da loja continua espalhado (ninguém fica com o domingo vazio de gente)', rev8.domPorSemana.every(n => n <= 3), JSON.stringify(rev8.domPorSemana));
+  check('Acompanhar: a Sem 1 fica exatamente como a gerente deixou', rev8.sem1);
+  check('Acompanhar: o único setor vazio é o que a gerente já deixou na Sem 1 (Copa na sexta) — não é "corrigido"',
+    rev8.vazS.every(v => v.setor === 'Copa' && v.dia === 4) && rev8.copaSexta.every(Boolean), JSON.stringify(rev8.vazS));
+  check('Acompanhar: ninguém passa de 6 dias seguidos', rev8.segS <= 6, rev8.segS);
+
   check('nada foi gravado (só simulação)', escritas.filter(e => e.metodo !== 'GET' && !/gn_escala_simulacao/.test(e.url)).length === 0, JSON.stringify(escritas));
   check('sem erro de JavaScript', erros.length === 0, erros.join(' | '));
   console.log(`\n${ok} OK, ${falhou} falhou`);
