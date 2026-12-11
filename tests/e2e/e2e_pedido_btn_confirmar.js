@@ -52,6 +52,15 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
     const b = botao();
     out.depois = !!b; out.texto = b ? b.textContent.trim() : '';
     out.semRedesenhar = r0.firstElementChild === filho;
+    // faixa laranja da loja no topo e contagem de itens da barra acompanham a digitação
+    qtdChanged('c-dug', 'bangu', 400, '1', true);
+    await new Promise(res => setTimeout(res, 400));
+    out.faixa = document.getElementById('header-loja-ativa-info').textContent;
+    out.faixaVisivel = document.getElementById('header-loja-ativa').style.display;
+    out.barraItens = (document.getElementById('hdr-itens') || {}).textContent;
+    out.hdrTotal = (document.getElementById('hdr-total') || {}).textContent;
+    qtdChanged('c-dug', 'bangu', 400, '0', true);
+    await new Promise(res => setTimeout(res, 400));
     qtdChanged('c-ambev', 'bangu', 10, '0', true);
     await new Promise(res => setTimeout(res, 400));
     out.zerado = !!botao();
@@ -72,6 +81,9 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   check('digitou a quantidade: o ✓ Confirmar aparece na hora', r.depois === true, r);
   check('…mostrando quantos fornecedores faltam', /✓ Confirmar \(1 pend\.\)/.test(r.texto), r.texto);
   check('…sem redesenhar a tela (não perde a rolagem nem o campo)', r.semRedesenhar === true);
+  check('faixa da loja no topo acompanha a digitação (2 itens · R$ 440,00)', r.faixaVisivel === 'flex' && /^2 itens · R\$ 440,00$/.test(r.faixa), r);
+  check('…igual ao total da barra', /R\$ 440,00/.test(r.hdrTotal || ''), r.hdrTotal);
+  check('contagem de itens da barra acompanha', r.barraItens === '2 itens', r.barraItens);
   check('zerou de novo: o botão some', r.zerado === false, r);
   check('com o + também aparece', r.mais === true, r);
   check('aba Pedido geral: mesma coisa', r.geralAntes === false && r.geralDepois === true, r);
