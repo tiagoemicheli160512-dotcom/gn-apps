@@ -209,6 +209,42 @@ const USUARIOS = [
   });
   check('Eva seg/ter na Sem 2 e qui/sex na volta da Sem 1: 8 dias, grave "depois do plano"', vir.length === 1 && /Eva Martins: 8 dias seguidos .*continua sozinho depois do plano/.test(vir[0]), JSON.stringify(vir));
 
+  // ── 6. Cobertura por setor no 🔧 Corrigir (só aviso — dá pra efetivar) ──
+  // Cozinha de 2 (A e B). A: seg/ter na Sem 1 e sáb/dom na Sem 2 = 10 seguidos. A troca mais
+  // perto (ter → sáb da Sem 1) deixa a cozinha sem ninguém no sábado quando B folga sábado.
+  const cobP = await page.evaluate(() => {
+    const W = window, F = [{ nome: 'A', setor: 'Cozinha' }, { nome: 'B', setor: 'Cozinha' }, { nome: 'C', setor: 'Salão' }];
+    const comSaida = [{ 0: [0, 1], 1: [2, 5], 2: [0, 6] }, { 0: [5, 6], 1: [2, 5], 2: [0, 6] }];
+    const semSaida = [{ 0: [0, 1], 1: [2, 5], 2: [0, 6] }, { 0: [5, 6], 1: [0, 1], 2: [0, 6] }];
+    return { cego: W.gnSim5x2QuebrarSeguidos(comSaida, 0, null, null), olha: W.gnSim5x2QuebrarSeguidos(comSaida, 0, null, null, F),
+             sem: W.gnSim5x2QuebrarSeguidos(semSaida, 0, null, null, F) };
+  });
+  check('sem olhar o setor, a troca mais perto seria ter → sáb da Sem 1 (cozinha vazia no sábado)', cobP.cego.k === 0 && cobP.cego.para === 5, JSON.stringify(cobP.cego));
+  check('olhando o setor, troca outra folga que também resolve e deixa alguém na cozinha', cobP.olha.ok && !cobP.olha.vazio && !(cobP.olha.k === 0 && cobP.olha.para === 5) && cobP.olha.ficam >= 1, JSON.stringify(cobP.olha));
+  check('sem saída: aplica a que resolve e devolve o aviso (Cozinha vazia)', cobP.sem.ok && cobP.sem.vazio && cobP.sem.setor === 'Cozinha', JSON.stringify(cobP.sem));
+
+  // Na tela: Carla e Davi são a cozinha; nenhuma troca resolve a Carla sem esvaziar a cozinha.
+  const tela6 = await page.evaluate(() => {
+    _sim5x2EscalaAll = null;   // sem semana de antes: o caso é só a cozinha
+    _sim5x2.funcs.forEach(f => { f.sexo = ''; });
+    _sim5x2UsarSemanas([{ 0: [0, 6], 1: [0, 1], 2: [0, 1], 3: [2, 5], 4: [0, 6] }, { 0: [0, 6], 1: [0, 1], 2: [5, 6], 3: [0, 1], 4: [0, 6] }]);
+    _sim5x2.semAtiva = 0; _sim5x2.folgas = _sim5x2.semanas[0]; renderSim5x2();
+    const ruins = Object.keys(_sim5x2Seguidos().porI).filter(i => _sim5x2Seguidos().porI[i].ruim);
+    const btn = (document.getElementById('sim5x2-corpo').textContent.match(/Aplicar: [^]*?(?=\s{2}|$)/) || [''])[0];
+    _sim5x2CorrigirSeguidos();
+    const pts = _sim5x2PontosAtuais();
+    const av = document.getElementById('sim5x2-seguidos-aviso');
+    return { ruins, btn, graves: pts.graves.map(g => g.msg), aten: pts.atencao.filter(a => a.tipo === 'cobertura').map(a => a.msg),
+      aviso: av ? av.textContent.replace(/\s+/g, ' ') : '', cor: av ? av.getAttribute('style') : '' };
+  });
+  check('antes de corrigir, o botão da Carla já avisa: "⚠ Cozinha fica sem ninguém"', tela6.ruins.includes('2') && /Cozinha fica sem ninguém/.test(tela6.btn), JSON.stringify(tela6));
+  check('Corrigir resolve os dias seguidos (nenhum grave)', !tela6.graves.some(m => /dias seguidos/.test(m)), JSON.stringify(tela6.graves));
+  check('e avisa em amarelo, com o setor e o dia: "Carla Dias: Cozinha fica sem ninguém no sábado da Sem 1"', /troca\(s\) apertam um setor/.test(tela6.aviso) && /Carla Dias: Cozinha fica sem ninguém na sábado da Sem 1/.test(tela6.aviso) && /b45309/.test(tela6.cor), tela6.aviso);
+  check('vira ponto de ATENÇÃO (não grave)', tela6.aten.length === 1 && /Cozinha fica sem ninguém/.test(tela6.aten[0]), JSON.stringify(tela6.aten));
+  check('e o efetivar continua liberado', await botao() === true);
+  const limpa = await page.evaluate(() => { _sim5x2AbrirSemana(0); _sim5x2Toggle(4, 2); _sim5x2Toggle(4, 2); return _sim5x2PontosAtuais().atencao.filter(a => a.tipo === 'cobertura').length; });
+  check('mexer à mão na semana tira o aviso da troca (a tabela da aba mostra a cobertura de agora)', limpa === 0, limpa);
+
   check('nada foi gravado (só simulação)', escritas.filter(e => e.metodo !== 'GET' && !/gn_escala_simulacao/.test(e.url)).length === 0, JSON.stringify(escritas));
   check('sem erro de JavaScript', erros.length === 0, erros.join(' | '));
   console.log(`\n${ok} OK, ${falhou} falhou`);
