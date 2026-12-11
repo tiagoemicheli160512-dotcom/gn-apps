@@ -426,6 +426,10 @@ Matheus = o que não é do Edu nem do Oseas. Teste: `e2e_pedido_edu_todos_forn.j
 O ✓ Confirmar (`#ped-btn-confirmar`, `_atualizarBtnConfirmar`) é recalculado a cada quantidade
 salva, sem redesenhar a tela — antes, depois do "Novo Pedido" ele só voltava trocando de loja/filtro
 (11/12/2026). Teste: `e2e_pedido_btn_confirmar.js`.
+Aviso **"🔓 2ª rodada aberta"** (`#ped-rodada-aviso`, `_rodadaAbertaAvisoHtml`, desde 11/12/2026 — o Edu
+abriu, não lançou nada e achou que tinha começado): fornecedores reabertos da aba, quantos itens
+(item × loja) cada um já tem e quais estão sem nada; atualiza junto do ✓ Confirmar. Na aba Edu só os
+dele + o do seletor + onde ele já lançou (a rodada do Matheus não aparece). Teste: `e2e_pedido_rodada_aviso.js`.
 
 ## Entrega sem confirmar — trava em todos os apps (desde 14/12/2026)
 
