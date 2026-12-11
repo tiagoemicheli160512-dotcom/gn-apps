@@ -4,7 +4,8 @@
 //  - todo relatório (gnRelatorioHtml) é montado a 620px no celular → letra ~1,6× maior;
 //  - tabela larga não é cortada: a página alarga até o conteúdo caber;
 //  - computador ignora (largura da janela), como antes;
-//  - Bloqueios sai em cartões, 2 por linha, pra caber em ~1 tela (vira print pros grupos).
+//  - Bloqueios, Trios, Cancelamento, Sem 10%, Extra e Banco saem em cartões por loja, 2 por linha,
+//    pra caber em ~1 tela (vira print pros grupos). Cancel. e Banco: o detalhe segue embaixo.
 const CAMINHOS = require('../_env');
 const { chromium, devices } = require('playwright');
 const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
@@ -63,6 +64,35 @@ const ROWS = [
   check('tendência no cartão: Caxias ▲ +2, Bangu ▼ -1 e a legenda diz com que semana compara', /▲ \+2/.test(o.html || '') && /▼ -1/.test(o.html || '') && /vs 30\/11/.test(o.html || ''));
   check('lojas sem bloqueio listadas no fim (Norte Shopping) e Maglia fora', /Sem bloqueio:[^<]*Norte/.test(o.html || '') && !/Maglia/.test(o.html || ''));
   check('KPIs continuam (6 casos na semana · mais travou Caxias)', o.kpis && o.kpis[0].valor === '6' && o.kpis[2].valor === 'Caxias', o.kpis);
+  // ── 1b. Banco de horas (resumo em cartões + detalhe embaixo) e Extra (só o total por loja) ──
+  const r2 = await page.evaluate(() => {
+    const pdfs = []; window.gnRelatorioPDF = o => pdfs.push(o);
+    const pes = (nome, horas, valor) => ({ nome, horas, valor, semValor: false });
+    _bancoGerLoaded = true;
+    _bancoGerData = { off: 0, lojas: ['BANGU', 'CAXIAS', 'PEDREIRA'], porLoja: {
+      BANGU: { pessoas: [pes('ANA', -20, 150), pes('BIA', 3, 30), pes('CAIO', -9.5, 80), pes('DUDA', 12, 120)], pos: 15, neg: -29.5, valorPos: 150, valorNeg: 230,
+               ciclo: { inicio: '2026-09-26', fim: '2027-03-25' }, diasPraFechar: 104, legado: [] },
+      CAXIAS: { pessoas: [pes('EDU', 2, 20)], pos: 2, neg: 0, valorPos: 20, valorNeg: 0, ciclo: { inicio: '2026-09-26', fim: '2027-03-25' }, diasPraFechar: 104, legado: [] },
+      PEDREIRA: { pessoas: [], pos: 0, neg: 0, valorPos: 0, valorNeg: 0, ciclo: { inicio: '2026-06-26', fim: '2026-12-25' }, diasPraFechar: 14, legado: [] } } };
+    gerarPDFBanco();
+    const ex = (o) => Object.assign({ qtd: 0, total: 0, pct: null, dias: 0, foraCat: 0, foraCatTotal: 0, semNome: 0, semJust: 0, repetidos: [], pessoas: [], lancamentos: [], fat: 100000 }, o);
+    _extraGerLoaded = true;
+    _extraGerData = { range: { label: 'Dez 2026', isCurrent: true }, fatFalhou: false, lojas: ['BANGU', 'CAXIAS', 'PEDREIRA'], porLoja: {
+      BANGU: ex({ qtd: 3, total: 300, pct: 0.3, dias: 2, semNome: 1, lancamentos: [{ data: '2026-12-02', nome: 'JOAO SECRETO', valor: 100, just: 'falta' }] }),
+      CAXIAS: ex({ qtd: 10, total: 1500, pct: 1.5, dias: 6, repetidos: [{ nome: 'EXTRA', vezes: 5, total: 500 }] }),
+      PEDREIRA: ex({}) } };
+    gerarPDFExtra();
+    return { banco: pdfs[0] || null, extra: pdfs[1] || null };
+  });
+  const bh = (r2.banco && r2.banco.html) || '';
+  check('Banco: resumo em cartões (1º Bangu R$ 380, depois Caxias), loja sem saldo fora dos cartões', /1º Bangu<\/b><span class="bq-n"[^>]*>R\$\s?380,00/.test(bh) && /2º Caxias/.test(bh) && !/º Pedreira/.test(bh), bh.slice(0, 900));
+  check('Banco: ⚠ só quem passou de ±8h, maior primeiro (ANA −20h antes de DUDA +12h), e "+ 1 acima"', /⚠ ANA[\s\S]*⚠ DUDA/.test(bh) && !/⚠ BIA/.test(bh) && /\+ 1 acima de ±8h/.test(bh), bh.slice(0, 1500));
+  check('Banco: o detalhe pessoa a pessoa continua embaixo dos cartões (BIA está lá)', bh.indexOf('Detalhe') > bh.indexOf('bq-row') && /BIA/.test(bh.slice(bh.indexOf('Detalhe'))));
+  check('Banco: KPIs a compensar / a pagar / em jogo', r2.banco && (r2.banco.kpis || []).map(k => k.label).join('|') === 'A compensar|A pagar|Em jogo' && /400,00/.test(r2.banco.kpis[2].valor), r2.banco && r2.banco.kpis);
+  const xh = (r2.extra && r2.extra.html) || '';
+  check('Extra: cartões por % da venda (1º Caxias acima do dobro da média, em vermelho; 2º Bangu)', /1º Caxias<\/b><span class="bq-n" style="color:#c0392b">R\$\s?1\.500,00/.test(xh) && /acima do dobro da média/.test(xh) && /2º Bangu/.test(xh), xh.slice(0, 900));
+  check('Extra: só o total — sem lançamento a lançamento (decisão do dono), com repetido e "sem nome"', !/JOAO SECRETO/.test(xh) && /"EXTRA" 5×/.test(xh) && /1 sem nome/.test(xh));
+  check('Extra: loja sem extra listada no fim e KPIs', /Sem extra no mês: Pedreira/.test(xh) && !!r2.extra && !!r2.extra.kpis && r2.extra.kpis[0].label === 'Extra pago');
   await ctx.close();
 
   // ── 2. No celular: página montada a 620px, nada cortado ──
