@@ -24374,13 +24374,53 @@ function _bloqRelatorioTexto(wpp) {
   if (sem.length) msg += `\n${b('Sem bloqueio')}: ${sem.map(x => x.nome + (x.antes ? ` (▼ tinha ${x.antes})` : '')).join(', ')}\n`;
   if (per.tendOk) msg += `\nTendência comparada com ${per.prev.label || 'o período anterior'}.\n`;
   if ((range.dates || [])[0] < BLOQ_DESDE) msg += `\nRegistro dos bloqueios desde ${_carnesDM(BLOQ_DESDE)}.\n`;
-  return { msg, titulo: 'Bloqueios — ' + (range.label || ''), rk };
+  return { msg, titulo: 'Bloqueios — ' + (range.label || ''), rk, per };
 }
+/* PDF dos Bloqueios em cartões, 2 por linha (11/12/2026, dono: "a letra fica pequena, mas que
+   caiba na tela" — o relatório vira print e vai pros grupos). Em texto corrido, a letra maior
+   deixava o relatório com ~3 telas; em cartões, com o celular montando a página a 620px
+   (`viewport`), a letra fica ~1,6× maior e as 10 lojas cabem em ~1 tela. Linhas em <div> (não
+   <tr>) e um .bq-row por par de lojas: o arquivo PDF só corta página entre pares. */
+const BLOQ_PDF_LARGURA = 620;
+function _bloqPdfHtml(r) {
+  const e = window.gnPdfEsc, ouro = window.GN_PDF_OURO, per = r.per || {};
+  const comCaso = r.rk.filter(x => x.casos), sem = r.rk.filter(x => !x.casos);
+  const tend = x => x.delta === undefined ? '' : x.delta > 0 ? ` · <b style="color:#c0392b">▲ +${x.delta}</b>`
+    : x.delta < 0 ? ` · <span style="color:#15803d">▼ ${x.delta}</span>` : ' · = igual';
+  const card = (x, i) => `<div class="bq">
+    <div class="bq-h"><b>${i + 1}º ${e(x.nome)}</b><span class="bq-n">${x.casos}</span></div>
+    <div class="bq-s">${e(_bloqTempoTxt(x.min))} travada${tend(x)}${x.abertas ? ' · <b style="color:#c0392b">travada agora</b>' : ''}</div>
+    ${Object.values(x.tipos).sort((a, c) => c.casos - a.casos).map(t =>
+      `<div class="bq-l"><span>${e(_bloqRotulo(t.tipo))}</span><b>${t.casos}</b><span class="bq-m">${e(_bloqTempoTxt(t.min))}</span></div>`).join('')}
+  </div>`;
+  let pares = '';
+  for (let i = 0; i < comCaso.length; i += 2)
+    pares += `<div class="bq-row">${card(comCaso[i], i)}${comCaso[i + 1] ? card(comCaso[i + 1], i + 1) : '<div></div>'}</div>`;
+  const leg = '1 caso = 1 tipo de trava num dia · maior → menor' + (per.tendOk ? ` · ▼▲ casos vs ${e((per.prev && per.prev.label) || 'o período anterior')}` : '');
+  const desde = ((per.range || {}).dates || [])[0] < BLOQ_DESDE ? `<div class="bq-p">Registro dos bloqueios desde ${_carnesDM(BLOQ_DESDE)}.</div>` : '';
+  return `<style>
+    .bq-leg{font-size:8.5pt;color:#777;margin:-10px 0 10px}
+    .bq-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;break-inside:avoid;page-break-inside:avoid}
+    .bq{border:1px solid #e5e7eb;border-radius:8px;padding:7px 8px}
+    .bq-h{display:flex;justify-content:space-between;gap:6px;font-size:11pt}
+    .bq-n{font-weight:800;color:${ouro}}
+    .bq-s{font-size:8pt;color:#777;margin:1px 0 4px}
+    .bq-l{display:grid;grid-template-columns:1fr auto 5.3em;gap:6px;font-size:8.5pt;line-height:1.45}
+    .bq-l b{text-align:right}
+    .bq-m{text-align:right;white-space:nowrap;color:#555}
+    .bq-p{font-size:9pt;color:#555;margin-top:6px}
+  </style>
+  <div class="bq-leg">${leg}</div>
+  ${pares || '<div class="bq-p">Nenhum bloqueio no período.</div>'}
+  ${sem.length && comCaso.length ? `<div class="bq-p" style="color:#15803d">✓ Sem bloqueio: ${sem.map(x => e(x.nome) + (x.antes ? ` (▼ tinha ${x.antes})` : '')).join(' · ')}</div>` : ''}
+  ${desde}`;
+}
+
 function gerarWppBloqueios() { const r = _bloqRelatorioTexto(true); if (!r) { alert('Aguarde os dados carregarem.'); return; } window.open('https://wa.me/?text=' + encodeURIComponent(r.msg), '_blank'); }
 function gerarPDFBloqueios() {
   const r = _bloqRelatorioTexto(false); if (!r) { alert('Aguarde os dados carregarem.'); return; }
   const comCaso = r.rk.filter(x => x.casos), tot = comCaso.reduce((t, x) => t + x.casos, 0), min = comCaso.reduce((t, x) => t + x.min, 0);
-  window.gnRelatorioPDF({ titulo: r.titulo, texto: r.msg.split('\n').slice(1).join('\n'),
+  window.gnRelatorioPDF({ titulo: r.titulo, html: _bloqPdfHtml(r), viewport: BLOQ_PDF_LARGURA,
     kpis: [{ label: 'Casos na rede', valor: String(tot), sub: comCaso.length + ' de ' + r.rk.length + ' lojas' },
            { label: 'Tempo travado', valor: _bloqTempoTxt(min) },
            { label: 'Mais travou', valor: comCaso[0] ? comCaso[0].nome : '—', sub: comCaso[0] ? comCaso[0].casos + ' casos' : '' }] });

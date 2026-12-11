@@ -184,6 +184,16 @@ script tem que ser carregado também no app da porta (por isso o `gn-entrega-ace
 Lojas — lá ele só se registra). Toda tela de trava tem **"Sair da conta"** (`data-gn-sair`): o mestre
 entrou com o login do gerente pra ver a trava e não tinha como sair. Teste: `e2e_travas_portas.js`.
 
+## Relatórios PDF no celular (desde 11/12/2026)
+
+`gnRelatorioHtml` (gn-lojas-config.js) põe `<meta viewport width=620>` (`GN_PDF_CEL_LARGURA`) em
+todo relatório: sem isso o celular montava a 980px e a letra saía miúda no print que vai pros
+grupos. Tabela mais larga que 620 não é cortada — o script do fim da página alarga até caber (o
+Chrome do celular para em ~1650px). Computador, impressão e o arquivo PDF (iframe de 794px)
+ignoram. `opts.viewport` troca a largura. O de 🔒 Bloqueios sai em cartões, 2 lojas por linha
+(`_bloqPdfHtml`), pra caber em ~1 tela; os outros só ficaram maiores (e mais compridos).
+Teste: `e2e_pdf_celular.js`.
+
 ## 📈 Efeito das travas (Painel › Operação, desde 10/12/2026)
 
 Cada loja contra **ela mesma**: as 4 semanas antes da trava × as semanas **fechadas** depois (até
