@@ -20737,6 +20737,40 @@ function _triosRankingHtml(porSemana, chaves, iniISO, comTrioLen, mes) {
   </div>`;
 }
 
+// PDF dos Trios em cartões (11/12/2026): o texto repetia, loja por loja, o que o ranking já
+// mostrava. Cada cartão = uma loja: saldo (couvert − cachê), couvert, cachê e os avisos.
+function _triosPdfHtml() {
+  const e = window.gnPdfEsc;
+  const { per, porSemana, chaves, iniISO } = _triosGerData;
+  const mes = per === 'mes', nm = k => e(LOJA_DISPLAY[k] || k);
+  const rk = _triosRanking(porSemana, chaves, iniISO), noRk = new Set(rk.map(x => x.k));
+  const outros = chaves.map(k => porSemana[k + '|' + iniISO]).filter(s => s && !noRk.has(s.k))
+    .sort((a, b) => (LOJA_DISPLAY[a.k] || a.k).localeCompare(LOJA_DISPLAY[b.k] || b.k));
+  const extras = s => {
+    const l = [];
+    if (s.cacheDescontado > 0) l.push(`${_fmtBRL(s.cacheDescontado)} de cachê descontado (banda não veio)`);
+    const trocou = (s.naoVeioCache || 0) - (s.cacheDescontado || 0);
+    if (trocou > 0) l.push(`ℹ ${_fmtBRL(trocou)} de noite "banda não veio" que arrecadou — outro trio tocou`);
+    return l;
+  };
+  const cards = rk.map((s, i) => ({
+    titulo: `${i + 1}º ${nm(s.k)}`, valor: (s.saldo < 0 ? '−' : '+') + _fmtBRL(Math.abs(s.saldo)), cor: s.saldo < 0 ? 'verm' : 'verde',
+    linhas: [['Couvert', _fmtBRL(s.couver)], ['Cachê', _fmtBRL(s.cacheDevido)]].concat(extras(s),
+      s.saldo < 0 ? ['<b style="color:#c0392b">⚠ o cachê custou mais que o couvert</b>'] : []),
+  })).concat(outros.map(s => ({
+    titulo: nm(s.k), valor: '—',
+    sub: s.status === 'futuro' ? 'couvert ainda não arrecadado'
+      : s.status === 'andamento' ? `em andamento · falta ${s.diasFuturos.map(_carnesDM).join(', ')}`
+      : s.status === 'naoVeio' ? `<b style="color:#c0392b">banda não veio</b> em ${s.diasSemShow.map(_carnesDM).join(', ')}`
+      : (s.diasSemCouver || []).length ? `<b style="color:#c0392b">⚠ sem couvert lançado</b> em ${s.diasSemCouver.map(_carnesDM).join(', ')}` : '',
+    linhas: [['Couvert' + (s.status === 'andamento' ? ' até agora' : ''), _fmtBRL(s.couver || 0)], ['Cachê', _fmtBRL(s.cacheDevido)]].concat(extras(s)),
+  })));
+  const andam = outros.some(s => s.status === 'futuro' || s.status === 'andamento');
+  return window.gnPdfCartoes(cards, {
+    leg: `saldo = couvert − cachê ${mes ? 'no mês' + (_triosGerOff === 0 ? ', até ontem' : '') : 'no fim de semana'} · do melhor pro pior`,
+    vazio: 'Nenhuma loja com trio no período.',
+    fim: andam ? `<div class="bq-p">${mes ? 'Mês' : 'Fim de semana'} em andamento: o saldo fecha quando o último dia for lançado.</div>` : '' });
+}
 function gerarWppTrios() {
   const r = _triosRelatorioTexto(true);
   if (!r) { alert('Aguarde os dados carregarem.'); return; }
@@ -20752,14 +20786,13 @@ function gerarPDFTrios() {
   const cf = comTrio.reduce((t, x) => t + x.cacheFeito, 0);
   window.gnRelatorioPDF({
     titulo: r.titulo,
-    texto: r.msg,
+    html: _triosPdfHtml(),
     kpis: [
       { label: 'Couvert arrecadado', valor: _fmtBRL(couver) },
       { label: 'Cachê a pagar', valor: _fmtBRL(cache) },
       andam ? { label: 'Saldo até agora', valor: cf > 0 ? (couver - cf < 0 ? '−' : '+') + _fmtBRL(Math.abs(couver - cf)) : '—', sub: 'só dos shows já lançados' }
             : { label: 'Saldo da rede', valor: (couver - cache < 0 ? '−' : '+') + _fmtBRL(Math.abs(couver - cache)) },
     ],
-    visual: _pdfVisual(_triosRankingHtml(porSemana, chaves, iniISO, comTrio.length, per === 'mes')),
   });
 }
 async function enviarPDFTriosWpp() {
@@ -21191,10 +21224,32 @@ function gerarWppBanco() {
   if (!r) { alert('Aguarde os dados carregarem.'); return; }
   window.open('https://wa.me/?text=' + encodeURIComponent(r.msg), '_blank');
 }
+// PDF do Banco de horas (11/12/2026, decisão do dono): resumo em cartões na 1ª tela — o print
+// do grupo — e, embaixo, a lista inteira pessoa a pessoa, como era. Ordem: R$ em jogo.
 function gerarPDFBanco() {
   const r = _bancoRelatorioTexto(false);
   if (!r) { alert('Aguarde os dados carregarem.'); return; }
-  gerarPDF(r.msg, r.titulo);
+  const e = window.gnPdfEsc, { porLoja, lojas } = _bancoGerData;
+  const comSaldo = lojas.filter(k => porLoja[k].pessoas.length)
+    .sort((a, b) => (porLoja[b].valorPos + porLoja[b].valorNeg) - (porLoja[a].valorPos + porLoja[a].valorNeg));
+  const soma = f => comSaldo.reduce((t, k) => t + f(porLoja[k]), 0);
+  const cards = comSaldo.map((k, i) => {
+    const c = porLoja[k];
+    const alerta = c.pessoas.filter(p => Math.abs(p.horas) > BH_GER_LIMITE_ALERTA).sort((a, b) => Math.abs(b.horas) - Math.abs(a.horas));
+    const prazo = c.diasPraFechar >= 0 ? `fecha em ${c.diasPraFechar} dia${c.diasPraFechar === 1 ? '' : 's'}` : `fechou ${_bhGerBR(c.ciclo.fim)}`;
+    return { titulo: `${i + 1}º ${e(LOJA_DISPLAY[k] || k)}`, valor: _fmtBRL(c.valorPos + c.valorNeg),
+      sub: `ciclo ${_bhGerBR(c.ciclo.inicio)} a ${_bhGerBR(c.ciclo.fim)} · ${prazo}`,
+      linhas: [['A compensar', _bhGerHoras(-c.neg), _fmtBRLs(c.valorNeg)], ['A pagar', _bhGerHoras(c.pos), _fmtBRLs(c.valorPos)]]
+        .concat(alerta.slice(0, 2).map(p => ['⚠ ' + e(p.nome), _bhGerHoras(p.horas), p.semValor ? '—' : _fmtBRLs(p.valor)]))
+        .concat(alerta.length > 2 ? [`+ ${alerta.length - 2} acima de ±${BH_GER_LIMITE_ALERTA}h`] : [])
+        .concat([`${c.pessoas.length} pessoa${c.pessoas.length === 1 ? '' : 's'} com saldo`]) };
+  });
+  window.gnRelatorioPDF({ titulo: r.titulo,
+    kpis: [{ label: 'A compensar', valor: _bhGerHoras(-soma(c => c.neg)), sub: _fmtBRL(soma(c => c.valorNeg)) + ' já pagos' },
+           { label: 'A pagar', valor: _bhGerHoras(soma(c => c.pos)), sub: _fmtBRL(soma(c => c.valorPos)) + ' com 50%' },
+           { label: 'Em jogo', valor: _fmtBRL(soma(c => c.valorPos + c.valorNeg)) }],
+    html: window.gnPdfCartoes(cards, { leg: `R$ em jogo por loja · do maior pro menor · ⚠ = saldo acima de ±${BH_GER_LIMITE_ALERTA}h`, vazio: 'Nenhuma loja com saldo no ciclo.' })
+      + _pdfDetalheTexto(r.msg, r.titulo) });
 }
 async function enviarPDFBancoWpp() {
   await _pdfWppComo(gerarPDFBanco);
@@ -21587,10 +21642,34 @@ function gerarWppExtra() {
   if (!r) { alert('Aguarde os dados carregarem.'); return; }
   window.open('https://wa.me/?text=' + encodeURIComponent(r.msg), '_blank');
 }
+// PDF do Extra em cartões, só o total por loja (11/12/2026, decisão do dono: cabe numa tela;
+// lançamento a lançamento continua na tela do Painel). Mesma ordem do texto: % da venda.
 function gerarPDFExtra() {
   const r = _extraRelatorioTexto(false);
   if (!r) { alert('Aguarde os dados carregarem.'); return; }
-  gerarPDF(r.msg, r.titulo);
+  const e = window.gnPdfEsc;
+  const { porLoja, lojas, fatFalhou } = _extraGerData;
+  const comExtra = lojas.filter(k => porLoja[k].qtd)
+    .sort((a, b2) => (porLoja[b2].pct || 0) - (porLoja[a].pct || 0) || porLoja[b2].total - porLoja[a].total);
+  const tot = comExtra.reduce((t, k) => t + porLoja[k].total, 0), qtd = comExtra.reduce((t, k) => t + porLoja[k].qtd, 0);
+  const fat = lojas.reduce((t, k) => t + porLoja[k].fat, 0), pctRede = (!fatFalhou && fat > 0) ? tot / fat * 100 : null;
+  const cards = comExtra.map((k, i) => {
+    const c = porLoja[k], fora = pctRede && c.pct !== null && c.pct > pctRede * EXTRA_ALERTA_FATOR;
+    const falta = [c.semNome ? `${c.semNome} sem nome` : '', c.semJust ? `${c.semJust} sem justificativa` : '', c.foraCat ? `${c.foraCat} como "Outros"` : ''].filter(Boolean);
+    return { titulo: `${i + 1}º ${e(LOJA_DISPLAY[k] || k)}`, valor: _fmtBRL(c.total), cor: fora ? 'verm' : null,
+      sub: `${_extraPct(c.pct)} da venda · ${c.qtd} lanç. em ${c.dias} dia${c.dias === 1 ? '' : 's'}`,
+      linhas: (fora ? ['<b style="color:#c0392b">⚠ acima do dobro da média da rede</b>'] : [])
+        .concat(c.repetidos.map(p => `⚠ "${e(p.nome)}" ${p.vezes}× no mês (${_fmtBRL(p.total)})`))
+        .concat(falta.length ? [falta.join(' · ')] : []) };
+  });
+  const semExtra = lojas.filter(k => !porLoja[k].qtd);
+  const avisoOutros = (r.msg.match(/\n⚠ [^\n]*"Outros"[^\n]*/) || [''])[0].trim();
+  window.gnRelatorioPDF({ titulo: r.titulo,
+    kpis: [{ label: 'Extra pago', valor: _fmtBRL(tot), sub: `${qtd} lançamento${qtd === 1 ? '' : 's'}` },
+           { label: 'Da venda da rede', valor: _extraPct(pctRede) },
+           { label: 'Período', valor: _extraGerData.range.label, sub: _extraGerData.range.isCurrent ? 'mês em andamento' : '' }],
+    html: window.gnPdfCartoes(cards, { leg: '% da venda da loja · do maior pro menor', vazio: 'Nenhum extra pago no mês.',
+      fim: (avisoOutros ? `<div class="bq-p">${e(avisoOutros)}</div>` : '') + (semExtra.length ? `<div class="bq-p" style="color:#15803d">✓ Sem extra no mês: ${semExtra.map(k => e(LOJA_DISPLAY[k] || k)).join(' · ')}</div>` : '') }) });
 }
 async function enviarPDFExtraWpp() {
   await _pdfWppComo(gerarPDFExtra);
@@ -22810,6 +22889,23 @@ function gerarWppSem10() {
   if (!r) { alert('Aguarde os dados carregarem.'); return; }
   window.open('https://wa.me/?text=' + encodeURIComponent(r.msg), '_blank');
 }
+// PDF do Sem 10% em cartões, só o total por loja (11/12/2026, decisão do dono: o print do
+// grupo cabe numa tela; nota a nota continua na tela do Painel e no WhatsApp). A posição é a
+// do ranking da REDE (de quem menos deixou de cobrar pra quem mais), mesmo com lojas marcadas.
+function _sem10PdfHtml(d) {
+  const e = window.gnPdfEsc;
+  const rede = _sem10MacroDados().lojas.slice().sort((a, b) => a.dez - b.dez);
+  const ordem = d.lojas.slice().sort((a, b) => a.dez - b.dez);
+  const cards = ordem.map(l => {
+    const ix = rede.findIndex(x => x.k === l.k);
+    return { titulo: `${ix >= 0 ? ix + 1 + 'º ' : ''}${e(l.nome)}`, valor: _fmtBRL(l.dez), cor: 'verm',
+      sub: `notas ${_fmtBRL(l.valor)} · ${l.itens.length} nota${l.itens.length === 1 ? '' : 's'}`,
+      linhas: l.suspeitas ? [`⚠ ${l.suspeitas} nota${l.suspeitas === 1 ? '' : 's'} grande${l.suspeitas === 1 ? '' : 's'} demais pro dia — conferir`] : [] };
+  });
+  const semNada = _sem10RelatorioSemNada(d, false).trim();
+  return window.gnPdfCartoes(cards, { leg: `10% não cobrado · de quem menos deixou de cobrar pra quem mais${rede.length ? ' (posição na rede de ' + rede.length + ')' : ''}`,
+    vazio: 'Nenhuma nota sem 10% no período.', fim: semNada ? `<div class="bq-fim">${window.gnPdfCorpoDeTexto(semNada)}</div>` : '' });
+}
 function gerarPDFSem10() {
   const r = _sem10RelatorioTexto(false);
   if (!r) { alert('Aguarde os dados carregarem.'); return; }
@@ -22817,14 +22913,12 @@ function gerarPDFSem10() {
   const d = _sem10Recortar(_sem10MacroDados(), f);
   window.gnRelatorioPDF({
     titulo: r.titulo,
-    texto: r.msg,
+    html: _sem10PdfHtml(d),
     kpis: [
       { label: '10% não cobrado', valor: _fmtBRL(d.dez), sub: `${d.qtd} nota${d.qtd === 1 ? '' : 's'}` },
       { label: 'Valor das notas', valor: _fmtBRL(d.valor), sub: `${d.lojas.length} loja${d.lojas.length === 1 ? '' : 's'}` },
       { label: 'Período', valor: _dashRangeOf(_dashOff()).label },
     ],
-    // O ranking da tela (rede; com lojas marcadas o texto já diz a posição delas).
-    visual: f ? '' : _pdfVisual(_sem10RankingHtml(d)),
   });
 }
 async function enviarPDFSem10Wpp() {
@@ -23564,6 +23658,24 @@ function gerarWppCancel() {
   if (!_dashCancelPer) { alert('Aguarde os dados carregarem.'); return; }
   window.open('https://wa.me/?text=' + encodeURIComponent(_cancelRelatorioTexto(true).msg), '_blank');
 }
+function _cancelPdfCartoes(d, dT) {
+  const e = window.gnPdfEsc;
+  const transf = {}; ((dT && dT.lojas) || []).forEach(l => { transf[l.k] = l.itens.length; });
+  const cards = _cancelRankingLinhas(d).map((l, i) => {
+    const L = d.lojas.find(x => x.k === l.k), cat = {};
+    ((L && L.itens) || []).forEach(c => { const k = String(c.motivo_categoria || '').trim() || 'Sem categoria';
+      (cat[k] = cat[k] || { n: 0, v: 0 }); cat[k].n++; cat[k].v += parseFloat(c.valor) || 0; });
+    const cats = Object.entries(cat).sort((a, b) => b[1].v - a[1].v);
+    const linhas = cats.slice(0, 3).map(([k, x]) => [e(k), x.n, _fmtBRL(x.v)]);
+    if (cats.length > 3) linhas.push(`+ ${cats.length - 3} categoria${cats.length - 3 === 1 ? '' : 's'}`);
+    if (L && L.semFoto) linhas.push(`📷 ${L.semFoto} sem foto do cupom`);
+    if (dT) linhas.push(['⇄ Transferências de mesa', transf[l.k] || 0]);
+    return { titulo: `${i + 1}º ${e(l.nome)}`, valor: l.pct === null ? '—' : l.pct.toFixed(2).replace('.', ',') + '%', cor: l.zerada ? 'verde' : null,
+      sub: l.zerada ? 'nenhum cancelamento (conferido no caixa)' : `${_fmtBRL(l.valor)} · ${l.qtd} nota${l.qtd === 1 ? '' : 's'}${l.fat > 0 ? ' · de ' + _fmtBRLs(l.fat) : ''}`,
+      linhas };
+  });
+  return window.gnPdfCartoes(cards, { leg: '% do faturamento cancelado · do melhor pro pior', vazio: 'Nenhum cancelamento no período.' });
+}
 function gerarPDFCancel() {
   if (!_dashCancelPer) { alert('Aguarde os dados carregarem.'); return; }
   const r = _cancelRelatorioTexto(false, true);
@@ -23575,11 +23687,13 @@ function gerarPDFCancel() {
   // Os quadros da tela: por categoria (do recorte) e os rankings (só da rede — com lojas
   // marcadas, o texto já diz a posição delas na rede).
   const dT = _dashTransfPer ? _transfMacroDados() : null;
+  // Resumo em cartões na 1ª tela (o print do grupo, 11/12/2026); embaixo, os quadros da tela
+  // e o detalhe nota a nota, como era.
+  const vis = _pdfVisual(d.qtd ? _cancelPorCategoriaHtml(d) : '', f || !d.qtd ? '' : _cancelRankingHtml(d),
+                         f || !dT || !dT.qtd ? '' : _transfRankingPdfHtml(dT));
   window.gnRelatorioPDF({
     titulo: r.titulo,
-    texto: r.msg,
-    visual: _pdfVisual(d.qtd ? _cancelPorCategoriaHtml(d) : '', f || !d.qtd ? '' : _cancelRankingHtml(d),
-                       f || !dT || !dT.qtd ? '' : _transfRankingPdfHtml(dT)),
+    html: _cancelPdfCartoes(d, dT) + (vis ? `<div class="bq-fim">${vis}</div>` : '') + _pdfDetalheTexto(r.msg, r.titulo),
     kpis: [
       { label: 'Total cancelado', valor: _fmtBRL(d.valor), sub: `${d.qtd} nota${d.qtd === 1 ? '' : 's'} · ${d.lojas.length} loja${d.lojas.length === 1 ? '' : 's'}` },
       { label: 'Com foto do cupom', valor: `${d.qtd - d.semFoto}/${d.qtd}`, sub: d.semFoto ? `${d.semFoto} sem foto` : 'todas conferíveis' },
@@ -24385,43 +24499,31 @@ function _bloqRelatorioTexto(wpp) {
 /* PDF dos Bloqueios em cartões, 2 por linha (11/12/2026, dono: "a letra fica pequena, mas que
    caiba na tela" — o relatório vira print e vai pros grupos). Em texto corrido, a letra maior
    deixava o relatório com ~3 telas; em cartões, com o celular montando a página a 620px
-   (`viewport`), a letra fica ~1,6× maior e as 10 lojas cabem em ~1 tela. Linhas em <div> (não
-   <tr>) e um .bq-row por par de lojas: o arquivo PDF só corta página entre pares. */
+   (`viewport`), a letra fica ~1,6× maior e as 10 lojas cabem em ~1 tela. Os cartões são o
+   gnPdfCartoes (gn-lojas-config.js), o mesmo de Trios, Cancelamento, Sem 10%, Extra e Banco. */
 const BLOQ_PDF_LARGURA = 620;
 function _bloqPdfHtml(r) {
-  const e = window.gnPdfEsc, ouro = window.GN_PDF_OURO, per = r.per || {};
+  const e = window.gnPdfEsc, per = r.per || {};
   const comCaso = r.rk.filter(x => x.casos), sem = r.rk.filter(x => !x.casos);
   const tend = x => x.delta === undefined ? '' : x.delta > 0 ? ` · <b style="color:#c0392b">▲ +${x.delta}</b>`
     : x.delta < 0 ? ` · <span style="color:#15803d">▼ ${x.delta}</span>` : ' · = igual';
-  const card = (x, i) => `<div class="bq">
-    <div class="bq-h"><b>${i + 1}º ${e(x.nome)}</b><span class="bq-n">${x.casos}</span></div>
-    <div class="bq-s">${e(_bloqTempoTxt(x.min))} travada${tend(x)}${x.abertas ? ' · <b style="color:#c0392b">travada agora</b>' : ''}</div>
-    ${Object.values(x.tipos).sort((a, c) => c.casos - a.casos).map(t =>
-      `<div class="bq-l"><span>${e(_bloqRotulo(t.tipo))}</span><b>${t.casos}</b><span class="bq-m">${e(_bloqTempoTxt(t.min))}</span></div>`).join('')}
-  </div>`;
-  let pares = '';
-  for (let i = 0; i < comCaso.length; i += 2)
-    pares += `<div class="bq-row">${card(comCaso[i], i)}${comCaso[i + 1] ? card(comCaso[i + 1], i + 1) : '<div></div>'}</div>`;
+  const cards = comCaso.map((x, i) => ({
+    titulo: `${i + 1}º ${e(x.nome)}`, valor: x.casos,
+    sub: `${e(_bloqTempoTxt(x.min))} travada${tend(x)}${x.abertas ? ' · <b style="color:#c0392b">travada agora</b>' : ''}`,
+    linhas: Object.values(x.tipos).sort((a, c) => c.casos - a.casos).map(t => [e(_bloqRotulo(t.tipo)), t.casos, e(_bloqTempoTxt(t.min))]),
+  }));
   const leg = '1 caso = 1 tipo de trava num dia · maior → menor' + (per.tendOk ? ` · ▼▲ casos vs ${e((per.prev && per.prev.label) || 'o período anterior')}` : '');
   const desde = ((per.range || {}).dates || [])[0] < BLOQ_DESDE ? `<div class="bq-p">Registro dos bloqueios desde ${_carnesDM(BLOQ_DESDE)}.</div>` : '';
-  return `<style>
-    .bq-leg{font-size:8.5pt;color:#777;margin:-10px 0 10px}
-    .bq-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;break-inside:avoid;page-break-inside:avoid}
-    .bq{border:1px solid #e5e7eb;border-radius:8px;padding:7px 8px}
-    .bq-h{display:flex;justify-content:space-between;gap:6px;font-size:11pt}
-    .bq-n{font-weight:800;color:${ouro}}
-    .bq-s{font-size:8pt;color:#777;margin:1px 0 4px}
-    .bq-l{display:grid;grid-template-columns:1fr auto 5.3em;gap:6px;font-size:8.5pt;line-height:1.45}
-    .bq-l b{text-align:right}
-    .bq-m{text-align:right;white-space:nowrap;color:#555}
-    .bq-p{font-size:9pt;color:#555;margin-top:6px}
-  </style>
-  <div class="bq-leg">${leg}</div>
-  ${pares || '<div class="bq-p">Nenhum bloqueio no período.</div>'}
-  ${sem.length && comCaso.length ? `<div class="bq-p" style="color:#15803d">✓ Sem bloqueio: ${sem.map(x => e(x.nome) + (x.antes ? ` (▼ tinha ${x.antes})` : '')).join(' · ')}</div>` : ''}
-  ${desde}`;
+  return window.gnPdfCartoes(cards, { leg, vazio: 'Nenhum bloqueio no período.',
+    fim: (sem.length && comCaso.length ? `<div class="bq-p" style="color:#15803d">✓ Sem bloqueio: ${sem.map(x => e(x.nome) + (x.antes ? ` (▼ tinha ${x.antes})` : '')).join(' · ')}</div>` : '') + desde });
 }
 
+// Detalhe em texto corrido embaixo dos cartões (Cancelamento, Banco): o print do grupo é a
+// 1ª tela (o resumo); o resto continua no PDF, sem perder nada.
+function _pdfDetalheTexto(texto, titulo) {
+  const t = window.gnPdfSemDuplicata(texto, titulo).texto;
+  return `<div class="bq-fim"><div class="sec" style="border-top:2px solid ${window.GN_PDF_OURO};padding-top:8px">Detalhe</div>${window.gnPdfCorpoDeTexto(t)}</div>`;
+}
 function gerarWppBloqueios() { const r = _bloqRelatorioTexto(true); if (!r) { alert('Aguarde os dados carregarem.'); return; } window.open('https://wa.me/?text=' + encodeURIComponent(r.msg), '_blank'); }
 function gerarPDFBloqueios() {
   const r = _bloqRelatorioTexto(false); if (!r) { alert('Aguarde os dados carregarem.'); return; }

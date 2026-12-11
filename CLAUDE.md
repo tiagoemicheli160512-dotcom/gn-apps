@@ -190,9 +190,15 @@ entrou com o login do gerente pra ver a trava e não tinha como sair. Teste: `e2
 todo relatório: sem isso o celular montava a 980px e a letra saía miúda no print que vai pros
 grupos. Tabela mais larga que 620 não é cortada — o script do fim da página alarga até caber (o
 Chrome do celular para em ~1650px). Computador, impressão e o arquivo PDF (iframe de 794px)
-ignoram. `opts.viewport` troca a largura. O de 🔒 Bloqueios sai em cartões, 2 lojas por linha
-(`_bloqPdfHtml`), pra caber em ~1 tela; os outros só ficaram maiores (e mais compridos).
-Teste: `e2e_pdf_celular.js`.
+ignoram. `opts.viewport` troca a largura.
+
+Os relatórios que o dono manda nos grupos saem em **cartões por loja, 2 por linha**
+(`gnPdfCartoes`, gn-lojas-config.js), pra caber em ~1 tela: 🔒 Bloqueios, 🎵 Trios (o texto que
+repetia o ranking saiu), 🧾 Cancelamento e ⏱ Banco de horas (resumo na 1ª tela — o print — e o
+detalhe completo embaixo, `_pdfDetalheTexto`), 💸 Sem 10% e 👷 Extra (**só o total por loja**,
+decisão do dono: nota a nota / lançamento a lançamento ficam na tela e no WhatsApp). O BI
+(Relatório de Gestão) segue em texto: é análise corrida, ~1,7 tela. O WhatsApp de todos não mudou.
+Teste: `e2e_pdf_celular.js` (e `e2e_pdf_visual.js`).
 
 ## 📈 Efeito das travas (Painel › Operação, desde 10/12/2026)
 

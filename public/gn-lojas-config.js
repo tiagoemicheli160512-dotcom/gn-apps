@@ -1162,6 +1162,48 @@ window.gnRelatorioHtml = function (opts, imprimir) {
 </body></html>`;
   return html;
 };
+// ── Cartões por loja, 2 por linha (11/12/2026) ──────────────────────────────────────────
+// O formato que cabe numa tela do celular (o relatório vira print e vai pros grupos):
+// Bloqueios, Trios, Cancelamento, Sem 10%, Extra, Banco de horas. Cada cartão:
+//   { titulo, valor, cor (do valor), sub, linhas: [[rótulo, número, extra] | [rótulo, valor] | 'texto'] }
+// Tudo é HTML: quem chama escapa o que veio do usuário (gnPdfEsc). Um .bq-row por par de
+// lojas: o arquivo PDF só corta página entre pares (ver `cortes` abaixo).
+// opts: { leg (legenda em cima), fim (HTML depois dos cartões), vazio (sem cartão) }
+window.gnPdfCartoes = function (cards, o) {
+  o = o || {};
+  const cor = c => c === 'verm' ? '#c0392b' : c === 'verde' ? '#15803d' : window.GN_PDF_OURO;
+  const linha = l => Array.isArray(l)
+    ? `<div class="bq-l bq-l${l.length}">${l.map((c, i) => i === 0 ? `<span>${c}</span>` : i === 1 && l.length === 3 ? `<b>${c}</b>` : `<span class="bq-m">${c}</span>`).join('')}</div>`
+    : `<div class="bq-x">${l}</div>`;
+  const card = c => `<div class="bq">
+    <div class="bq-h"><b>${c.titulo}</b>${c.valor != null ? `<span class="bq-n" style="color:${cor(c.cor)}">${c.valor}</span>` : ''}</div>
+    ${c.sub ? `<div class="bq-s">${c.sub}</div>` : ''}
+    ${(c.linhas || []).map(linha).join('')}
+  </div>`;
+  let pares = '';
+  for (let i = 0; i < cards.length; i += 2)
+    pares += `<div class="bq-row">${card(cards[i])}${cards[i + 1] ? card(cards[i + 1]) : '<div></div>'}</div>`;
+  return `<style>
+    .bq-leg{font-size:8.5pt;color:#777;margin:-10px 0 10px}
+    .bq-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;break-inside:avoid;page-break-inside:avoid}
+    .bq{border:1px solid #e5e7eb;border-radius:8px;padding:7px 8px;min-width:0}
+    .bq-h{display:flex;justify-content:space-between;align-items:baseline;gap:6px;font-size:11pt}
+    .bq-n{font-weight:800;white-space:nowrap}
+    .bq-s{font-size:8pt;color:#777;margin:1px 0 4px}
+    .bq-l{display:grid;gap:6px;font-size:8.5pt;line-height:1.45}
+    .bq-l3{grid-template-columns:1fr auto 5.3em}
+    .bq-l2{grid-template-columns:1fr auto}
+    .bq-l b{text-align:right}
+    .bq-m{text-align:right;white-space:nowrap;color:#555}
+    .bq-x{font-size:8.5pt;line-height:1.45;color:#555}
+    .bq-p{font-size:9pt;color:#555;margin-top:6px}
+    .bq-fim{margin-top:14px}
+  </style>
+  ${o.leg ? `<div class="bq-leg">${o.leg}</div>` : ''}
+  ${pares || `<div class="bq-p">${o.vazio || 'Nada no período.'}</div>`}
+  ${o.fim || ''}`;
+};
+
 window.gnRelatorioPDF = function (opts) {
   const w = window.open('', '_blank');
   if (w) { w.document.write(window.gnRelatorioHtml(opts, true)); w.document.close(); }

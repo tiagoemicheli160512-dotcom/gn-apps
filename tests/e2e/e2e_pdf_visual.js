@@ -76,22 +76,25 @@ const TRIOS = [ap('pedreira', '2026-10-10', 600, 900), ap('pedreira', '2026-10-1
     return out;
   }, { CANCEL, N: { BANGU: nota(3, 500, 'Júlio'), CAXIAS: nota(2, 200, 'Renan'), BOULEVARD: nota(1, 1000, 'Ana') }, TRIOS });
 
-  const v = (r.cancel && r.cancel.visual) || '';
+  // Desde 11/12/2026 (relatório no celular) Cancel., Sem 10% e Trios saem em cartões por loja
+  // (gnPdfCartoes) e os quadros da tela vão no `html`, depois dos cartões.
+  const v = (r.cancel && (r.cancel.html || r.cancel.visual)) || '';
   check('cancelamento: o PDF leva o quadro "Por categoria" com barras', /POR CATEGORIA/.test(v) && /Cliente desistiu/.test(v) && /background:#E8580A/.test(v), v.slice(0, 300));
   check('cancelamento: e o ranking "Lojas — do melhor pro pior" com % e faturado', /LOJAS — DO MELHOR PRO PIOR/.test(v) && /1º[\s\S]{0,200}Itaquera/.test(v) && /0,50%/.test(v) && /de R\$\s?300,0k faturados/.test(v));
   check('cancelamento: nada de toque no papel (onclick, "toque numa loja", cursor)', !/onclick|role="button"|toque numa loja|cursor:pointer/i.test(v));
   check('cancelamento: cores do papel (nenhum var(--…) sobrando)', !/var\(--/.test(v));
   check('cancelamento: KPIs seguem no topo', r.cancel && r.cancel.kpis && r.cancel.kpis[0].label === 'Total cancelado');
-  check('cancelamento: o texto do PDF não repete em lista o que o quadro mostra', !/Por categoria:/.test(r.cancel.texto) && !/Lojas, do melhor pro pior/.test(r.cancel.texto) && /Itaquera/.test(r.cancel.texto));
+  check('cancelamento: o texto do PDF não repete em lista o que o quadro mostra', !/Por categoria:/.test(v) && !/Lojas, do melhor pro pior/.test(v) && /Itaquera/.test(v.slice(v.indexOf('Detalhe'))));
+  check('cancelamento: cartões por loja no topo (1º Itaquera 0,50%), antes dos quadros', /class="bq-h"><b>1º Itaquera<\/b><span class="bq-n"[^>]*>0,50%/.test(v) && v.indexOf('bq-row') < v.indexOf('pdf-vis'), v.slice(0, 600));
   check('cancelamento: o WhatsApp continua com tudo em texto', /Por categoria:/.test(r.cancelWpp) && /Lojas, do melhor pro pior/.test(r.cancelWpp));
   check('cancelamento: no HTML do PDF o quadro vem depois dos KPIs e antes do texto',
     r.cancelHtml.indexOf('kpi-row') < r.cancelHtml.indexOf('pdf-vis') && r.cancelHtml.indexOf('pdf-vis') < r.cancelHtml.indexOf('📍') + (r.cancelHtml.indexOf('📍') < 0 ? 1e9 : 0));
-  check('cancelamento de UMA loja (uma categoria só): sem o ranking da rede', r.cancelLoja && /POR CATEGORIA/.test(r.cancelLoja.visual || '') === false && !/DO MELHOR PRO PIOR/.test(r.cancelLoja.visual || ''), r.cancelLoja && r.cancelLoja.visual);
-  const s = (r.sem10 && r.sem10.visual) || '';
+  check('cancelamento de UMA loja (uma categoria só): sem o ranking da rede', r.cancelLoja && /POR CATEGORIA/.test(r.cancelLoja.html || '') === false && !/DO MELHOR PRO PIOR/.test(r.cancelLoja.html || '') && /Guarulhos/.test(r.cancelLoja.html || ''), r.cancelLoja && r.cancelLoja.html);
+  const s = (r.sem10 && (r.sem10.html || r.sem10.visual)) || '';
   check('sem 10%: KPIs (10% não cobrado, valor das notas, período)', r.sem10 && r.sem10.kpis.map(k => k.label).join('|') === '10% não cobrado|Valor das notas|Período' && r.sem10.kpis[0].valor.replace(/\s/g, '') === 'R$290,00', r.sem10 && r.sem10.kpis);
-  check('sem 10%: o ranking da tela no PDF, sem o "toque numa loja"', /Ranking · 10% não cobrado/i.test(s) && /Caxias/.test(s) && !/Toque numa loja|onclick/.test(s) && !/var\(--/.test(s), s.slice(0, 300));
-  const t = (r.trios && r.trios.visual) || '';
-  check('trios: o ranking do couvert (do melhor pro pior saldo) no PDF', /DO MELHOR PRO PIOR SALDO/.test(t) && /Pedreira[\s\S]*Bangu/.test(t) && !/var\(--/.test(t), t.slice(0, 300));
+  check('sem 10%: cartões na ordem do ranking (Caxias 40 · Boulevard 100 · Bangu 150), sem toque nem nota a nota', /1º Caxias[\s\S]*2º Boulevard[\s\S]*3º Bangu/.test(s) && /R\$\s?40,00/.test(s) && !/Toque numa loja|onclick|Júlio/.test(s) && !/var\(--/.test(s), s.slice(0, 600));
+  const t = (r.trios && (r.trios.html || r.trios.visual)) || '';
+  check('trios: cartões do melhor pro pior saldo (Pedreira +500 antes de Bangu −500, em vermelho)', /do melhor pro pior/.test(t) && /1º Pedreira[\s\S]*2º Bangu/.test(t) && /color:#c0392b">−R\$\s?500,00/.test(t) && !/var\(--/.test(t), t.slice(0, 600));
   check('trios: KPIs de couvert, cachê e saldo', r.trios && r.trios.kpis.map(k => k.label).join('|') === 'Couvert arrecadado|Cachê a pagar|Saldo da rede', r.trios && r.trios.kpis);
 
   const a = (r.av && r.av.visual) || '';
