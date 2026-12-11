@@ -129,6 +129,23 @@ const USUARIOS = [
   check('a que vem de antes e entra no plano conta inteira (ter→qua = 9)', pura.encosta.max === 9 && pura.encosta.ini === 1, JSON.stringify(pura.encosta));
   check('contagem dia a dia: 0 na folga, 1, 2, 3…', JSON.stringify(pura.cont) === JSON.stringify([0,1,2,3,4,5,6,7,8,9,0,0,1,2]), JSON.stringify(pura.cont));
 
+  // ── 1b. "Fez a primeira semana e colocou no automático" ─────────────────
+  // As abas 2–4 dela não vinham da Sem 1 (ficaram de antes). Acompanhando a Sem 1 dela
+  // (gnSim5x2SeguirSem1), ninguém passa de 6 e todo mundo tem o domingo de direito.
+  const acomp = await page.evaluate((NA) => {
+    const W = window, LIM = W.GN_SIM5X2_MAX_SEGUIDOS;
+    const SX = 'MMMMFMMMMMMMMMMFFFMMMMMMFFFFMMMMMFFFMMFFMMFFMMMFMMMM';
+    const funcs = SX.split('').map((x, i) => ({ nome: 'P' + i, sexo: x }));
+    const seg = W.gnSim5x2SeguirSem1(funcs, NA[0], 4, null);
+    let acima = 0; for (let i = 0; i < 52; i++) if (W.gnSim5x2DiasSeguidos(W.gnSim5x2SequenciaCompleta(seg, null), i).max > LIM) acima++;
+    const sem1 = Object.keys(NA[0]).every(i => JSON.stringify(seg[0][i]) === JSON.stringify(NA[0][i].slice().sort((a, b) => a - b)));
+    return { acima, sem1, dom: W.gnSim5x2DomingoMes(funcs, seg).filter(x => x.ok === false).length,
+      duas: seg.every(s => Object.values(s).every(f => f.length === 2)), ed: W.gnSim5x2Editadas(funcs, NA, null) };
+  }, NA);
+  check('acompanhando a Sem 1 da Nova América: 0 acima de 6 dias, domingo de todos em dia, 2 folgas sempre', acomp.acima === 0 && acomp.dom === 0 && acomp.duas, JSON.stringify(acomp));
+  check('e a Sem 1 fica exatamente como a gerente deixou', acomp.sem1);
+  check('cenário salvo antes: as abas 2–4 dela são reconhecidas como mexidas à mão (não mudam sozinhas ao abrir)', JSON.stringify(acomp.ed) === '[1,2,3]', JSON.stringify(acomp.ed));
+
   // ── 2. Na tela: a semana de antes é 6x1 com folga na segunda ────────────
   await abrir('Bangu');
   // Plano de 2 semanas a partir de 14/12. Na 1ª, Bruno folga sex/sáb: vem trabalhando desde

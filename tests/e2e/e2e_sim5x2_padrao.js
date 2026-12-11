@@ -102,20 +102,32 @@ const USUARIOS = [
   let q = await quadro();
   check('quadro: as 4 semanas, cada uma com as folgas da sua aba', /O que o Efetivar grava na Escala/.test(q) && /As 4 semanas do planejamento, cada uma com as folgas da sua aba/.test(q), q);
   check('…Sem 1 = semana de 14/12 (a base), Sem 2 = 21/12 igual à Sem 1', /Sem 1 semana de 14\/12 — a base/.test(q) && /Sem 2 semana de 21\/12 — igual à Sem 1/.test(q), q);
-  check('…Sem 3 = 28/12 e Sem 4 = 04/01 com folgas próprias', /Sem 3 semana de 28\/12 — folgas próprias/.test(q) && /Sem 4 semana de 04\/01 — folgas próprias/.test(q), q);
+  check('…Sem 3 = 28/12 e Sem 4 = 04/01 acompanhando a Sem 1', /Sem 3 semana de 28\/12 — acompanha a Sem 1/.test(q) && /Sem 4 semana de 04\/01 — acompanha a Sem 1/.test(q), q);
   check('…depois do plano (11/01 em diante) o revezamento continua sozinho', /Depois do plano o revezamento continua sozinho\. Da semana de 11\/01 em diante/.test(q) && /mulheres: domingo sim, domingo não/.test(q) && /homens: um domingo de folga a cada 4 semanas/.test(q), q);
-  check('…avisa que mexer na Sem 1 não muda as outras e aponta o ☀ Revezar', /Mexer na Sem 1 não muda as outras abas/.test(q) && /Revezar domingos/.test(q), q);
+  // Desde 11/12/2026 as abas acompanham a Sem 1 (Nova América achou que era assim e não era).
+  check('…avisa que mexer na Sem 1 refaz as outras, menos as mexidas à mão', /Mexer na Sem 1 refaz as outras abas — menos as mexidas à mão/.test(q), q);
   check('…e que Salvar é só rascunho', /Salvar só guarda o rascunho — a Escala não muda/.test(q), q);
   const ordem = await page.evaluate(() => { const q = document.getElementById('sim5x2-padrao'); const btn = [...document.querySelectorAll('#sim5x2-corpo button')].find(x => /Validar e efetivar/.test(x.textContent));
     return !!(q && btn && (q.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING)); });
   check('o quadro fica logo antes do botão de efetivar', ordem);
-  check('planejamento do mês também diz que as outras abas não acompanham', /Mexer nas folgas muda só ela — as outras abas não acompanham/.test(await txt()));
+  check('planejamento do mês diz que as outras abas acompanham a Sem 1', /As outras abas acompanham esta: mexer aqui refaz as semanas 2 a 4/.test(await txt()));
 
-  // Mexer na Sem 1 → Sem 2 deixa de ser igual (prova o aviso).
-  await page.evaluate(() => { _sim5x2AbrirSemana(0); _sim5x2Toggle(0, 0); _sim5x2Toggle(0, 2); renderSim5x2(); });
-  q = await quadro();
-  check('mexeu na Sem 1: a Sem 2 NÃO acompanhou (passa a "folgas próprias")', /Sem 2 semana de 21\/12 — folgas próprias/.test(q), q);
-  await page.evaluate(() => { _sim5x2Toggle(0, 0); _sim5x2Toggle(0, 2); renderSim5x2(); });
+  // Mexer na Sem 1 → as outras acompanham (mesmo cálculo do gnSim5x2SeguirSem1).
+  let r = await page.evaluate(() => { _sim5x2AbrirSemana(0); _sim5x2Toggle(0, 0); _sim5x2Toggle(0, 2); renderSim5x2();
+    const seg = window.gnSim5x2SeguirSem1(_sim5x2.funcs, _sim5x2.semanas[0], 4, _sim5x2.perfil);
+    return { a: _sim5x2.semanas.map(s => (s[0] || []).join(',')), ok: [1, 2, 3].every(k => JSON.stringify(_sim5x2.semanas[k]) === JSON.stringify(seg[k])) }; });
+  check('mexeu na Sem 1 (Ana qua/dom): as semanas 2 a 4 acompanharam, revezando o domingo dela', r.ok && r.a[0] === '2,6' && r.a[1] !== '2,6' && r.a[2] === '2,6', JSON.stringify(r.a));
+  // Mexer na Sem 2 → ela vira ✋ e para de acompanhar.
+  r = await page.evaluate(() => { _sim5x2AbrirSemana(1); const antes = JSON.stringify(_sim5x2.semanas[1][1]); _sim5x2Toggle(1, 4); _sim5x2Toggle(1, 3);
+    const sem2 = JSON.stringify(_sim5x2.semanas[1]); _sim5x2AbrirSemana(0); _sim5x2Toggle(0, 2); _sim5x2Toggle(0, 2);
+    const t = document.getElementById('sim5x2-corpo').textContent.replace(/\s+/g, ' ');
+    return { ed: _sim5x2.editadas.slice(), igual: JSON.stringify(_sim5x2.semanas[1]) === sem2, aba: /Sem 2( ⚠)? ✋/.test(t), quadro: /Sem 2 semana de 21\/12 — ✋ mexida à mão/.test(t), aviso: /menos as mexidas à mão \(✋ Sem 2\)/.test(t) }; });
+  check('mexeu na Sem 2: ela fica ✋ (aba, quadro e aviso) e a Sem 1 não refaz mais ela', JSON.stringify(r.ed) === '[1]' && r.igual && r.aba && r.quadro && r.aviso, JSON.stringify(r));
+  r = await page.evaluate(() => { _sim5x2AbrirSemana(1); const t = document.getElementById('sim5x2-editada'); const tem = !!t && /mexida à mão/.test(t.textContent);
+    _sim5x2VoltarAcompanhar(1); const seg = window.gnSim5x2SeguirSem1(_sim5x2.funcs, _sim5x2.semanas[0], 4, _sim5x2.perfil);
+    return { tem, ed: _sim5x2.editadas.length, ok: JSON.stringify(_sim5x2.semanas[1]) === JSON.stringify(seg[1]), some: !document.getElementById('sim5x2-editada') }; });
+  check('na Sem 2 ✋: "↺ Voltar a acompanhar a Sem 1" volta ela pro cálculo da Sem 1', r.tem && r.ed === 0 && r.ok && r.some, JSON.stringify(r));
+  await page.evaluate(({ A, B, C }) => { const c = o => JSON.parse(JSON.stringify(o)); _sim5x2UsarSemanas([c(A), c(A), c(B), c(C)]); _sim5x2.semEfetivar = 49; renderSim5x2(); }, { A, B, C });
 
   // 5 semanas: muda a semana em que o automático começa.
   await page.evaluate(() => _sim5x2SetNSemanas(5));

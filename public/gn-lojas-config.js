@@ -2005,6 +2005,55 @@ window.gnSim5x2RevezarDomingos = function (funcs, base, nSemanas, perfil) {
   return semanas;
 };
 
+// As semanas 2 em diante ACOMPANHANDO a 1ª (11/12/2026). A gerente monta a semana 1 e espera
+// que o resto siga — antes as outras abas ficavam com a sugestão antiga e a virada dava 7 a
+// 10 dias seguidos (Nova América). Igual ao Revezar, mas a semana 1 fica EXATAMENTE como a
+// gerente deixou e o domingo de cada um parte dela: mulher que folga domingo na 1ª folga nas
+// semanas ímpares (1, 3, 5), a que trabalha folga nas pares; homem que folga domingo na 1ª já
+// teve o do mês, os outros são espalhados pelas semanas 2 em diante. Sem sexo: repete a 1ª.
+window.gnSim5x2SeguirSem1 = function (funcs, base, nSemanas, perfil) {
+  const DOM = window.GN_SIM5X2_DOM_IDX;
+  const N = Math.max(1, nSemanas | 0);
+  const venda = d => { const p = (perfil || [])[d]; return p && p.venda > 0 ? p.venda : Infinity; };
+  const fracos = [0, 1, 2, 3, 4, 5].sort((a, b) => venda(a) - venda(b) || a - b);
+  const semanas = Array.from({ length: N }, () => ({}));
+  let nM = 0;
+  (funcs || []).forEach((f, i) => {
+    const b = ((base || {})[i] || []).slice().sort((x, y) => x - y);
+    semanas[0][i] = b.slice();
+    if (!f || !f.nome) { for (let k = 1; k < N; k++) semanas[k][i] = b.slice(); return; }
+    const sx = String(f.sexo || '').toUpperCase();
+    const domNa1 = b.includes(DOM);
+    let folgaNaSemana;
+    if (sx === 'F') folgaNaSemana = k => (k % 2 === 0) === domNa1;
+    else if (sx === 'M') {
+      if (domNa1 || N < 2) folgaNaSemana = () => false;
+      else { const t = 1 + (nM++ % (N - 1)); folgaNaSemana = k => k === t; }
+    } else { for (let k = 1; k < N; k++) semanas[k][i] = b.slice(); return; }
+    const uteis = b.filter(d => d !== DOM);
+    for (let k = 1; k < N; k++) {
+      let fs;
+      if (folgaNaSemana(k)) fs = [uteis[0] != null ? uteis[0] : fracos[0], DOM];
+      else {
+        fs = uteis.slice(0, 2);
+        for (const d of fracos) { if (fs.length >= 2) break; if (!fs.includes(d)) fs.push(d); }
+      }
+      semanas[k][i] = [...new Set(fs)].sort((x, y) => x - y);
+    }
+  });
+  return semanas;
+};
+// Quais abas (2 em diante) NÃO estão como a 1ª as deixaria — mexidas à mão. Serve pra cenário
+// salvo antes de existir o "acompanhar": o que bate segue acompanhando, o resto fica.
+window.gnSim5x2Editadas = function (funcs, semanas, perfil) {
+  const sem = semanas || [], seg = window.gnSim5x2SeguirSem1(funcs, sem[0], sem.length, perfil);
+  const chave = o => JSON.stringify(Object.keys(o || {}).filter(i => (o[i] || []).length || (funcs || [])[i])
+    .sort((a, b) => a - b).map(i => [i, (o[i] || []).slice().sort((x, y) => x - y)]));
+  const out = [];
+  for (let k = 1; k < sem.length; k++) if (chave(sem[k]) !== chave(seg[k])) out.push(k);
+  return out;
+};
+
 // ── REVEZAMENTO QUE CONTINUA SOZINHO (10/12/2026) ─────────────────────────────────────
 // Antes, depois das semanas do plano a Escala repetia a ÚLTIMA aba pra sempre (e a semana
 // nova herdava a FOLGA da anterior): o domingo congelava — a mulher que trabalhou o último

@@ -301,7 +301,15 @@ e `gnSim5x2DiasSeguidos`.
 - **Quadro "📌 O que o Efetivar grava"** (`#sim5x2-padrao`, `_sim5x2PadraoHtml`, desde 10/12/2026 —
   o dono achava que só a 1ª semana era gravada e as outras viravam cópia): lista cada aba com a
   data da semana e se é igual à Sem 1, diz que depois do plano a Escala repete a **última** aba
-  e que mexer na Sem 1 não muda as outras (só o ☀ Revezar refaz).
+  e que mexer na Sem 1 refaz as outras (menos as ✋).
+- **As abas acompanham a Sem 1** (desde 11/12/2026 — Nova América "fez a primeira semana e colocou
+  no automático": as abas 2–4 tinham ficado com a sugestão antiga e a virada deu 7–10 dias seguidos;
+  acompanhando a Sem 1 dela, 0). Mexer na Sem 1 refaz as outras por `gnSim5x2SeguirSem1` (a Sem 1
+  fica exata; domingo de cada um parte dela: mulher alterna, homem sem domingo na 1ª ganha um nas
+  seguintes). Aba mexida à mão (ou pela troca do 🔧) entra em `_sim5x2.editadas` (✋), para de
+  acompanhar e ganha "↺ Voltar a acompanhar a Sem 1". `editadas` vai no cenário salvo; cenário
+  antigo infere por `gnSim5x2Editadas` (aba que não bate com o cálculo = mexida) — nada muda
+  sozinho ao abrir. ☀ Revezar / Sugerir / Zerar limpam as ✋.
 
 ## Preços da mercadoria (Estoque › 🖨 Relatórios › 💲 Preços)
 
