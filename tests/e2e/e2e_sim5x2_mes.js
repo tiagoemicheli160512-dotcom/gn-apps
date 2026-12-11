@@ -192,8 +192,13 @@ const USUARIOS = [
   allData['55'] = JSON.parse(JSON.stringify(allData['52']));   // semana depois do mês, já criada
   const plano = (await mes()).semanas;
   p = await pontos();
-  check('mês revezado, horário de 42h e sexo de todos: nenhum grave e nenhum ponto de atenção', !p.g.length && !p.a.length, JSON.stringify(p));
-  r = await tentar('Gil Gerente', '1', false);
+  // Desde 11/12/2026 o setor que fica sem ninguém (todos folgando juntos) é ponto de atenção. O
+  // ☀ Revezar não olha setor, e nesta equipe de 2 por setor ele junta as folgas do Salão e da
+  // Cozinha em alguns dias — o aviso é verdadeiro aqui. O resto continua sem ponto nenhum.
+  const outros = p.a.filter(x => !x.startsWith('setor_vazio:'));
+  check('mês revezado, horário de 42h e sexo de todos: nenhum grave e nenhum outro ponto de atenção', !p.g.length && !outros.length, JSON.stringify(p));
+  check('o Revezar juntou as folgas do Salão em algum dia: aparece "Salão fica sem ninguém"', p.a.some(x => /^setor_vazio:Salão fica sem ninguém/.test(x)), JSON.stringify(p.a));
+  r = await tentar('Gil Gerente', '1', true);
   check('gerente valida o mês', r === null && patches.length === 1, r);
   const diasDe = (idx, id) => allData[String(idx)].funcs.find(f => f.id === id).dias;
   const folgasDe = (idx, id) => diasDe(idx, id).map((s, d) => s === 'FOLGA' ? d : -1).filter(d => d >= 0);

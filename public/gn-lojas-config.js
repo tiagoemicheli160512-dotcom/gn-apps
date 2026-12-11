@@ -1943,6 +1943,30 @@ window.gnSim5x2SequenciaCompleta = function (semanas, antes) {
 // deixar o setor sem ninguém (`vazio`) e evita criar um dia com menos gente do setor que o dia
 // mais fraco que a semana já tinha (`fraco`). Quando não há troca sem isso, aplica a melhor e
 // devolve o aviso — cobertura é atenção, não bloqueia (decisão do dono).
+// Setor que fica sem ninguém num dia do plano porque TODOS do setor folgam juntos — vale pra
+// folga posta à mão também, não só pra troca do 🔧. Setor de 1 pessoa (toda folga dela esvazia)
+// e gente sem setor ("—") ficam fora. Só aviso: em 11/12 apareceu em 4 de 17 cenários reais
+// (ASG, Copa/Bar, Sub Gerente com 2 pessoas folgando no mesmo dia).
+window.gnSim5x2SetoresVazios = function (funcs, semanas) {
+  const porSetor = {};
+  (funcs || []).forEach((f, i) => {
+    if (!f || !f.nome) return;
+    const s = String(f.setor || '').trim();
+    if (!s || s === '—') return;
+    (porSetor[s] = porSetor[s] || []).push(i);
+  });
+  const out = [];
+  (semanas || []).forEach((sem, k) => {
+    Object.keys(porSetor).sort().forEach(setor => {
+      const is = porSetor[setor]; if (is.length < 2) return;
+      for (let d = 0; d < 7; d++) {
+        if (is.every(i => (((sem || {})[i]) || []).includes(d)))
+          out.push({ k, dia: d, setor, nomes: is.map(i => funcs[i].nome) });
+      }
+    });
+  });
+  return out;
+};
 window.gnSim5x2Cobertura = function (funcs, semana, i, dia) {
   const f = (funcs || [])[i]; if (!f) return null;
   const setor = String(f.setor || '—');
