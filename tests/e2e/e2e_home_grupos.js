@@ -94,6 +94,11 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   check('tocar abre as 3, com a dica de antecipar', datas.aberto.linhas.length === 3 && datas.aberto.dica && /menos/.test(datas.aberto.botao), JSON.stringify(datas.aberto));
   check('e fecha de novo', datas.deNovo === 1);
   check('fechado fica baixo (< 130 px; eram 241)', datas.fechado.h < 130, datas.fechado.h);
+  // 11/12/2026: os títulos das seções eram 10 px em cinza claro e a divisão quase não se via.
+  const tit = await page.evaluate(() => [...document.querySelectorAll('#home-sec-fech .home-sec-rotulo, #home-sec-equipe .home-sec-rotulo')]
+    .filter(t => t.offsetParent !== null)
+    .map(t => ({ px: parseFloat(getComputedStyle(t).fontSize), linha: getComputedStyle(t, '::after').content !== 'none' })));
+  check('títulos das seções com 12 px ou mais e uma linha marcando a seção', tit.length > 0 && tit.every(t => t.px >= 12 && t.linha), tit);
 
   check('nenhum erro de JavaScript', erros.length === 0, erros.join(' | '));
   await browser.close();
