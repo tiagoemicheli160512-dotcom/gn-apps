@@ -245,6 +245,35 @@ const USUARIOS = [
   const limpa = await page.evaluate(() => { _sim5x2AbrirSemana(0); _sim5x2Toggle(4, 2); _sim5x2Toggle(4, 2); return _sim5x2PontosAtuais().atencao.filter(a => a.tipo === 'cobertura').length; });
   check('mexer à mão na semana tira o aviso da troca (a tabela da aba mostra a cobertura de agora)', limpa === 0, limpa);
 
+  // ── 7. Setor sem ninguém por folga posta À MÃO (só atenção, dá pra efetivar) ──
+  // Carla e Davi (a cozinha toda) folgam juntos na quinta da Sem 2. Salão (Ana/Bruno) não
+  // coincide; Eva é sozinha no Bar (toda folga dela esvazia o setor — não conta).
+  const PLANO7 = [{ 0: [0, 6], 1: [1, 5], 2: [0, 6], 3: [1, 5], 4: [0, 6] }, { 0: [0, 6], 1: [1, 5], 2: [3, 6], 3: [3, 5], 4: [0, 6] }];
+  const pura7 = await page.evaluate(P => window.gnSim5x2SetoresVazios(_sim5x2.funcs, P), PLANO7);
+  check('pura: acha só a cozinha na quinta da Sem 2 (setor de 1 pessoa e "—" ficam fora)',
+    pura7.length === 1 && pura7[0].k === 1 && pura7[0].dia === 3 && pura7[0].setor === 'Cozinha' && pura7[0].nomes.join() === 'Carla Dias,Davi Rocha', JSON.stringify(pura7));
+  const tela7 = await page.evaluate(P => {
+    _sim5x2EscalaAll = null; _sim5x2UsarSemanas(JSON.parse(JSON.stringify(P)));
+    _sim5x2.semAtiva = 1; _sim5x2.folgas = _sim5x2.semanas[1]; renderSim5x2();
+    const pts = _sim5x2PontosAtuais();
+    return { graves: pts.graves.map(g => g.msg), vaz: pts.atencao.filter(a => a.tipo === 'setor_vazio').map(a => a.msg),
+      tela: document.getElementById('sim5x2-corpo').textContent.replace(/\s+/g, ' ') };
+  }, PLANO7);
+  check('nenhum ponto grave (o caso é só a cobertura)', tela7.graves.length === 0, JSON.stringify(tela7.graves));
+  check('vira ponto de atenção com setor, dia, semana e quem folga',
+    tela7.vaz.length === 1 && tela7.vaz[0] === 'Cozinha fica sem ninguém — quinta (Sem 2): os 2 do setor folgam juntos (Carla Dias, Davi Rocha).', JSON.stringify(tela7.vaz));
+  check('e aparece na tela', /Cozinha fica sem ninguém — quinta \(Sem 2\)/.test(tela7.tela));
+  check('o efetivar continua liberado', await botao() === true);
+  const dedup = await page.evaluate(() => {
+    _sim5x2.cobertura = [{ k: 1, dia: 3, setor: 'Cozinha', vazio: true, msg: 'Davi Rocha: Cozinha fica sem ninguém na quinta da Sem 2 (troca do 🔧 Corrigir).' }];
+    const n = _sim5x2PontosAtuais().atencao.filter(a => /Cozinha fica sem ninguém/.test(a.msg)).length;
+    _sim5x2.cobertura = []; return n;
+  });
+  check('o que o 🔧 já avisou não sai duas vezes', dedup === 1, dedup);
+  const corrigido = await page.evaluate(() => { _sim5x2Toggle(2, 3); _sim5x2Toggle(2, 4);
+    return _sim5x2PontosAtuais().atencao.filter(a => a.tipo === 'setor_vazio').length; });
+  check('mudar a folga da Carla pra sexta tira o aviso na hora', corrigido === 0, corrigido);
+
   check('nada foi gravado (só simulação)', escritas.filter(e => e.metodo !== 'GET' && !/gn_escala_simulacao/.test(e.url)).length === 0, JSON.stringify(escritas));
   check('sem erro de JavaScript', erros.length === 0, erros.join(' | '));
   console.log(`\n${ok} OK, ${falhou} falhou`);

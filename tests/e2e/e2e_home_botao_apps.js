@@ -25,6 +25,10 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
 
   // Home da loja com conteúdo suficiente pra grade ficar fora da tela.
   const antes = await page.evaluate(() => {
+    // Igual a quem está logado: a tela de login sai. Sem isso o foco que o showLoginScreen dá no
+    // campo de nome 100 ms depois de abrir caía no meio da rolagem e puxava a página pro topo.
+    document.getElementById('login-screen').style.display = 'none';
+    document.body.classList.add('home-active');
     document.getElementById('home-screen').style.display = 'block';
     const dash = document.getElementById('dash-section'); dash.style.display = 'block'; dash.style.height = '2500px';
     const sess = { id: 7, nome: 'Ana', cargo: 'gerente', loja: 'BANGU', permissoes: { checklist: true, caixa: true }, ts: Date.now() };

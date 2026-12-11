@@ -306,6 +306,12 @@ e `gnSim5x2DiasSeguidos`.
   tipo `cobertura`) — nunca grave, o Efetivar continua liberado. O aviso some quando a semana é mexida
   à mão ou refeita pela Sem 1. No caso real da Nova América (11/12) nenhuma das 12 trocas apertava
   setor: o critério não mudou nada lá.
+- **Setor sem ninguém por folga à mão** (desde 11/12/2026, **só aviso**): `gnSim5x2SetoresVazios(funcs,
+  semanas)` acha, em cada semana do plano, o dia em que **todos** de um setor de 2+ pessoas folgam
+  (setor de 1 pessoa e sem setor ficam fora). Vira ponto de **atenção** `setor_vazio`, um por setor
+  com os dias e as semanas; o que o 🔧 já avisou (`_sim5x2.cobertura` com `vazio`) não repete. Em
+  11/12: 4 de 17 cenários reais (ASG, Copa/Bar, Sub Gerente). O ☀ Revezar **não olha setor**: em
+  equipe de 2 por setor ele junta folgas (o `e2e_sim5x2_mes.js` mostra isso).
 - **Quadro "📌 O que o Efetivar grava"** (`#sim5x2-padrao`, `_sim5x2PadraoHtml`, desde 10/12/2026 —
   o dono achava que só a 1ª semana era gravada e as outras viravam cópia): lista cada aba com a
   data da semana e se é igual à Sem 1, diz que depois do plano a Escala repete a **última** aba
