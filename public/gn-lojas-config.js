@@ -2583,4 +2583,8 @@ window.gnRecarregarSeVoltouDaMemoria = function (ev) {
   try { window.location.reload(); } catch (e) {}
   return true;
 };
-window.addEventListener('pageshow', window.gnRecarregarSeVoltouDaMemoria);
+// Guarda: várias suítes carregam este arquivo no Node com `global.window = {}` (sem
+// addEventListener). No navegador a função sempre existe.
+if (typeof window.addEventListener === 'function') {
+  window.addEventListener('pageshow', window.gnRecarregarSeVoltouDaMemoria);
+}
