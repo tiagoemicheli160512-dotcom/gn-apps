@@ -2015,6 +2015,68 @@ window.gnSim5x2QuebrarSeguidos = function (semanas, i, antes, perfil, funcs) {
     setor: melhor.setor, ficam: melhor.ficam, vazio: melhor.vazio, fraco: melhor.fraco } : null;
 };
 
+// Setores que contam pra cobertura: 2+ pessoas, com setor preenchido (mesma regra do
+// gnSim5x2SetoresVazios). {setor: [índices]}.
+window.gnSim5x2Setores = function (funcs) {
+  const m = {};
+  (funcs || []).forEach((f, i) => {
+    if (!f || !f.nome) return;
+    const s = String(f.setor || '').trim();
+    if (!s || s === '—') return;
+    (m[s] = m[s] || []).push(i);
+  });
+  Object.keys(m).forEach(k => { if (m[k].length < 2) delete m[k]; });
+  return m;
+};
+// Escolhe a turma/semana de domingo de cada pessoa sem juntar o setor (11/12/2026: o Revezar
+// juntava as duas pessoas da ASG/Copa no mesmo domingo). Entre as opções, prefere a que tem
+// MENOS gente do setor já folgando ali e, no empate, a que tem menos gente da loja — assim o
+// domingo da loja continua equilibrado como antes.
+window._gnSim5x2EscolherTurma = function (opcoes, setor, ocupSetor, ocupLoja) {
+  let melhor = opcoes[0];
+  opcoes.forEach(t => {
+    const a = (ocupSetor[setor + '|' + t] || 0), b = (ocupSetor[setor + '|' + melhor] || 0);
+    if (a < b || (a === b && (ocupLoja[t] || 0) < (ocupLoja[melhor] || 0))) melhor = t;
+  });
+  return melhor;
+};
+// Passe final do Revezar/Acompanhar: dia de semana em que o setor inteiro folga ganha uma
+// troca — a folga de alguém do setor vai pro dia mais fraco de venda em que o setor não fica
+// vazio. Nunca mexe no domingo, nunca mexe na semana 1 do Acompanhar (é da gerente), não
+// "corrige" o dia que a gerente já deixou vazio na semana 1, mantém as 2 folgas e só aceita a
+// troca que não piora os dias seguidos da pessoa.
+window.gnSim5x2EspalharSetor = function (funcs, semanas, desdeK, base, perfil) {
+  const DOM = window.GN_SIM5X2_DOM_IDX, LIM = window.GN_SIM5X2_MAX_SEGUIDOS;
+  const venda = d => { const p = (perfil || [])[d]; return p && p.venda > 0 ? p.venda : Infinity; };
+  const fracos = [0, 1, 2, 3, 4, 5].sort((a, b) => venda(a) - venda(b) || a - b);
+  const setores = window.gnSim5x2Setores(funcs);
+  const doBase = (is, d) => is.every(i => (((base || {})[i]) || []).includes(d));
+  const vazio = (sem, is, d) => is.every(i => ((sem[i]) || []).includes(d));
+  const seg = (sems, i) => window.gnSim5x2DiasSeguidos(sems, i).max;
+  for (let k = desdeK; k < semanas.length; k++) {
+    Object.keys(setores).sort().forEach(setor => {
+      const is = setores[setor];
+      for (let d = 0; d < 7; d++) {
+        if (d === DOM || !vazio(semanas[k], is, d) || doBase(is, d)) continue;
+        let feito = false;
+        for (const i of is) {
+          if (feito) break;
+          const fol = semanas[k][i] || [];
+          for (const para of fracos) {
+            if (fol.includes(para)) continue;
+            const nova = fol.filter(x => x !== d).concat(para).sort((a, b) => a - b);
+            const teste = semanas.map(x => Object.assign({}, x)); teste[k][i] = nova;
+            if (vazio(teste[k], is, para)) continue;
+            if (seg(teste, i) > Math.max(seg(semanas, i), LIM)) continue;
+            semanas[k][i] = nova; feito = true; break;
+          }
+        }
+      }
+    });
+  }
+  return semanas;
+};
+
 // Monta o revezamento dos domingos a partir das folgas da 1ª semana. Mantém as 2 folgas de
 // cada um: na semana em que a pessoa folga domingo, o domingo entra no lugar de uma folga de
 // semana; na semana em que trabalha, o domingo sai e entra o dia mais fraco de venda que ela
@@ -2028,14 +2090,28 @@ window.gnSim5x2RevezarDomingos = function (funcs, base, nSemanas, perfil) {
   // Dias de semana, do mais fraco pro mais forte (sem domingo); sem venda conhecida vai pro fim.
   const fracos = [0, 1, 2, 3, 4, 5].sort((a, b) => venda(a) - venda(b) || a - b);
   const semanas = Array.from({ length: N }, () => ({}));
-  let nF = 0, nM = 0;
+  // Turma/semana de domingo sem juntar o setor (setor de 1 pessoa ou sem setor: só equilíbrio
+  // da loja). Ocupação por setor conta mulheres e homens juntos.
+  const setorDe = i => { const f = funcs[i]; const s = String((f && f.setor) || '').trim(); return s && s !== '—' ? s : '#' + i; };
+  const ocupSetor = {}, ocupF = {}, ocupM = {};
+  const marcar = (i, ks) => ks.forEach(k => { const c = setorDe(i) + '|' + k; ocupSetor[c] = (ocupSetor[c] || 0) + 1; });
+  const semDomF = t => Array.from({ length: N }, (_, k) => k).filter(k => k % 2 === t);
   (funcs || []).forEach((f, i) => {
     if (!f || !f.nome) return;
     const b = ((base || {})[i] || []).slice();
     const sx = String(f.sexo || '').toUpperCase();
     let folgaNaSemana;
-    if (sx === 'F') { const t = nF++ % 2; folgaNaSemana = k => k % 2 === t; }
-    else if (sx === 'M') { const t = nM++ % N; folgaNaSemana = k => k === t; }
+    if (sx === 'F') {
+      // Turma 0/1 vira "a semana 0 ou a 1"; a ocupação do setor é medida nessas semanas.
+      const sc = t => semDomF(t).reduce((a, k) => a + (ocupSetor[setorDe(i) + '|' + k] || 0), 0);
+      const t = [0, 1].reduce((m, x) => sc(x) < sc(m) || (sc(x) === sc(m) && (ocupF[x] || 0) < (ocupF[m] || 0)) ? x : m, 0);
+      ocupF[t] = (ocupF[t] || 0) + 1; marcar(i, semDomF(t));
+      folgaNaSemana = k => k % 2 === t;
+    } else if (sx === 'M') {
+      const t = window._gnSim5x2EscolherTurma(Array.from({ length: N }, (_, k) => k), setorDe(i), ocupSetor, ocupM);
+      ocupM[t] = (ocupM[t] || 0) + 1; marcar(i, [t]);
+      folgaNaSemana = k => k === t;
+    }
     else { for (let k = 0; k < N; k++) semanas[k][i] = b.slice(); return; }
     const uteis = b.filter(d => d !== DOM);
     for (let k = 0; k < N; k++) {
@@ -2049,7 +2125,7 @@ window.gnSim5x2RevezarDomingos = function (funcs, base, nSemanas, perfil) {
       semanas[k][i] = [...new Set(fs)].sort((a, c) => a - c);
     }
   });
-  return semanas;
+  return window.gnSim5x2EspalharSetor(funcs, semanas, 0, base, perfil);
 };
 
 // As semanas 2 em diante ACOMPANHANDO a 1ª (11/12/2026). A gerente monta a semana 1 e espera
@@ -2064,7 +2140,15 @@ window.gnSim5x2SeguirSem1 = function (funcs, base, nSemanas, perfil) {
   const venda = d => { const p = (perfil || [])[d]; return p && p.venda > 0 ? p.venda : Infinity; };
   const fracos = [0, 1, 2, 3, 4, 5].sort((a, b) => venda(a) - venda(b) || a - b);
   const semanas = Array.from({ length: N }, () => ({}));
-  let nM = 0;
+  // Domingo do homem: a semana (2 em diante) com menos gente do setor folgando domingo nela —
+  // conta as mulheres (que já vêm da Sem 1) e os homens já distribuídos.
+  const setorDe = i => { const f = funcs[i]; const s = String((f && f.setor) || '').trim(); return s && s !== '—' ? s : '#' + i; };
+  const ocupSetor = {}, ocupM = {};
+  (funcs || []).forEach((f, i) => {
+    if (!f || !f.nome || String(f.sexo || '').toUpperCase() !== 'F') return;
+    const domNa1 = (((base || {})[i]) || []).includes(DOM);
+    for (let k = 1; k < N; k++) if ((k % 2 === 0) === domNa1) { const c = setorDe(i) + '|' + k; ocupSetor[c] = (ocupSetor[c] || 0) + 1; }
+  });
   (funcs || []).forEach((f, i) => {
     const b = ((base || {})[i] || []).slice().sort((x, y) => x - y);
     semanas[0][i] = b.slice();
@@ -2075,7 +2159,11 @@ window.gnSim5x2SeguirSem1 = function (funcs, base, nSemanas, perfil) {
     if (sx === 'F') folgaNaSemana = k => (k % 2 === 0) === domNa1;
     else if (sx === 'M') {
       if (domNa1 || N < 2) folgaNaSemana = () => false;
-      else { const t = 1 + (nM++ % (N - 1)); folgaNaSemana = k => k === t; }
+      else {
+        const t = window._gnSim5x2EscolherTurma(Array.from({ length: N - 1 }, (_, k) => k + 1), setorDe(i), ocupSetor, ocupM);
+        ocupM[t] = (ocupM[t] || 0) + 1; const c = setorDe(i) + '|' + t; ocupSetor[c] = (ocupSetor[c] || 0) + 1;
+        folgaNaSemana = k => k === t;
+      }
     } else { for (let k = 1; k < N; k++) semanas[k][i] = b.slice(); return; }
     const uteis = b.filter(d => d !== DOM);
     for (let k = 1; k < N; k++) {
@@ -2088,7 +2176,7 @@ window.gnSim5x2SeguirSem1 = function (funcs, base, nSemanas, perfil) {
       semanas[k][i] = [...new Set(fs)].sort((x, y) => x - y);
     }
   });
-  return semanas;
+  return window.gnSim5x2EspalharSetor(funcs, semanas, 1, base, perfil);
 };
 // Quais abas (2 em diante) NÃO estão como a 1ª as deixaria — mexidas à mão. Serve pra cenário
 // salvo antes de existir o "acompanhar": o que bate segue acompanhando, o resto fica.
