@@ -2585,6 +2585,8 @@ window.gnRecarregarSeVoltouDaMemoria = function (ev) {
 };
 // Guarda: várias suítes carregam este arquivo no Node com `global.window = {}` (sem
 // addEventListener). No navegador a função sempre existe.
-if (typeof window.addEventListener === 'function') {
-  window.addEventListener('pageshow', window.gnRecarregarSeVoltouDaMemoria);
-}
+// TEMPORÁRIO (diagnóstico do e2e_home_botao_apps no CI): ouvinte desligado nesta rodada
+// pra isolar se ele é o que trava a rolagem suave do botão Apps. Volta antes do merge.
+// if (typeof window.addEventListener === 'function') {
+//   window.addEventListener('pageshow', window.gnRecarregarSeVoltouDaMemoria);
+// }
