@@ -298,6 +298,14 @@ e `gnSim5x2DiasSeguidos`.
   "🔧 Corrigir" (até 3 voltas). A transição 6x1 → 5x2 também cai aqui: folga só na segunda e o
   plano folgando no fim da semana dá 7+ (é irregular, não falso positivo). Teste:
   `e2e_sim5x2_seguidos.js` (fixture `sim5x2_nova_america_1112.json` = só índices das folgas).
+- **🔧 Corrigir olha a cobertura do setor** (desde 11/12/2026, **só aviso**): entre as trocas que
+  resolvem os dias seguidos, `gnSim5x2QuebrarSeguidos(..., funcs)` prefere a que não deixa o setor
+  sem ninguém no dia e, depois, a que não cria um dia mais fraco que o mais fraco do setor na semana
+  (`gnSim5x2Cobertura`; setor de 1 pessoa não conta). Sem outra saída, troca mesmo assim e avisa:
+  texto no botão "Aplicar", linha amarela no quadro do 🔧 e ponto de **atenção** (`_sim5x2.cobertura`,
+  tipo `cobertura`) — nunca grave, o Efetivar continua liberado. O aviso some quando a semana é mexida
+  à mão ou refeita pela Sem 1. No caso real da Nova América (11/12) nenhuma das 12 trocas apertava
+  setor: o critério não mudou nada lá.
 - **Quadro "📌 O que o Efetivar grava"** (`#sim5x2-padrao`, `_sim5x2PadraoHtml`, desde 10/12/2026 —
   o dono achava que só a 1ª semana era gravada e as outras viravam cópia): lista cada aba com a
   data da semana e se é igual à Sem 1, diz que depois do plano a Escala repete a **última** aba

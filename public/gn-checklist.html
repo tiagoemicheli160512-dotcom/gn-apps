@@ -12950,7 +12950,7 @@ function renderSim5x2(){
          ${ruinsSg.filter(i=>sg.porI[i].quebra).length ? `<button onclick="_sim5x2CorrigirSeguidos()" style="display:block;margin-top:6px;width:100%;padding:7px 0;border-radius:8px;border:none;background:#dc2626;color:#fff;font-size:11.5px;font-weight:800;font-family:inherit;cursor:pointer">🔧 Corrigir: trocar 1 folga de cada um</button>
          <div style="font-size:10px;color:var(--t2);margin-top:4px">Move uma folga dentro da mesma semana (continua 2 folgas), sem mexer na folga de domingo. Depois confira a cobertura dos dias.</div>` : ''}
        </div>` : '')
-    + (_sim5x2.avisoSeguidos ? `<div id="sim5x2-seguidos-aviso" style="font-size:11px;color:var(--t1);background:${_sim5x2.avisoSeguidos.ok?'rgba(22,163,74,.08)':'rgba(245,158,11,.1)'};border-left:3px solid ${_sim5x2.avisoSeguidos.ok?'#16a34a':'#b45309'};border-radius:8px;padding:6px 10px;margin:4px 0 6px">${esc(_sim5x2.avisoSeguidos.txt)}</div>` : '')
+    + (_sim5x2.avisoSeguidos ? `<div id="sim5x2-seguidos-aviso" style="font-size:11px;color:var(--t1);background:${_sim5x2.avisoSeguidos.ok?'rgba(22,163,74,.08)':'rgba(245,158,11,.1)'};border-left:3px solid ${_sim5x2.avisoSeguidos.ok?'#16a34a':'#b45309'};border-radius:8px;padding:6px 10px;margin:4px 0 6px">${esc(_sim5x2.avisoSeguidos.txt)}${(_sim5x2.avisoSeguidos.cob||[]).map(m=>`<div class="sim5x2-cob" style="margin-top:3px;color:#b45309">⚠️ ${esc(m)}</div>`).join('')}</div>` : '')
     + pessoas
     + _sim5x2HorariosHtml()
     + _sim5x2EfetivarHtml()
@@ -12977,6 +12977,10 @@ function _sim5x2Toggle(i, d){
   // Sem 1: as outras abas acompanham (as que ninguém mexeu). Outra aba: ela para de acompanhar.
   if((_sim5x2.semAtiva||0) === 0) _sim5x2Seguir();
   else _sim5x2MarcarEditada(_sim5x2.semAtiva);
+  // Mexeu à mão: o aviso de cobertura das trocas daquela semana (ou de todas, se foi na Sem 1
+  // e as outras se refizeram) sai — a tabela dos dias da aba mostra a cobertura de agora.
+  { const at = _sim5x2.semAtiva||0, ed = new Set(_sim5x2.editadas||[]);
+    _sim5x2.cobertura = (_sim5x2.cobertura||[]).filter(c => at === 0 ? (c.k !== 0 && ed.has(c.k)) : c.k !== at); }
   renderSim5x2();
 }
 function _sim5x2Resugerir(){
@@ -12999,7 +13003,7 @@ function _sim5x2Limpar(){
 // o topo, a tabela dos dias, os alertas e os botões de folga continuam lendo `folgas` e
 // passam a mostrar a semana escolhida sem precisar saber que existe um mês.
 function _sim5x2UsarSemanas(semanas, editadas){
-  if(_sim5x2){ _sim5x2.avisoSeguidos = null; _sim5x2.editadas = Array.isArray(editadas) ? editadas.slice() : []; }
+  if(_sim5x2){ _sim5x2.avisoSeguidos = null; _sim5x2.cobertura = []; _sim5x2.editadas = Array.isArray(editadas) ? editadas.slice() : []; }
   _sim5x2.semanas = (semanas && semanas.length) ? semanas : [{}];
   _sim5x2.nSemanas = _sim5x2.semanas.length;
   _sim5x2.semAtiva = Math.min(_sim5x2.semAtiva||0, _sim5x2.semanas.length-1);
@@ -13024,6 +13028,7 @@ function _sim5x2MarcarEditada(k){
 function _sim5x2VoltarAcompanhar(k){
   if(!_sim5x2) return;
   _sim5x2.editadas = (_sim5x2.editadas || []).filter(x => x !== k);
+  _sim5x2.cobertura = (_sim5x2.cobertura || []).filter(c => c.k !== k);
   _sim5x2Seguir();
   _sim5x2.avisoSeguidos = null;
   renderSim5x2();
@@ -13243,7 +13248,7 @@ function _sim5x2Seguidos(){
       x.deAntes = antes && r.ini < 7;
       // Encosta na continuação automática (atravessa a virada do plano ou fica toda nela).
       x.depoisDoPlano = !x.deAntes && r.fim >= o + semanas.length*7;
-      x.quebra = window.gnSim5x2QuebrarSeguidos(semanas, i, antes, _sim5x2.perfil);
+      x.quebra = window.gnSim5x2QuebrarSeguidos(semanas, i, antes, _sim5x2.perfil, _sim5x2.funcs);
       // Semanas do plano (abas) que a sequência atravessa — a aba ganha o ⚠.
       x.abas = [];
       for(let k = 0; k < semanas.length; k++){
@@ -13258,12 +13263,21 @@ function _sim5x2Seguidos(){
 function _sim5x2QuebraTexto(q){
   if(!q) return '';
   const D = window.GN_SIM5X2_DIAS_ABREV;
-  return `Sem ${q.k+1}: folga de ${D[q.de]} passa pra ${D[q.para]}${q.ok ? '' : ` (melhora pra ${q.max} dias — ainda falta ajustar)`}`;
+  return `Sem ${q.k+1}: folga de ${D[q.de]} passa pra ${D[q.para]}${q.ok ? '' : ` (melhora pra ${q.max} dias — ainda falta ajustar)`}${_sim5x2CoberturaTexto(q) ? ` — ⚠ ${_sim5x2CoberturaTexto(q)}` : ''}`;
+}
+// O custo da troca no setor, quando tem (só aviso: dá pra efetivar).
+function _sim5x2CoberturaTexto(q){
+  if(!q || !q.setor) return '';
+  const D = window.GN_SIM5X2_DIAS;
+  if(q.vazio) return `${q.setor} fica sem ninguém na ${D[q.para].toLowerCase()} da Sem ${q.k+1}`;
+  if(q.fraco) return `${q.setor} fica com só ${q.ficam} na ${D[q.para].toLowerCase()} da Sem ${q.k+1} (o dia mais fraco do setor na semana)`;
+  return '';
 }
 function _sim5x2AplicarQuebra(i){
   if(!_sim5x2) return;
   const q = _sim5x2Seguidos().porI[i]?.quebra; if(!q) return;
   _sim5x2MarcarEditada(q.k);
+  _sim5x2GuardarCobertura([{ q, nome: (_sim5x2.funcs[i]||{}).nome }]);
   const s = _sim5x2.semanas[q.k];
   s[i] = (s[i]||[]).filter(d => d !== q.de).concat(q.para).sort((a,b)=>a-b);
   _sim5x2.origem = 'manual'; _sim5x2.avisoSeguidos = null;
@@ -13271,27 +13285,37 @@ function _sim5x2AplicarQuebra(i){
 }
 // Uma troca por pessoa, refazendo a conta a cada uma (uma troca muda a cobertura do dia e
 // o ciclo depois do plano). Até 3 voltas: quem precisa de duas trocas ganha a segunda.
+// Os avisos de cobertura das trocas feitas pelo Corrigir/Aplicar: ficam como ponto de ATENÇÃO
+// (a gerência valida ciente) até alguém mexer na folga dessa semana de novo.
+function _sim5x2GuardarCobertura(lista){
+  const novos = lista.filter(x => x.q && (x.q.vazio || x.q.fraco))
+    .map(x => ({ k: x.q.k, dia: x.q.para, msg: `${x.nome}: ${_sim5x2CoberturaTexto(x.q)} (troca do 🔧 Corrigir).` }));
+  _sim5x2.cobertura = (_sim5x2.cobertura || []).concat(novos);
+  return novos;
+}
 function _sim5x2CorrigirSeguidos(){
   if(!_sim5x2) return;
-  let trocas = 0;
+  let trocas = 0; const feitas = [];
   for(let volta = 0; volta < 3; volta++){
     const info = _sim5x2Seguidos();
     const ruins = Object.keys(info.porI).filter(i => info.porI[i].ruim && info.porI[i].quebra);
     if(!ruins.length) break;
     ruins.forEach(i => {
-      const q = window.gnSim5x2QuebrarSeguidos(_sim5x2.semanas, Number(i), info.antes, _sim5x2.perfil);
+      const q = window.gnSim5x2QuebrarSeguidos(_sim5x2.semanas, Number(i), info.antes, _sim5x2.perfil, _sim5x2.funcs);
       if(!q) return;
       _sim5x2MarcarEditada(q.k);
+      feitas.push({ q, nome: (_sim5x2.funcs[i]||{}).nome });
       const s = _sim5x2.semanas[q.k];
       s[i] = (s[i]||[]).filter(d => d !== q.de).concat(q.para).sort((a,b)=>a-b);
       trocas++;
     });
   }
   _sim5x2.origem = 'manual';
+  const cob = _sim5x2GuardarCobertura(feitas);
   const sobra = Object.values(_sim5x2Seguidos().porI).filter(x => x.ruim).length;
-  _sim5x2.avisoSeguidos = { ok: !sobra, txt: sobra
+  _sim5x2.avisoSeguidos = { ok: !sobra && !cob.length, cob: cob.map(c => c.msg), txt: sobra
     ? `🔧 ${trocas} folga(s) trocada(s). ${sobra} pessoa(s) ainda passam de 6 dias — ajuste à mão (estão em vermelho).`
-    : `🔧 ${trocas} folga(s) trocada(s) — ninguém passa mais de 6 dias seguidos. Confira a cobertura dos dias na tabela acima.` };
+    : `🔧 ${trocas} folga(s) trocada(s) — ninguém passa mais de 6 dias seguidos.${cob.length ? ` ${cob.length} troca(s) apertam um setor (abaixo) — dá pra efetivar, mas confira.` : ' Nenhum setor ficou mais fraco do que já era na semana.'}` };
   renderSim5x2();
 }
 
@@ -13327,12 +13351,14 @@ function _sim5x2PontosAtuais(){
     ? Object.assign({}, g, {msg: (g.semanas.length === N ? 'Todas as semanas' : (g.semanas.length > 1 ? 'Semanas ' : 'Semana ') + g.semanas.join(', ')) + ' — ' + g.msg})
     : g);
   let atencao = base.atencao.filter(a => a.tipo !== 'domingo');
+  // Cobertura que o 🔧 Corrigir apertou: atenção (valida ciente), nunca grave.
+  (_sim5x2.cobertura || []).forEach(c => atencao.push({ tipo:'cobertura', msg: c.msg }));
   if(N > 1){
     const probl = window.gnSim5x2DomingoMes(_sim5x2.funcs, semanas).filter(x => x.ok === false);
     if(probl.length > 3) atencao.unshift({tipo:'domingo_mes', msg:`Domingos: ${probl.length} pessoas sem a folga de domingo de direito no mês (ex.: ${probl.slice(0,2).map(x=>x.nome).join(', ')}). Use ☀ Revezar domingos ou ajuste semana a semana.`});
     else probl.forEach(x => atencao.unshift({tipo:'domingo_mes', i:x.i, msg:x.msg}));
   } else {
-    atencao = base.atencao;
+    atencao = base.atencao.concat((_sim5x2.cobertura || []).map(c => ({ tipo:'cobertura', msg: c.msg })));
   }
   return { graves, atencao, porPessoa: base.porPessoa };
 }

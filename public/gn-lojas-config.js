@@ -1938,7 +1938,19 @@ window.gnSim5x2SequenciaCompleta = function (semanas, antes) {
 // de domingo nem joga folga pro domingo — o revezamento do domingo é direito e já foi
 // conferido. Prefere a troca que resolve, depois a menor mudança (dia mais perto), depois o
 // dia mais fraco de venda. Devolve null se nenhuma troca única melhora.
-window.gnSim5x2QuebrarSeguidos = function (semanas, i, antes, perfil) {
+//
+// Com `funcs` (11/12/2026), olha também o SETOR da pessoa no dia em que a folga cai: evita
+// deixar o setor sem ninguém (`vazio`) e evita criar um dia com menos gente do setor que o dia
+// mais fraco que a semana já tinha (`fraco`). Quando não há troca sem isso, aplica a melhor e
+// devolve o aviso — cobertura é atenção, não bloqueia (decisão do dono).
+window.gnSim5x2Cobertura = function (funcs, semana, i, dia) {
+  const f = (funcs || [])[i]; if (!f) return null;
+  const setor = String(f.setor || '—');
+  const doSetor = (funcs || []).map((g, j) => ({ g, j })).filter(x => x.g && x.g.nome && String(x.g.setor || '—') === setor);
+  const conta = (sem, d) => doSetor.filter(x => !(((sem || {})[x.j]) || []).includes(d)).length;
+  return { setor, conta, total: doSetor.length };
+};
+window.gnSim5x2QuebrarSeguidos = function (semanas, i, antes, perfil, funcs) {
   const DOM = window.GN_SIM5X2_DOM_IDX, LIM = window.GN_SIM5X2_MAX_SEGUIDOS;
   const desde = antes ? 7 : 0;
   const medir = sem => window.gnSim5x2DiasSeguidos(window.gnSim5x2SequenciaCompleta(sem, antes), i, desde).max;
@@ -1956,16 +1968,27 @@ window.gnSim5x2QuebrarSeguidos = function (semanas, i, antes, perfil) {
         sem[k][i] = fol.filter(x => x !== de).concat(para).sort((a, b) => a - b);
         const max = medir(sem);
         if (max >= atual) continue;
-        const c = { k, de, para, max, ok: max <= LIM, dist: Math.abs(de - para), v: venda(para) };
+        const c = { k, de, para, max, ok: max <= LIM, dist: Math.abs(de - para), v: venda(para), vazio: false, fraco: false };
+        const cob = funcs && window.gnSim5x2Cobertura(funcs, s, i, para);
+        if (cob && cob.total > 1) {
+          // Com 1 pessoa só no setor, ele já fica vazio em toda folga dela: não é a troca que causa.
+          const depois = cob.conta(sem[k], para);
+          let menor = Infinity; for (let d = 0; d < 7; d++) menor = Math.min(menor, cob.conta(s, d));
+          c.setor = cob.setor; c.ficam = depois;
+          c.vazio = depois === 0; c.fraco = !c.vazio && depois < menor;
+        }
         const melhorQue = !melhor || (c.ok !== melhor.ok ? c.ok
           : !c.ok && c.max !== melhor.max ? c.max < melhor.max
+          : c.vazio !== melhor.vazio ? !c.vazio
+          : c.fraco !== melhor.fraco ? !c.fraco
           : c.dist !== melhor.dist ? c.dist < melhor.dist
           : c.v !== melhor.v ? c.v < melhor.v : false);
         if (melhorQue) melhor = c;
       }
     });
   });
-  return melhor ? { k: melhor.k, de: melhor.de, para: melhor.para, max: melhor.max, ok: melhor.ok, antes: atual } : null;
+  return melhor ? { k: melhor.k, de: melhor.de, para: melhor.para, max: melhor.max, ok: melhor.ok, antes: atual,
+    setor: melhor.setor, ficam: melhor.ficam, vazio: melhor.vazio, fraco: melhor.fraco } : null;
 };
 
 // Monta o revezamento dos domingos a partir das folgas da 1ª semana. Mantém as 2 folgas de
