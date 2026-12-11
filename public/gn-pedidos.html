@@ -5100,11 +5100,7 @@ function renderPedido() {
   )].sort();
 
   // Fornecedores com itens em QUALQUER loja (para relatórios pós-confirmação)
-  const fornsTodasLojas = [...new Set(
-    S.catalogo.filter(p=>p.ativo).filter(prod=>_fornecedorNoEscopoAtivo(prod.fornecedor, prod.grupo)).filter(prod=>
-      S.lojas.some(l=>(S.pedidoItens[prod.id]?.[l.slug_pedido]?.qtd||0)>0)
-    ).map(p=>p.fornecedor)
-  )].sort();
+  const fornsTodasLojas = _fornsComItensEscopo();
 
   const _lojaFiltroUrg = S.todosModo ? null : lojaAtiva;
   const _idsEscopoAtivo = new Set(S.catalogo.filter(p=>_fornecedorNoEscopoAtivo(p.fornecedor, p.grupo)).map(p=>String(p.id)));
@@ -5120,8 +5116,7 @@ function renderPedido() {
   // Na aba Edu/Oseas/Matheus, o botão "Confirmar" só considera (e mostra pendência de)
   // fornecedores dessa aba — evita confirmar por engano os do outro comprador.
   const escopoAtivoBar = S.eduAtivo || S.oseasAtivo || S.matheusAtivo;
-  const fornsPendentes = fornsTodasLojas.filter(f =>
-    (!S.fornecedoresConfirmados.has(f) || S.fornecedoresReabertos.has(f)) && (!escopoAtivoBar || _fornecedorNoEscopoAtivo(f)));
+  const fornsPendentes = _fornsPendentesConfirmar(fornsTodasLojas);
   const labelAba = S.eduAtivo ? ' · 👤 EDU'+(S.fornFiltro === EDU_FILTRO ? ' ('+EDU_FORNECEDORES.join('/')+')' : S.fornFiltro ? ' ('+S.fornFiltro+')' : '') : S.oseasAtivo ? ' · 👤 OSEAS ('+OSEAS_FORNECEDORES.join('/')+')' : S.matheusAtivo ? ' · 👤 MATHEUS' : S.pedUrgAtivo ? ' · 🚨 URGENTE' : '';
 
   // Indicador da loja selecionada, dentro do cabeçalho (que já é sticky/fixo de verdade —
@@ -5154,9 +5149,7 @@ function renderPedido() {
         <button class="btn-sm" onclick="gerarWppPedido()" style="background:rgba(37,211,102,.15);border:1px solid rgba(37,211,102,.4);color:#1A1D23">📲</button>
         <button class="btn-sm" onclick="gerarPDFPedido()" style="background:rgba(192,57,43,.15);border:1px solid rgba(192,57,43,.4);color:#1A1D23">📄</button>
         <button class="btn-sm" onclick="enviarPDFPedidoWpp()" title="Enviar PDF pelo WhatsApp" style="background:rgba(37,211,102,.15);border:1px solid rgba(37,211,102,.4);color:#1A1D23">📄📲</button>
-        ${fornsPendentes.length > 0 ? `
-          <button class="btn-sm btn-success" onclick="confirmarPedido()">✓ Confirmar${S.fornecedoresConfirmados.size>0?` (${fornsPendentes.length} pend.)`:''}</button>
-        ` : ''}
+        <span id="ped-btn-confirmar" style="display:contents">${_btnConfirmarHtml(fornsPendentes)}</span>
         ${S.fornecedoresConfirmados.size > 0 ? `
           <button class="btn-sm btn-orange" onclick="verProvisoes()">Ver Provisões</button>
         ` : ''}
@@ -5267,6 +5260,32 @@ function renderPedido() {
   `;
 }
 
+// Fornecedores (do escopo da aba) com quantidade em alguma loja, e os que ainda faltam
+// confirmar. Saíram de dentro do renderPedido pra o ✓ Confirmar poder ser atualizado ao
+// digitar (_atualizarBtnConfirmar): depois do "Novo Pedido" (2ª rodada) o botão sumia e só
+// voltava quando a tela redesenhava — o Edu digitava e não via como confirmar (11/12/2026).
+function _fornsComItensEscopo() {
+  return [...new Set(
+    S.catalogo.filter(p=>p.ativo).filter(prod=>_fornecedorNoEscopoAtivo(prod.fornecedor, prod.grupo)).filter(prod=>
+      S.lojas.some(l=>(S.pedidoItens[prod.id]?.[l.slug_pedido]?.qtd||0)>0)
+    ).map(p=>p.fornecedor)
+  )].sort();
+}
+function _fornsPendentesConfirmar(fornsTodasLojas) {
+  const escopoAtivoBar = S.eduAtivo || S.oseasAtivo || S.matheusAtivo;
+  return fornsTodasLojas.filter(f =>
+    (!S.fornecedoresConfirmados.has(f) || S.fornecedoresReabertos.has(f)) && (!escopoAtivoBar || _fornecedorNoEscopoAtivo(f)));
+}
+function _btnConfirmarHtml(fornsPendentes) {
+  return fornsPendentes.length > 0
+    ? `<button class="btn-sm btn-success" onclick="confirmarPedido()">✓ Confirmar${S.fornecedoresConfirmados.size>0?` (${fornsPendentes.length} pend.)`:''}</button>`
+    : '';
+}
+function _atualizarBtnConfirmar() {
+  const slot = document.getElementById('ped-btn-confirmar');
+  if (slot) slot.innerHTML = _btnConfirmarHtml(_fornsPendentesConfirmar(_fornsComItensEscopo()));
+}
+
 function renderTotalLoja() {
   const perLoja = S.totaisPorLoja[S.lojaAtiva] || 0;
   const geral   = totalPedidoGeral();
@@ -5373,6 +5392,7 @@ async function _executarSalvarQtd(catalogoId, lojaSlug, custo, valor, cxUnd) {
   const qtd = _numQtd(valor);
   await salvarItem(catalogoId, lojaSlug, qtd, custo || null, cxUnd);
   renderTotalLoja();
+  _atualizarBtnConfirmar();
   // Atualiza contagem na tab
   document.querySelectorAll('.store-tab').forEach(btn => {
     const slug = btn.getAttribute('onclick')?.match(/'([^']+)'/)?.[1];
