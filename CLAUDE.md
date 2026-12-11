@@ -425,7 +425,8 @@ A aba Edu abre com **todos** os fornecedores do semanal (Hortifruti fora — tem
 Matheus = o que não é do Edu nem do Oseas. Teste: `e2e_pedido_edu_todos_forn.js`.
 O ✓ Confirmar (`#ped-btn-confirmar`, `_atualizarBtnConfirmar`) é recalculado a cada quantidade
 salva, sem redesenhar a tela — antes, depois do "Novo Pedido" ele só voltava trocando de loja/filtro
-(11/12/2026). Teste: `e2e_pedido_btn_confirmar.js`.
+(11/12/2026). Idem a faixa laranja da loja no topo e a contagem de itens da barra (`renderTotalLoja`).
+Teste: `e2e_pedido_btn_confirmar.js`.
 Aviso **"🔓 2ª rodada aberta"** (`#ped-rodada-aviso`, `_rodadaAbertaAvisoHtml`, desde 11/12/2026 — o Edu
 abriu, não lançou nada e achou que tinha começado): fornecedores reabertos da aba, quantos itens
 (item × loja) cada um já tem e quais estão sem nada; atualiza junto do ✓ Confirmar. Na aba Edu só os
