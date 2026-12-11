@@ -2721,3 +2721,111 @@ window.gnSaudacao = function (quando) {
   var h = (quando instanceof Date ? quando : new Date()).getHours();
   return h >= 5 && h < 12 ? 'Bom dia' : h >= 12 && h < 18 ? 'Boa tarde' : 'Boa noite';
 };
+
+// ── CRACHÁ DE SESSÃO (11/12/2026) ───────────────────────────────────────────────────
+// Permissões do banco, parte 2 de 3. Gravar em gn_usuarios passa a ser feito por funções
+// do banco que conferem QUEM pede (gn_usuario_salvar, gn_usuario_minha_conta,
+// gn_usuario_escala_vincular, gn_usuario_mover_loja — parte 1, migração
+// 20261211180000). Elas recebem um crachá: um código aleatório que gn_sessao_abrir dá
+// em troca de nome + senha, válido por 30 dias, guardado neste aparelho.
+//   • Os logins da Home, do Lojas e do app Usuários já pegam o crachá na hora.
+//   • Quem está com sessão antiga (de antes disto) não tem crachá: na primeira gravação
+//     de usuário o app pede a senha uma vez (gnCrachaPedirSenha) e guarda o crachá.
+//   • Crachá de OUTRA pessoa neste aparelho não vale: confere o usuario_id.
+//   • Crachá vencido/bloqueado (erro 28000 do banco) é jogado fora e a senha é pedida de novo.
+// A chave pública não muda. A parte 3 tira da chave pública a gravação direta em gn_usuarios.
+window.GN_CRACHA_KEY = 'gn_cracha_v1';
+window.gnCrachaDe = function (usuarioId) {
+  try {
+    var c = JSON.parse(localStorage.getItem(window.GN_CRACHA_KEY) || 'null');
+    if (c && c.token && String(c.usuario_id) === String(usuarioId)) return c.token;
+  } catch (e) {}
+  return null;
+};
+window.gnCrachaLimpar = function () { try { localStorage.removeItem(window.GN_CRACHA_KEY); } catch (e) {} };
+// Abre o crachá com nome + senha. Nunca lança: devolve o token ou null.
+window.gnCrachaAbrir = async function (nome, senha, app) {
+  try {
+    var r = await fetch(window.GN_SB_URL + '/rest/v1/rpc/gn_sessao_abrir', {
+      method: 'POST',
+      headers: { apikey: window.GN_SB_KEY, Authorization: 'Bearer ' + window.GN_SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_nome: nome, p_senha: senha, p_app: app || null })
+    });
+    if (!r.ok) { if (window.gnLogError) window.gnLogError('cracha:abrir', 'HTTP ' + r.status); return null; }
+    var rows = await r.json();
+    var u = Array.isArray(rows) && rows[0];
+    if (!u || !u.token) return null;
+    try { localStorage.setItem(window.GN_CRACHA_KEY, JSON.stringify({ token: u.token, usuario_id: u.id, ts: Date.now() })); } catch (e) {}
+    return u.token;
+  } catch (e) { if (window.gnLogError) window.gnLogError('cracha:abrir', e); return null; }
+};
+// Pede a senha num quadro próprio (confirm/prompt são bloqueados em alguns celulares e o
+// prompt mostraria a senha). Devolve a senha digitada ou null se cancelar.
+window.gnCrachaPedirSenha = function (nome, aviso) {
+  return new Promise(function (resolve) {
+    var ov = document.createElement('div');
+    ov.id = 'gn-cracha-senha';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:20px';
+    ov.innerHTML =
+      '<div style="background:#0D0D1A;color:#fff;border:1px solid #E8580A;border-radius:16px;padding:18px;width:100%;max-width:340px;font-family:inherit">' +
+      '<div style="font-size:15px;font-weight:800;margin-bottom:6px">🔒 Confirme sua senha</div>' +
+      '<div style="font-size:13px;line-height:1.4;color:#ddd;margin-bottom:12px">Para salvar, confirme a senha de <b>' + window.escapeHtml(nome || '') + '</b>. É pedida uma vez neste aparelho.</div>' +
+      '<div id="gn-cracha-aviso" style="font-size:12px;color:#fca5a5;min-height:16px;margin-bottom:6px">' + window.escapeHtml(aviso || '') + '</div>' +
+      '<input id="gn-cracha-input" type="password" autocomplete="current-password" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #555;background:#1a1a2e;color:#fff;font-size:16px;margin-bottom:12px">' +
+      '<div style="display:flex;gap:8px">' +
+      '<button id="gn-cracha-cancelar" type="button" style="flex:1;padding:12px;border-radius:10px;border:none;background:#333;color:#ddd;font-weight:700">Cancelar</button>' +
+      '<button id="gn-cracha-ok" type="button" style="flex:1;padding:12px;border-radius:10px;border:none;background:#E8580A;color:#fff;font-weight:800">Confirmar</button>' +
+      '</div></div>';
+    document.body.appendChild(ov);
+    var inp = ov.querySelector('#gn-cracha-input');
+    var fim = function (v) { if (ov.parentNode) ov.parentNode.removeChild(ov); resolve(v); };
+    ov.querySelector('#gn-cracha-cancelar').onclick = function () { fim(null); };
+    ov.querySelector('#gn-cracha-ok').onclick = function () { fim(inp.value || null); };
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') fim(inp.value || null); });
+    try { inp.focus(); } catch (e) {}
+  });
+};
+// Garante o crachá de quem está logado: usa o guardado ou pede a senha (até 3 tentativas).
+// Devolve o token ou null (cancelou / senha errada 3 vezes).
+window.gnCrachaGarantir = async function (opts) {
+  opts = opts || {};
+  var t = window.gnCrachaDe(opts.usuarioId);
+  if (t) return t;
+  var aviso = '';
+  for (var i = 0; i < 3; i++) {
+    var senha = await window.gnCrachaPedirSenha(opts.nome, aviso);
+    if (senha == null) return null;
+    t = await window.gnCrachaAbrir(opts.nome, senha, opts.app || 'cracha');
+    if (t && window.gnCrachaDe(opts.usuarioId)) return t;
+    if (t) { window.gnCrachaLimpar(); return null; }   // senha de outra pessoa com o mesmo nome: não vale
+    aviso = 'Senha incorreta. Tente de novo.';
+  }
+  return null;
+};
+// Chama uma função do banco com o crachá. Devolve { ok, data } ou { ok:false, erro, cancelado }.
+// opts: { usuarioId, nome, app } de quem está logado.
+window.gnRpcCracha = async function (fn, args, opts) {
+  opts = opts || {};
+  for (var tentativa = 0; tentativa < 2; tentativa++) {
+    var token = await window.gnCrachaGarantir(opts);
+    if (!token) return { ok: false, cancelado: true, erro: 'Senha não confirmada — nada foi salvo.' };
+    var corpo = null, r;
+    try {
+      r = await fetch(window.GN_SB_URL + '/rest/v1/rpc/' + fn, {
+        method: 'POST',
+        headers: { apikey: window.GN_SB_KEY, Authorization: 'Bearer ' + window.GN_SB_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify(Object.assign({ p_token: token }, args || {}))
+      });
+      try { corpo = await r.json(); } catch (e) { corpo = null; }
+    } catch (e) {
+      if (window.gnLogError) window.gnLogError('cracha:' + fn, e);
+      return { ok: false, erro: 'Sem conexão — nada foi salvo.' };
+    }
+    if (r.ok) return { ok: true, data: corpo };
+    if (corpo && corpo.code === '28000') { window.gnCrachaLimpar(); continue; }   // crachá vencido: pede de novo
+    var msg = (corpo && corpo.message) || ('HTTP ' + r.status);
+    if (window.gnLogError) window.gnLogError('cracha:' + fn, msg);
+    return { ok: false, erro: msg };
+  }
+  return { ok: false, erro: 'Sessão expirada — entre de novo no app.' };
+};

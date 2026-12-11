@@ -32,7 +32,9 @@ const USUARIOS = [
 (async () => {
   const browser = await chromium.launch({ executablePath: CAMINHOS.CHROMIUM });
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 900, height: 1000 } });
-  const patches = [];
+  const patches = [];   // gravação direta na tabela (não deve mais acontecer desde 11/12/2026)
+  const salvos = [];    // gravação pela função do banco, com o crachá
+  const sessoes = [];
   await ctx.route('**/rest/v1/**', async (r) => {
     const req = r.request(), url = req.url(), m = req.method();
     const json = b => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b) });
@@ -40,6 +42,16 @@ const USUARIOS = [
     if (/rpc\/existe_login_duplicado/.test(url)) return json(false);
     if (/gn_usuarios_publico/.test(url)) return json(USUARIOS);
     if (/gn_comissoes/.test(url)) return json([{ [String(SEM)]: SEMANA }]);
+    if (/rpc\/gn_sessao_abrir/.test(url)) {
+      sessoes.push(JSON.parse(req.postData() || '{}'));
+      return json([{ token: 'cracha-38', id: 38, nome: 'Tiago', cargo: 'mestre', loja: 'GERAL', permissoes: { master: true }, senha_alterada_em: null }]);
+    }
+    if (/rpc\/gn_usuario_salvar/.test(url)) {
+      const b = JSON.parse(req.postData() || '{}');
+      salvos.push(b);
+      const atual = USUARIOS.find(u => u.id === b.p_id) || {};
+      return json([Object.assign({}, atual, b.p_dados, { id: b.p_id })]);
+    }
     if (/gn_usuarios/.test(url) && m === 'PATCH') {
       patches.push({ url, body: JSON.parse(req.postData() || '{}') });
       return json([USUARIOS[0]]);
@@ -90,12 +102,17 @@ const USUARIOS = [
     document.getElementById('modal-save').click();
   });
   await page.waitForTimeout(900);
-  const salvo = patches.find(p => /id=eq\.2/.test(p.url));
+  check('o login do app Usuários pega o crachá com o mesmo nome e senha',
+    sessoes.length === 1 && sessoes[0].p_nome === 'Tiago' && sessoes[0].p_senha === 'x', JSON.stringify(sessoes));
+  const salvoRpc = salvos.find(s => s.p_id === 2);
+  const salvo = salvoRpc && { body: salvoRpc.p_dados };
   check('o vínculo escolhido vai pro banco',
     !!salvo && salvo.body.permissoes.escala_nome === 'Marcos ALVES - gerente');
   check('e as metas do Painel de Gestão sobrevivem ao salvamento (sumiam antes)',
     !!salvo && salvo.body.permissoes.dashboard_metas &&
     salvo.body.permissoes.dashboard_metas.CAXIAS === 300000);
+  check('gravado pela função do banco com o crachá do mestre, sem mandar senha vazia',
+    !!salvoRpc && salvoRpc.p_token === 'cracha-38' && !('senha' in salvoRpc.p_dados), JSON.stringify(salvoRpc));
 
   // ── 4. Quem já tem vínculo abre com ele, sem ser sobrescrito pela sugestão ────────
   await page.evaluate(() => abrirEdicao(3));   // Jandy, já vinculado
@@ -122,9 +139,12 @@ const USUARIOS = [
     document.getElementById('modal-save').click();
   });
   await page.waitForTimeout(900);
-  const removido = patches.filter(p => /id=eq\.3/.test(p.url)).pop();
+  const removidoRpc = salvos.filter(s => s.p_id === 3).pop();
+  const removido = removidoRpc && { body: removidoRpc.p_dados };
   check('dá pra desfazer o vínculo, e ele some das permissões',
     !!removido && !('escala_nome' in removido.body.permissoes));
+  check('e nada foi gravado direto na tabela de usuários',
+    patches.length === 0, JSON.stringify(patches.map(p => p.url)));
 
   await browser.close();
   console.log(`\n${ok} OK, ${falhou} falhou`);

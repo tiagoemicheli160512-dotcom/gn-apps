@@ -468,14 +468,14 @@ async function _presSalvarQuem() {
   if (!sel) { _presErro = 'Escolha o seu nome na lista.'; _presRender(); return; }
   _presOcupado = true; _presErro = ''; _presRender();
   const nome = sel.value;
-  // fetch cru e res.ok, como o resto dos PATCH deste arquivo: gnFetchJson devolve o
-  // fallback em vez de lançar, e `return=minimal` responde 204 sem corpo — os dois juntos
-  // fariam uma falha de gravação passar por sucesso.
-  const ok = await _presPatch(`gn_usuarios?id=eq.${_gnPresU.id}`,
-    { escala_nome: nome, escala_nome_em: new Date().toISOString() }, 'presenca:vincular');
-  if (!ok) {
+  // Grava pelo banco, com crachá (permissões parte 2, 11/12/2026): gn_usuario_escala_vincular
+  // só mexe no vínculo de quem é dono do crachá, e marca escala_nome_em com a hora do banco.
+  const res = await window.gnRpcCracha('gn_usuario_escala_vincular', { p_escala_nome: nome },
+    { usuarioId: _gnPresU.id, nome: _gnPresU.nome, app: 'presenca' });
+  if (!res.ok || res.data !== true) {
+    if (res.ok && window.gnLogError) window.gnLogError('presenca:vincular', 'resposta ' + JSON.stringify(res.data));
     _presOcupado = false;
-    _presErro = 'Não consegui salvar — tente de novo.';
+    _presErro = res.cancelado ? res.erro : 'Não consegui salvar — tente de novo.';
     _presRender(); return;
   }
   const achou = window.gnEscalaAchaFunc(_presDados.funcs, nome);
