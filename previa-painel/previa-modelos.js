@@ -61,9 +61,9 @@
   .vg-barra .n{font-size:9px;font-weight:700;color:var(--t2);margin-bottom:3px;white-space:nowrap}
   .vg-barra .x{font-size:9.5px;color:var(--t3);margin-top:4px}
   .vg-nota{font-size:10.5px;color:var(--t4);margin-top:8px}
-  .vg-loja{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--b1);cursor:pointer}
+  .vg-loja{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--b1);cursor:pointer}
   .vg-loja:first-child{border-top:none}
-  .vg-loja .nm{font-size:12px;font-weight:700;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:5px}
+  .vg-loja .nm{font-size:11.5px;letter-spacing:-.1px;font-weight:700;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:5px}
   .vg-loja .nm i{width:8px;height:8px;border-radius:50%;flex-shrink:0;display:inline-block}
   .vg-loja .tr{position:relative;height:12px;background:var(--fill-sutil2);border-radius:6px}
   .vg-loja .tr .f{position:absolute;left:0;top:0;bottom:0;border-radius:6px}
