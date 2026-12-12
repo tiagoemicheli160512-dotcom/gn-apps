@@ -7871,7 +7871,7 @@ function _buildUtensEntradasPanel() {
     </div>`;
   if (!x.lista.length) {
     return topo + `<div class="att-item"><div><div class="att-nm">Nenhuma entrada de utensílio nos últimos ${_utensEntDias} dias</div>
-      <div class="att-rs">As lojas dão entrada no Check-list › Utensílios › 📥 Entrada, quando chega peça comprada pela loja ou fora da manutenção.</div></div></div>` + _utensQuebrasHtml(d) + _utensEstoqueHtml(d);
+      <div class="att-rs">As lojas dão entrada no Check-list › Utensílios › 📥 Entrada, quando chega peça comprada pela loja ou fora da manutenção.</div></div></div>` + _utensQuebrasHtml(d) + _utensMotivosHtml(d) + _utensEstoqueHtml(d);
   }
   const blocos = x.com.map(l => `<div class="utensent-loja" data-loja="${esc(l.k)}" style="background:var(--s2);border:1px solid var(--b1);border-left:3px solid #0891b2;border-radius:14px;padding:12px 14px;margin-bottom:10px">
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:4px">
@@ -7890,7 +7890,7 @@ function _buildUtensEntradasPanel() {
         </div>
       </div>`).join('')}
     </div>`).join('');
-  return topo + blocos + (x.sem.length ? `<div style="font-size:10.5px;color:var(--t3);line-height:1.5;margin:2px 2px 0">Sem entrada no período: ${esc(x.sem.join(', '))}.</div>` : '') + _utensQuebrasHtml(d) + _utensEstoqueHtml(d);
+  return topo + blocos + (x.sem.length ? `<div style="font-size:10.5px;color:var(--t3);line-height:1.5;margin:2px 2px 0">Sem entrada no período: ${esc(x.sem.join(', '))}.</div>` : '') + _utensQuebrasHtml(d) + _utensMotivosHtml(d) + _utensEstoqueHtml(d);
 }
 
 /* ── 💥 Quebras por loja ────────────────────────────────────────────────────────────────
@@ -7924,6 +7924,63 @@ function _utensQuebrasHtml(d) {
       </div>
     </div>`).join('') : `<div style="font-size:11px;color:var(--txt-green);font-weight:700">Nenhuma quebra lançada no período.</div>`}
     ${com.length && sem.length ? `<div style="font-size:10px;color:var(--t3);margin-top:6px;line-height:1.45">Sem quebra lançada: ${esc(sem.map(l => l.nome).join(', '))}.</div>` : ''}
+  </div>`;
+}
+
+/* ── 💥 Quebras por motivo ─────────────────────────────────────────────────────────────
+   "Montar o resumo" (12/12/2026): desde a opção A do Check-list, toda quebra pede o motivo
+   (Caiu no salão, Quebrou na lavagem, Cliente quebrou, Trincado ou lascado, Sumiu, Outro).
+   Aqui: quantas peças por motivo na rede, na mesma janela da aba (30/90 dias), com as lojas
+   que mais pesam em cada um. Mesma contagem do bloco de cima (gn-utensilios-quebras.js),
+   então os totais batem. Quebra lançada antes de 12/12 não tem motivo e aparece à parte,
+   pra não parecer que a rede inteira quebra "sem motivo". */
+const UTENS_MOTIVOS_ORDEM = ['Caiu no salão', 'Quebrou na lavagem', 'Cliente quebrou', 'Trincado ou lascado', 'Sumiu', 'Outro'];
+function _utensMotivosDados(d) {
+  const por = {}, lojas = {};
+  let total = 0;
+  (d.lojas || []).forEach(k => {
+    const qb = _utensQuebrasLoja(d, k);
+    if (!qb || !qb.porMotivo) return;
+    Object.entries(qb.porMotivo).forEach(([m, v]) => {
+      por[m] = por[m] || { qtd: 0, lancs: 0, lojas: {} };
+      por[m].qtd += v.qtd; por[m].lancs += v.lancs;
+      por[m].lojas[k] = (por[m].lojas[k] || 0) + v.qtd;
+      total += v.qtd;
+    });
+  });
+  const extras = Object.keys(por).filter(m => m && UTENS_MOTIVOS_ORDEM.indexOf(m) < 0);
+  const linhas = UTENS_MOTIVOS_ORDEM.concat(extras).filter(m => por[m] && por[m].qtd > 0)
+    .map(m => ({ motivo: m, qtd: por[m].qtd, lancs: por[m].lancs,
+                 lojas: Object.entries(por[m].lojas).sort((a, b) => b[1] - a[1]).map(([k, q]) => ({ k, nome: LOJA_DISPLAY[k] || k, q })) }))
+    .sort((a, b) => b.qtd - a.qtd);
+  const sem = por[''] || null;
+  const comMotivo = linhas.reduce((t, l) => t + l.qtd, 0);
+  return { linhas, sem, total, comMotivo };
+}
+function _utensMotivosHtml(d) {
+  if (!d.quebrasRows || !window.gnUtensQuebras) return '';
+  const esc = s2 => window.escapeHtml(String(s2 == null ? '' : s2));
+  const x = _utensMotivosDados(d);
+  if (!x.total) return '';
+  const ico = { 'Caiu no salão': '🍽️', 'Quebrou na lavagem': '🧽', 'Cliente quebrou': '🙋', 'Trincado ou lascado': '🔍', 'Sumiu': '❓', 'Outro': '✏️' };
+  const corpo = x.linhas.length ? x.linhas.map(l => {
+    const pct = x.comMotivo ? Math.round(l.qtd / x.comMotivo * 100) : 0;
+    const lojasTxt = l.lojas.slice(0, 3).map(o => esc(o.nome) + ' ' + o.q).join(' · ') + (l.lojas.length > 3 ? ` · +${l.lojas.length - 3}` : '');
+    return `<div class="utens-motivo" data-motivo="${esc(l.motivo)}" style="padding:7px 0;border-top:1px solid var(--b1)">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
+        <span style="font-size:12px;font-weight:800;color:var(--t1)">${ico[l.motivo] || '•'} ${esc(l.motivo)}</span>
+        <span style="white-space:nowrap"><span class="utens-motivo-qtd" style="font-size:14px;font-weight:900;color:var(--txt-red);font-variant-numeric:tabular-nums">${l.qtd}</span> <span style="font-size:10px;color:var(--t3)">peça${l.qtd === 1 ? '' : 's'} · ${pct}%</span></span>
+      </div>
+      <div style="height:5px;border-radius:3px;background:var(--b1);margin:4px 0 3px;overflow:hidden"><div style="height:100%;width:${pct}%;background:#dc2626;border-radius:3px"></div></div>
+      <div style="font-size:10px;color:var(--t3);line-height:1.4">${lojasTxt}</div>
+    </div>`;
+  }).join('') : `<div style="font-size:11px;color:var(--t3);padding:4px 0">Nenhuma quebra com motivo no período ainda.</div>`;
+  const semTxt = x.sem && x.sem.qtd ? `<div class="utens-motivo-sem" style="font-size:10px;color:var(--t3);margin-top:7px;line-height:1.45;border-top:1px dashed var(--b1);padding-top:6px">Sem motivo: <b>${x.sem.qtd}</b> peça${x.sem.qtd === 1 ? '' : 's'} em ${x.sem.lancs} lançamento${x.sem.lancs === 1 ? '' : 's'}, todos de antes de 12/12/2026, quando o Check-list passou a pedir o motivo. A % acima conta só as quebras com motivo.</div>` : '';
+  return `<div class="utens-motivos" style="background:var(--s2);border:1px solid var(--b1);border-left:3px solid #dc2626;border-radius:14px;padding:12px 14px;margin:14px 0 10px">
+    <div style="font-size:12.5px;font-weight:800;color:var(--t1);margin-bottom:2px">🔎 Quebras por motivo — últimos ${_utensEntDias} dias</div>
+    <div style="font-size:10px;color:var(--t3);margin-bottom:6px;line-height:1.45">Peças por motivo na rede, com as lojas que mais pesam em cada um.</div>
+    ${corpo}
+    ${semTxt}
   </div>`;
 }
 
