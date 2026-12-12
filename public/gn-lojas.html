@@ -972,6 +972,45 @@ const EP_SEM_NOTA_MOTIVOS = [
   'Compra de emergência sem nota',
 ];
 
+// ── "Chegou sem nota" em fornecedor que manda nota quase sempre (12/12/2026) ─────────────
+// Itaquera teve Coca e Casa Nordestina sem número de nota na semana 07/12; na rede a Coca veio
+// com nota em 81 de 82 entregas em 60 dias. Quase sempre a nota veio e ficou com o motorista,
+// grampeada no boleto ou numa gaveta — e sem número a cobrança nota a nota não acha nada.
+// Só AVISO: mostra o histórico ao marcar e pede confirmação ao salvar; confirmado, o
+// recebimento fica marcado (EP_NOTA_HABITO_OBS) pra Compras conferir. Transferência e troca
+// não têm nota do fornecedor de propósito: sem aviso. Fonte: rpc gn_entrega_forn_nota (rede
+// toda, loja × dia). Falha de rede = sem aviso. Maglia fora (não citada).
+const EP_NOTA_HABITO_MIN = 10;      // entregas (loja × dia) em 60 dias pra valer
+const EP_NOTA_HABITO_PCT = 0.95;    // com número da nota em pelo menos 95% delas
+const EP_NOTA_HABITO_SEM_AVISO = ['Transferência de outra loja', 'Troca de mercadoria avariada'];
+const EP_NOTA_HABITO_OBS = 'FORNECEDOR COSTUMA MANDAR NOTA — SEM NOTA CONFIRMADO';
+let _epFornNota = null, _epFornNotaTs = 0;
+async function _epCarregarFornNota() {
+  if (_epFornNota && Date.now() - _epFornNotaTs < 6 * 3600 * 1000) return;
+  try {
+    const rows = await sbRequest('rpc/gn_entrega_forn_nota', { method: 'POST', body: JSON.stringify({ p_dias: 60 }) });
+    if (!Array.isArray(rows)) return;
+    const m = {};
+    rows.forEach(r => { if (r && r.fornecedor) m[String(r.fornecedor).trim().toUpperCase()] = { entregas: Number(r.entregas) || 0, comNota: Number(r.com_nota) || 0 }; });
+    _epFornNota = m; _epFornNotaTs = Date.now();
+  } catch (e) { if (typeof window.gnLogError === 'function') window.gnLogError('lojas:fornNota', e); }
+}
+// null = sem aviso; senão { entregas, comNota } do fornecedor.
+function _epFornNotaHabito(forn) {
+  if (!_epFornNota || String(loja || '').toUpperCase() === 'MAGLIA') return null;
+  const h = _epFornNota[String(forn || '').trim().toUpperCase()];
+  if (!h || h.entregas < EP_NOTA_HABITO_MIN || h.comNota < h.entregas * EP_NOTA_HABITO_PCT) return null;
+  return h;
+}
+function _epFornNotaHabitoHtml(forn) {
+  const h = _epFornNotaHabito(forn);
+  if (!h) return '';
+  return '<div id="notaEntregaHabito" style="background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.35);border-radius:8px;padding:8px 10px;font-size:11px;color:var(--t1);line-height:1.4;margin-bottom:10px">'
+    + '⚠️ <b>' + escapeHtml(forn) + '</b> mandou nota em <b>' + h.comNota + ' de ' + h.entregas + '</b> entregas nas lojas nos últimos 60 dias.'
+    + ' Confira com o motorista, no boleto e nos papéis da entrega: se a nota veio, <b>digite o número</b> — sem ele a nota não é cobrada nem conferida.'
+    + '</div>';
+}
+
 // Texto que vai pra gn_recebimentos.observacao. É o registro honesto do recebimento, lido
 // depois na aba Notas. Não existe coluna própria pra isso e criar uma depende de DDL no
 // banco (hoje bloqueado), então observacao é onde cabe — com prefixo fixo pra dar pra
@@ -979,6 +1018,7 @@ const EP_SEM_NOTA_MOTIVOS = [
 function _epObsRecebimento(nota) {
   const partes = [];
   if (nota && nota.semNota) partes.push('SEM NOTA: ' + (nota.motivo || 'não informado'));
+  if (nota && nota.semNota && nota.habitoConfirmado) partes.push(EP_NOTA_HABITO_OBS);
   if (nota && nota.entregou) partes.push('ENTREGUE POR: ' + nota.entregou);
   return partes.length ? partes.join(' · ') : null;
 }
@@ -14321,6 +14361,7 @@ async function carregarEntregas(silent) {
     provisoesEntrega=rowsPend||[];
     provisoesHistorico=rowsHist||[];
     _epCarregarPrecoRef();
+    _epCarregarFornNota();
     const dot=document.getElementById('dot-entrega');
     const _devPend=(devolucoesAll[loja]||[]).filter(d=>d.status!=='finalizado'&&d.status!=='cancelado').length;
     if(dot) dot.classList.toggle('hidden',provisoesEntrega.length===0&&_devPend===0);
@@ -14915,6 +14956,7 @@ function abrirModalNotaEntrega(id, fornecedor) {
     + '<span style="display:block;font-size:10.5px;font-weight:500;color:var(--t3);margin-top:1px">A mercadoria entra no estoque e fica marcada como pendente de documento.</span>'
     + '</span></label>'
     + '<div id="notaEntregaMotivoBox" style="margin-top:10px;' + (atual && atual.semNota ? '' : 'display:none') + '">'
+    + _epFornNotaHabitoHtml(forn)
     + '<label style="font-size:9px;color:var(--t3);font-weight:700;text-transform:uppercase;display:block;margin-bottom:3px">Por que chegou sem nota?</label>'
     + '<select id="notaEntregaMotivo" style="width:100%;background:var(--s2);border:1px solid #E1E4E9;border-radius:8px;color:var(--t2);padding:9px;font-size:13px;box-sizing:border-box">'
     + '<option value="">Selecione o motivo</option>'
@@ -14969,7 +15011,10 @@ function _salvarNotaEntrega() {
   if (semNota) {
     const motivo = ((document.getElementById('notaEntregaMotivo') || {}).value || '').trim();
     if (!motivo) { if (err) err.textContent = '⚠️ Escolha o motivo de ter chegado sem nota.'; return; }
-    _epNotaSet(forn, '', null, { semNota: true, motivo: motivo, entregou: entregou || '' });
+    const habito = EP_NOTA_HABITO_SEM_AVISO.includes(motivo) ? null : _epFornNotaHabito(forn);
+    if (habito && !confirm('⚠️ ' + forn + ' mandou nota em ' + habito.comNota + ' de ' + habito.entregas + ' entregas nos últimos 60 dias.\n\n'
+        + 'Conferiu com o motorista, no boleto e nos papéis da entrega?\n\nOK = chegou mesmo sem nota · Cancelar = voltar e digitar o número')) return;
+    _epNotaSet(forn, '', null, { semNota: true, motivo: motivo, entregou: entregou || '', habitoConfirmado: !!habito });
     modal.remove();
     if (id) { _epSeguirAposNota(id); return; }
     showToast('⚠️ Marcado como SEM NOTA para ' + forn + ' — ' + motivo + '.');
