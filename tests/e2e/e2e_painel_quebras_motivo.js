@@ -68,7 +68,7 @@ const iso = n => { const d = new Date(Date.now() - n * 864e5); return d.getFullY
     !p.linhas.some(l => /^Sumiu=|^Cliente quebrou=/.test(l)) && p.linhas.length === 2, p.linhas);
   check('a quebra de antes do motivo aparece à parte, dizendo por quê',
     /Sem motivo: 1 peça em 1 lançamento/.test(p.sem.replace(/\s+/g, ' ')) && /antes de 12\/12\/2026/.test(p.sem), p.sem);
-  check('o total bate com o KPI de peças quebradas (3 + 3 + 1 = 7)', /Peças quebradas\s*7/.test(p.kpi), p.kpi);
+  check('o total bate com o KPI de peças quebradas (3 + 3 + 1 = 7)', /Peças quebradas\s*7/i.test(p.kpi), p.kpi);   // /i: o rótulo do KPI aparece em maiúsculas no navegador (text-transform)
   check('o bloco fica entre "Quebras por loja" e o estoque', p.ordem.join('>') === 'utens-quebras>utens-motivos>utensest', p.ordem);
 
   p = await painel(90);
