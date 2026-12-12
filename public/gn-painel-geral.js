@@ -5,10 +5,13 @@
 
    O Painel (Todas as lojas, mestre/supervisão) ganha uma chave no topo:
      📊 Visão geral | 🗂 Aba a aba
-   - Visão geral: 4 números grandes, até 5 avisos "Precisa de você hoje", a venda dia a dia
-     e as lojas contra a meta. SÓ LEITURA do que o Painel já carregou (_dashFat, metas,
-     _dashChk, pendências, alertas, manutenção) — não busca nada novo no banco. Cada toque
-     leva pra aba/cartão onde o assunto se resolve.
+   - Visão geral: 6 números grandes (venda, meta, checklist, trava, 10% não cobrado,
+     carnes), até 5 avisos "Precisa de você hoje", a venda dia a dia e as lojas contra a meta.
+     SÓ LEITURA. Tudo sai do que o Painel já carregou (_dashFat, metas, _dashChk, pendências,
+     alertas, manutenção, _dashSem10Per), menos as carnes: a aba Carnes só carrega quando é
+     aberta, então a visão geral busca a semana passada uma vez por dia com a mesma
+     _carnesBuscarSemana da aba (só GET) e redesenha quando chega. Cada toque leva pra
+     aba/cartão onde o assunto se resolve.
    - Aba a aba: o Painel exatamente como era (o mesmo HTML; a visão geral só esconde ele
      com a classe .vg-geral no .dash-wrap).
    A escolha fica no aparelho (localStorage gn_painel_modo); o padrão é a visão geral.
@@ -140,6 +143,17 @@
       out.push({ g: 2, i: '📉', t: nomeLoja(x.k) + ': ' + Math.round(x.p * 100) + '% da meta do período',
         d: 'Faltam ' + brl(Math.max(0, x.m - x.v)) + '. A rede está em ' + Math.round(ritmo * 100) + '% do período, então ela está abaixo do ritmo.', ir: { loja: x.k } });
     });
+    var s10 = sem10Resumo();
+    if (s10 && s10.lojas.length && s10.lojas[0].dez > 0) {
+      var l10 = s10.lojas[0];
+      out.push({ g: 2, i: '🧾', t: l10.nome + ': ' + brl(l10.dez) + ' de 10% não cobrado',
+        d: l10.itens.length + ' nota' + (l10.itens.length === 1 ? '' : 's') + ' sem 10% no período' + (s10.lojas.length > 1 ? ', a loja com mais na rede' : '') + '. É o que a rede deixou de receber.', ir: { aba: 'sem10' } });
+    }
+    var cr = carnesResumo();
+    if (cr.rk && cr.rk.fora.length) {
+      out.push({ g: 2, i: '🥩', t: cr.rk.fora.length + ' loja' + (cr.rk.fora.length > 1 ? 's' : '') + ' fora do ranking de carnes',
+        d: 'Semana ' + cr.semana + ': ' + cr.rk.fora.slice(0, 2).map(function (x) { return x.nome + ', ' + x.motivo; }).join(' · ') + (cr.rk.fora.length > 2 ? ' · e mais ' + (cr.rk.fora.length - 2) : '') + '.', ir: { aba: 'carnes' } });
+    }
     if (_dashManutCrit > 0) out.push({ g: 2, i: '🔧', t: _dashManutCrit + ' manutenç' + (_dashManutCrit > 1 ? 'ões paradas' : 'ão parada') + ' há mais de 5 dias',
       d: 'No total, ' + (Object.values(_dashManut || {}).reduce(function (s, n) { return s + n; }, 0)) + ' pendentes na rede.', ir: { aba: 'att' } });
     if (N.chkN !== null && N.chkN < LOJAS_LISTA.length) {
@@ -159,6 +173,73 @@
       var feitos = r.dates.filter(function (d) { return d < iso; }).length;
       return Math.max(0.05, feitos / r.dates.length);
     } catch (e) { return 1; }
+  }
+
+  // ── 10% e carnes (12/12/2026, pedido do Tiago: "Colocar 10% e carnes") ──────────────
+  // Os MESMOS números das abas, pelas mesmas funções: 10% = _sem10MacroDados() (aba 💸 Sem
+  // 10%, no período do Painel); carnes = _carnesRanking() da semana passada (aba 🥩 Carnes,
+  // que também abre na semana passada — a semana corrente ainda está sendo contada).
+  function sem10Resumo() {
+    if (typeof _dashSem10Per === 'undefined' || !_dashSem10Per || typeof _sem10MacroDados !== 'function') return null;
+    return _sem10MacroDados();
+  }
+  // A aba Carnes só carrega quando é aberta. A visão geral busca a semana passada uma vez
+  // por dia (só leitura, a mesma _carnesBuscarSemana da aba) e redesenha quando chega. Se a
+  // aba já tem essa semana carregada, usa a dela.
+  var carnesCache = { dados: null, dia: null, carregando: false };
+  function carnesDados() {
+    try {
+      if (typeof _carnesGerLoaded !== 'undefined' && _carnesGerLoaded && _carnesGerData && !_carnesGerData.erro && _carnesGerOff === 0) return _carnesGerData;
+    } catch (e) {}
+    var dia = new Date().toDateString();
+    if (carnesCache.dados && carnesCache.dia === dia) return carnesCache.dados;
+    if (!carnesCache.carregando && typeof _carnesBuscarSemana === 'function') {
+      carnesCache.carregando = true;
+      Promise.resolve().then(function () { return _carnesBuscarSemana(0); })
+        .then(function (d) { carnesCache.dados = d || { erro: true }; }, function () { carnesCache.dados = { erro: true }; })
+        .then(function () {
+          carnesCache.dia = dia; carnesCache.carregando = false;
+          var ds = document.getElementById('dash-section');
+          if (modo() === 'geral' && ds && ds.style.display !== 'none') { try { renderDashboard(); } catch (e) {} }
+        });
+    }
+    return null;
+  }
+  function carnesResumo() {
+    var d = carnesDados();
+    if (!d) return { carregando: true };
+    if (d.erro || !d.porLoja || typeof _carnesRanking !== 'function') return { erro: true };
+    var rk = _carnesRanking(d.porLoja);
+    var dm = function (iso) { return String(iso || '').slice(8, 10) + '/' + String(iso || '').slice(5, 7); };
+    return { rk: rk, semana: dm(d.iniISO) + ' a ' + dm(d.fimISO) };
+  }
+
+  function kpi10() {
+    var d = sem10Resumo();
+    var v = d ? brl(d.dez) : '—';
+    var cls = d ? (d.dez > 0 ? 'ruim' : 'bom') : '';
+    var sub = !d ? 'carregando…' : d.qtd ? d.qtd + ' nota' + (d.qtd === 1 ? '' : 's') + ' · ' + d.lojas.length + ' loja' + (d.lojas.length === 1 ? '' : 's') + (d.suspeitas ? ' · ' + d.suspeitas + ' pra conferir' : '')
+      : 'nenhuma nota sem 10% no período';
+    return '<div class="vg-kpi toca" onclick="_vgIr({aba:\'sem10\'})"><div class="l">10% não cobrado</div><div class="v ' + cls + '" title="' + (d ? esc(brlCheio(d.dez)) : '') + '">' + v + '</div><div class="s">' + sub + '</div></div>';
+  }
+  function kpiCarnes() {
+    var c = carnesResumo(), l = 'Carnes', v = '—', cls = '', sub = '';
+    if (c.carregando) { v = '…'; sub = 'carregando a semana passada'; }
+    else if (c.erro) { sub = 'não deu pra carregar agora'; }
+    else {
+      var rk = c.rk, fora = rk.fora.length;
+      if (rk.rede === null) { sub = 'semana ' + c.semana + ' · nenhuma loja com a contagem completa'; }
+      else if (rk.modo === 'vendidos') {
+        l = 'Carnes fora do previsto'; v = Math.round(rk.rede) + '%';
+        cls = rk.rede <= (typeof CARNES_RANK_FAIXA !== 'undefined' ? CARNES_RANK_FAIXA : 5) ? 'bom' : 'ruim';
+        sub = 'semana ' + c.semana + ' · pelos pratos vendidos';
+      } else {
+        l = 'Carne por R$ mil vendido'; v = rk.rede.toFixed(2).replace('.', ',') + ' kg';
+        sub = 'semana ' + c.semana;
+      }
+      if (fora) sub += ' · ' + fora + ' fora do ranking';
+    }
+    return '<div class="vg-kpi toca" onclick="_vgIr({aba:\'carnes\'})"><div class="l">' + l + '</div><div class="v ' + cls + '">' + v + '</div><div class="s">' + sub + '</div></div>';
   }
 
   function htmlGeral() {
@@ -182,6 +263,7 @@
         (N.chkN === null ? '' : N.chkN === LOJAS_LISTA.length ? 'todas enviaram' : (LOJAS_LISTA.length - N.chkN) + ' ainda não enviaram') + '</div></div>' +
       '<div class="vg-kpi toca" onclick="_vgIr({topo:\'🔒\'})"><div class="l">Lojas com trava</div><div class="v ' + (N.travadas.length ? 'ruim' : 'bom') + '">' + N.travadas.length + '</div><div class="s">' +
         (N.travadas.length ? 'de ' + N.lojas.length + ' · toque para ver quais' : 'nenhuma travada agora') + '</div></div>' +
+      kpi10() + kpiCarnes() +
       '</div>';
 
     var av = avisos(N), mostra = av.slice(0, 5), resto = av.length - mostra.length;
