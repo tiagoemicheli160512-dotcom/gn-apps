@@ -96,14 +96,20 @@ const SALDO = {
   // ── 1. Sugestões: catálogo + o que a loja tem ──────────────────────────────────────────
   {
     const a = await abrir(browser, SALDO, 'subgerente');
+    // Desde 12/12/2026 o Contar da LOJA só sugere peças que ainda não estão no controle (as
+    // contadas não se recontam por ali). A lista completa, com as da loja, é a da quebra.
     const r = await a.page.evaluate(() => {
       abrirContagemUtensilio();
       const opts = [...document.querySelectorAll('#utens-nomes-contar option')].map(o => o.value);
+      _utensContarCancelar(); addUtensilio();
+      const todas = [...document.querySelectorAll('#utens-nomes option')].map(o => o.value);
       return { n: opts.length, temCat: opts.includes('Copo de shot') && opts.includes('Panela pergaminho grande'),
-               temLoja: opts.includes('Camisinha'), repetido: opts.filter(o => o === 'Copo refrigerante').length };
+               contadasFora: !opts.includes('Camisinha') && !opts.includes('Copo refrigerante'),
+               temLoja: todas.includes('Camisinha'), repetido: todas.filter(o => o === 'Copo refrigerante').length };
     });
     check('a lista do Contar traz o catálogo da rede', r.temCat, JSON.stringify(r));
-    check('… e a peça que só a loja tem (fora do catálogo)', r.temLoja, JSON.stringify(r));
+    check('… sem as peças que a loja já contou', r.contadasFora, JSON.stringify(r));
+    check('a lista da quebra traz a peça que só a loja tem (fora do catálogo)', r.temLoja, JSON.stringify(r));
     check('… sem repetir a peça que está nos dois', r.repetido === 1, JSON.stringify(r));
     check('sem erro de script', a.erros.length === 0, a.erros.join(' | '));
     await a.ctx.close();
