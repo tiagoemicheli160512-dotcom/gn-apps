@@ -42,7 +42,11 @@ async function abrir(browser, quando, cen) {
 }
 const render = (page, loja, cargo, master) => page.evaluate(async ([loja, cargo, master]) => {
   LOJAS_LISTA = ['BANGU', 'CAXIAS', 'MAGLIA']; masterLoja = master ? loja : null; _semLanc = {};
-  await _renderSemLancHome(true, { nome: 'X', loja: master ? 'GERAL' : loja, cargo, permissoes: {} }, !!master);
+  // Depois de confirmar, o app agenda um redesenho (setTimeout 0). Se ele começar no meio desta
+  // leitura, ela é descartada (a mais nova vence — certo no app) e a tela ficaria a antiga: repete
+  // até esta ser a leitura mais nova.
+  let g;
+  do { g = _semLancGen + 1; await _renderSemLancHome(true, { nome: 'X', loja: master ? 'GERAL' : loja, cargo, permissoes: {} }, !!master); } while (_semLancGen > g);
   const t = id => { const el = document.getElementById(id); return { txt: el.textContent.replace(/\s+/g, ' ').trim(), estado: el.dataset.homeEstado, info: el.dataset.homeInfo }; };
   const ov = document.getElementById('sem-lanc-trava');
   return { av: t('avarias-semana-home-card'), ut: t('utensilios-semana-home-card'), trava: ov ? ov.textContent.replace(/\s+/g, ' ') : '' };

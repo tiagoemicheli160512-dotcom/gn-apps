@@ -446,3 +446,28 @@ de bloqueios (`entrega_acesso`, tipo `entrega`). O card de entregas da Home avis
   itens respondidos × "não chegou" (qtd 0 e obs `NÃO CHEGOU…`), valor e quem marcou. Painel ›
   Atenção (❌) acusa 10+ itens e 25%+ em 14 dias, comparando com o resto da rede (que fica entre
   0% e 8%). Em 10/12: só Itaquera, 107 de 107 (R$ 20 mil).
+
+## 📅 Comparativo 2027 e vendas de 2026 (desde 12/12/2026)
+
+Painel › Vendas › **📅 Comparativo 2027** (`_buildComparativo27Panel`, conta pura `_c27Calcular` em
+`gn-home.html`): cada mês e cada data especial de 2027 contra o mesmo de 2026, com a **projeção =
+2026 × (1 + % da loja)** — o % é do mestre, por loja (`gn_comparativo_pct`, rpc
+`gn_comparativo_pct_salvar`, auditoria `COMPARATIVO_PCT`; sem linha = 0%). Rede = consolidado (sem
+Maglia, sem inativa — Campo Grande inativa desde 10/12 fica fora dos dois anos). Mês/data com loja
+sem número de 2026 sai com ⚠N. 2027 só é comparado com mês fechado. Próxima data em destaque.
+
+- **De onde vem 2026**: o Check-list (`rpc gn_venda_mensal`, `gn_venda_dias`, `gn_venda_inicio` = 1º
+  dia de cada loja; a venda dia a dia só começa em jul/ago de 2026). Antes desse 1º dia, a loja lança
+  em `gn_venda_historico (loja=chkKey, tipo 'mes'|'data', ref 2026-MM|2026-MM-DD, valor, fechada)`
+  pelo `rpc gn_venda_hist_salvar` (auditoria `VENDA_HISTORICO_2026`). Lançado pela loja **vale mais**
+  que o Check-list parcial do mês. "Não abriu" = `fechada` (0, conta como respondido).
+- **Datas** (`gnVendaHist.datasAno`, `gn-venda-hist.js`): feriados nacionais + Páscoa e as que dependem
+  dela (calculadas — Meeus) + Mães/Pais (2º domingo) + Namorados, Véspera, Natal, Réveillon + locais
+  (`gnFeriadosLocais`). 2027 casa com 2026 pela `chave` (nome). As listas fixas dos apps tinham
+  Carnaval e Sexta Santa de 2027 errados (02/03 e 16/04 → 09/02 e 26/03): corrigidas em 12/12.
+- **Trava** (`gn-venda-hist.js`, carregado junto do `gn-entrega-acesso.js` nos 13 apps): exigido =
+  todo mês de 2026 que começa antes do 1º dia da loja + toda data antes dele. Até **20/12** só faixa
+  embaixo ("Lançar agora"); a partir de **21/12** fecha os apps pra gerente e sub com o formulário na
+  própria tela (sem porta: resolve ali). Respeita a porta das outras travas (vira faixa). Mestre,
+  supervisão, outros cargos, Maglia, GERAL e inativa fora; falha aberto; ranking `venda_hist`.
+  Mestre lança/corrige pela loja no Painel (✏️). Teste: `e2e_venda_hist.js`.

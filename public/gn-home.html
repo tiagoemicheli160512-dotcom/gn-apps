@@ -482,6 +482,7 @@
 <script src="gn-semlanc-acesso.js"></script>
 <script src="gn-nf-acesso.js"></script>
 <script src="gn-entrega-acesso.js"></script>
+<script src="gn-venda-hist.js"></script>
 <script src="gn-avaliacoes-pesos.js"></script>
 <script src="gn-comissoes-calendario.js"></script>
 <script src="gn-presenca.js"></script>
@@ -1310,8 +1311,8 @@ const DATAS_ESPECIAIS_BASE = [
   {data:'2026-11-15',nome:'Proclamação da República',tipo:'nacional'}, {data:'2026-11-20',nome:'Consciência Negra',tipo:'nacional'},
   {data:'2026-12-24',nome:'Véspera de Natal',tipo:'comercial'}, {data:'2026-12-25',nome:'Natal',tipo:'nacional'},
   {data:'2026-12-31',nome:'Réveillon',tipo:'comercial'},
-  {data:'2027-01-01',nome:'Ano Novo',tipo:'nacional'}, {data:'2027-03-02',nome:'Carnaval (Terça)',tipo:'nacional'},
-  {data:'2027-04-16',nome:'Sexta-Feira Santa',tipo:'nacional'}, {data:'2027-04-21',nome:'Tiradentes',tipo:'nacional'},
+  {data:'2027-01-01',nome:'Ano Novo',tipo:'nacional'}, {data:'2027-02-09',nome:'Carnaval (Terça)',tipo:'nacional'},
+  {data:'2027-03-26',nome:'Sexta-Feira Santa',tipo:'nacional'}, {data:'2027-04-21',nome:'Tiradentes',tipo:'nacional'},
   {data:'2027-05-01',nome:'Dia do Trabalho',tipo:'nacional'}, {data:'2027-05-27',nome:'Corpus Christi',tipo:'nacional'},
   {data:'2027-06-12',nome:'Dia dos Namorados',tipo:'comercial'}, {data:'2027-09-07',nome:'Independência',tipo:'nacional'},
   {data:'2027-10-12',nome:'N.Sra. Aparecida',tipo:'nacional'}, {data:'2027-11-02',nome:'Finados',tipo:'nacional'},
@@ -24136,6 +24137,9 @@ function renderDashboard() {
   } else if (_dashTab==='efeito') {
     content = _buildEfeitoTravasPanel();
 
+  } else if (_dashTab==='comp27') {
+    content = _buildComparativo27Panel();
+
   } else if (_dashTab==='diverg') {
     content = _buildDivergPanel();
 
@@ -24225,7 +24229,7 @@ function renderDashboard() {
       </div>
       <button type="button" class="dash-tabs-seta dir off" id="dash-tabs-dir" aria-label="Mais abas" onclick="_dashTabsRolar(1)"><span>›</span></button>
       </div>
-      ${(_dashTab!=='metas'&&_dashTab!=='folgas'&&_dashTab!=='semlanc'&&_dashTab!=='utensent'&&_dashTab!=='emprest'&&_dashTab!=='ferias'&&_dashTab!=='xadrez'&&_dashTab!=='barris'&&_dashTab!=='carnes'&&_dashTab!=='acomp'&&_dashTab!=='vendidos'&&!(_dashTab==='bi'&&_biVista==='graf')&&_dashTab!=='trios'&&_dashTab!=='banco'&&_dashTab!=='extra'&&_dashTab!=='dre'&&_dashTab!=='fichas'&&_dashTab!=='estoque'&&_dashTab!=='efeito')?periodRow:''}
+      ${(_dashTab!=='metas'&&_dashTab!=='folgas'&&_dashTab!=='semlanc'&&_dashTab!=='utensent'&&_dashTab!=='emprest'&&_dashTab!=='ferias'&&_dashTab!=='xadrez'&&_dashTab!=='barris'&&_dashTab!=='carnes'&&_dashTab!=='acomp'&&_dashTab!=='vendidos'&&!(_dashTab==='bi'&&_biVista==='graf')&&_dashTab!=='trios'&&_dashTab!=='banco'&&_dashTab!=='extra'&&_dashTab!=='dre'&&_dashTab!=='fichas'&&_dashTab!=='estoque'&&_dashTab!=='efeito'&&_dashTab!=='comp27')?periodRow:''}
       ${content}
     </div>`;
   // Redesenho sem atropelar quem está usando (28/11/2026): carga que termina no fundo,
@@ -25510,8 +25514,235 @@ function _buildCustoPanel() {
   }, 0);
   return '<div id="custo-ph"></div>';
 }
+// ─── 📅 COMPARATIVO 2027 (Painel › Vendas, desde 12/12/2026) ────────────────────────────
+// Cada mês e cada data especial de 2027 contra o mesmo de 2026 ("ano menos um"), com a
+// projeção = 2026 × (1 + % da loja, definido pelo mestre em gn_comparativo_pct). 2026 vem
+// do Check-list (checklist_diario) e, onde ele não cobre (antes do 1º dia de cada loja), do
+// que a loja lançou em gn_venda_historico (gn-venda-hist.js — aviso até 20/12, trava 21/12).
+// Lançado pela loja vale mais que o Check-list parcial do mês. Rede = as lojas do consolidado
+// (sem Maglia, sem inativa); mês/data com loja faltando sai marcado como incompleto.
+const C27_ANO = 2027, C27_BASE = 2026;
+let _c27Dados = null, _c27Carregando = false, _c27Loja = 'REDE', _c27StAberto = false;
+async function _loadComparativo27() {
+  if (_c27Carregando) return;
+  _c27Carregando = true;
+  const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' };
+  const HG = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
+  const vh = window.gnVendaHist;
+  const datas = new Set();
+  if (vh) _lojasFatConsolidado(LOJAS_LISTA).concat([null]).forEach(k => {
+    vh.datasAno(C27_BASE, k).forEach(f => datas.add(f.data));
+    vh.datasAno(C27_ANO, k).forEach(f => datas.add(f.data));
+  });
+  const rpc = (nome, body, ctx) => window.gnFetchJson(`${SB_URL}/rest/v1/rpc/${nome}`, H, ctx, null, { method: 'POST', body: JSON.stringify(body) });
+  const [mens, dias, hist, pct, ini] = await Promise.all([
+    rpc('gn_venda_mensal', { p_de: C27_BASE + '-01-01', p_ate: C27_ANO + '-12-31' }, 'c27:mensal'),
+    rpc('gn_venda_dias', { p_datas: [...datas].sort() }, 'c27:dias'),
+    window.gnFetchJson(`${SB_URL}/rest/v1/gn_venda_historico?select=*`, HG, 'c27:hist', null),
+    window.gnFetchJson(`${SB_URL}/rest/v1/gn_comparativo_pct?ano=eq.${C27_ANO}&select=*`, HG, 'c27:pct', null),
+    rpc('gn_venda_inicio', {}, 'c27:ini')]);
+  _c27Dados = { mens, dias, hist, pct, ini, hoje: _carnesISO(new Date()), em: Date.now() };
+  _c27Carregando = false;
+  if (_dashTab === 'comp27') renderDashboard();
+}
+function _c27Recarregar() { _c27Dados = null; _loadComparativo27(); renderDashboard(); }
+function _c27DiasMes(ano, m) { return new Date(Date.UTC(ano, m, 0)).getUTCDate(); }
+// Pura (testável). d = {mens, dias, hist, pct, ini}; lojas = userKeys; chk(k) → chkKey.
+// Devolve por loja: pct, meses[12] e datas (2027 casada com 2026 pela chave), e o status do
+// lançamento (exigidos × pendentes, mesma regra da trava).
+function _c27Calcular(d, lojas, chk, hoje) {
+  const vh = window.gnVendaHist, p2 = n => ('0' + n).slice(-2);
+  const num = v => v == null ? null : Number(v);
+  const por = (rows, f) => { const o = {}; (rows || []).forEach(r => { o[f(r)] = r; }); return o; };
+  const mens = por(d.mens, r => r.loja + '|' + String(r.mes).slice(0, 7));
+  const dias = por(d.dias, r => r.loja + '|' + String(r.data).slice(0, 10));
+  const hist = por(d.hist, r => r.loja + '|' + r.tipo + '|' + r.ref);
+  const pct = por((d.pct || []).filter(r => Number(r.ano) === C27_ANO), r => r.loja);
+  const ini = por(d.ini, r => r.loja);
+  const out = lojas.map(k => {
+    const c = chk(k), primeiro = ini[c] ? String(ini[c].primeiro).slice(0, 10) : null;
+    const p = pct[c] ? Number(pct[c].pct) : 0, f = 1 + p / 100;
+    const base = (tipo, ref, chkRow, cobre) => {
+      const h = hist[c + '|' + tipo + '|' + ref];
+      if (h && h.fechada) return { v: 0, fonte: 'fechada' };
+      if (h && h.valor != null) return { v: Number(h.valor), fonte: 'loja' };
+      if (chkRow && cobre) return { v: num(chkRow.total), fonte: 'chk', dias: chkRow.dias };
+      if (chkRow) return { v: num(chkRow.total), fonte: 'parcial', dias: chkRow.dias };
+      return { v: null, fonte: 'falta' };
+    };
+    const meses = [];
+    for (let m = 1; m <= 12; m++) {
+      const ref26 = C27_BASE + '-' + p2(m), ref27 = C27_ANO + '-' + p2(m);
+      const fim26 = `${ref26}-${p2(_c27DiasMes(C27_BASE, m))}`, fim27 = `${ref27}-${p2(_c27DiasMes(C27_ANO, m))}`;
+      const cobre = !!primeiro && primeiro <= ref26 + '-01' && fim26 < hoje;
+      const b = base('mes', ref26, mens[c + '|' + ref26], cobre);
+      if (b.fonte === 'chk' && b.dias != null && b.dias < _c27DiasMes(C27_BASE, m) - 2) b.poucosDias = true;
+      if (b.fonte === 'parcial' && fim26 >= hoje) b.andando = true;
+      const r27 = mens[c + '|' + ref27];
+      meses.push({ m, v26: b.v, fonte: b.fonte, dias26: b.dias, poucosDias: !!b.poucosDias, andando: !!b.andando,
+        proj: b.v == null ? null : b.v * f,
+        v27: r27 ? num(r27.total) : null, fechado27: fim27 < hoje, dias27: r27 ? r27.dias : 0 });
+    }
+    const d26 = vh ? vh.datasAno(C27_BASE, k) : [], d27 = vh ? vh.datasAno(C27_ANO, k) : [];
+    const datas = d27.map(x => {
+      const ant = d26.find(y => y.chave === x.chave) || null;
+      const cobre = !!(ant && primeiro && ant.data >= primeiro);
+      const b = ant ? base('data', ant.data, dias[c + '|' + ant.data], cobre) : { v: null, fonte: 'falta' };
+      if (b.fonte === 'parcial') b.fonte = 'chk';
+      if (ant && !b.v && b.fonte === 'falta' && cobre && ant.data < hoje) { b.v = 0; b.fonte = 'semvenda'; }
+      const r27 = dias[c + '|' + x.data];
+      return { data: x.data, nome: x.nome, chave: x.chave, tipo: x.tipo, ant: ant ? ant.data : null,
+        v26: b.v, fonte: b.fonte, proj: b.v == null ? null : b.v * f, v27: r27 ? num(r27.total) : null, passou: x.data < hoje };
+    });
+    let exig = [], pend = [];
+    if (vh) { exig = vh.exigidos(k, primeiro, hoje); pend = vh.pendentes(exig, (d.hist || []).filter(r => r.loja === c)); }
+    return { k, c, nome: LOJA_DISPLAY[k] || k, primeiro, pct: p, temPct: !!pct[c], meses, datas, exig, pend };
+  });
+  // Rede: soma; incompleto quando alguma loja não tem o número.
+  const soma = (arr, campo) => arr.some(x => x[campo] != null) ? arr.reduce((a, x) => (x[campo] == null ? a : a + x[campo]), 0) : null;
+  const redeMeses = Array.from({ length: 12 }, (_, i) => {
+    const xs = out.map(l => l.meses[i]);
+    return { m: i + 1, v26: soma(xs, 'v26'), proj: soma(xs, 'proj'), v27: xs.some(x => x.v27 != null) ? soma(xs, 'v27') : null,
+      fechado27: xs[0] ? xs[0].fechado27 : false,
+      faltam: out.filter((l, j) => xs[j].v26 == null || (xs[j].fonte === 'parcial' && !xs[j].andando)).map(l => l.nome),
+      andando: xs.some(x => x.andando), poucosDias: out.filter((l, j) => xs[j].poucosDias).map(l => l.nome) };
+  });
+  const base27 = vh ? vh.datasAno(C27_ANO, null) : [];
+  const redeDatas = base27.map(x => {
+    const xs = out.map(l => l.datas.find(y => y.chave === x.chave) || null);
+    const ok = xs.filter(Boolean);
+    return { data: x.data, nome: x.nome, chave: x.chave, tipo: x.tipo, ant: ok[0] ? ok[0].ant : null,
+      v26: soma(ok, 'v26'), proj: soma(ok, 'proj'), v27: ok.some(y => y.v27 != null) ? soma(ok, 'v27') : null,
+      passou: x.data < hoje, faltam: out.filter((l, j) => !xs[j] || (xs[j].v26 == null && !(xs[j].ant && xs[j].ant >= hoje))).map(l => l.nome) };
+  });
+  return { lojas: out, rede: { meses: redeMeses, datas: redeDatas } };
+}
+function _c27Fmt(v) {
+  if (v == null) return '—';
+  const a = Math.abs(v);
+  if (a >= 1e6) return 'R$ ' + (v / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' mi';
+  if (a >= 1e4) return 'R$ ' + Math.round(v / 1e3).toLocaleString('pt-BR') + ' mil';
+  return 'R$ ' + Math.round(v).toLocaleString('pt-BR');
+}
+function _c27Var(a, b) {
+  if (a == null || b == null || !b) return '';
+  const p = (a / b - 1) * 100, cor = p >= 0 ? 'var(--txt-green,#15803d)' : 'var(--txt-red,#b91c1c)';
+  return `<span style="color:${cor};font-weight:800">${p >= 0 ? '+' : ''}${p.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</span>`;
+}
+function _c27Dsem(iso) { return ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][new Date(iso + 'T12:00:00').getDay()]; }
+function _c27SetLoja(k) { _c27Loja = k; renderDashboard(); }
+function _c27Mestre() { return ((session && session.cargo) || '').toLowerCase() === 'mestre'; }
+async function _c27SalvarPct(c) {
+  const inp = document.querySelector(`.c27-pct-in[data-chk="${CSS.escape(c)}"]`); if (!inp) return;
+  const v = Number(String(inp.value).replace(',', '.'));
+  if (!isFinite(v) || v < -50 || v > 200) { alert('Use um número entre -50 e 200 (ex.: 8 = 8% a mais que 2026).'); return; }
+  const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' };
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/rpc/gn_comparativo_pct_salvar`, { method: 'POST', headers: H,
+      body: JSON.stringify({ p_loja: c, p_ano: C27_ANO, p_pct: v, p_usuario: (session && session.nome) || 'mestre' }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || ('Erro ' + r.status));
+    _c27Recarregar();
+  } catch (e) { alert('Não salvou o %: ' + (e && e.message || e)); }
+}
+// Mestre lança/corrige pela loja (mesmo formulário da trava).
+async function _c27AbrirForm(k) {
+  const vh = window.gnVendaHist; if (!vh) return;
+  const ov = document.createElement('div');
+  ov.id = 'c27-form-ov';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.55);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:16px';
+  ov.innerHTML = `<div style="background:#fff;color:#0f172a;border-radius:16px;max-width:520px;width:100%;padding:16px 16px 18px;margin:auto 0">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><div style="flex:1;font-size:15px;font-weight:900">📅 Vendas de 2026 — ${window.escapeHtml(LOJA_DISPLAY[k] || k)}</div>
+    <button type="button" class="c27-fechar" style="border:none;background:#e2e8f0;border-radius:9px;width:32px;height:32px;font-size:16px;cursor:pointer">×</button></div>
+    <div class="c27-form-corpo" style="font-size:12px;color:#64748b">Carregando…</div></div>`;
+  document.body.appendChild(ov);
+  ov.querySelector('.c27-fechar').onclick = () => ov.remove();
+  const est = await vh.carregar(k);
+  const corpo = ov.querySelector('.c27-form-corpo');
+  if (!est) { corpo.textContent = 'Não deu pra carregar agora. Tente de novo.'; return; }
+  vh.formulario(corpo, est, { usuario: ((session && session.nome) || 'mestre') + ' (Painel)', aoTerminar: () => { ov.remove(); _c27Recarregar(); } });
+}
+function _buildComparativo27Panel() {
+  if (!window.gnVendaHist) return '<div style="padding:16px;font-size:12px;color:var(--t3)">Comparativo indisponível (gn-venda-hist.js não carregou).</div>';
+  if (!_c27Dados || Date.now() - _c27Dados.em > 600000) _loadComparativo27();
+  if (!_c27Dados) return _skelPanel(6);
+  const D = _c27Dados;
+  if (!D.mens || !D.dias || !D.hist || !D.pct || !D.ini) return '<div style="padding:16px;font-size:12px;color:var(--txt-red)">Não deu pra carregar o comparativo agora.</div>';
+  const lojas = _lojasFatConsolidado(LOJAS_LISTA).filter(k => k !== 'GERAL' && LOJA_DB_KEY[k]);
+  const C = _c27Calcular(D, lojas, k => LOJA_DB_KEY[k], D.hoje);
+  if (_c27Loja !== 'REDE' && !lojas.includes(_c27Loja)) _c27Loja = 'REDE';
+  const L = _c27Loja === 'REDE' ? null : C.lojas.find(x => x.k === _c27Loja);
+  const meses = L ? L.meses : C.rede.meses, datas = L ? L.datas : C.rede.datas;
+  const esc = window.escapeHtml, MES = window.gnVendaHist.MESES;
+  const chip = (k, rot) => `<button type="button" class="dash-tab${_c27Loja === k ? ' on' : ''}" onclick="_c27SetLoja('${k}')">${esc(rot)}</button>`;
+  const seletor = `<div class="c27-lojas" style="display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 10px">${chip('REDE', 'Rede')}${C.lojas.map(l => chip(l.k, l.nome)).join('')}</div>`;
+  // Status do lançamento da loja (o que falta pra o 2026 ficar completo).
+  const pendLojas = C.lojas.filter(l => l.pend.length);
+  const vh = window.gnVendaHist, travou = D.hoje >= vh.TRAVA;
+  const statusHtml = `<div class="c27-status" style="background:${pendLojas.length ? 'rgba(234,88,12,.08)' : 'rgba(22,163,74,.08)'};border-radius:12px;padding:9px 11px;margin-bottom:10px;font-size:11.5px;line-height:1.5;color:var(--t1)">
+    <b>${pendLojas.length ? `⏳ ${pendLojas.length} de ${C.lojas.length} lojas ainda não lançaram todo o 2026` : '✅ Todas as lojas lançaram o 2026 que faltava'}</b>
+    <span style="color:var(--t3)"> · prazo ${_carnesDM(vh.PRAZO)}, ${travou ? 'trava valendo desde' : 'trava a partir de'} ${_carnesDM(vh.TRAVA)} (gerente e sub)</span>
+    <details class="c27-st-det"${_c27StAberto ? ' open' : ''} ontoggle="_c27StAberto=this.open"><summary style="cursor:pointer;font-weight:700;color:var(--t2);margin-top:3px">Ver loja a loja</summary>
+    ${C.lojas.map(l => `<div class="c27-st-loja" data-loja="${l.k}" style="display:flex;align-items:center;gap:6px;border-top:1px solid var(--b1);padding:4px 0;margin-top:3px">
+      <span style="flex:1;min-width:0"><b>${esc(l.nome)}</b> <span style="color:var(--t3)">· Check-list desde ${l.primeiro ? _carnesDM(l.primeiro) : '—'} · ${l.exig.length - l.pend.length}/${l.exig.length} lançados</span>${l.pend.length ? `<br><span style="color:#c2410c">falta: ${esc(l.pend.slice(0, 6).map(p => p.tipo === 'mes' ? MES[Number(p.ref.slice(5, 7)) - 1].slice(0, 3) : p.nome).join(', '))}${l.pend.length > 6 ? ` +${l.pend.length - 6}` : ''}</span>` : ''}</span>
+      ${_c27Mestre() ? `<button type="button" onclick="_c27AbrirForm('${l.k}')" style="border:1px solid var(--b1);background:var(--fill-sutil);border-radius:8px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;color:var(--t1)">✏️ ${l.pend.length ? 'Lançar' : 'Corrigir'}</button>` : ''}
+    </div>`).join('')}</details></div>`;
+  // Próxima data especial (destaque).
+  const prox = datas.filter(x => !x.passou).sort((a, b) => a.data < b.data ? -1 : 1)[0];
+  const faltam = prox ? Math.round((new Date(prox.data + 'T12:00:00') - new Date(D.hoje + 'T12:00:00')) / 864e5) : 0;
+  const proxHtml = prox ? `<div class="c27-prox" style="border:2px solid var(--cor);border-radius:14px;padding:10px 12px;margin-bottom:12px">
+    <div style="font-size:10px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:var(--t2)">Próxima data · ${faltam === 0 ? 'é hoje' : faltam === 1 ? 'amanhã' : `faltam ${faltam} dias`}</div>
+    <div style="font-size:17px;font-weight:900;color:var(--t1);margin:2px 0">${esc(prox.nome)} <span style="font-size:13px;font-weight:700;color:var(--t2)">${_c27Dsem(prox.data)} ${_carnesDM(prox.data)}/${C27_ANO}</span></div>
+    <div style="font-size:12px;color:var(--t1)">Em ${C27_BASE} ${prox.ant ? `(${_c27Dsem(prox.ant)} ${_carnesDM(prox.ant)})` : ''}: <b>${_c27Fmt(prox.v26)}</b> · projeção ${C27_ANO}: <b>${_c27Fmt(prox.proj)}</b>${prox.faltam && prox.faltam.length ? `<br><span style="color:#c2410c">sem o ${C27_BASE} de: ${esc(prox.faltam.join(', '))}</span>` : ''}</div>
+  </div>` : '';
+  // Tabela de meses.
+  const th = 'style="text-align:right;padding:4px 3px;font-size:9.5px;color:var(--t3);font-weight:800;white-space:nowrap"';
+  const td = 'style="text-align:right;padding:5px 3px;font-size:11px;white-space:nowrap"';
+  const marca = x => {
+    if (L) return x.fonte === 'loja' ? ' <span title="lançado pela loja">✍️</span>' : x.fonte === 'fechada' ? ' <span title="não abriu">🚫</span>' : x.fonte === 'parcial' ? (x.andando ? ' <span title="mês em andamento">…</span>' : ' <span title="Check-list só cobre parte do mês e a loja não lançou o total" style="color:#c2410c">⚠</span>') : x.poucosDias ? ` <span title="Check-list só tem ${x.dias26} dias" style="color:#c2410c">⚠</span>` : '';
+    return x.faltam && x.faltam.length ? ` <span title="sem o ${C27_BASE} de: ${esc(x.faltam.join(', '))}" style="color:#c2410c">⚠${x.faltam.length}</span>` : x.andando ? ' <span title="mês em andamento">…</span>' : '';
+  };
+  const tot = { v26: 0, proj: 0, v27: 0, v26f: 0, proj27f: 0 };
+  const linhasMes = meses.map(x => {
+    tot.v26 += x.v26 || 0; tot.proj += x.proj || 0;
+    if (x.v27 != null && x.fechado27) { tot.v27 += x.v27; tot.v26f += x.v26 || 0; tot.proj27f += x.proj || 0; }
+    const fech = x.fechado27;
+    return `<tr class="c27-mes" data-mes="${x.m}" style="border-top:1px solid var(--b1)">
+      <td style="padding:5px 3px;font-size:11px;font-weight:800;color:var(--t1)">${MES[x.m - 1].slice(0, 3)}</td>
+      <td ${td}>${_c27Fmt(x.v26)}${marca(x)}</td>
+      <td ${td}>${_c27Fmt(x.proj)}</td>
+      <td ${td}>${x.v27 == null ? '—' : _c27Fmt(x.v27) + (fech ? '' : ' <span title="mês em andamento">…</span>')}</td>
+      <td ${td}>${fech ? _c27Var(x.v27, x.v26) : ''}</td>
+      <td ${td}>${fech ? _c27Var(x.v27, x.proj) : ''}</td></tr>`;
+  }).join('');
+  const pctTxt = L ? `${L.pct.toLocaleString('pt-BR')}%${L.temPct ? '' : ' (não definido)'}` : 'o de cada loja';
+  const tabMes = `<div style="font-size:12px;font-weight:900;color:var(--t1);margin:6px 0 2px">Mês a mês · projeção = ${C27_BASE} × (1 + ${pctTxt})</div>
+    <div style="overflow-x:auto"><table class="c27-tab-mes" style="width:100%;border-collapse:collapse">
+    <thead><tr><th style="text-align:left;padding:4px 3px;font-size:9.5px;color:var(--t3)">Mês</th><th ${th}>${C27_BASE}</th><th ${th}>Proj.</th><th ${th}>${C27_ANO}</th><th ${th}>×${C27_BASE}</th><th ${th}>×proj.</th></tr></thead>
+    <tbody>${linhasMes}<tr style="border-top:2px solid var(--b1)"><td style="padding:5px 3px;font-size:11px;font-weight:900">Ano</td><td ${td}><b>${_c27Fmt(tot.v26)}</b></td><td ${td}><b>${_c27Fmt(tot.proj)}</b></td><td ${td}><b>${tot.v27 ? _c27Fmt(tot.v27) : '—'}</b></td><td ${td}>${tot.v27 ? _c27Var(tot.v27, tot.v26f) : ''}</td><td ${td}>${tot.v27 ? _c27Var(tot.v27, tot.proj27f) : ''}</td></tr></tbody></table></div>
+    <div style="font-size:10px;color:var(--t3);line-height:1.5;margin-top:3px">${L ? '✍️ lançado pela loja · 🚫 não abriu · ⚠ número incompleto · … em andamento.' : '⚠N = N lojas sem o número de 2026 (passe o dedo pra ver quais) · … em andamento.'} ${C27_ANO} só é comparado com o mês fechado.</div>`;
+  // Datas especiais.
+  const linhasData = datas.map(x => {
+    const ehProx = prox && x.data === prox.data, com = x.tipo === 'comercial';
+    return `<div class="c27-data${ehProx ? ' prox' : ''}" data-chave="${esc(x.chave)}" style="display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:6px;align-items:center;padding:6px 4px;border-top:1px solid var(--b1);${ehProx ? 'background:var(--fill-sutil);border-radius:8px;' : ''}${x.passou ? 'opacity:.75;' : ''}">
+      <div style="min-width:0"><div style="font-size:12px;font-weight:${com ? 900 : 700};color:var(--t1)">${com ? '★ ' : ''}${esc(x.nome)}</div>
+        <div style="font-size:10px;color:var(--t3)">${_c27Dsem(x.data)} ${_carnesDM(x.data)}/${C27_ANO}${x.ant ? ` · em ${C27_BASE}: ${_c27Dsem(x.ant)} ${_carnesDM(x.ant)}` : ''}${x.faltam && x.faltam.length ? ` · <span style="color:#c2410c">⚠ sem ${x.faltam.length} loja(s)</span>` : ''}</div></div>
+      <div style="text-align:right;font-size:11px;line-height:1.45;white-space:nowrap">
+        <div>${C27_BASE}: <b>${_c27Fmt(x.v26)}</b>${L && x.fonte === 'fechada' ? ' 🚫' : L && x.fonte === 'loja' ? ' ✍️' : ''}</div>
+        <div style="color:var(--t2)">proj.: ${_c27Fmt(x.proj)}</div>
+        ${x.v27 != null ? `<div>${C27_ANO}: <b>${_c27Fmt(x.v27)}</b> ${_c27Var(x.v27, x.v26)}</div>` : ''}</div></div>`;
+  }).join('');
+  const tabDatas = `<div style="font-size:12px;font-weight:900;color:var(--t1);margin:14px 0 2px">Datas especiais · ★ datas comerciais${L ? '' : ' · feriado municipal/estadual só na visão da loja'}</div>${linhasData}`;
+  // % de crescimento por loja (mestre edita).
+  const pctHtml = `<div class="c27-pcts" style="margin-top:14px;border-top:2px solid var(--b1);padding-top:8px">
+    <div style="font-size:12px;font-weight:900;color:var(--t1)">% de crescimento sobre ${C27_BASE} ${_c27Mestre() ? '' : '<span style="font-weight:600;color:var(--t3)">(só o mestre muda)</span>'}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-top:6px">${C.lojas.map(l => `<div style="display:flex;align-items:center;gap:5px;background:var(--fill-sutil);border-radius:9px;padding:5px 7px">
+      <span style="flex:1;min-width:0;font-size:11px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l.nome)}</span>
+      ${_c27Mestre() ? `<input class="c27-pct-in" data-chk="${esc(l.c)}" inputmode="decimal" value="${l.temPct ? l.pct : ''}" placeholder="0" style="width:48px;padding:4px;border:1px solid var(--b1);border-radius:6px;font-size:12px;text-align:right;font-family:inherit;background:var(--bg,#fff);color:var(--t1)">%<button type="button" onclick="_c27SalvarPct('${esc(l.c).replace(/'/g, "\\'")}')" style="border:none;background:var(--cor);border-radius:6px;padding:4px 6px;font-size:11px;font-weight:800;cursor:pointer">OK</button>` : `<b style="font-size:12px">${l.pct.toLocaleString('pt-BR')}%</b>`}
+    </div>`).join('')}</div></div>`;
+  return `<div class="c27-painel">${seletor}${statusHtml}${proxHtml}${tabMes}${tabDatas}${pctHtml}</div>`;
+}
 const DASH_GRUPOS = [
-  { g: 'vendas',   rot: '📈 Vendas',   abas: [['fat', '↓ Faturamento'], ['att', '⚠ Atenção'], ['bi', '📊 BI'], ['metas', '⚙ Metas']] },
+  { g: 'vendas',   rot: '📈 Vendas',   abas: [['fat', '↓ Faturamento'], ['att', '⚠ Atenção'], ['bi', '📊 BI'], ['comp27', '📅 Comparativo 2027'], ['metas', '⚙ Metas']] },
   { g: 'caixa',    rot: '🧾 Caixa',    abas: [['diverg', '🚨 Divergências'], ['cancel', '🧾 Cancel. e transf.'], ['sem10', '💸 Sem 10%']] },
   { g: 'equipe',   rot: '👥 Equipe',   abas: [['presenca', '👤 Presença'], ['folgas', '📅 Folgas'], ['ocorr', '⚠ Ocorrências'], ['ferias', '🏖 Férias'], ['xadrez', '🔀 Xadrez'], ['banco', '⏱ Banco'], ['extra', '👷 Extra']] },
   // 28/11/2026: 12 abas — várias ficavam escondidas atrás da rolagem. Em vez de rolar, a

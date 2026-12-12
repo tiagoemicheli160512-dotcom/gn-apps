@@ -33,6 +33,7 @@
     banda: '🎵 Banda', escala_chk: '📅 Escala (Check-list)', banco_horas: '⏱ Banco de horas', salario: '💰 Salário',
     cadastro: '🪪 Cadastro de funcionário',
     emprestimo: '⇄ Empréstimo sem confirmar (3 dias)',
+    venda_hist: '📅 Vendas de 2026 (comparativo 2027)',
   };
 
   function userKey(loja) {

@@ -87,12 +87,13 @@ const estado = page => page.evaluate(() => {
     // 03/12/2026: + 'estoque' (DRE › 📦 Estoque, base do estoque inteligente) — 30.
     // 04/12/2026: + 'custo' (DRE › 🏷️ Custo e CMV por item) — 31.
     // 10/12/2026: + 'efeito' (Operação › 📈 Efeito das travas) — 32.
-    const esperadas = ['efeito', 'custo', 'estoque', 'cmvteo', 'fichas', 'nota', 'fat', 'att', 'diverg', 'cancel', 'sem10', 'presenca', 'folgas', 'ocorr', 'ferias', 'xadrez', 'bi', 'acomp', 'bloqueios', 'vinculos', 'barris', 'carnes', 'vendidos', 'avarias', 'trios', 'semlanc', 'utensent', 'emprest', 'banco', 'extra', 'dre', 'metas'];
-    check('as 32 abas (31 de antes + Efeito das travas) estão nos grupos, cada uma uma vez só', ids.length === 32 && esperadas.every(x => ids.filter(y => y === x).length === 1), JSON.stringify(ids));
+    // 12/12/2026: + 'comp27' (Vendas › 📅 Comparativo 2027) — 33.
+    const esperadas = ['comp27', 'efeito', 'custo', 'estoque', 'cmvteo', 'fichas', 'nota', 'fat', 'att', 'diverg', 'cancel', 'sem10', 'presenca', 'folgas', 'ocorr', 'ferias', 'xadrez', 'bi', 'acomp', 'bloqueios', 'vinculos', 'barris', 'carnes', 'vendidos', 'avarias', 'trios', 'semlanc', 'utensent', 'emprest', 'banco', 'extra', 'dre', 'metas'];
+    check('as 33 abas (32 de antes + Comparativo 2027) estão nos grupos, cada uma uma vez só', ids.length === 33 && esperadas.every(x => ids.filter(y => y === x).length === 1), JSON.stringify(ids));
     // Cada aba abre e marca o grupo certo.
     const r = await page.evaluate(esp => esp.map(t => { _setDashTab(t); const on = document.querySelector('.dash-grupo.on'); const aba = document.querySelector('#dash-tabs .dash-tab.on');
       return { t, grupo: on && on.dataset.grupo, abaOk: _dashGrupoDe(t).abas.length < 2 || !!aba }; }), esperadas);
-    check('abrir qualquer aba acende o grupo dela e marca a aba', r.every(x => x.grupo === (({ fat: 'vendas', att: 'vendas', bi: 'vendas', metas: 'vendas', nota: 'operacao', diverg: 'caixa', cancel: 'caixa', sem10: 'caixa', dre: 'dre', fichas: 'dre', cmvteo: 'dre', custo: 'dre', estoque: 'dre', acomp: 'operacao', bloqueios: 'operacao', efeito: 'operacao', vinculos: 'operacao', barris: 'operacao', carnes: 'operacao', vendidos: 'operacao', avarias: 'operacao', trios: 'operacao', semlanc: 'operacao', utensent: 'operacao', emprest: 'operacao' })[x.t] || 'equipe') && x.abaOk), JSON.stringify(r));
+    check('abrir qualquer aba acende o grupo dela e marca a aba', r.every(x => x.grupo === (({ fat: 'vendas', att: 'vendas', bi: 'vendas', comp27: 'vendas', metas: 'vendas', nota: 'operacao', diverg: 'caixa', cancel: 'caixa', sem10: 'caixa', dre: 'dre', fichas: 'dre', cmvteo: 'dre', custo: 'dre', estoque: 'dre', acomp: 'operacao', bloqueios: 'operacao', efeito: 'operacao', vinculos: 'operacao', barris: 'operacao', carnes: 'operacao', vendidos: 'operacao', avarias: 'operacao', trios: 'operacao', semlanc: 'operacao', utensent: 'operacao', emprest: 'operacao' })[x.t] || 'equipe') && x.abaOk), JSON.stringify(r));
     await ctx.close();
   }
 
