@@ -6294,6 +6294,53 @@ function _abrirWhats(txt) {
 }
 
 let _datasEspHomeAberto = false, _datasEspHomeArgs = null;
+// Lembrete da próxima data (12/12/2026, dono: "Pode fazer o card do lembrete da próxima data na
+// Home"): a 15 dias ou menos da data, a linha dela mostra quanto a loja vendeu na mesma data do
+// ano anterior e a meta = esse valor × (1 + % da loja, do mestre em Painel › 📅 Comparativo).
+// A data casa com a do ano anterior pela chave do gnVendaHist (Dia das Mães 09/05/2027 ↔
+// 10/05/2026). Valor: o que a loja lançou em gn_venda_historico (vale mais) ou o Check-list do
+// dia. Sem número do ano anterior não mostra nada. Maglia fora (não citada).
+const DATA_ESP_COMP_DIAS = 15;
+const _dataEspComp = {};   // 'loja|data' → 'carregando' | null | {ant, v, fechada, pct}
+async function _dataEspCompCarregar(loja, data) {
+  const k = loja + '|' + data;
+  _dataEspComp[k] = 'carregando';
+  let out = null;
+  try {
+    const vh = window.gnVendaHist, ano = Number(data.slice(0, 4));
+    const e = vh.datasAno(ano, loja).find(x => x.data === data);
+    const ant = e ? vh.datasAno(ano - 1, loja).find(x => x.chave === e.chave) : null;
+    const chk = LOJA_DB_KEY[loja];
+    if (ant && chk) {
+      const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' };
+      const [hist, dias, pct] = await Promise.all([
+        window.gnFetchJson(`${SB_URL}/rest/v1/gn_venda_historico?loja=eq.${encodeURIComponent(chk)}&tipo=eq.data&ref=eq.${ant.data}&select=valor,fechada`, H, 'dataEsp:hist', null),
+        window.gnFetchJson(`${SB_URL}/rest/v1/rpc/gn_venda_dias`, H, 'dataEsp:dias', null, { method: 'POST', body: JSON.stringify({ p_datas: [ant.data] }) }),
+        window.gnFetchJson(`${SB_URL}/rest/v1/gn_comparativo_pct?loja=eq.${encodeURIComponent(chk)}&ano=eq.${ano}&select=pct`, H, 'dataEsp:pct', null)]);
+      const h = (hist || [])[0], d = (dias || []).find(r => r.loja === chk);
+      const p = (pct || [])[0];
+      let v = null, fechada = false;
+      if (h && h.fechada) fechada = true;
+      else if (h && h.valor != null) v = Number(h.valor);
+      else if (d && Number(d.total) > 0) v = Number(d.total);
+      if (v != null || fechada) out = { ant: ant.data, v, fechada, pct: p ? Number(p.pct) : null };
+    }
+  } catch (e) { window.gnLogError && window.gnLogError('dataEsp:comp', e); }
+  _dataEspComp[k] = out;
+  if (_datasEspHomeArgs) _renderDatasEspeciaisHome(..._datasEspHomeArgs);
+}
+// HTML da linha do ano anterior (ou '' — sem dado, longe da data, loja de fora).
+function _dataEspCompHtml(loja, f, dias) {
+  if (dias > DATA_ESP_COMP_DIAS || !window.gnVendaHist || !loja || loja === '*' || loja === 'GERAL' || loja === 'MAGLIA' || !LOJAS_LISTA.includes(loja)) return '';
+  const k = loja + '|' + f.data, c = _dataEspComp[k];
+  if (c === undefined) { _dataEspCompCarregar(loja, f.data); return ''; }
+  if (!c || c === 'carregando') return '';
+  const DS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+  const quando = `${DS[new Date(c.ant + 'T12:00:00').getDay()]} ${c.ant.slice(8, 10)}/${c.ant.slice(5, 7)}/${c.ant.slice(0, 4)}`;
+  if (c.fechada) return `<div class="data-esp-comp" style="font-size:10px;color:var(--t2);margin-top:5px">Em ${quando} a loja não abriu.</div>`;
+  const meta = c.pct != null ? c.v * (1 + c.pct / 100) : null;
+  return `<div class="data-esp-comp" style="font-size:11px;color:var(--t1);margin-top:6px;line-height:1.45">Em ${quando} vocês venderam <b>${_fmtBRL(c.v)}</b>${meta != null ? `<br>🎯 Meta: <b>${_fmtBRL(meta)}</b> <span style="color:var(--t3)">(${c.pct >= 0 ? '+' : ''}${c.pct.toLocaleString('pt-BR')}%)</span>` : ''}</div>`;
+}
 function _datasEspHomeToggle() {
   _datasEspHomeAberto = !_datasEspHomeAberto;
   if (_datasEspHomeArgs) _renderDatasEspeciaisHome(..._datasEspHomeArgs);
@@ -6329,12 +6376,15 @@ function _renderDatasEspeciaisHome(mostrar, sess, isMaster) {
       const diasLbl = dias===0?'Hoje':dias===1?'Amanhã':'em '+dias+' dias';
       const cor = dias<=3?'#f87171':dias<=7?'#fbbf24':'#4ade80';
       const dd=String(d.getDate()).padStart(2,'0'), mm=String(d.getMonth()+1).padStart(2,'0');
-      return `<div style="display:flex;align-items:center;justify-content:space-between;background:var(--fill-sutil);border-radius:10px;padding:8px 12px;margin-bottom:6px">
+      const comp = _dataEspCompHtml(chaveLoja, f, dias);
+      return `<div class="data-esp-linha" style="background:var(--fill-sutil);border-radius:10px;padding:8px 12px;margin-bottom:6px">
+        <div style="display:flex;align-items:center;justify-content:space-between">
         <div>
           <div style="font-size:11px;font-weight:700;color:var(--t1)">${tipoIcon[f.tipo]||'📅'} ${f.nome}</div>
           <div style="font-size:9px;color:var(--t4)">${dd}/${mm} · ${DSEM[d.getDay()]}${(window.gnFeriadoLocalDetalhe && window.gnFeriadoLocalDetalhe(f)) ? ' · ' + window.gnFeriadoLocalDetalhe(f) : ''}</div>
         </div>
         <div style="font-size:10px;font-weight:800;color:var(--t1)">${diasLbl}</div>
+        </div>${comp}
       </div>`;
     }).join('')}
   </div>`;
