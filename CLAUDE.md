@@ -489,3 +489,14 @@ sem número de 2026 sai com ⚠N. 2027 só é comparado com mês fechado. Próxi
   `_c27RelatorioTexto`, `gerarPDFC27`. Próxima data, mês a mês, datas especiais e, na Rede, cartões
   por loja (% e quanto falta lançar). ⚠ marca 2026 incompleto; o total de 2027 avisa "% inflado"
   quando um mês fechado compara com 2026 que falta loja.
+
+## Vídeo de passo a passo — sempre com narração (decisão do dono, 12/12/2026)
+
+Todo vídeo de passo a passo que vai pros grupos sai **narrado** em português, além das legendas.
+Como foi feito o primeiro (vendas de 2026): Playwright grava o app (celular 400×800, `recordVideo`,
+rotas `**/rest/v1/**` com dados de exemplo e as outras travas desligadas), uma legenda fixa no topo por
+passo; a voz sai do `edge-tts` (`pt-BR-FranciscaNeural`; precisa do CA do proxy
+`/root/.ccr/ca-bundle.crt` no `ssl`/`certifi`, senão dá erro de certificado). Cada passo espera a fala
+inteira (+0,45 s) e grava o instante em que começou; o ffmpeg põe cada fala no seu instante
+(`adelay` + `amix` + `alimiter`) e corta o carregamento do começo. Valores digitados são sempre de
+exemplo e não vão pro banco.
