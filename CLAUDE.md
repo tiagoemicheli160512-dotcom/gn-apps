@@ -88,6 +88,14 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   Entrega × NF lançada, corte na metade) — trava do Lojas, Painel › Atenção e card da loja na
   Home. Nunca casar fornecedor por nome: o do Pedido é curto ("COCA COLA") e o da nota é a
   razão social ("RIO DE JANEIRO REFRESCOS LTDA.") — foi o que gerou aviso falso em massa.
+- **Recebido entra na semana em que chegou** (desde 12/12/2026, `gn_nf_semana`): `chegou_em` ou,
+  sem ele, a **menor** data entre a confirmação (`validado_em`) e a entrega prevista
+  (`gn_provisoes.data_entrega`) — não mais o dia do clique. Itaquera travou na semana 30/11 com os
+  petiscos de 24/11 marcados "não chegou" em 30/11 e corrigidos em 11/12: nenhuma nota com a data
+  certa cobria a semana cobrada. Medido em 141 confirmações fora da semana: depois da prevista, a
+  nota cai na semana prevista 56× contra 30× na da confirmação; antes da prevista, 26× na da
+  confirmação contra 0×. A entrega que de fato chegou atrasada fica na semana prevista (a metade
+  absorve). Itaquera 23/11 e 30/11 liberadas (mesmos petiscos).
 - Trava (desde 05/12/2026): toda semana fechada pendente desde 23/11 continua cobrada (não só a
   última). No Lojas é leve (só Entradas) pra quem tem a aba; nos **outros** apps
   (`gn-nf-acesso.js`, carregado junto do `gn-semlanc-acesso.js`) fecha tudo pra gerente e sub
