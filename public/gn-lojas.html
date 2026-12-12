@@ -972,6 +972,45 @@ const EP_SEM_NOTA_MOTIVOS = [
   'Compra de emergência sem nota',
 ];
 
+// ── "Chegou sem nota" em fornecedor que manda nota quase sempre (12/12/2026) ─────────────
+// Itaquera teve Coca e Casa Nordestina sem número de nota na semana 07/12; na rede a Coca veio
+// com nota em 81 de 82 entregas em 60 dias. Quase sempre a nota veio e ficou com o motorista,
+// grampeada no boleto ou numa gaveta — e sem número a cobrança nota a nota não acha nada.
+// Só AVISO: mostra o histórico ao marcar e pede confirmação ao salvar; confirmado, o
+// recebimento fica marcado (EP_NOTA_HABITO_OBS) pra Compras conferir. Transferência e troca
+// não têm nota do fornecedor de propósito: sem aviso. Fonte: rpc gn_entrega_forn_nota (rede
+// toda, loja × dia). Falha de rede = sem aviso. Maglia fora (não citada).
+const EP_NOTA_HABITO_MIN = 10;      // entregas (loja × dia) em 60 dias pra valer
+const EP_NOTA_HABITO_PCT = 0.95;    // com número da nota em pelo menos 95% delas
+const EP_NOTA_HABITO_SEM_AVISO = ['Transferência de outra loja', 'Troca de mercadoria avariada'];
+const EP_NOTA_HABITO_OBS = 'FORNECEDOR COSTUMA MANDAR NOTA — SEM NOTA CONFIRMADO';
+let _epFornNota = null, _epFornNotaTs = 0;
+async function _epCarregarFornNota() {
+  if (_epFornNota && Date.now() - _epFornNotaTs < 6 * 3600 * 1000) return;
+  try {
+    const rows = await sbRequest('rpc/gn_entrega_forn_nota', { method: 'POST', body: JSON.stringify({ p_dias: 60 }) });
+    if (!Array.isArray(rows)) return;
+    const m = {};
+    rows.forEach(r => { if (r && r.fornecedor) m[String(r.fornecedor).trim().toUpperCase()] = { entregas: Number(r.entregas) || 0, comNota: Number(r.com_nota) || 0 }; });
+    _epFornNota = m; _epFornNotaTs = Date.now();
+  } catch (e) { if (typeof window.gnLogError === 'function') window.gnLogError('lojas:fornNota', e); }
+}
+// null = sem aviso; senão { entregas, comNota } do fornecedor.
+function _epFornNotaHabito(forn) {
+  if (!_epFornNota || String(loja || '').toUpperCase() === 'MAGLIA') return null;
+  const h = _epFornNota[String(forn || '').trim().toUpperCase()];
+  if (!h || h.entregas < EP_NOTA_HABITO_MIN || h.comNota < h.entregas * EP_NOTA_HABITO_PCT) return null;
+  return h;
+}
+function _epFornNotaHabitoHtml(forn) {
+  const h = _epFornNotaHabito(forn);
+  if (!h) return '';
+  return '<div id="notaEntregaHabito" style="background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.35);border-radius:8px;padding:8px 10px;font-size:11px;color:var(--t1);line-height:1.4;margin-bottom:10px">'
+    + '⚠️ <b>' + escapeHtml(forn) + '</b> mandou nota em <b>' + h.comNota + ' de ' + h.entregas + '</b> entregas nas lojas nos últimos 60 dias.'
+    + ' Confira com o motorista, no boleto e nos papéis da entrega: se a nota veio, <b>digite o número</b> — sem ele a nota não é cobrada nem conferida.'
+    + '</div>';
+}
+
 // Texto que vai pra gn_recebimentos.observacao. É o registro honesto do recebimento, lido
 // depois na aba Notas. Não existe coluna própria pra isso e criar uma depende de DDL no
 // banco (hoje bloqueado), então observacao é onde cabe — com prefixo fixo pra dar pra
@@ -979,6 +1018,7 @@ const EP_SEM_NOTA_MOTIVOS = [
 function _epObsRecebimento(nota) {
   const partes = [];
   if (nota && nota.semNota) partes.push('SEM NOTA: ' + (nota.motivo || 'não informado'));
+  if (nota && nota.semNota && nota.habitoConfirmado) partes.push(EP_NOTA_HABITO_OBS);
   if (nota && nota.entregou) partes.push('ENTREGUE POR: ' + nota.entregou);
   return partes.length ? partes.join(' · ') : null;
 }
@@ -2264,7 +2304,67 @@ async function _calcularNotasFiscaisPendentesSemana(opts) {
     out.push({ fornecedor: 'Semana de ' + semIni.slice(8, 10) + '/' + semIni.slice(5, 7) + ' a ' + semFim.slice(8, 10) + '/' + semFim.slice(5, 7),
                valorPrevisto: recebido, lancado, itens: rec.n || 0, semIni, semFim, hard: false });
   });
+  // O que compõe o recebido de cada semana cobrada, nota a nota (12/12/2026 — Itaquera "lançou
+  // e não aparece": as notas estavam com data da semana atual). Falha de rede = sem detalhe.
+  await Promise.all(out.map(p => sbRequest('rpc/gn_nf_semana_notas', { method: 'POST', body: JSON.stringify({ p_slug: slug, p_semana: p.semIni }) })
+    .then(rows => { p.notasRec = Array.isArray(rows) ? rows.filter(r => r && r.tipo == null && r.valor != null) : null; })
+    .catch(() => { p.notasRec = null; })));
   return out;
+}
+// Onde está cada nota da semana cobrada (pura, sobre entradasAll — o que acabou de ser lançado
+// neste aparelho já conta): 'certa' = lançada com data da semana; 'outra' = o número existe nas
+// Entradas, mas com data de outra semana (é o erro "lancei e a trava não sai"); 'falta' = não
+// lançada. Sem número na Entrega vai pra `semNumero` (não dá pra conferir nota a nota).
+function _nfSemanaDetalhe(p, entradas, lojaNome) {
+  const rows = p && Array.isArray(p.notasRec) ? p.notasRec : null;
+  if (!rows) return null;
+  const porNum = {};
+  Object.keys(entradas || {}).forEach(k => {
+    if (k.split('|')[0] !== lojaNome) return;
+    (entradas[k] || []).forEach(e => _nfNumTokens(e && e.nf).forEach(t => { (porNum[t] = porNum[t] || []).push(String(e.dataNF || '').slice(0, 10)); }));
+  });
+  const det = { certa: [], outra: [], falta: [], semNumero: { valor: 0, itens: 0, forn: [] } };
+  rows.forEach(r => {
+    const toks = _nfNumTokens(r.nota_digitada);
+    if (!toks.length) {
+      det.semNumero.valor += Number(r.valor) || 0; det.semNumero.itens += Number(r.itens) || 0;
+      if (r.fornecedor && !det.semNumero.forn.includes(r.fornecedor)) det.semNumero.forn.push(r.fornecedor);
+      return;
+    }
+    toks.forEach(t => {
+      const datas = porNum[t] || [];
+      const base = { numero: t, fornecedor: r.fornecedor || '', valor: Number(r.valor) || 0, recebidoEm: r.recebido_em };
+      if (datas.some(d => d >= p.semIni && d <= p.semFim)) det.certa.push(base);
+      else if (datas.length) {
+        const d = datas.filter(Boolean).sort()[0] || '';
+        det.outra.push(Object.assign(base, { dataNF: d, semanaNF: d ? wkKey(getMonday(new Date(d + 'T12:00:00'))) : '' }));
+      } else det.falta.push(base);
+    });
+  });
+  return det;
+}
+function _nfSemanaDetalheHtml(p) {
+  const det = _nfSemanaDetalhe(p, entradasAll, loja);
+  if (!det) return '';
+  const rs = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const lin = (txt, cor) => `<div style="font-size:11px;color:${cor};margin-top:5px;line-height:1.4">${txt}</div>`;
+  let h = '';
+  if (det.outra.length) {
+    h += `<div class="nf-semana-errada" style="background:rgba(217,119,6,.12);border:1px solid rgba(217,119,6,.45);border-radius:8px;padding:7px 9px;margin-top:7px">
+      <div style="font-size:11.5px;font-weight:800;color:var(--txt-amber)">⚠️ ${det.outra.length === 1 ? 'Nota desta semana lançada com data de outra semana' : det.outra.length + ' notas desta semana lançadas com data de outra semana'}</div>
+      ${det.outra.slice(0, 5).map(n => lin(`NF <b>${escapeHtml(n.numero)}</b> · ${escapeHtml(n.fornecedor)} (chegou ${_ddmm(n.recebidoEm)}) — lançada com data <b>${n.dataNF ? _ddmm(n.dataNF) : 'em branco'}</b>${n.semanaNF ? ', foi pra semana de ' + _ddmm(n.semanaNF) : ''}`, 'var(--t1)')).join('')}
+      ${det.outra.length > 5 ? lin('+ ' + (det.outra.length - 5) + ' nota(s)', 'var(--t3)') : ''}
+      ${lin('Se a data impressa na nota é desta semana, corrija a <b>Data NF</b> nas Entradas: a nota passa a contar aqui.', 'var(--t2)')}
+    </div>`;
+  }
+  if (det.falta.length) {
+    const tot = det.falta.reduce((s, n) => s + n.valor, 0);
+    h += lin(`🧾 <b>Não lançadas (${det.falta.length}):</b> ` + det.falta.slice(0, 6).map(n => `NF ${escapeHtml(n.numero)} ${escapeHtml(n.fornecedor)}`).join(' · ') + (det.falta.length > 6 ? ` · +${det.falta.length - 6}` : '') + ` — ${rs(tot)}`, 'var(--t1)');
+  }
+  if (det.semNumero.valor > 0) {
+    h += lin(`📄 <b>${rs(det.semNumero.valor)}</b> chegou sem número de nota na Entrega (${det.semNumero.forn.slice(0, 3).map(escapeHtml).join(', ')}${det.semNumero.forn.length > 3 ? '…' : ''}): lance pela nota em papel, com a data dela.`, 'var(--t2)');
+  }
+  return h;
 }
 const NF_TRAVA_SEMANA_DESDE = '2026-11-23';  // primeira semana cobrada (cobra a partir de 30/11)
 const NF_TRAVA_MINIMO = 0.5;                  // NF abaixo da metade do recebido trava
@@ -2345,6 +2445,21 @@ async function _nfLiberarNota(numero) {
   showToast('🔓 NF ' + numero + ' liberada.');
   render();
   try { if (typeof _atualizarTravaNotaFiscal === 'function') _atualizarTravaNotaFiscal(); } catch (e) {}
+}
+// A trava por semana some ao entrar nas Entradas (é a porta) e a loja ficava sem saber o que
+// lançar. Mesmo conteúdo da trava, recalculado com o que já foi lançado neste aparelho.
+function _nfSemanaCobradaHtml() {
+  const sem = (_notaFiscalPendenciasAtivas || []).filter(p => p.lancado != null && p.semIni);
+  if (!sem.length) return '';
+  const rs = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `<div id="nfSemanaCobrada" class="alert-box alert-red" style="padding:12px;margin-bottom:10px">
+    <div style="font-weight:800;margin-bottom:3px">🔒 Nota fiscal pendente — lance com a <u>data da nota</u></div>
+    ${sem.map(p => `<div style="background:rgba(0,0,0,.06);border-radius:10px;padding:8px 10px;margin-top:6px">
+      <div style="font-size:12px;font-weight:800;color:var(--t1)">${escapeHtml(p.fornecedor)}</div>
+      <div style="font-size:11px;color:var(--t2)">Recebido ${rs(p.valorPrevisto)} · lançado ${rs(p.lancado)} · mínimo ${rs(p.valorPrevisto * NF_TRAVA_MINIMO)}</div>
+      ${_nfSemanaDetalheHtml(p)}
+    </div>`).join('')}
+  </div>`;
 }
 function _nfValorHtml() {
   const lista = _nfValorLista();
@@ -2689,7 +2804,8 @@ function _renderTravaNotaFiscal(forcarExibicao) {
       <div style="font-weight:800;font-size:13px;color:var(--t1)">${p.fornecedor}</div>
       ${p.lancado != null
         ? `<div style="font-size:11.5px;color:var(--t2);margin-top:3px">Recebido (confirmado na Entrega): <b>${rs(p.valorPrevisto)}</b>${p.itens ? ' · ' + p.itens + ' itens' : ''}</div>
-           <div style="font-size:11.5px;color:var(--txt-red);margin-top:1px">NF lançada: <b>${rs(p.lancado)}</b> — mínimo pra liberar: ${rs(p.valorPrevisto * NF_TRAVA_MINIMO)}</div>`
+           <div style="font-size:11.5px;color:var(--txt-red);margin-top:1px">NF lançada: <b>${rs(p.lancado)}</b> — mínimo pra liberar: ${rs(p.valorPrevisto * NF_TRAVA_MINIMO)}</div>
+           ${_nfSemanaDetalheHtml(p)}`
         : p.nota ? `<div style="font-size:11.5px;color:var(--txt-red);margin-top:3px">${rs(p.valorPrevisto)} · recebida ${_ddmm(p.recebidoEm)} (há ${p.dias} dias) e não lançada</div>`
         : `<div style="font-size:11px;color:var(--t3)">Previsto: ${rs(p.valorPrevisto)}</div>`}
     </div>`).join('') + (_nfResto > 0 ? `<div style="font-size:11.5px;color:var(--t3);margin-bottom:6px">+ ${_nfResto} — lista completa na aba Entradas</div>` : '');
@@ -11476,6 +11592,7 @@ function render() {
         </div>
         <div class="count-badge">${entradas.length} lançamentos</div>
       </div>
+      ${_nfSemanaCobradaHtml()}
       ${_nfFaltandoHtml()}
       ${totalCusto > 0 ? `<div style="background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.25);border-radius:13px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between">
         <span style="font-size:12px;color:#047857;font-weight:700">Total em mercadorias esta semana</span>
@@ -14244,6 +14361,7 @@ async function carregarEntregas(silent) {
     provisoesEntrega=rowsPend||[];
     provisoesHistorico=rowsHist||[];
     _epCarregarPrecoRef();
+    _epCarregarFornNota();
     const dot=document.getElementById('dot-entrega');
     const _devPend=(devolucoesAll[loja]||[]).filter(d=>d.status!=='finalizado'&&d.status!=='cancelado').length;
     if(dot) dot.classList.toggle('hidden',provisoesEntrega.length===0&&_devPend===0);
@@ -14838,6 +14956,7 @@ function abrirModalNotaEntrega(id, fornecedor) {
     + '<span style="display:block;font-size:10.5px;font-weight:500;color:var(--t3);margin-top:1px">A mercadoria entra no estoque e fica marcada como pendente de documento.</span>'
     + '</span></label>'
     + '<div id="notaEntregaMotivoBox" style="margin-top:10px;' + (atual && atual.semNota ? '' : 'display:none') + '">'
+    + _epFornNotaHabitoHtml(forn)
     + '<label style="font-size:9px;color:var(--t3);font-weight:700;text-transform:uppercase;display:block;margin-bottom:3px">Por que chegou sem nota?</label>'
     + '<select id="notaEntregaMotivo" style="width:100%;background:var(--s2);border:1px solid #E1E4E9;border-radius:8px;color:var(--t2);padding:9px;font-size:13px;box-sizing:border-box">'
     + '<option value="">Selecione o motivo</option>'
@@ -14892,7 +15011,10 @@ function _salvarNotaEntrega() {
   if (semNota) {
     const motivo = ((document.getElementById('notaEntregaMotivo') || {}).value || '').trim();
     if (!motivo) { if (err) err.textContent = '⚠️ Escolha o motivo de ter chegado sem nota.'; return; }
-    _epNotaSet(forn, '', null, { semNota: true, motivo: motivo, entregou: entregou || '' });
+    const habito = EP_NOTA_HABITO_SEM_AVISO.includes(motivo) ? null : _epFornNotaHabito(forn);
+    if (habito && !confirm('⚠️ ' + forn + ' mandou nota em ' + habito.comNota + ' de ' + habito.entregas + ' entregas nos últimos 60 dias.\n\n'
+        + 'Conferiu com o motorista, no boleto e nos papéis da entrega?\n\nOK = chegou mesmo sem nota · Cancelar = voltar e digitar o número')) return;
+    _epNotaSet(forn, '', null, { semNota: true, motivo: motivo, entregou: entregou || '', habitoConfirmado: !!habito });
     modal.remove();
     if (id) { _epSeguirAposNota(id); return; }
     showToast('⚠️ Marcado como SEM NOTA para ' + forn + ' — ' + motivo + '.');
