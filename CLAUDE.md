@@ -475,4 +475,7 @@ sem número de 2026 sai com ⚠N. 2027 só é comparado com mês fechado. Próxi
   a 15 dias ou menos (`DATA_ESP_COMP_DIAS`) da data, a linha dela mostra a venda da mesma data no
   ano anterior (casada pela `chave`; lançado pela loja vale mais que o Check-list) e a 🎯 meta =
   × (1 + % do mestre daquele ano). Sem número do ano anterior, sem nada; sem % definido, só a venda.
-  Só com loja aberta (não GERAL, não Maglia). Teste: `e2e_data_esp_lembrete.js`.
+  Só com loja aberta (não GERAL, não Maglia). **No dia seguinte** à data, o card mostra o resultado
+  (`_dataEspResultadoHtml`): quanto fez (Check-list do dia), % sobre o ano anterior e ✅ meta batida /
+  ❌ quanto faltou. Venda do dia ainda não lançada: nada (tenta de novo em 10 min). Teste:
+  `e2e_data_esp_lembrete.js`.

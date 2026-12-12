@@ -83,6 +83,48 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   check('a 16 dias ainda não', r.comp === '', r.comp);
   await a.x.close();
 
+  // ── Dia seguinte: resultado (feito × ano anterior × meta) ──
+  const res = (p, loja) => p.evaluate(async (loja) => {
+    LOJAS_LISTA = ['BANGU', 'CAXIAS', 'MAGLIA']; masterLoja = null;
+    _renderDatasEspeciaisHome(true, { nome: 'X', loja, cargo: 'gerente', permissoes: {} }, false);
+    await new Promise(r => setTimeout(r, 600));
+    const el = document.getElementById('datas-especiais-home-card'), c = el.querySelector('.data-esp-resultado');
+    return { card: el.textContent.replace(/\s+/g, ' ').trim(), res: c ? c.textContent.replace(/\s+/g, ' ').trim() : '' };
+  }, loja);
+  const cenR = { hist: [{ loja: 'Bangu', tipo: 'data', ref: '2026-05-10', valor: 40000, fechada: false }],
+    dias: [{ loja: 'Bangu', data: '2027-05-09', total: 48000 }, { loja: 'Caxias', data: '2027-05-09', total: 30000 }, { loja: 'Maglia', data: '2027-05-09', total: 9000 }],
+    pct: [{ loja: 'Bangu', ano: 2027, pct: 10 }] };
+  a = await abrir('2027-05-10T09:00:00', cenR);
+  r = await res(a.p, 'BANGU');
+  check('dia seguinte ao Dia das Mães: fez R$ 48.000, +20% sobre 2026 (R$ 40.000), meta batida',
+    /Ontem, Dia das Mães/.test(r.res) && /Vocês fizeram R\$ 48\.000,00/.test(r.res) && /\+20% sobre 2026 \(R\$ 40\.000,00\)/.test(r.res) && /✅ Meta batida \(R\$ 44\.000,00\)/.test(r.res), r.res);
+  check('…e a próxima data continua no card', /Dia dos Namorados|Corpus Christi/.test(r.card), r.card);
+  r = await res(a.p, 'CAXIAS');
+  check('Caxias sem número de 2026: sem resultado', r.res === '', r.res);
+  r = await res(a.p, 'MAGLIA');
+  check('Maglia: sem resultado', r.res === '', r.res);
+  await a.x.close();
+  cenR.dias[0].total = 42000;
+  a = await abrir('2027-05-10T09:00:00', cenR);
+  r = await res(a.p, 'BANGU');
+  check('abaixo da meta: diz quanto faltou (44.000 − 42.000)', /\+5% sobre 2026/.test(r.res) && /❌ Faltaram R\$ 2\.000,00 pra meta/.test(r.res), r.res);
+  await a.x.close();
+  cenR.dias[0].total = 36000; cenR.pct = [];
+  a = await abrir('2027-05-10T09:00:00', cenR);
+  r = await res(a.p, 'BANGU');
+  check('abaixo de 2026 e sem %: -10% e sem linha de meta', /-10% sobre 2026/.test(r.res) && /📉/.test(r.res) && !/Meta|Faltaram/.test(r.res), r.res);
+  await a.x.close();
+  cenR.dias = [];
+  a = await abrir('2027-05-10T09:00:00', cenR);
+  r = await res(a.p, 'BANGU');
+  check('venda de ontem ainda não lançada: nada', r.res === '', r.res);
+  await a.x.close();
+  cenR.dias = [{ loja: 'Bangu', data: '2027-05-09', total: 48000 }];
+  a = await abrir('2027-05-11T09:00:00', cenR);
+  r = await res(a.p, 'BANGU');
+  check('dois dias depois: some', r.res === '', r.res);
+  await a.x.close();
+
   check('nenhum erro de JavaScript', erros.length === 0, erros);
   console.log(`\n${ok} OK, ${falhou} falhou`);
   await browser.close();
