@@ -96,6 +96,14 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   nota cai na semana prevista 56× contra 30× na da confirmação; antes da prevista, 26× na da
   confirmação contra 0×. A entrega que de fato chegou atrasada fica na semana prevista (a metade
   absorve). Itaquera 23/11 e 30/11 liberadas (mesmos petiscos).
+- **A trava mostra nota a nota** (desde 12/12/2026 — Itaquera "lançou e não aparece": as notas
+  estavam com data da semana atual). `rpc gn_nf_semana_notas(p_slug, p_semana)` dá o que compõe o
+  recebido daquela semana por fornecedor × número digitado na Entrega (mesma semana e liberações do
+  `gn_nf_semana` — manter os dois iguais; a soma bate com o `rec`). `_nfSemanaDetalhe` (pura, sobre
+  `entradasAll`) separa: lançada com data da semana, **lançada com data de outra semana** (⚠️ diz a
+  data e pra qual semana foi — corrigir a Data NF), não lançada e o que chegou **sem número** de nota.
+  Aparece na trava e num card no topo das Entradas (`#nfSemanaCobrada`, a trava some lá por ser a
+  porta). Falha de rede = sem detalhe, a trava não muda. Teste: `e2e_nf_semana_errada.js`.
 - Trava (desde 05/12/2026): toda semana fechada pendente desde 23/11 continua cobrada (não só a
   última). No Lojas é leve (só Entradas) pra quem tem a aba; nos **outros** apps
   (`gn-nf-acesso.js`, carregado junto do `gn-semlanc-acesso.js`) fecha tudo pra gerente e sub
