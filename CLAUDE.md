@@ -183,6 +183,11 @@ tela, pergunta `gnPortaDeOutraTrava(nome, sess, app)`. Trava nova com porta: reg
 script tem que ser carregado também no app da porta (por isso o `gn-entrega-acesso.js` entrou no
 Lojas — lá ele só se registra). Toda tela de trava tem **"Sair da conta"** (`data-gn-sair`): o mestre
 entrou com o login do gerente pra ver a trava e não tinha como sair. Teste: `e2e_travas_portas.js`.
+**Dentro do Lojas vale o mesmo** (desde 12/12/2026 — Itaquera com NF de 30/11 + 69 entregas vencidas:
+"Lançar Nota" caía na trava de Entrega e "Ir para Entrega" na de NF). `_lojasPortasAtivas()` junta as
+abas que resolvem cada trava ativa (Entradas, Entrega, Empréstimos, Pedido/barris); o `goTab` deixa
+ir pra qualquer uma delas e o aviso de uma trava não cobre a aba-porta de outra. Na NF em tela cheia
+(hard) dá pra sair só pra Entrega, se houver entrega vencida. Teste: `e2e_lojas_travas_portas.js`.
 
 ## Relatórios PDF no celular (desde 11/12/2026)
 
@@ -484,3 +489,14 @@ sem número de 2026 sai com ⚠N. 2027 só é comparado com mês fechado. Próxi
   `_c27RelatorioTexto`, `gerarPDFC27`. Próxima data, mês a mês, datas especiais e, na Rede, cartões
   por loja (% e quanto falta lançar). ⚠ marca 2026 incompleto; o total de 2027 avisa "% inflado"
   quando um mês fechado compara com 2026 que falta loja.
+
+## Vídeo de passo a passo — sempre com narração (decisão do dono, 12/12/2026)
+
+Todo vídeo de passo a passo que vai pros grupos sai **narrado** em português, além das legendas.
+Como foi feito o primeiro (vendas de 2026): Playwright grava o app (celular 400×800, `recordVideo`,
+rotas `**/rest/v1/**` com dados de exemplo e as outras travas desligadas), uma legenda fixa no topo por
+passo; a voz sai do `edge-tts` (`pt-BR-FranciscaNeural`; precisa do CA do proxy
+`/root/.ccr/ca-bundle.crt` no `ssl`/`certifi`, senão dá erro de certificado). Cada passo espera a fala
+inteira (+0,45 s) e grava o instante em que começou; o ffmpeg põe cada fala no seu instante
+(`adelay` + `amix` + `alimiter`) e corta o carregamento do começo. Valores digitados são sempre de
+exemplo e não vão pro banco.
