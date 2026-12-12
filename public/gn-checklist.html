@@ -7,7 +7,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>GN Check-list v118</title>
+<title>GN Check-list v119</title>
 <script>
 // RECARGA FORCADA — V tem que subir junto com a versao do titulo.
 //
@@ -24,7 +24,7 @@
 // Subir o V so alcanca a PROXIMA carga da pagina — aba que fica aberta o dia inteiro nao
 // recarrega sozinha. Pra correcao chegar hoje, o aparelho precisa ser reaberto.
 (function(){
-  var V=118;
+  var V=119;
   try{
     var s=parseInt(localStorage.getItem('gn_chk_page_ver')||'0');
     if(s<V){
@@ -53,6 +53,7 @@
 <script src="gn-utensilios-acesso.js"></script>
 <script src="gn-utensilios-quebras.js"></script>
 <script src="gn-utensilios-catalogo.js"></script>
+<script src="gn-utensilios-tela.js"></script>
 <script src="gn-semlanc-acesso.js"></script>
 <script src="gn-nf-acesso.js"></script>
 <script src="gn-entrega-acesso.js"></script>
@@ -1712,18 +1713,15 @@
       <div style="font-size:14px;font-weight:700;">🍽️ Utensílios e Louça</div>
       <div style="font-size:10px;color:var(--t2);" id="utens-count">0 lançamentos</div>
     </div>
-    <div style="display:flex;gap:6px;">
-      <button class="btn-secondary" id="utens-btn-entrada" style="padding:7px 12px;font-size:12px;" onclick="abrirEntradaUtensilio()">📥 Entrada</button>
-      <button class="btn-secondary" style="padding:7px 12px;font-size:12px;" onclick="abrirContagemUtensilio()">📋 Contar</button>
-      <button class="btn-primary" style="padding:7px 12px;font-size:12px;" onclick="addUtensilio()">+ Registrar</button>
-    </div>
   </div>
+  <!-- As três portas com nome (gn-utensilios-tela.js). Desenhadas já aqui pra não piscar;
+       o renderUtensilios redesenha com o "Chegou peça" escondido onde ele não existe. -->
+  <div id="utens-portas"><script>document.currentScript.parentNode.innerHTML=window.gnUtensTela?gnUtensTela.botoesHtml({}):'';</script></div>
   <div style="font-size:11px;color:var(--t2);line-height:1.5;margin-bottom:12px;">
-    Copo, prato, talher, bandeja: lance aqui o que <b>quebrou</b> e o que está <b>faltando</b>.
-    Vai direto pro pessoal de manutenção, e o saldo de cada peça fica no fim desta tela.
-    Use <b>📋 Contar</b> pra informar quantas a loja tem de uma peça sem que nada tenha
-    quebrado — é assim que o controle de uma peça nova começa.
-    <span id="utens-entrada-explica"> Use <b>📥 Entrada</b> quando chegar peça que a própria loja comprou (ou que veio por fora da manutenção) — soma no saldo, com a assinatura de quem recebeu.</span>
+    <b>💥 Quebrou ou sumiu</b>: copo, prato, talher — desconta do saldo e avisa a manutenção pra repor.
+    <span id="utens-entrada-explica"><b>📦 Chegou peça</b>: a loja comprou ou recebeu por fora da manutenção — soma no saldo, com a assinatura de quem recebeu.</span>
+    <b>📋 Contar</b>: quantas a loja tem de uma peça, sem nada ter quebrado — é assim que o controle de uma peça começa.
+    O saldo de cada peça fica no fim desta tela.
   </div>
   <div id="utens-entrada"></div>
   <div id="utens-contar"></div>
@@ -1732,7 +1730,7 @@
   <div id="utens-empty" style="text-align:center;padding:34px 20px;color:var(--t2);">
     <div style="font-size:32px;margin-bottom:6px;">🍽️</div>
     <div style="font-size:12px;">Nada lançado ainda</div>
-    <div style="font-size:11px;color:var(--t3);margin-top:4px;line-height:1.45">Toque em <b>📋 Contar</b> pra informar quantas a loja tem de cada peça, ou em <b>+ Registrar</b> pra lançar um copo quebrado ou uma peça que está faltando.</div>
+    <div style="font-size:11px;color:var(--t3);margin-top:4px;line-height:1.45">Toque em <b>📋 Contar</b> pra informar quantas a loja tem de cada peça, ou em <b>💥 Quebrou ou sumiu</b> pra lançar uma peça perdida.</div>
   </div>
   <div id="utens-saldos"></div>
 </div>
@@ -11666,7 +11664,7 @@ function renderFaltas(){
    então o campo novo não depende de DDL; itens antigos simplesmente não têm a chave. */
 // Lança o item no controle de utensílios. Idempotente por m.saldo_aplicado: um segundo
 // toque (ou reabrir a tela) não desconta de novo.
-async function lancarUtensilioNoControle(id){
+async function lancarUtensilioNoControle(id, opts){
   const m=state.manutencao.find(x=>String(x.id)===String(id));
   if(!m || m.tipo!==MANUT_TIPO_UTENSILIO) return;
   if(m.saldo_aplicado){ showToast('Esse item já está no controle.'); return; }
@@ -11685,7 +11683,11 @@ async function lancarUtensilioNoControle(id){
   // PRIMEIRA vez desta peça nesta loja: é aqui que o controle nasce. Pergunta quantas a
   // loja tem em bom estado ANTES de descontar — senão o saldo nasceria negativo.
   let inicial=null;
-  if(!ja){
+  // O formulário novo já pergunta as boas na própria tela (opts.inicial): sem prompt(), que
+  // era cancelado e deixava a quebra sem desconto. Cartão antigo continua perguntando aqui.
+  const jaInformado=opts&&opts.inicial!=null&&isFinite(parseFloat(opts.inicial))&&parseFloat(opts.inicial)>=0;
+  if(!ja && jaInformado) inicial=parseFloat(opts.inicial);
+  else if(!ja){
     const resp=prompt(`Primeira vez que "${nome}" entra no controle desta loja.\n\nQuantas a loja tem em BOM estado agora (sem contar essas ${qtd} de agora)?`,'');
     if(resp===null) return;                                  // desistiu: não lança nada
     inicial=parseFloat(String(resp).replace(',','.'));
@@ -11760,6 +11762,8 @@ function _manutResumoChk(m){
   if(m.tipo===MANUT_TIPO_UTENSILIO){
     const qtd = parseFloat(m.qtd)||0;
     partes.push(escHtml(m.situacao||MANUT_SITUACOES_UTENSILIO[0]) + (qtd>0 ? ' ' + qtd : ''));
+    const mot = window.gnUtensTela ? window.gnUtensTela.motivoTexto(m) : '';
+    if(mot) partes.push(escHtml(mot));
   }
   return partes.join(' · ');
 }
@@ -12042,10 +12046,10 @@ function _manutCardHtml(m){
             <option value="Normal" ${(m.prioridade||'Normal')==='Normal'?'selected':''}>🟡 Normal</option>
             <option value="Urgente" ${m.prioridade==='Urgente'?'selected':''}>🔴 Urgente</option>
           </select></div>
-        <div><label class="field-label">Tipo de Manutenção</label>
+        ${m.tipo===MANUT_TIPO_UTENSILIO?'' /* louça não troca de tipo: trocar tirava o item da aba Utensílios */:`<div><label class="field-label">Tipo de Manutenção</label>
           <select onchange="updateManut(${m.id},'tipo',this.value)">
             ${MANUT_TIPOS_CHK.map(t=>`<option value="${t}" ${(m.tipo||'Estrutura')===t?'selected':''}>${t}</option>`).join('')}
-          </select></div>
+          </select></div>`}
         ${m.tipo===MANUT_TIPO_UTENSILIO?`
         <div><label class="field-label">Qual a peça *</label>
           <input type="text" style="font-size:12px;" autocomplete="off" ${m.saldo_aplicado?'disabled title="Já descontado do saldo"':''}
@@ -12135,9 +12139,26 @@ function _manutItensUtensilio(){  return (state.manutencao||[]).filter(m=>m.tipo
    existir sem elas. O rascunho é variável de módulo, não entra no state — nada incompleto
    sai pro servidor nem aparece na fila do pessoal de manutenção. */
 let _utensNovo = null;
-function _utensNovoPronto(){
-  return !!(_utensNovo && String(_utensNovo.nome||'').trim() && (parseFloat(_utensNovo.qtd)||0)>0);
+// O que o formulário da quebra precisa saber da peça digitada: se já está no controle desta
+// loja (senão pergunta as boas ali mesmo) e a dica do catálogo.
+function _utensNovoInfo(){
+  const n=_utensNovo||{};
+  const nome=String(n.nome||'').trim();
+  const p=nome?_utensPecaDe(nome):null;
+  return {
+    nomes:_utensNomesSugeridos(),
+    catDica:_utensCatDica(n.nome),
+    pecaNova: !!(p && !p.daLoja && !_utensPecaBloqueio(p))
+  };
 }
+// Falta: quebra pede peça, quantas e motivo (e as boas, se a peça é nova). "Faltando" é o
+// caminho antigo (não vem mais pela tela) e segue só com peça e quantas.
+function _utensNovoFalta(){
+  if(!_utensNovo) return '';
+  if((_utensNovo.situacao||MANUT_SITUACOES_UTENSILIO[0])!=='Quebrou') return _utensFalta(_utensNovo.nome,_utensNovo.qtd);
+  return window.gnUtensTela.falta(_utensNovo, _utensNovoInfo().pecaNova);
+}
+function _utensNovoPronto(){ return !!_utensNovo && !_utensNovoFalta(); }
 function _utensFalta(nome, qtd){
   const f=[];
   if(!String(nome||'').trim()) f.push('qual é a peça');
@@ -12146,34 +12167,45 @@ function _utensFalta(nome, qtd){
 }
 function addUtensilio(){
   _utensEntrada = null;
-  if(!_utensNovo) _utensNovo={setor:'Salão',situacao:MANUT_SITUACOES_UTENSILIO[0],nome:'',qtd:''};
+  _utensContar = null;                 // um formulário aberto por vez
+  if(!_utensNovo) _utensNovo={setor:'Salão',situacao:MANUT_SITUACOES_UTENSILIO[0],nome:'',qtd:'1',motivo:'',motivo_obs:'',inicial:''};
   renderUtensilios();
   const i=document.getElementById('utens-novo-nome');
   if(i){ i.focus(); i.scrollIntoView({block:'center',behavior:'smooth'}); }
 }
 // Digitar NÃO redesenha: redesenhar a cada tecla tiraria o foco do campo e mataria o
-// teclado do celular no meio da palavra. Só o botão e a dica mudam.
+// teclado do celular no meio da palavra. Só os pedaços que mudam são atualizados.
 function _utensNovoSet(campo,val){
   if(!_utensNovo) return;
   _utensNovo[campo]=val;
-  const ok=_utensNovoPronto();
-  const btn=document.getElementById('utens-novo-ok');
-  if(btn){ btn.disabled=!ok; btn.style.opacity=ok?'1':'.45'; }
-  const dica=document.getElementById('utens-novo-dica');
-  if(dica) dica.textContent=_utensFalta(_utensNovo.nome,_utensNovo.qtd);
+  const info=_utensNovoInfo();
+  window.gnUtensTela.atualizarForm(document, _utensNovo, info);
+  // "Faltando" (caminho antigo) não pede motivo: a dica e o botão seguem a regra dele.
+  if((_utensNovo.situacao||MANUT_SITUACOES_UTENSILIO[0])!=='Quebrou'){
+    const f=_utensNovoFalta();
+    const btn=document.getElementById('utens-novo-ok'); if(btn){ btn.disabled=!!f; btn.style.opacity=f?'.45':'1'; }
+    const d=document.getElementById('utens-novo-dica'); if(d) d.textContent=f;
+  }
   if(campo==='nome') _utensCatDicaAtualizar('utens-novo-cat',val);
 }
+// − e + da quantidade: nunca abaixo de 1.
+function _utensNovoPasso(d){
+  if(!_utensNovo) return;
+  const atual=Math.max(0,Math.floor(parseFloat(_utensNovo.qtd)||0));
+  const n=Math.max(1,atual+d);
+  const i=document.getElementById('utens-novo-qtd'); if(i) i.value=String(n);
+  _utensNovoSet('qtd',String(n));
+}
 function _utensNovoCancelar(){ _utensNovo=null; renderUtensilios(); }
-/* "Quebrou" desconta do saldo NA HORA do registro (24/11/2026). Antes era um segundo passo
-   ("📦 Lançar no controle") e metade das quebras da rede nunca passou por ele: o saldo ficava
-   acima do real sem ninguém ver. Agora registrar a quebra já é descontar — é o mesmo
+/* Registrar a quebra JÁ desconta do saldo (desde 24/11/2026), pelo mesmo
    lancarUtensilioNoControle de sempre (idempotente por saldo_aplicado, relê a linha da loja
-   antes de gravar), só que chamado aqui. Na primeira vez da peça ele ainda pergunta quantas
-   a loja tem em bom estado; se a pessoa cancelar, a quebra fica registrada e o botão
-   "Lançar no controle" continua no cartão pra terminar depois.
-   "Faltando" não mexe no saldo (não é perda), então segue sem o passo. */
+   antes de gravar). Desde 12/12/2026 a peça nova não pergunta mais num prompt(): as boas vêm
+   do próprio formulário, que não deixa registrar sem elas — o prompt cancelado era o que
+   deixava 36% das quebras sem desconto. Se mesmo assim não descontar (sem conexão), o cartão
+   mostra "Descontar agora".
+   "Faltando" não mexe no saldo (não é perda); só chega aqui por item antigo ou teste. */
 async function _utensNovoRegistrar(){
-  const falta=_utensNovo?_utensFalta(_utensNovo.nome,_utensNovo.qtd):'';
+  const falta=_utensNovoFalta();
   if(falta){ showToast('⚠️ '+falta,'error'); return; }
   const n=_utensNovo, qtd=parseFloat(n.qtd)||0;
   const peca=_utensPecaDe(n.nome);
@@ -12181,19 +12213,27 @@ async function _utensNovoRegistrar(){
   if(bloq){ showToast('⚠️ '+bloq,'error'); return; }
   const nome=peca.nome;
   const situacao=n.situacao||MANUT_SITUACOES_UTENSILIO[0];
+  const pecaNova=!peca.daLoja;
   const id=novoIdLocalChk();
-  state.manutencao.unshift({id,setor:n.setor||'Salão',tipo:MANUT_TIPO_UTENSILIO,
+  const item={id,setor:n.setor||'Salão',tipo:MANUT_TIPO_UTENSILIO,
     situacao,qtd:String(qtd),descricao:nome,
     contato:'',fotoBase64:'',fotoName:'',
-    status:'Pendente',prioridade:'Normal',confirmado_loja:false});
+    status:'Pendente',prioridade:'Normal',confirmado_loja:false,
+    criado_em:new Date().toISOString()};
+  if(situacao==='Quebrou' && window.gnUtensTela.motivoValido(n.motivo)){
+    item.motivo=n.motivo;
+    if(n.motivo===window.gnUtensTela.MOTIVO_OUTRO) item.motivo_obs=String(n.motivo_obs||'').trim().slice(0,120);
+  }
+  state.manutencao.unshift(item);
   _utensNovo=null;
   renderUtensilios();
   autoSave();
   if(situacao!=='Quebrou'){ showToast(`✅ Lançado: ${qtd} ${nome}`); return; }
-  await lancarUtensilioNoControle(id);          // mostra o próprio aviso com o saldo novo
+  const ini=parseFloat(String(n.inicial==null?'':n.inicial).replace(',','.'));
+  await lancarUtensilioNoControle(id, (pecaNova && isFinite(ini) && ini>=0) ? {inicial:ini} : undefined);   // mostra o próprio aviso com o saldo novo
   const m=state.manutencao.find(x=>String(x.id)===String(id));
   if(m && !m.saldo_aplicado)
-    showToast(`⚠️ Quebra registrada, mas ainda NÃO descontada do saldo. Toque "📦 Lançar no controle" no cartão.`,'error');
+    showToast(`⚠️ Quebra registrada, mas ainda NÃO descontada do saldo. Toque "📦 Descontar agora" no cartão.`,'error');
 }
 /* ── Contagem de peça ────────────────────────────────────────────────────────────────
    Até aqui o saldo de uma peça só nascia junto de um "Quebrou"/"Faltando": a pergunta de
@@ -12429,7 +12469,7 @@ function _utensEntradaHtml(){
   const _pe=_utensPecaDe(e.nome);
   const nova=!!(_pe && !_pe.daLoja && !_utensPecaBloqueio(_pe));
   return `<div class="card p-3" style="border:1.5px solid #0891b2;background:rgba(8,145,178,.05);margin-bottom:8px;">
-    <div style="font-size:12.5px;font-weight:800;color:#0e7490;margin-bottom:4px;">📥 Entrada de peças</div>
+    <div style="font-size:12.5px;font-weight:800;color:#0e7490;margin-bottom:4px;">📦 Chegou peça</div>
     <div style="font-size:11px;color:var(--t2);line-height:1.45;margin-bottom:8px;">
       Chegou peça que a loja comprou (ou que veio por fora da manutenção)? Lance aqui: <b>soma no saldo</b> da peça.
     </div>
@@ -12513,42 +12553,29 @@ function _utensContarHtml(){
   </div>`;
 }
 
+// O desenho do formulário mora em gn-utensilios-tela.js (o mesmo da prévia).
 function _utensNovoHtml(){
   if(!_utensNovo) return '';
-  // Sugere o que esta loja já lançou antes: "canecão" escrito de três jeitos vira três
-  // peças diferentes no saldo, e o teclado do celular é onde isso acontece.
-  const nomes=_utensNomesSugeridos();
-  const ok=_utensNovoPronto();
-  return `<div class="card p-3" style="border:1.5px solid #B45309;background:rgba(217,119,6,.05);margin-bottom:8px;">
-    <div style="font-size:12.5px;font-weight:800;color:var(--txt-amber);margin-bottom:8px;">🍽️ Novo lançamento</div>
-    <div style="display:flex;flex-direction:column;gap:7px;">
-      <div><label class="field-label">Qual a peça *</label>
-        <input type="text" id="utens-novo-nome" autocomplete="off" style="font-size:12px;"
-          ${nomes.length?'list="utens-nomes"':''} placeholder="ex.: copo de chopp, prato fundo, garfo"
-          value="${escHtml(_utensNovo.nome||'')}" oninput="_utensNovoSet('nome',this.value)">
-        <div id="utens-novo-cat" style="font-size:10.5px;color:var(--txt-amber);margin-top:3px;line-height:1.35;">${escHtml(_utensCatDica(_utensNovo.nome))}</div>
-        ${nomes.length?`<datalist id="utens-nomes">${nomes.map(n=>`<option value="${escHtml(n)}"></option>`).join('')}</datalist>`:''}</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
-        <div><label class="field-label">O que houve</label>
-          <select onchange="_utensNovoSet('situacao',this.value)">
-            ${MANUT_SITUACOES_UTENSILIO.map(s=>`<option value="${s}" ${_utensNovo.situacao===s?'selected':''}>${s}</option>`).join('')}
-          </select></div>
-        <div><label class="field-label">Quantas *</label>
-          <input type="number" min="1" step="1" inputmode="numeric" style="font-size:12px;" placeholder="1"
-            value="${escHtml(_utensNovo.qtd||'')}" oninput="_utensNovoSet('qtd',this.value)"></div>
-      </div>
-      <div><label class="field-label">Setor</label>
-        <select onchange="_utensNovoSet('setor',this.value)">
-          ${['Salão','Cozinha','Copa/Bar','Estoque','Externo'].map(s=>`<option value="${s}" ${_utensNovo.setor===s?'selected':''}>${s}</option>`).join('')}
-        </select></div>
-      <div id="utens-novo-dica" style="font-size:11px;color:var(--txt-amber);font-weight:700;min-height:14px;line-height:1.35;">${escHtml(_utensFalta(_utensNovo.nome,_utensNovo.qtd))}</div>
-      <div style="display:flex;gap:7px;">
-        <button class="btn-primary" id="utens-novo-ok" style="flex:1;font-size:12px;padding:9px;${ok?'':'opacity:.45'}"
-          ${ok?'':'disabled'} onclick="_utensNovoRegistrar()">Registrar</button>
-        <button class="btn-secondary" style="font-size:12px;padding:9px 14px;" onclick="_utensNovoCancelar()">Cancelar</button>
-      </div>
-    </div>
-  </div>`;
+  return window.gnUtensTela.formHtml(_utensNovo, _utensNovoInfo());
+}
+
+// Quebra completa e em aberto vira uma linha curta (gn-utensilios-tela.js): sem tipo de
+// manutenção, prioridade, contato nem status — campos que a loja não usa (2 e 0 usos em 30
+// dias) e que faziam a quebra parecer um chamado de conserto. O cartão completo de antes
+// fica só pro lançamento antigo sem peça ou quantidade, que precisa dos campos pra ser
+// completado.
+function _utensQuando(m){
+  let t=null;
+  if(m.criado_em){ const d=new Date(m.criado_em); if(!isNaN(d)) t=d; }
+  if(!t && typeof m.id==='number' && m.id>1.6e12) t=new Date(m.id);
+  if(!t) return '';
+  const p=x=>String(x).padStart(2,'0');
+  return p(t.getDate())+'/'+p(t.getMonth()+1)+' '+p(t.getHours())+':'+p(t.getMinutes());
+}
+function _utensItemHtml(m){
+  if(m.status!=='Resolvido' && !_utensFalta(m.descricao,m.qtd) && window.gnUtensTela)
+    return window.gnUtensTela.cartaoHtml(m, { saldo:_utensilioDe(m.descricao), quando:_utensQuando(m) });
+  return _manutCardHtml(m);
 }
 
 function renderUtensilios(){
@@ -12571,6 +12598,8 @@ function renderUtensilios(){
     cont.textContent=[itens.length+' lançamento'+(itens.length!==1?'s':''),
       pend?pend+' pendente'+(pend>1?'s':''):''].filter(Boolean).join(' · ');
   }
+  const portas=document.getElementById('utens-portas');
+  if(portas && window.gnUtensTela) portas.innerHTML=window.gnUtensTela.botoesHtml({entradaLiberada:_utensEntradaLiberada()});
   const form=document.getElementById('utens-novo');
   if(form) form.innerHTML=_utensNovoHtml();
   const formC=document.getElementById('utens-contar');
@@ -12585,7 +12614,7 @@ function renderUtensilios(){
   // Com o formulário aberto, o "nada lançado ainda" sumiria atrás dele e ainda mandaria
   // tocar no botão que a pessoa acabou de tocar.
   if(empty) empty.style.display=(itens.length||_utensNovo||_utensContar||_utensEntrada)?'none':'block';
-  lista.innerHTML=itens.map(_manutCardHtml).join('');
+  lista.innerHTML=itens.map(_utensItemHtml).join('');
 
   // O saldo mora no fim desta tela (antes ficava na Manutenção). É o controle de verdade:
   // quanto a loja tem de cada peça em bom estado.
@@ -12615,7 +12644,7 @@ function _utensSaldosHtml(){
   return `<div style="margin-top:16px;padding-top:12px;border-top:1px solid rgba(0,0,0,.1)">
     <div style="font-size:11px;font-weight:800;color:var(--t1);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">🍽️ Controle de utensílios</div>
     ${quebrasTopo}
-    <div style="font-size:10.5px;color:var(--t3);margin-bottom:8px;line-height:1.45">Quantas a loja tem em bom estado. Cai quando é lançada uma quebra e sobe quando a manutenção informa o que repôs${_utensEntradaLiberada()?' ou quando a loja dá 📥 Entrada':''}.${podeCorrigir?'':' Quem corrige o saldo é a supervisão.'}</div>
+    <div style="font-size:10.5px;color:var(--t3);margin-bottom:8px;line-height:1.45">Quantas a loja tem em bom estado. Cai quando é lançada uma quebra e sobe quando a manutenção informa o que repôs${_utensEntradaLiberada()?' ou quando a loja lança 📦 Chegou peça':''}.${podeCorrigir?'':' Quem corrige o saldo é a supervisão.'}</div>
     ${saldos.map(([chave,v])=>{
       const q=parseFloat(v.qtd)||0;
       const cor=q<=0?'#DC2626':q<=2?'#B45309':'#047857';

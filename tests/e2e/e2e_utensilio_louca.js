@@ -54,6 +54,9 @@ const TIPO = 'Utensílio / Louça';
     _utensNovoSet('qtd', '3');
     _utensNovoSet('situacao', 'Quebrou');
     _utensNovoSet('setor', 'Salão');
+    // Desde 12/12/2026 a quebra pede o motivo, e peça nova pede as boas no formulário.
+    _utensNovoSet('motivo', 'Caiu no salão');
+    _utensNovoSet('inicial', '40');
     _utensNovoRegistrar();
     const id = state.manutencao[0].id;
     const txt = (document.getElementById('tab-utensilios') || document.body).textContent.replace(/\s+/g, ' ');
@@ -97,11 +100,12 @@ const TIPO = 'Utensílio / Louça';
     r.item && r.item.situacao === 'Quebrou' && String(r.item.qtd) === '3' && r.item.descricao === 'Copo de chopp');
   check('o caso de "faltando" grava igual',
     r.item2 && r.item2.situacao === 'Faltando' && String(r.item2.qtd) === '12');
-  check('o resumo do item mostra situação e quantidade',
-    r.resumo === 'Utensílio / Louça · Salão · Quebrou 3');
+  check('o resumo do item mostra situação, quantidade e o motivo (12/12/2026)',
+    r.resumo === 'Utensílio / Louça · Salão · Quebrou 3 · Caiu no salão');
   check('e um item de outro tipo NÃO ganha esse detalhe, mesmo com os campos preenchidos',
     r.resumoEstrutura === 'Estrutura · Cozinha');
-  check('os campos de louça aparecem na tela quando o tipo é louça', /Quantas/.test(r.txt) && /O que houve/.test(r.txt));
+  // Desde 12/12/2026 a quebra completa vira linha curta: "3 × Copo de chopp · Caiu no salão".
+  check('a quebra aparece na tela com quantas, qual peça e o motivo', /3 × Copo de chopp/.test(r.txt) && /Caiu no salão/.test(r.txt));
   check('a aba 🍽️ Utensílios existe no menu', r.noMenu === true);
   check('o "+ Registrar" da aba já cria o item como louça (ninguém escolhe tipo)',
     r.tipoNasceLouca === TIPO);

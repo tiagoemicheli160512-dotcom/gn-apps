@@ -217,27 +217,42 @@ const servirGnLojas = (ctx) => ctx.route('**/rest/v1/**', async (rota) => {
   // ── 12. Registrar a quebra JÁ desconta (24/11/2026) ─────────────────────────────────
   // Antes era um segundo toque ("Lançar no controle") e metade das quebras nunca passou por
   // ele. Agora o próprio registro desconta — pelo mesmo caminho idempotente.
+  // Desde 12/12/2026 a quebra pede o MOTIVO, e a peça nova pergunta as boas no próprio
+  // formulário (campo `inicial`), não num prompt() — o prompt cancelado deixava 36% das
+  // quebras da rede sem desconto.
   const registrar = (campos, respostas) => chk.evaluate(async ({ campos, respostas }) => {
-    const fila = (respostas || []).slice(); window.prompt = () => (fila.length ? fila.shift() : null);
+    const fila = (respostas || []).slice(); let prompts = 0;
+    window.prompt = () => { prompts++; return fila.length ? fila.shift() : null; };
     const avisos = []; showToast = (m) => avisos.push(String(m));
+    _utensNovo = null;
+    const antes = state.manutencao.length;
     addUtensilio();
     _utensNovoSet('nome', campos.nome); _utensNovoSet('qtd', String(campos.qtd)); _utensNovoSet('situacao', campos.situacao || 'Quebrou');
+    if (campos.motivo !== null) _utensNovoSet('motivo', campos.motivo || 'Caiu no salão');
+    if (campos.inicial != null) _utensNovoSet('inicial', String(campos.inicial));
     await _utensNovoRegistrar();
-    const m = state.manutencao[0];
-    return { aplicado: !!m.saldo_aplicado, chave: m.saldo_chave || null, avisos };
+    const criou = state.manutencao.length > antes;
+    const m = criou ? state.manutencao[0] : {};
+    _utensNovo = null;
+    return { criou, aplicado: !!m.saldo_aplicado, chave: m.saldo_chave || null, motivo: m.motivo || null, avisos, prompts };
   }, { campos, respostas });
   let reg = await registrar({ nome: 'Copo de chopp', qtd: 4 });
   s = await saldoDoBanco();
   check('registrar "Quebrou 4" de peça que já está no controle desconta na hora (99 → 95), sem pergunta',
-    s[k].qtd === 95 && reg.aplicado && reg.chave === k, { s: s[k], reg });
-  reg = await registrar({ nome: 'Pires', qtd: 2 }, ['10']);
+    s[k].qtd === 95 && reg.aplicado && reg.chave === k && reg.prompts === 0, { s: s[k], reg });
+  check('e o motivo escolhido fica no lançamento', reg.motivo === 'Caiu no salão', reg);
+  reg = await registrar({ nome: 'Copo de chopp', qtd: 1, motivo: null });
   s = await saldoDoBanco();
-  check('peça nova: pergunta quantas tem em bom estado e já desconta (10 - 2 = 8)', s['pires'] && s['pires'].inicial === 10 && s['pires'].qtd === 8 && reg.aplicado, s['pires']);
-  reg = await registrar({ nome: 'Xícara', qtd: 1 }, []);   // cancela a pergunta
+  check('sem motivo, a quebra não nasce e o saldo não mexe (continua 95)', !reg.criou && s[k].qtd === 95, { reg, s: s[k] });
+  reg = await registrar({ nome: 'Pires', qtd: 2, inicial: 10 });
   s = await saldoDoBanco();
-  check('cancelou a pergunta: a quebra fica registrada, NÃO desconta, e avisa que falta lançar',
-    !s['xicara'] && !reg.aplicado && reg.avisos.some(a => /NÃO descontada/.test(a)), reg);
-  reg = await registrar({ nome: 'Copo de chopp', qtd: 3, situacao: 'Faltando' });
+  check('peça nova: as boas vêm do formulário, sem prompt, e já desconta (10 - 2 = 8)',
+    s['pires'] && s['pires'].inicial === 10 && s['pires'].qtd === 8 && reg.aplicado && reg.prompts === 0, { pires: s['pires'], reg });
+  reg = await registrar({ nome: 'Xícara', qtd: 1 }, ['10']);   // peça nova SEM as boas
+  s = await saldoDoBanco();
+  check('peça nova sem dizer as boas: o formulário não registra (nada de quebra sem desconto)',
+    !s['xicara'] && !reg.criou && reg.prompts === 0, reg);
+  reg = await registrar({ nome: 'Copo de chopp', qtd: 3, situacao: 'Faltando', motivo: null });
   s = await saldoDoBanco();
   check('"Faltando" registrado não mexe no saldo (continua 95)', s[k].qtd === 95 && !reg.aplicado, s[k]);
   const travado = await chk.evaluate(() => {
@@ -247,6 +262,15 @@ const servirGnLojas = (ctx) => ctx.route('**/rest/v1/**', async (rota) => {
   });
   check('depois de descontado, peça e quantidade ficam travadas no cartão (mudar ali não mexeria no saldo)',
     travado.qtd && travado.peca && /Já descontado/.test(travado.txt), travado);
+  // Na aba, a quebra completa é uma linha curta: sem tipo de manutenção nem prioridade.
+  const curto = await chk.evaluate(() => {
+    const m = state.manutencao.find(x => x.saldo_aplicado && x.descricao === 'Pires');
+    const h = document.createElement('div'); h.innerHTML = _utensItemHtml(m);
+    return { txt: h.textContent.replace(/\s+/g, ' '), inputs: h.querySelectorAll('input[type=text],input[type=number],select').length };
+  });
+  check('na aba, a quebra vira linha curta: "2 × Pires · Caiu no salão", descontada, sem campos de manutenção',
+    /2 × Pires/.test(curto.txt) && /Caiu no salão/.test(curto.txt) && /Descontado do saldo/.test(curto.txt)
+    && !/Tipo de Manuten|Prioridade|Contato/i.test(curto.txt) && curto.inputs === 0, curto);
 
   const dbFinal = JSON.parse(JSON.stringify(DB));
   await ctx.close();

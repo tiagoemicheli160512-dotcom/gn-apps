@@ -44,7 +44,9 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
   const prep = () => chk.evaluate(() => {
     usuarioLogado = { id: 1, nome: 'Taynara', cargo: 'sub_gerente', loja: 'BANGU' };
     autoSave = () => {}; _debouncedSaveAll = () => {}; showToast = () => {};
-    state.manutencao = []; state.manutOficial = []; state.utensiliosSaldo = {};
+    // Copo de chopp já no controle: estas checagens são de peça e quantidade, não da
+    // pergunta das boas da peça nova (essa tem teste próprio no e2e_controle_utensilios).
+    state.manutencao = []; state.manutOficial = []; state.utensiliosSaldo = { 'copo de chopp': { nome: 'Copo de chopp', qtd: 50 } };
     _utensNovoCancelar();
   });
   const tela = () => chk.evaluate(() => ({
@@ -61,14 +63,26 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
   check('tocar em "+ Registrar" NÃO cria mais um lançamento em branco', r.itens === 0);
   check('abre um formulário com o campo da peça', r.temForm === true);
   check('e o botão Registrar já começa travado', r.btnDesabilitado === true);
-  check('dizendo o que falta', /Falta dizer qual é a peça e quantas/.test(r.txt));
+  // A quantidade já nasce 1 (− e +); o que falta de cara é a peça e o motivo.
+  check('dizendo o que falta', /Falta dizer qual é a peça e o motivo/.test(r.txt));
 
   // ── 2. Só o nome não basta; só a quantidade também não ───────────────────────────────
-  await chk.evaluate(() => { _utensNovoSet('nome', 'Copo de chopp'); });
+  await chk.evaluate(() => { _utensNovoSet('nome', 'Copo de chopp'); _utensNovoSet('qtd', ''); });
   r = await tela();
   check('com a peça mas sem a quantidade, continua travado', r.btnDesabilitado === true);
-  check('e a dica passa a cobrar só a quantidade',
-    /Falta dizer quantas/.test(r.txt) && !/qual é a peça/.test(r.txt));
+  check('e a dica passa a cobrar só a quantidade (e o motivo)',
+    /Falta dizer quantas e o motivo/.test(r.txt) && !/qual é a peça/.test(r.txt));
+  await chk.evaluate(() => { _utensNovoSet('qtd', '2'); });
+  r = await tela();
+  check('com peça e quantidade mas sem motivo, continua travado e cobra o motivo',
+    r.btnDesabilitado === true && /Falta dizer o motivo/.test(r.txt));
+  await chk.evaluate(() => { _utensNovoSet('motivo', 'Outro'); });
+  r = await tela();
+  check('"Outro" pede que digam o que aconteceu', r.btnDesabilitado === true && /Falta dizer o que aconteceu/.test(r.txt));
+  await chk.evaluate(() => { _utensNovoSet('motivo_obs', 'caiu da prateleira'); });
+  r = await tela();
+  check('com o que aconteceu escrito, libera', r.btnDesabilitado === false);
+  await chk.evaluate(() => { _utensNovoSet('motivo', ''); _utensNovoSet('motivo_obs', ''); });
 
   await chk.evaluate(() => { _utensNovoSet('nome', ''); _utensNovoSet('qtd', '3'); });
   r = await tela();
@@ -94,6 +108,7 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
     _utensNovoSet('qtd', '3');
     _utensNovoSet('situacao', 'Quebrou');
     _utensNovoSet('setor', 'Copa/Bar');
+    _utensNovoSet('motivo', 'Quebrou na lavagem');
     _utensNovoRegistrar();
     const m = state.manutencao[0];
     const card = document.getElementById('utens-lista');
@@ -110,8 +125,9 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
   check('e com o tipo, a situação e o setor certos',
     criado.m.tipo === 'Utensílio / Louça' && criado.m.situacao === 'Quebrou' && criado.m.setor === 'Copa/Bar');
   check('o formulário fecha depois de registrar', criado.formFechou === true);
-  check('e o lançamento aparece na tela dizendo qual peça e quantas',
-    criado.campos.includes('Copo de chopp') && criado.campos.includes('3'));
+  check('e o lançamento aparece na tela dizendo qual peça, quantas e por quê',
+    /3 × Copo de chopp/.test(criado.txt) && /Quebrou na lavagem/.test(criado.txt));
+  check('e guarda o motivo no lançamento', criado.m.motivo === 'Quebrou na lavagem');
   check('um lançamento completo não é marcado como incompleto',
     !/Lançamento incompleto/.test(criado.txt));
 

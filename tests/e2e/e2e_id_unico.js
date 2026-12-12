@@ -76,7 +76,7 @@ const RODADAS = 300;
     for (let i = 0; i < N; i++) {
       state.manutencao = [];
       addManutencao(); const a = state.manutencao[0].id;
-      _utensNovo = { nome: 'Copo de shot', qtd: '2', situacao: 'Quebrou', setor: 'Salão' };
+      _utensNovo = { nome: 'Copo de shot', qtd: '2', situacao: 'Quebrou', setor: 'Salão', motivo: 'Caiu no salão', inicial: '10' };   // quebra pede o motivo (e as boas, se a peça é nova) desde a opção A
       _utensNovoRegistrar(); const b = state.manutencao[0].id;
       if (a === b) colisoes++;
     }
@@ -92,7 +92,7 @@ const RODADAS = 300;
     let colisoes = 0;
     for (let i = 0; i < N; i++) {
       state.manutencao = [];
-      _utensNovo = { nome: 'Copo de shot', qtd: '2', situacao: 'Quebrou', setor: 'Salão' };
+      _utensNovo = { nome: 'Copo de shot', qtd: '2', situacao: 'Quebrou', setor: 'Salão', motivo: 'Caiu no salão', inicial: '10' };   // quebra pede o motivo (e as boas, se a peça é nova) desde a opção A
       _utensNovoRegistrar(); const a = state.manutencao[0].id;
       _utensNovo = { nome: 'Prato salão', qtd: '1', situacao: 'Faltando', setor: 'Cozinha' };
       _utensNovoRegistrar(); const b = state.manutencao[0].id;
