@@ -408,15 +408,53 @@
         '<span style="color:' + (i.tema === 'ok' ? 'var(--txt-green)' : i.tema === 'semdados' ? 'var(--t3)' : 'var(--t1)') + ';text-align:right">' + escH(i.titulo) + '</span></div>').join('') +
       '</div>';
   }
+  // Em "Todas as lojas" o card vem RECOLHIDO (12/12/2026, pedido do Tiago: "toma muito
+  // espaço sempre aberto. O foco deixar amostra as que precisam de atenção"): mostra só as
+  // lojas com assunto (sem 10%, cancelamentos, venda) e uma linha com quantas estão dentro
+  // da rede. Tocar no título abre a lista inteira. A escolha fica no aparelho.
+  const CHAVE_ABERTO = 'gn_foco_rede_aberto';
+  function redeAberto() { try { return localStorage.getItem(CHAVE_ABERTO) === '1'; } catch (e) { return false; } }
+  function linhaRede(i) {
+    return '<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--b1);font-size:11.5px">' +
+      '<span style="font-weight:800;color:var(--t1)">' + escH(i.nome) + '</span>' +
+      '<span style="color:' + (i.tema === 'ok' ? 'var(--txt-green)' : i.tema === 'semdados' ? 'var(--t3)' : 'var(--t1)') + ';text-align:right">' + escH(i.titulo) + '</span></div>';
+  }
   function redeCardHtml(itens, periodo) {
-    return '<div class="foco-dia foco-dia-rede" style="' + CAIXA + '">' +
-      '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">' +
+    const aberto = redeAberto();
+    const atencao = itens.filter(i => i.tema !== 'ok');
+    const nOk = itens.length - atencao.length;
+    const btnLink = 'background:none;border:0;padding:0;font:inherit;font-size:10.5px;font-weight:700;color:var(--t2);cursor:pointer;text-decoration:underline';
+    const resumo = atencao.length
+      ? '<div style="margin-top:8px;border-top:1px solid var(--b1);padding-top:2px">' + atencao.map(linhaRede).join('') + '</div>' +
+        (nOk ? '<div style="font-size:10.5px;color:var(--txt-green);font-weight:700;margin-top:7px">✅ ' + nOk + ' loja' + (nOk === 1 ? '' : 's') + ' dentro da rede</div>' : '')
+      : '<div style="font-size:11.5px;color:var(--txt-green);font-weight:700;margin-top:8px">✅ As ' + itens.length + ' lojas estão dentro da rede</div>';
+    return '<div class="foco-dia foco-dia-rede' + (aberto ? ' aberto' : '') + '" style="' + CAIXA + '">' +
+      '<div class="foco-rede-cab" role="button" tabindex="0" aria-expanded="' + aberto + '" onclick="gnFocoDia.alternarRedeCard(this)" style="display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer">' +
         '<div style="font-size:10px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:#E8580A">🎯 Foco de hoje nas lojas</div>' +
-        '<div style="font-size:9.5px;color:var(--t3);white-space:nowrap">semana ' + escH(periodo) + '</div></div>' +
-      '<div style="font-size:10.5px;color:var(--t3);margin:4px 0 2px">O assunto que cada loja vê hoje na Home. Abra a loja para ver os números e a ação.</div>' +
-      redeHtml(itens, false) +
-      '<div style="margin-top:8px"><button type="button" onclick="gnFocoDia.abrirLista()" style="background:none;border:0;padding:0;font:inherit;font-size:10.5px;font-weight:700;color:var(--t2);cursor:pointer;text-decoration:underline">Ver todas as aulas</button></div>' +
+        '<div style="display:flex;align-items:center;gap:6px;font-size:9.5px;color:var(--t3);white-space:nowrap">semana ' + escH(periodo) +
+          '<span class="foco-rede-seta" style="font-size:14px;color:var(--t3);display:inline-block;transform:rotate(' + (aberto ? 90 : 0) + 'deg)">›</span></div></div>' +
+      '<div class="foco-rede-resumo" style="' + (aberto ? 'display:none' : '') + '">' + resumo +
+        '<div style="margin-top:8px"><button type="button" onclick="gnFocoDia.alternarRedeCard(this)" style="' + btnLink + '">Ver as ' + itens.length + ' lojas</button></div></div>' +
+      '<div class="foco-rede-tudo" style="' + (aberto ? '' : 'display:none') + '">' +
+        '<div style="font-size:10.5px;color:var(--t3);margin:4px 0 2px">O assunto que cada loja vê hoje na Home. Abra a loja para ver os números e a ação.</div>' +
+        redeHtml(itens, false) +
+        '<div style="margin-top:8px;display:flex;gap:16px"><button type="button" onclick="gnFocoDia.abrirLista()" style="' + btnLink + '">Ver todas as aulas</button>' +
+        '<button type="button" onclick="gnFocoDia.alternarRedeCard(this)" style="' + btnLink + '">Recolher</button></div>' +
+      '</div>' +
     '</div>';
+  }
+  // Abre/recolhe sem redesenhar a Home (a tela não pula) e guarda a escolha.
+  function alternarRedeCard(el) {
+    const card = el && el.closest ? el.closest('.foco-dia-rede') : null;
+    if (!card) return;
+    const aberto = !card.classList.contains('aberto');
+    card.classList.toggle('aberto', aberto);
+    const r = card.querySelector('.foco-rede-resumo'), t = card.querySelector('.foco-rede-tudo');
+    if (r) r.style.display = aberto ? 'none' : '';
+    if (t) t.style.display = aberto ? '' : 'none';
+    const seta = card.querySelector('.foco-rede-seta'); if (seta) seta.style.transform = 'rotate(' + (aberto ? 90 : 0) + 'deg)';
+    const cab = card.querySelector('.foco-rede-cab'); if (cab) cab.setAttribute('aria-expanded', String(aberto));
+    try { localStorage.setItem(CHAVE_ABERTO, aberto ? '1' : '0'); } catch (e) {}
   }
   function alternarRede(btn) {
     const card = btn && btn.closest ? btn.closest('.foco-dia') : null;
@@ -513,6 +551,6 @@
 
   root.gnFocoDia = {
     LIMIAR, janela, periodoBusca, periodoTexto, somaDias, calcular, candidatos, escolher, texto, aulaDoDia,
-    cardHtml, redeCardHtml, rotulo, alternarRede, abrirAula, abrirLista, responder, fecharAula: fechar,
+    cardHtml, redeCardHtml, rotulo, alternarRede, alternarRedeCard, abrirAula, abrirLista, responder, fecharAula: fechar,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

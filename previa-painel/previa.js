@@ -113,6 +113,16 @@
     if (tabela === 'gn_caixa_fechamento' && sel.indexOf('gn_caixa_gorjeta') >= 0) return json(fechamentos10(u.searchParams));
     // Carnes: contagem da semana (inicial + entradas − contagem final), 2 lojas sem contagem.
     if (tabela === 'checklist_carnes') return json(carnesSemana(u.searchParams));
+    // Visitas do dia: igual ao print do Tiago (12/12) — ele remoto em todas, 2 planejadas.
+    if (tabela === 'gn_chk_visitas' && (u.searchParams.get('data') || '').indexOf('eq.') === 0) {
+      var vis = [];
+      ['Bangu', 'Caxias', 'São Gonçalo', 'Norte Shopping', 'Boulevard', 'Rancho', 'Pedreira', 'Nova América', 'Itaquera', 'Guarulhos'].forEach(function (l, i) {
+        vis.push({ id: i + 1, loja: l, visitante: 'Tiago', cargo: 'mestre', hora_chegada: '09:00', hora_saida: null, tipo_visita: 'remoto' });
+        if (l === 'Boulevard') vis.push({ id: 90, loja: l, visitante: 'Tiago', cargo: 'mestre', hora_chegada: 'PLAN', hora_saida: null, tipo_visita: 'presencial' });
+        if (l === 'Itaquera' || l === 'Guarulhos') vis.push({ id: 91 + i, loja: l, visitante: 'Anderson', cargo: 'supervisor', hora_chegada: 'PLAN', hora_saida: null, tipo_visita: 'presencial' });
+      });
+      return json(vis);
+    }
     if (tabela === 'gn_metas_lojas') return json(Object.keys(META_MES).map(function (k) { return { loja: k, meta_mensal: META_MES[k], atualizado_por: 'Tiago', atualizado_em: '2026-12-01T12:00:00Z' }; }));
     return json([]);
   }
