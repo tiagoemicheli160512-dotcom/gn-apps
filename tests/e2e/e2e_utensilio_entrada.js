@@ -87,12 +87,13 @@ const darEntrada = (page, campos) => page.evaluate(async (c) => {
       const b = document.getElementById('utens-btn-entrada');
       abrirEntradaUtensilio();
       const f = document.getElementById('utens-entrada');
-      return { botao: !!b && b.style.display !== 'none' && /Entrada/.test(b.textContent),
+      // Desde 12/12/2026 o botão se chama "📦 Chegou peça" (o dono achou "Entrada" confuso).
+      return { botao: !!b && b.style.display !== 'none' && /Chegou peça/.test(b.textContent),
                campos: ['utens-entrada-nome', 'utens-entrada-qtd', 'utens-entrada-origem', 'utens-entrada-ass-nome', 'utens-entrada-ass-senha'].every(id => !!document.getElementById(id)),
                senhaTipo: (document.getElementById('utens-entrada-ass-senha') || {}).type,
                txt: f ? f.innerText : '', btnOk: (document.getElementById('utens-entrada-ok') || {}).disabled };
     });
-    check('a aba Utensílios tem o botão 📥 Entrada', ui.botao);
+    check('a aba Utensílios tem o botão 📦 Chegou peça', ui.botao);
     check('o formulário pede peça, quantidade, origem e a assinatura (nome + senha)', ui.campos && ui.senhaTipo === 'password', JSON.stringify(ui));
     check('…diz que soma no saldo', /soma no saldo/.test(ui.txt), ui.txt);
     check('…e o botão fica travado enquanto falta algo', ui.btnOk === true);

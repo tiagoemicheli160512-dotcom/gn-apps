@@ -164,7 +164,7 @@ const SALDO = {
       _utensEntrada = null;
       const antes = state.manutencao.length;
       addUtensilio();
-      _utensNovoSet('nome', 'Copo de vidro'); _utensNovoSet('qtd', '1');
+      _utensNovoSet('nome', 'Copo de vidro'); _utensNovoSet('qtd', '1'); _utensNovoSet('motivo', 'Caiu no salão');   // motivo: desde 12/12/2026
       await _utensNovoRegistrar();
       return { criou: state.manutencao.length - antes };
     });
@@ -195,12 +195,12 @@ const SALDO = {
     const a = await abrir(browser, SALDO, 'subgerente');
     const r = await a.page.evaluate(async () => {
       addUtensilio();
-      _utensNovoSet('nome', 'copo refri'); _utensNovoSet('qtd', '2'); _utensNovoSet('situacao', 'Quebrou');
+      _utensNovoSet('nome', 'copo refri'); _utensNovoSet('qtd', '2'); _utensNovoSet('situacao', 'Quebrou'); _utensNovoSet('motivo', 'Cliente quebrou');
       await _utensNovoRegistrar();
       await new Promise(res => setTimeout(res, 300));
       const m1 = state.manutencao[0];
       addUtensilio();
-      _utensNovoSet('nome', 'camisinha'); _utensNovoSet('qtd', '1'); _utensNovoSet('situacao', 'Quebrou');
+      _utensNovoSet('nome', 'camisinha'); _utensNovoSet('qtd', '1'); _utensNovoSet('situacao', 'Quebrou'); _utensNovoSet('motivo', 'Sumiu');
       await _utensNovoRegistrar();
       await new Promise(res => setTimeout(res, 300));
       const m2 = state.manutencao[0];
