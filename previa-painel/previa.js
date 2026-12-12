@@ -18,7 +18,7 @@
     }));
     localStorage.removeItem('gn_home_loja');
     // Guia de novidades e avisos de primeira vez não atrapalham a comparação.
-    localStorage.setItem('gn_guia_aviso_visto', '1');
+    localStorage.setItem('gn_aviso_guia_v1', '1');
   } catch (e) {}
 
   // ── Dados de exemplo ────────────────────────────────────────────────────────────

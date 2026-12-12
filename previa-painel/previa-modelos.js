@@ -13,7 +13,7 @@
   ];
   var DESCR = {
     atual: 'Como está hoje.',
-    m1: 'Os 5 grupos viram uma barra fixa embaixo e as abas + período ficam presos no topo ao rolar.',
+    m1: 'Os 5 grupos viram uma barra fixa embaixo (como app de celular) e as abas + período ficam presos no topo ao rolar.',
     m2: 'O número do período em destaque, avisos em quadrados e as lojas em lista de ranking.',
     m3: 'Cores do GN (grafite, laranja, dourado), tudo mais compacto: as lojas viram linhas de tabela.'
   };
@@ -42,11 +42,11 @@
   html[data-painel="m1"] #dash-section .pv-fixa .period-row{margin-bottom:6px}
   html[data-painel="m1"] #dash-section .pv-fixa .dash-tabs-wrap{margin-bottom:6px}
   html[data-painel="m1"] #dash-section .pv-fixa .dash-secoes{margin-bottom:4px!important}
-  html[data-painel="m1"] #painel-topo .pt-lista{display:flex!important;overflow-x:auto;gap:8px;padding:2px 2px 8px;scroll-snap-type:x mandatory;
-    background:none!important;border:none!important;box-shadow:none!important}
-  html[data-painel="m1"] #painel-topo .pt-row{flex:0 0 68%;scroll-snap-align:start;border:1px solid var(--b2)!important;border-radius:14px!important;
-    background:var(--s2)!important;box-shadow:0 1px 3px rgba(0,0,0,.06)}
-  html[data-painel="m1"] .pv-dica{font-size:10px;color:var(--t4);margin:-2px 0 10px 2px}
+  html[data-painel="m1"] #dash-section .pv-fixa .dash-secao{display:flex;align-items:center;gap:6px;margin-bottom:5px!important}
+  html[data-painel="m1"] #dash-section .pv-fixa .dash-secao > div:first-child{flex:0 0 58px;margin:0!important;font-size:8.5px!important;line-height:1.15;white-space:normal}
+  html[data-painel="m1"] #dash-section .pv-fixa .dash-secao > div:last-child{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  html[data-painel="m1"] #dash-section .pv-fixa .dash-secao > div:last-child::-webkit-scrollbar{display:none}
+  html[data-painel="m1"] #dash-section .pv-fixa .dash-secao .dash-tab{flex-shrink:0}
 
   /* ═══ MODELO 2 · RESUMO EM DESTAQUE ══════════════════════════════════════════════ */
   html[data-painel="m2"] #dash-section .kpi-row{grid-template-columns:1fr 1fr!important}
@@ -59,10 +59,15 @@
   html[data-painel="m2"] #dash-section .kpi-row > div:not(.kpi-tile){grid-column:auto!important}
   html[data-painel="m2"] #dash-section .kpi-tile{border-left:none!important;border-radius:16px!important}
   html[data-painel="m2"] #dash-section .kpi-tile-val{font-size:22px!important}
-  html[data-painel="m2"] #painel-topo .pt-lista{display:grid!important;grid-template-columns:1fr 1fr;gap:8px;background:none!important;border:none!important;box-shadow:none!important}
+  html[data-painel="m2"] #painel-topo .pt-lista{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;background:none!important;border:none!important;box-shadow:none!important}
   html[data-painel="m2"] #painel-topo .pt-row{border:1px solid var(--b2)!important;border-radius:16px!important;background:var(--s2)!important;min-height:74px;align-items:flex-start!important;
     box-shadow:0 1px 3px rgba(0,0,0,.06)}
-  html[data-painel="m2"] #painel-topo .pt-row:first-child{grid-column:1/-1;min-height:0}
+  html[data-painel="m2"] #painel-topo .pt-row{min-width:0;overflow:hidden}
+  html[data-painel="m2"] #painel-topo .pt-row > div:first-child{border-top:none!important;height:100%;align-items:flex-start!important}
+  html[data-painel="m2"] #painel-topo .pt-row b{white-space:normal!important;line-height:1.25}
+  html[data-painel="m2"] #painel-topo .pt-row > div:first-child > span + span{display:none}
+  html[data-painel="m2"] #painel-topo .pt-row:first-child,html[data-painel="m2"] #painel-topo .pt-row:has(> :nth-child(2)){grid-column:1/-1;min-height:0}
+  html[data-painel="m2"] #painel-topo .pt-row:has(> :nth-child(2)) > div:first-child > span + span{display:inline}
   html[data-painel="m2"] #dash-section .dash-grupos{gap:8px!important;margin-bottom:12px!important}
   html[data-painel="m2"] #dash-section .dash-grupo{display:flex!important;flex-direction:column;align-items:center;gap:4px;padding:12px 0 10px!important;border-radius:16px!important;
     font-size:10.5px!important;background:var(--s2)!important;box-shadow:0 1px 3px rgba(0,0,0,.07)}
@@ -70,15 +75,16 @@
   html[data-painel="m2"] #dash-section .dash-grupo.on{background:var(--cor)!important}
   html[data-painel="m2"] #dash-section .store-grid{grid-template-columns:1fr!important;gap:0!important;background:var(--s2);border:1px solid var(--b2);border-radius:16px;overflow:hidden;
     box-shadow:0 1px 3px rgba(0,0,0,.06)}
-  html[data-painel="m2"] #dash-section .store-card{display:grid!important;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;row-gap:3px;align-items:center;
-    background:var(--s2)!important;border:none!important;border-bottom:1px solid var(--b1)!important;border-left:4px solid var(--gi-cor,#999)!important;border-radius:0!important;box-shadow:none!important;padding:10px 12px 10px 12px!important}
-  html[data-painel="m2"] #dash-section .store-card > button:first-child{position:static!important;grid-column:2;grid-row:1;justify-self:end;margin-left:6px}
-  html[data-painel="m2"] #dash-section .store-card > .sc-nome{grid-column:1;grid-row:1;padding-right:0!important;font-size:13px!important}
-  html[data-painel="m2"] #dash-section .store-card > :nth-child(3){grid-column:1/-1;grid-row:2}
-  html[data-painel="m2"] #dash-section .store-card > :nth-child(3) .sc-val{font-size:18px!important}
-  html[data-painel="m2"] #dash-section .store-card > :nth-child(4){grid-column:1/-1;margin-top:0!important}
-  html[data-painel="m2"] #dash-section .store-card > :nth-child(5){grid-column:1;margin-top:0!important}
-  html[data-painel="m2"] #dash-section .store-card > .sc-det-btn{grid-column:2;margin-top:0!important;border-top:none!important;padding:0!important;text-align:right!important;width:auto!important}
+  html[data-painel="m2"] #dash-section .store-card{display:grid!important;grid-template-columns:minmax(0,1fr) auto 22px;column-gap:8px;row-gap:4px;align-items:center;
+    background:var(--s2)!important;border:none!important;border-bottom:1px solid var(--b1)!important;border-left:4px solid var(--gi-cor,#999)!important;border-radius:0!important;box-shadow:none!important;padding:10px 10px 9px 12px!important}
+  html[data-painel="m2"] #dash-section .store-card > button:first-child{position:static!important;grid-column:3;grid-row:1}
+  html[data-painel="m2"] #dash-section .store-card > .sc-nome{grid-column:1;grid-row:1;padding-right:0!important;font-size:13px!important;margin:0!important}
+  html[data-painel="m2"] #dash-section .store-card > :nth-child(3){grid-column:2;grid-row:1;align-items:center!important}
+  html[data-painel="m2"] #dash-section .store-card > :nth-child(3) .sc-val{font-size:16px!important;white-space:nowrap}
+  html[data-painel="m2"] #dash-section .store-card > :nth-child(3) svg{display:none}
+  html[data-painel="m2"] #dash-section .store-card > :nth-child(4){grid-column:1/-1;grid-row:2;margin-top:0!important}
+  html[data-painel="m2"] #dash-section .store-card > :nth-child(5){grid-column:1;grid-row:3;margin-top:0!important}
+  html[data-painel="m2"] #dash-section .store-card > .sc-det-btn{grid-column:2/4;grid-row:3;margin-top:0!important;border-top:none!important;padding:0!important;text-align:right!important;width:auto!important}
   html[data-painel="m2"] #dash-section .store-card > :nth-child(n+7){grid-column:1/-1}
 
   /* ═══ MODELO 3 · GN ESCURO, COMPACTO ═════════════════════════════════════════════ */
@@ -90,10 +96,10 @@
   html[data-painel="m3"] #dash-section .dash-titulo div:first-child{color:#F5D98A!important}
   html[data-painel="m3"] #dash-section .dash-titulo-ico{background:rgba(232,88,10,.15)!important;border-color:rgba(232,88,10,.35)!important}
   html[data-painel="m3"] #painel-topo .pt-lista{background:#16162A!important;border:1px solid rgba(255,255,255,.08)!important;box-shadow:none!important}
-  html[data-painel="m3"] #painel-topo .pt-row{padding-top:7px!important;padding-bottom:7px!important;background:transparent!important}
-  html[data-painel="m3"] #painel-topo .pt-row > div:first-child{display:flex!important;align-items:baseline;gap:8px;min-width:0}
-  html[data-painel="m3"] #painel-topo .pt-row > div:first-child > div:first-child{font-size:12px!important;white-space:nowrap}
-  html[data-painel="m3"] #painel-topo .pt-row > div:first-child > div + div{font-size:10.5px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#9393A8!important}
+  html[data-painel="m3"] #painel-topo .pt-row > div:first-child{padding:8px 12px 8px 10px!important;border-top-color:rgba(255,255,255,.06)!important}
+  html[data-painel="m3"] #painel-topo .pt-row > div:first-child > span:first-child{display:flex!important;align-items:baseline;gap:8px}
+  html[data-painel="m3"] #painel-topo .pt-row > div:first-child > span:first-child > b{display:inline!important;flex-shrink:0;font-size:12px!important}
+  html[data-painel="m3"] #painel-topo .pt-row > div:first-child > span:first-child > span{flex:1;min-width:0;color:#9393A8!important}
   html[data-painel="m3"] #dash-section .dash-grupos{gap:0!important;border-bottom:1px solid rgba(255,255,255,.1);margin-bottom:10px!important}
   html[data-painel="m3"] #dash-section .dash-grupo{background:transparent!important;border:none!important;border-bottom:3px solid transparent!important;border-radius:0!important;
     color:#9393A8!important;padding:10px 0 8px!important;font-size:10.5px!important}
@@ -160,11 +166,6 @@
         g.parentNode.insertBefore(fixa, g.nextSibling);
         partes.forEach(function (p) { fixa.appendChild(p); });
       }
-      var topo = document.getElementById('painel-topo');
-      if (topo && !topo.querySelector('.pv-dica')) {
-        var d = document.createElement('div'); d.className = 'pv-dica'; d.textContent = '← arraste para ver os outros avisos';
-        topo.appendChild(d);
-      }
     }
   }
 
@@ -192,9 +193,14 @@
     if (atual() !== 'm1') return;
     if (!e.target.closest('#dash-section .dash-grupo')) return;
     setTimeout(function () {
-      var ds = document.querySelector('#dash-section .dash-grupos');
-      var alvo = document.querySelector('#dash-section .pv-fixa') || document.getElementById('dash-section');
-      if (alvo) window.scrollTo({ top: Math.max(0, alvo.getBoundingClientRect().top + window.scrollY - 140), behavior: 'smooth' });
+      // logo abaixo dos avisos do topo, onde começam as abas do grupo
+      var topo = document.getElementById('painel-topo');
+      var fixa = document.querySelector('#dash-section .pv-fixa');
+      if (!topo || !fixa) return;
+      var hdr = document.querySelector('.app-hdr');
+      var alto = faixa.offsetHeight + (hdr ? hdr.offsetHeight : 52);
+      var y = topo.getBoundingClientRect().bottom + window.scrollY - alto;
+      if (window.scrollY > y) window.scrollTo({ top: y, behavior: 'smooth' });
     }, 30);
   }, true);
 
