@@ -503,9 +503,11 @@ exemplo e não vão pro banco.
 
 ## Painel de Gestão — Visão geral × Aba a aba (12/12/2026)
 
-O Painel (Todas as lojas) abre na **📊 Visão geral** (`public/gn-painel-geral.js`): 4 números,
-até 5 avisos "Precisa de você hoje", venda dia a dia e lojas × meta. É **só leitura** do que o
-Painel já carregou; não busca nada novo. **🗂 Aba a aba** é o Painel de sempre, o mesmo HTML —
+O Painel (Todas as lojas) abre na **📊 Visão geral** (`public/gn-painel-geral.js`): 6 números
+(venda, meta, checklist, trava, 10% não cobrado, carnes), até 5 avisos "Precisa de você hoje",
+venda dia a dia e lojas × meta. É **só leitura** e usa as mesmas funções das abas
+(`_sem10MacroDados`, `_carnesRanking`); a única busca própria é a semana passada das carnes
+(`_carnesBuscarSemana(0)`, 1× por dia), porque a aba Carnes só carrega quando é aberta. **🗂 Aba a aba** é o Painel de sempre, o mesmo HTML —
 a visão geral só esconde ele com `.vg-geral` no `.dash-wrap`. A escolha fica no aparelho
 (`localStorage gn_painel_modo`). Se a visão geral estourar, vira aviso e o Painel aparece aba
 a aba. Venda da rede e % da meta usam `_lojasFatConsolidado()` (sem Maglia); a Maglia aparece
