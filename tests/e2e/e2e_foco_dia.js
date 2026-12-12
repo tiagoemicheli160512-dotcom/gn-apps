@@ -233,6 +233,34 @@ const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
   const rede = await montar({ ITAQUERA: { cresc: 0.9 } }, { loja: 'GERAL', cargo: 'mestre', nome: 'Dono' }, { isMaster: true, mostrar: false });
   check('em "Todas as lojas", o mestre vê uma linha por loja', /Foco de hoje nas lojas/.test(rede.html) && (rede.html.match(/Itaquera|Pedreira|Bangu/g) || []).length >= 3, (rede.html || '').slice(0, 300));
   check('com o assunto de cada uma, a venda junto da rede', /📈 Venda −[\d,]+% \(rede \+/.test(rede.html), (rede.html || '').slice(0, 600));
+  // Recolhido em "Todas as lojas" (12/12/2026, "toma muito espaço sempre aberto. O foco deixar
+  // amostra as que precisam de atenção"): fechado mostra só as lojas com assunto + quantas
+  // estão dentro da rede; tocar no título abre a lista inteira, e a escolha fica no aparelho.
+  const estadoRede = () => page.evaluate(() => {
+    const c = document.querySelector('#foco-dia-home-card .foco-dia-rede');
+    if (!c) return null;
+    const r = c.querySelector('.foco-rede-resumo'), t = c.querySelector('.foco-rede-tudo');
+    const linhas = el => [...el.querySelectorAll('div[style*="justify-content:space-between"]')].map(x => x.textContent.trim());
+    return { resumoVis: r.style.display !== 'none', tudoVis: t.style.display !== 'none', resumo: linhas(r), tudo: linhas(t.querySelector('.foco-rede')),
+             okTxt: (r.textContent.match(/✅ (\d+) lojas? dentro da rede/) || [])[1], guardado: localStorage.getItem('gn_foco_rede_aberto') };
+  });
+  await page.evaluate(() => localStorage.removeItem('gn_foco_rede_aberto'));
+  await montar({ ITAQUERA: { cresc: 0.9 } }, { loja: 'GERAL', cargo: 'mestre', nome: 'Dono' }, { isMaster: true, mostrar: false });
+  let er = await estadoRede();
+  const comAssunto = er ? er.tudo.filter(x => !/Semana dentro da rede/.test(x)) : [];
+  check('em "Todas as lojas" o foco abre recolhido', er && er.resumoVis && !er.tudoVis, JSON.stringify(er));
+  check('recolhido mostra só as lojas que pedem atenção (Itaquera, venda abaixo da rede)', er && er.resumo.length === comAssunto.length && er.resumo.length >= 1 && er.resumo.some(x => /^Itaquera/.test(x)) && !er.resumo.some(x => /Semana dentro da rede/.test(x)), JSON.stringify(er && er.resumo));
+  check('e conta as que estão dentro da rede', er && Number(er.okTxt) === er.tudo.length - comAssunto.length, JSON.stringify({ ok: er && er.okTxt, tudo: er && er.tudo.length }));
+  await page.evaluate(() => document.querySelector('#foco-dia-home-card .foco-rede-cab').click());
+  er = await estadoRede();
+  check('tocar no título abre a lista inteira e guarda a escolha', er && er.tudoVis && !er.resumoVis && er.guardado === '1', JSON.stringify(er && { r: er.resumoVis, t: er.tudoVis, g: er.guardado }));
+  await montar({ ITAQUERA: { cresc: 0.9 } }, { loja: 'GERAL', cargo: 'mestre', nome: 'Dono' }, { isMaster: true, mostrar: false });
+  er = await estadoRede();
+  check('aberto continua aberto quando a Home redesenha', er && er.tudoVis && !er.resumoVis, JSON.stringify(er && { r: er.resumoVis, t: er.tudoVis }));
+  await page.evaluate(() => [...document.querySelectorAll('#foco-dia-home-card .foco-rede-tudo button')].find(b => /Recolher/.test(b.textContent)).click());
+  er = await estadoRede();
+  check('"Recolher" fecha de novo', er && er.resumoVis && !er.tudoVis && er.guardado === '0', JSON.stringify(er && { r: er.resumoVis, t: er.tudoVis, g: er.guardado }));
+  await page.evaluate(() => localStorage.removeItem('gn_foco_rede_aberto'));
   const comprasRede = await montar({}, { loja: 'GERAL', cargo: 'compras', nome: 'X' }, { isMaster: true, mostrar: false });
   check('conta GERAL de outro cargo (compras) não vê a lista da rede', comprasRede.html === '');
 
