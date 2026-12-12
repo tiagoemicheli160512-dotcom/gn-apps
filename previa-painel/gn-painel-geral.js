@@ -1,28 +1,32 @@
-/* ── PRÉVIA — Painel de Gestão com VISÃO GERAL (olhar macro) + ABA A ABA ───────────────
-   Pedido do Tiago (12/12/2026), depois de ver a demonstração painel-rede-demo: "algo assim
-   no painel de gestão. Com esse olhar macro rápido e intuitivo, e o detalhado para o uso de
-   quem olha aba a aba."
+/* ── Painel de Gestão: VISÃO GERAL (olhar macro) + ABA A ABA — 12/12/2026 ──────────────
+   Pedido do Tiago depois de ver a demonstração painel-rede-demo: "algo assim no painel de
+   gestão. Com esse olhar macro rápido e intuitivo, e o detalhado para o uso de quem olha
+   aba a aba." Validado por ele na prévia gn-painel-previa em 12/12/2026.
 
-   O Painel ganha uma chave no topo: 📊 Visão geral | 🗂 Aba a aba.
-   - Visão geral: 4 números grandes, até 5 avisos "Precisa de você hoje", a venda dia a dia
-     e as lojas contra a meta. Tudo sai dos MESMOS dados que o Painel já carrega; cada aviso
-     leva pra aba/cartão onde o assunto se resolve.
-   - Aba a aba: o Painel exatamente como é hoje.
-   A faixa preta no topo é só da prévia (Atual × Nova).                                   */
+   O Painel (Todas as lojas, mestre/supervisão) ganha uma chave no topo:
+     📊 Visão geral | 🗂 Aba a aba
+   - Visão geral: 6 números grandes (venda, meta, checklist, trava, 10% não cobrado,
+     carnes), até 5 avisos "Precisa de você hoje", a venda dia a dia e as lojas contra a meta.
+     SÓ LEITURA. Tudo sai do que o Painel já carregou (_dashFat, metas, _dashChk, pendências,
+     alertas, manutenção, _dashSem10Per), menos as carnes: a aba Carnes só carrega quando é
+     aberta, então a visão geral busca a semana passada uma vez por dia com a mesma
+     _carnesBuscarSemana da aba (só GET) e redesenha quando chega. Cada toque leva pra
+     aba/cartão onde o assunto se resolve.
+   - Aba a aba: o Painel exatamente como era (o mesmo HTML; a visão geral só esconde ele
+     com a classe .vg-geral no .dash-wrap).
+   A escolha fica no aparelho (localStorage gn_painel_modo); o padrão é a visão geral.
+
+   Ligação com o gn-home.html: renderDashboard() chama _painelGeralBloco() uma vez e põe
+   .chave/.corpo logo depois do título. Se a visão geral estourar, ela vira um aviso e o
+   Painel aparece aba a aba, como antes — nunca derruba o Painel.
+   Maglia: aparece na lista de lojas (individual, "sem meta" se não tiver), mas NÃO soma
+   na venda da rede nem na % da meta (usa _lojasFatConsolidado, mesma regra do consolidado).
+   Teste: tests/e2e/e2e_painel_visao_geral.js. */
 (function () {
   'use strict';
-  var CHAVE = 'gn_previa_painel_v2';      // 'atual' | 'nova'
-  var CHAVE_MODO = 'gn_painel_modo';      // 'geral' | 'abas' (no app de verdade seria por aparelho)
+  var CHAVE_MODO = 'gn_painel_modo';      // 'geral' | 'abas'
 
   var css = `
-  #previa-faixa{position:fixed;left:0;right:0;top:0;z-index:100000;background:#0D0D1A;color:#fff;font:600 11px system-ui,sans-serif;padding:6px 6px 7px;box-shadow:0 2px 8px rgba(0,0,0,.35)}
-  #previa-faixa .pf-l{display:flex;gap:4px}
-  #previa-faixa button{flex:1;min-width:0;border:1px solid rgba(255,255,255,.18);background:transparent;color:#fff;border-radius:8px;padding:7px 2px;font:700 11.5px system-ui,sans-serif}
-  #previa-faixa button.on{background:#E8580A;border-color:#E8580A}
-  #previa-faixa .pf-d{margin-top:5px;font-weight:500;opacity:.8;font-size:10.5px;line-height:1.3;text-align:center}
-  body{padding-top:var(--pf-h,58px)!important}
-  .app-hdr{top:var(--pf-h,58px)!important}
-
   /* chave Visão geral | Aba a aba */
   .vg-chave{display:flex;background:var(--fill-sutil);border:1px solid var(--b1);border-radius:12px;padding:3px;margin:0 0 14px}
   .vg-chave button{flex:1;border:none;background:transparent;border-radius:9px;padding:9px 4px;font:800 12px inherit;font-family:inherit;color:var(--t3);cursor:pointer}
@@ -72,23 +76,27 @@
   .vg-loja .pc small{display:block;font-size:10px;font-weight:600;color:var(--t3)}
   .vg-ir{display:block;width:100%;margin:16px 0 4px;padding:12px;border-radius:12px;border:1px solid var(--b2);background:var(--s2);font:800 12.5px inherit;font-family:inherit;color:var(--t1);cursor:pointer}
   `;
-  var st = document.createElement('style'); st.id = 'previa-modelos-css'; st.textContent = css;
-  document.head.appendChild(st);
-
-  var faixa = document.createElement('div');
-  faixa.id = 'previa-faixa';
-  faixa.innerHTML = '<div class="pf-l"><button type="button" data-m="atual">Atual</button><button type="button" data-m="nova">Nova: visão geral + aba a aba</button></div><div class="pf-d"></div>';
-  document.body.appendChild(faixa);
+  function injetarCss() {
+    if (document.getElementById('gn-painel-geral-css')) return;
+    var st = document.createElement('style'); st.id = 'gn-painel-geral-css'; st.textContent = css;
+    (document.head || document.documentElement).appendChild(st);
+  }
+  injetarCss();
 
   function ler(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }
   function gravar(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
-  function versao() { return ler(CHAVE, 'nova'); }
-  function modo() { return ler(CHAVE_MODO, 'geral'); }
+  function modo() { var m = ler(CHAVE_MODO, 'geral'); return m === 'abas' ? 'abas' : 'geral'; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function brl(v) { return typeof _fmtBRLs === 'function' ? _fmtBRLs(v) : 'R$ ' + Math.round(v); }
   function brlCheio(v) { return typeof _fmtBRL === 'function' ? _fmtBRL(v) : 'R$ ' + Math.round(v); }
   function nomeLoja(k) { return (typeof LOJA_DISPLAY !== 'undefined' && LOJA_DISPLAY[k]) || k; }
   function corLoja(k) { return (typeof COR_LOJA !== 'undefined' && COR_LOJA[k]) || '#999'; }
+  function rolarAte(alvo) {
+    if (!alvo) return;
+    var hdr = document.querySelector('.app-hdr');
+    var off = (hdr && hdr.offsetHeight ? hdr.offsetHeight : 0) + 12;
+    try { window.scrollTo({ top: alvo.getBoundingClientRect().top + window.scrollY - off, behavior: 'smooth' }); } catch (e) {}
+  }
 
   // ── Os números da visão geral: só leitura do que o Painel já carregou ───────────────
   function numeros() {
@@ -135,6 +143,17 @@
       out.push({ g: 2, i: '📉', t: nomeLoja(x.k) + ': ' + Math.round(x.p * 100) + '% da meta do período',
         d: 'Faltam ' + brl(Math.max(0, x.m - x.v)) + '. A rede está em ' + Math.round(ritmo * 100) + '% do período, então ela está abaixo do ritmo.', ir: { loja: x.k } });
     });
+    var s10 = sem10Resumo();
+    if (s10 && s10.lojas.length && s10.lojas[0].dez > 0) {
+      var l10 = s10.lojas[0];
+      out.push({ g: 2, i: '🧾', t: l10.nome + ': ' + brl(l10.dez) + ' de 10% não cobrado',
+        d: l10.itens.length + ' nota' + (l10.itens.length === 1 ? '' : 's') + ' sem 10% no período' + (s10.lojas.length > 1 ? ', a loja com mais na rede' : '') + '. É o que a rede deixou de receber.', ir: { aba: 'sem10' } });
+    }
+    var cr = carnesResumo();
+    if (cr.rk && cr.rk.fora.length) {
+      out.push({ g: 2, i: '🥩', t: cr.rk.fora.length + ' loja' + (cr.rk.fora.length > 1 ? 's' : '') + ' fora do ranking de carnes',
+        d: 'Semana ' + cr.semana + ': ' + cr.rk.fora.slice(0, 2).map(function (x) { return x.nome + ', ' + x.motivo; }).join(' · ') + (cr.rk.fora.length > 2 ? ' · e mais ' + (cr.rk.fora.length - 2) : '') + '.', ir: { aba: 'carnes' } });
+    }
     if (_dashManutCrit > 0) out.push({ g: 2, i: '🔧', t: _dashManutCrit + ' manutenç' + (_dashManutCrit > 1 ? 'ões paradas' : 'ão parada') + ' há mais de 5 dias',
       d: 'No total, ' + (Object.values(_dashManut || {}).reduce(function (s, n) { return s + n; }, 0)) + ' pendentes na rede.', ir: { aba: 'att' } });
     if (N.chkN !== null && N.chkN < LOJAS_LISTA.length) {
@@ -154,6 +173,73 @@
       var feitos = r.dates.filter(function (d) { return d < iso; }).length;
       return Math.max(0.05, feitos / r.dates.length);
     } catch (e) { return 1; }
+  }
+
+  // ── 10% e carnes (12/12/2026, pedido do Tiago: "Colocar 10% e carnes") ──────────────
+  // Os MESMOS números das abas, pelas mesmas funções: 10% = _sem10MacroDados() (aba 💸 Sem
+  // 10%, no período do Painel); carnes = _carnesRanking() da semana passada (aba 🥩 Carnes,
+  // que também abre na semana passada — a semana corrente ainda está sendo contada).
+  function sem10Resumo() {
+    if (typeof _dashSem10Per === 'undefined' || !_dashSem10Per || typeof _sem10MacroDados !== 'function') return null;
+    return _sem10MacroDados();
+  }
+  // A aba Carnes só carrega quando é aberta. A visão geral busca a semana passada uma vez
+  // por dia (só leitura, a mesma _carnesBuscarSemana da aba) e redesenha quando chega. Se a
+  // aba já tem essa semana carregada, usa a dela.
+  var carnesCache = { dados: null, dia: null, carregando: false };
+  function carnesDados() {
+    try {
+      if (typeof _carnesGerLoaded !== 'undefined' && _carnesGerLoaded && _carnesGerData && !_carnesGerData.erro && _carnesGerOff === 0) return _carnesGerData;
+    } catch (e) {}
+    var dia = new Date().toDateString();
+    if (carnesCache.dados && carnesCache.dia === dia) return carnesCache.dados;
+    if (!carnesCache.carregando && typeof _carnesBuscarSemana === 'function') {
+      carnesCache.carregando = true;
+      Promise.resolve().then(function () { return _carnesBuscarSemana(0); })
+        .then(function (d) { carnesCache.dados = d || { erro: true }; }, function () { carnesCache.dados = { erro: true }; })
+        .then(function () {
+          carnesCache.dia = dia; carnesCache.carregando = false;
+          var ds = document.getElementById('dash-section');
+          if (modo() === 'geral' && ds && ds.style.display !== 'none') { try { renderDashboard(); } catch (e) {} }
+        });
+    }
+    return null;
+  }
+  function carnesResumo() {
+    var d = carnesDados();
+    if (!d) return { carregando: true };
+    if (d.erro || !d.porLoja || typeof _carnesRanking !== 'function') return { erro: true };
+    var rk = _carnesRanking(d.porLoja);
+    var dm = function (iso) { return String(iso || '').slice(8, 10) + '/' + String(iso || '').slice(5, 7); };
+    return { rk: rk, semana: dm(d.iniISO) + ' a ' + dm(d.fimISO) };
+  }
+
+  function kpi10() {
+    var d = sem10Resumo();
+    var v = d ? brl(d.dez) : '—';
+    var cls = d ? (d.dez > 0 ? 'ruim' : 'bom') : '';
+    var sub = !d ? 'carregando…' : d.qtd ? d.qtd + ' nota' + (d.qtd === 1 ? '' : 's') + ' · ' + d.lojas.length + ' loja' + (d.lojas.length === 1 ? '' : 's') + (d.suspeitas ? ' · ' + d.suspeitas + ' pra conferir' : '')
+      : 'nenhuma nota sem 10% no período';
+    return '<div class="vg-kpi toca" onclick="_vgIr({aba:\'sem10\'})"><div class="l">10% não cobrado</div><div class="v ' + cls + '" title="' + (d ? esc(brlCheio(d.dez)) : '') + '">' + v + '</div><div class="s">' + sub + '</div></div>';
+  }
+  function kpiCarnes() {
+    var c = carnesResumo(), l = 'Carnes', v = '—', cls = '', sub = '';
+    if (c.carregando) { v = '…'; sub = 'carregando a semana passada'; }
+    else if (c.erro) { sub = 'não deu pra carregar agora'; }
+    else {
+      var rk = c.rk, fora = rk.fora.length;
+      if (rk.rede === null) { sub = 'semana ' + c.semana + ' · nenhuma loja com a contagem completa'; }
+      else if (rk.modo === 'vendidos') {
+        l = 'Carnes fora do previsto'; v = Math.round(rk.rede) + '%';
+        cls = rk.rede <= (typeof CARNES_RANK_FAIXA !== 'undefined' ? CARNES_RANK_FAIXA : 5) ? 'bom' : 'ruim';
+        sub = 'semana ' + c.semana + ' · pelos pratos vendidos';
+      } else {
+        l = 'Carne por R$ mil vendido'; v = rk.rede.toFixed(2).replace('.', ',') + ' kg';
+        sub = 'semana ' + c.semana;
+      }
+      if (fora) sub += ' · ' + fora + ' fora do ranking';
+    }
+    return '<div class="vg-kpi toca" onclick="_vgIr({aba:\'carnes\'})"><div class="l">' + l + '</div><div class="v ' + cls + '">' + v + '</div><div class="s">' + sub + '</div></div>';
   }
 
   function htmlGeral() {
@@ -177,6 +263,7 @@
         (N.chkN === null ? '' : N.chkN === LOJAS_LISTA.length ? 'todas enviaram' : (LOJAS_LISTA.length - N.chkN) + ' ainda não enviaram') + '</div></div>' +
       '<div class="vg-kpi toca" onclick="_vgIr({topo:\'🔒\'})"><div class="l">Lojas com trava</div><div class="v ' + (N.travadas.length ? 'ruim' : 'bom') + '">' + N.travadas.length + '</div><div class="s">' +
         (N.travadas.length ? 'de ' + N.lojas.length + ' · toque para ver quais' : 'nenhuma travada agora') + '</div></div>' +
+      kpi10() + kpiCarnes() +
       '</div>';
 
     var av = avisos(N), mostra = av.slice(0, 5), resto = av.length - mostra.length;
@@ -219,20 +306,33 @@
       '<button type="button" class="vg-ir" onclick="_vgModo(\'abas\')">🗂 Ver o detalhado, aba a aba ›</button></div>';
   }
 
+  // ── Ligação com renderDashboard ─────────────────────────────────────────────────────
+  // Devolve { geral, chave, corpo }. geral=false ⇒ o Painel aparece aba a aba (como antes).
+  window._painelGeralBloco = function () {
+    var m = modo();
+    var chave = '<div class="vg-chave"><button type="button" class="' + (m === 'geral' ? 'on' : '') + '" onclick="_vgModo(\'geral\')">📊 Visão geral</button>' +
+      '<button type="button" class="' + (m === 'abas' ? 'on' : '') + '" onclick="_vgModo(\'abas\')">🗂 Aba a aba</button></div>';
+    if (m !== 'geral') return { geral: false, chave: chave, corpo: '' };
+    try { return { geral: true, chave: chave, corpo: htmlGeral() }; }
+    catch (e) {
+      window.gnLogError && window.gnLogError('dash:visaoGeral', e);
+      return { geral: false, chave: chave, corpo: '<div class="vg-card" style="font-size:12px;color:var(--txt-amber);margin-bottom:14px">⚠️ A visão geral não pôde ser montada agora. O detalhado aba a aba está normal logo abaixo — avise o suporte.</div>' };
+    }
+  };
+
   // ── Para onde cada toque leva ───────────────────────────────────────────────────────
   window._vgModo = function (m) {
-    gravar(CHAVE_MODO, m);
+    gravar(CHAVE_MODO, m === 'abas' ? 'abas' : 'geral');
     try { renderDashboard(); } catch (e) {}
-    var ds = document.getElementById('dash-section');
-    if (ds) window.scrollTo({ top: ds.getBoundingClientRect().top + window.scrollY - (faixa.offsetHeight + 56), behavior: 'smooth' });
+    rolarAte(document.getElementById('dash-section'));
   };
   window._vgIr = function (ir) {
     if (!ir) return;
     if (ir.loja) { try { selecionarLojaMestre(ir.loja); } catch (e) {} return; }
     if (ir.chip) { try { _openChipDetail(ir.chip); } catch (e) {} return; }
     gravar(CHAVE_MODO, 'abas');
-    if (ir.aba) { try { _setDashTab(ir.aba); } catch (e) { renderDashboard(); } }
-    else renderDashboard();
+    if (ir.aba) { try { _setDashTab(ir.aba); } catch (e) { try { renderDashboard(); } catch (e2) {} } }
+    else { try { renderDashboard(); } catch (e) {} }
     setTimeout(function () {
       var alvo = null;
       if (ir.topo) {
@@ -240,51 +340,11 @@
         if (row) {
           var chave = row.getAttribute('data-pt');
           if (typeof _painelTopoAbertos !== 'undefined' && !_painelTopoAbertos.has(chave)) _painelTopoToggle(chave);
-          alvo = document.querySelector('#painel-topo .pt-row[data-pt="' + chave.replace(/"/g, '\\"') + '"]');
+          alvo = [].slice.call(document.querySelectorAll('#painel-topo .pt-row')).filter(function (r) { return r.getAttribute('data-pt') === chave; })[0] || null;
         }
       }
-      if (!alvo) alvo = document.querySelector('#dash-section .dash-grupos');
-      if (alvo) window.scrollTo({ top: alvo.getBoundingClientRect().top + window.scrollY - (faixa.offsetHeight + 60), behavior: 'smooth' });
+      if (!alvo) alvo = document.querySelector('#dash-section .dash-grupos') || document.getElementById('dash-section');
+      rolarAte(alvo);
     }, 60);
   };
-
-  function arrumar() {
-    var wrap = document.querySelector('#dash-section .dash-wrap');
-    if (!wrap || versao() !== 'nova') return;
-    var tit = wrap.querySelector('.dash-titulo');
-    var chave = document.createElement('div');
-    chave.className = 'vg-chave';
-    var m = modo();
-    chave.innerHTML = '<button type="button" class="' + (m === 'geral' ? 'on' : '') + '" onclick="_vgModo(\'geral\')">📊 Visão geral</button><button type="button" class="' + (m === 'abas' ? 'on' : '') + '" onclick="_vgModo(\'abas\')">🗂 Aba a aba</button>';
-    if (tit) tit.parentNode.insertBefore(chave, tit.nextSibling); else wrap.insertBefore(chave, wrap.firstChild);
-    if (m === 'geral') {
-      wrap.classList.add('vg-geral');
-      var box = document.createElement('div');
-      box.className = 'vg';
-      try { box.innerHTML = htmlGeral(); }
-      catch (e) { box.innerHTML = '<div class="vg-card" style="font-size:12px;color:var(--txt-amber)">⚠️ A visão geral não pôde ser montada agora (' + esc(e.message) + '). O detalhado aba a aba está normal.</div>'; wrap.classList.remove('vg-geral'); }
-      chave.parentNode.insertBefore(box, chave.nextSibling);
-    }
-  }
-
-  function medir() { document.documentElement.style.setProperty('--pf-h', faixa.offsetHeight + 'px'); }
-  function aplicar(v, rolar) {
-    gravar(CHAVE, v);
-    faixa.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-m') === v); });
-    faixa.querySelector('.pf-d').textContent = (v === 'nova'
-      ? 'No topo do Painel: 📊 Visão geral (números grandes e até 5 avisos) ou 🗂 Aba a aba (como hoje).'
-      : 'O Painel como está hoje.') + ' Dados de exemplo, nada é gravado.';
-    medir();
-    try { renderDashboard(); } catch (e) {}
-    if (rolar) { var ds = document.getElementById('dash-section'); if (ds) window.scrollTo({ top: ds.getBoundingClientRect().top + window.scrollY - (faixa.offsetHeight + 56), behavior: 'smooth' }); }
-  }
-  faixa.addEventListener('click', function (e) { var b = e.target.closest('button[data-m]'); if (b) aplicar(b.getAttribute('data-m'), true); });
-
-  var orig = window.renderDashboard;
-  if (typeof orig === 'function') {
-    window.renderDashboard = function () { var r = orig.apply(this, arguments); try { arrumar(); } catch (e) {} return r; };
-  }
-  window.addEventListener('resize', medir);
-  aplicar(versao(), false);
-  setTimeout(medir, 600);
 })();

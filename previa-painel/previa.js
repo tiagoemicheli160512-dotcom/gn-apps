@@ -62,6 +62,43 @@
     });
     return rows;
   }
+  function intervalo(qs, campo) {
+    var de = null, ate = null;
+    qs.getAll(campo).forEach(function (v) {
+      if (v.indexOf('gte.') === 0) de = v.slice(4); else if (v.indexOf('lte.') === 0) ate = v.slice(4); else if (v.indexOf('eq.') === 0) { de = v.slice(3); ate = de; }
+    });
+    return { de: de, ate: ate };
+  }
+  var PERDA10 = { 'Bangu': 0.4, 'Caxias': 0.2, 'São Gonçalo': 0.6, 'Norte Shopping': 0.3, 'Boulevard': 0.9, 'Pedreira': 0.5, 'Nova América': 0.2, 'Campo Grande': 0.3, 'Itaquera': 0.4, 'Guarulhos': 0.7 };
+  function fechamentos10(qs) {
+    var r = intervalo(qs, 'data'); if (!r.de || !r.ate) return [];
+    var hoje = hojeIso(), rows = [], garcons = ['Rafael', 'Joana', 'Bruno', 'Larissa'];
+    datas(r.de, r.ate).forEach(function (dt) {
+      if (dt >= hoje) return;
+      Object.keys(PERDA10).forEach(function (loja) {
+        var x = ruido('10' + loja + dt);
+        var notas = [];
+        if (x < 0.85 + PERDA10[loja] * 0.2) notas.push({ mesa: String(Math.round(x * 40)), garcom: garcons[Math.round(x * 30) % 4], valor: Math.round(180 + x * 260) });
+        rows.push({ loja: loja, data: dt, turno: 'Noite', status: 'FECHADO', total_sistema: Math.round(BASE[loja] * 0.8), gn_caixa_gorjeta: notas });
+      });
+    });
+    return rows;
+  }
+  var CORTES = { carne_sol: 38, picanha: 22, carne_seca: 16, camarao: 9 };
+  function carnesSemana(qs) {
+    var r = intervalo(qs, 'semana_inicio'); if (!r.de) return [];
+    var rows = [];
+    Object.keys(BASE).forEach(function (loja) {
+      if (loja === 'Maglia' || loja === 'Rancho' || loja === 'Pedreira' || loja === 'Campo Grande') return;   // 2 lojas sem contagem
+      var carnes = {}, f = BASE[loja] / 18000;
+      Object.keys(CORTES).forEach(function (c) {
+        var saida = CORTES[c] * f * ruido(c + loja), ini = CORTES[c] * 1.2 * f;
+        carnes[c] = { inicial: (ini).toFixed(1), ent_ter: (saida * 0.6).toFixed(1), ent_sex: (saida * 0.5).toFixed(1), contagem_final: (ini + saida * 1.1 - saida).toFixed(1) };
+      });
+      rows.push({ loja: loja, semana_inicio: r.de, carnes: carnes, updated_at: r.de + 'T22:00:00Z' });
+    });
+    return rows;
+  }
   function responder(url, init) {
     var u; try { u = new URL(url); } catch (e) { return json([]); }
     var tabela = u.pathname.replace(/^\/rest\/v1\//, '');
@@ -72,6 +109,10 @@
     if (tabela === 'checklist_diario' && sel === 'loja') {
       return json(['Bangu', 'Caxias', 'Norte Shopping', 'Boulevard', 'Pedreira', 'Nova América', 'Itaquera', 'Guarulhos'].map(function (l) { return { loja: l }; }));
     }
+    // 10%: notas sem 10% moram no fechamento de caixa (gn_caixa_gorjeta).
+    if (tabela === 'gn_caixa_fechamento' && sel.indexOf('gn_caixa_gorjeta') >= 0) return json(fechamentos10(u.searchParams));
+    // Carnes: contagem da semana (inicial + entradas − contagem final), 2 lojas sem contagem.
+    if (tabela === 'checklist_carnes') return json(carnesSemana(u.searchParams));
     if (tabela === 'gn_metas_lojas') return json(Object.keys(META_MES).map(function (k) { return { loja: k, meta_mensal: META_MES[k], atualizado_por: 'Tiago', atualizado_em: '2026-12-01T12:00:00Z' }; }));
     return json([]);
   }
