@@ -119,6 +119,40 @@ async function recarregarPreservando(page) {
   await page.reload();
 }
 
+/* O Painel de Gestão abre na VISÃO GERAL desde 12/12/2026 (gn-painel-geral.js): títulos,
+   abas e cards do detalhado ficam escondidos atrás da chave "🗂 Aba a aba". As suítes do
+   Painel foram escritas medindo o detalhado — então, por padrão, todo navegador de suíte
+   começa com a escolha "aba a aba" já feita no aparelho (localStorage gn_painel_modo), como
+   faria quem usa o detalhado. Só se a chave ainda não existir: a suíte que mede a visão geral
+   (e2e_painel_visao_geral.js) grava 'geral' no próprio script de início e vence, porque os
+   scripts de início rodam na ordem em que foram registrados e este é o primeiro.
+   Fica aqui porque TODA suíte carrega este arquivo antes de abrir o navegador. */
+const MODO_PAINEL_PADRAO = () => { try { if (!localStorage.getItem('gn_painel_modo')) localStorage.setItem('gn_painel_modo', 'abas'); } catch (e) {} };
+try {
+  const pw = require('playwright');
+  const tipos = [pw.chromium, pw.firefox, pw.webkit].filter(Boolean);
+  const comModo = async ctx => { try { await ctx.addInitScript(MODO_PAINEL_PADRAO); } catch (e) {} return ctx; };
+  const embrulharBrowser = browser => {
+    if (!browser || browser.__gnModoPainel) return browser;
+    browser.__gnModoPainel = true;
+    const novoCtx = browser.newContext.bind(browser);
+    browser.newContext = async (...a) => comModo(await novoCtx(...a));
+    const novaPag = browser.newPage.bind(browser);
+    browser.newPage = async (...a) => { const pg = await novaPag(...a); try { await pg.addInitScript(MODO_PAINEL_PADRAO); } catch (e) {} return pg; };
+    return browser;
+  };
+  tipos.forEach(t => {
+    if (t.__gnModoPainel) return;
+    t.__gnModoPainel = true;
+    const lancar = t.launch.bind(t);
+    t.launch = async (...a) => embrulharBrowser(await lancar(...a));
+    if (t.launchPersistentContext) {
+      const lancarPers = t.launchPersistentContext.bind(t);
+      t.launchPersistentContext = async (...a) => comModo(await lancarPers(...a));
+    }
+  });
+} catch (e) { /* sem playwright instalado (ex.: só listando as suítes): nada a fazer */ }
+
 module.exports = {
   RAIZ, PUBLICO, FIXTURES, CHROMIUM, TMP, BASE_CHK, BASE_HOME, esperarApp, fixarRelogio,
   recarregarPreservando,
