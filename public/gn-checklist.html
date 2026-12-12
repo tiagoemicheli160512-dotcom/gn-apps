@@ -7,7 +7,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>GN Check-list v117</title>
+<title>GN Check-list v118</title>
 <script>
 // RECARGA FORCADA — V tem que subir junto com a versao do titulo.
 //
@@ -24,7 +24,7 @@
 // Subir o V so alcanca a PROXIMA carga da pagina — aba que fica aberta o dia inteiro nao
 // recarrega sozinha. Pra correcao chegar hoje, o aparelho precisa ser reaberto.
 (function(){
-  var V=117;
+  var V=118;
   try{
     var s=parseInt(localStorage.getItem('gn_chk_page_ver')||'0');
     if(s<V){
@@ -3409,6 +3409,11 @@ setInterval(()=>{ if(comissoesOpsQueue.length) flushComissoesOps(); }, 25000);
 // gn-lojas.html): é só uma lista curta de ids já removidos, e limpar cedo demais reabriria
 // a janela de ressuscitar por engano.
 const _pendingDelChk = { faltas: new Set(), retiradas: new Set(), entradasManuais: new Set(), despesas: new Set(), manutencao: new Set() };
+// Mesma ideia, pela chave do item ORIGINAL (orig_id) — ver _dedupPorOrigChk. Declarado aqui em
+// cima porque o boot já mescla o dia (mergeState) antes de o script chegar lá embaixo.
+const _pendingDelOrigChk = { faltas: new Set(), manutencao: new Set() };
+const _ORD_STATUS_MANUT = ['Pendente','Em andamento','Resolvido'];
+const _CAMPOS_FOTO_LISTA = ['fotoBase64','fotoName','foto_url','fotoUrl'];
 
 // state: dados do DIA (zera a cada novo dia)
 let state = {
@@ -6206,6 +6211,67 @@ function _manutEmEdicao(){
   const lista = document.getElementById('manut-lista');
   return !!(ae && lista && lista.contains(ae) && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT'));
 }
+// ── UMA PENDÊNCIA HERDADA, UMA LINHA ─────────────────────────────────────────────────
+// "215 lançamentos · 215 pendentes" na aba Utensílios de Itaquera (12/12/2026): era UM copo
+// quebrado em 23/11, copiado 215 vezes. Outras lojas tinham o mesmo em escala menor (Norte
+// Shopping 22 itens para 11, São Gonçalo 17 para 8, Guarulhos 10 para 5).
+//
+// Causa: o que fica em aberto é copiado pro dia seguinte com id NOVO, em cada aparelho que
+// abre o dia. Dois aparelhos abrindo o mesmo dia herdam a mesma lista com ids diferentes, e
+// a mesclagem por id (_mergeManutFromDb no salvar, _mesclarArrChk nas faltas) soma as duas
+// listas — o dia seguinte herda a lista somada e a conta dobra de novo (2, 6, 18, 54, 108,
+// 216). orig_id é o id do item ORIGINAL e vai junto em toda cópia: o mesmo orig_id é o mesmo
+// item, então fica uma linha só.
+//
+// Qual cópia fica: a mais adiantada (Resolvido > Em andamento > Pendente, depois a já
+// confirmada pela loja); empate, a de menor id. O critério não depende da ordem da lista,
+// então os dois aparelhos chegam à MESMA linha e param de brigar. O que uma cópia tem e a
+// escolhida não tem (desconto no saldo, reposição, foto, um campo preenchido) passa pra
+// escolhida — nada do que foi feito em qualquer cópia se perde.
+//
+// Item sem orig_id (lançado hoje, ou herdado antes de o orig_id existir) é a própria chave
+// e nunca é juntado a outro: dois "Copo 1" lançados de propósito continuam dois.
+function _chaveOrigChk(x){
+  if(!x || typeof x !== 'object') return '';
+  return String(x.orig_id != null && x.orig_id !== '' ? x.orig_id : x.id);
+}
+function _vazioChk(v){ return v == null || v === '' || v === false; }
+function _dedupPorOrigChk(lista, grupo){
+  if(!Array.isArray(lista)) return lista;
+  const grupos = new Map(), ordem = [];
+  lista.forEach(x => {
+    if(!x || typeof x !== 'object'){ ordem.push({ solto: x }); return; }
+    const k = _chaveOrigChk(x);
+    if(!grupos.has(k)){ grupos.set(k, []); ordem.push({ k }); }
+    grupos.get(k).push(x);
+  });
+  if(grupos.size + ordem.filter(o => 'solto' in o).length === lista.length) return lista;   // nada repetido
+  const numId = x => { const n = Number(x && x.id); return isFinite(n) ? n : Infinity; };
+  const peso = x => grupo === 'manutencao'
+    ? Math.max(0, _ORD_STATUS_MANUT.indexOf(x.status)) * 2 + (x.confirmado_loja ? 1 : 0)
+    : 0;
+  const escolher = copias => {
+    const ord = copias.slice().sort((a, b) => (peso(b) - peso(a)) || (numId(a) - numId(b)) || String(a.id).localeCompare(String(b.id)));
+    const fica = { ...ord[0] };
+    const semFotoDeProposito = grupo === 'manutencao' && fica.status === 'Resolvido';   // o app da Manutenção apaga a foto ao resolver
+    ord.slice(1).sort((a, b) => numId(a) - numId(b)).forEach(c => {
+      Object.keys(c).forEach(campo => {
+        if(campo === 'id' || campo === 'status') return;
+        if(semFotoDeProposito && _CAMPOS_FOTO_LISTA.indexOf(campo) >= 0) return;
+        if(_vazioChk(fica[campo]) && !_vazioChk(c[campo])) fica[campo] = c[campo];
+      });
+    });
+    return fica;
+  };
+  return ordem.map(o => ('solto' in o) ? o.solto : (grupos.get(o.k).length > 1 ? escolher(grupos.get(o.k)) : grupos.get(o.k)[0]));
+}
+// O que foi excluído AQUI não volta pela cópia irmã que ainda está no servidor.
+function _semExcluidosOrigChk(lista, grupo){
+  const del = _pendingDelOrigChk[grupo];
+  if(!Array.isArray(lista) || !del || !del.size) return lista;
+  return lista.filter(x => !(x && typeof x === 'object' && del.has(_chaveOrigChk(x))));
+}
+
 async function _mergeManutFromDb(){
   try{
     const {data:dbRow}=await sb.from('checklist_diario')
@@ -6229,6 +6295,7 @@ async function _mergeManutFromDb(){
     const idsLocais=new Set(state.manutencao.map(m=>String(m.id)));
     const soDoServ=dbRow.manutencao.filter(m=>m&&!idsLocais.has(String(m.id))&&!_pendingDelChk.manutencao.has(String(m.id)));
     if(soDoServ.length) state.manutencao=[...state.manutencao,...soDoServ];
+    state.manutencao=_dedupPorOrigChk(_semExcluidosOrigChk(state.manutencao,'manutencao'),'manutencao');
   }catch(e){}
 }
 
@@ -6532,7 +6599,7 @@ async function saveAll(opts){
       state.supervisao = _mesclarObjChk(state.supervisao, _servRow.supervisao);
       state.supervisaoCozinha = _mesclarObjChk(state.supervisaoCozinha, _servRow.supervisao_cozinha);
       state.auditoriasPadrao = _mesclarObjChk(state.auditoriasPadrao, _servRow.auditorias_padrao);
-      state.faltas = _mesclarArrChk(state.faltas, _servRow.faltas, _pendingDelChk.faltas, 'faltas');
+      state.faltas = _dedupPorOrigChk(_semExcluidosOrigChk(_mesclarArrChk(state.faltas, _servRow.faltas, _pendingDelChk.faltas, 'faltas'), 'faltas'), 'faltas');
       state.retiradas = _mesclarArrChk(state.retiradas, _servRow.retiradas, _pendingDelChk.retiradas);
       state.entradasManuais = _mesclarArrChk(state.entradasManuais, _servRow.entradas_manuais, _pendingDelChk.entradasManuais);
       state.faltasFuncionarios = _mesclarArrChk(state.faltasFuncionarios, _servRow.faltas_funcionarios, null);
@@ -6883,8 +6950,8 @@ function mergeState(rows){
   // O servidor continua mandando na lista inteira, como mandava — menos nas fotos que
   // este aparelho acabou de mexer, que vinham junto no atropelo. Medido: 11 fotos de
   // manutencao no Storage sem nenhuma linha apontando pra elas.
-  if(rows.faltas && rows.faltas.length) state.faltas=_mesclarListaFoto(rows.faltas, state.faltas, 'faltas');
-  if(rows.manutencao && rows.manutencao.length) state.manutencao=_mesclarListaFoto(rows.manutencao, state.manutencao, 'manutencao');
+  if(rows.faltas && rows.faltas.length) state.faltas=_dedupPorOrigChk(_mesclarListaFoto(rows.faltas, state.faltas, 'faltas'), 'faltas');
+  if(rows.manutencao && rows.manutencao.length) state.manutencao=_dedupPorOrigChk(_mesclarListaFoto(rows.manutencao, state.manutencao, 'manutencao'), 'manutencao');
   if(rows.faltas_funcionarios) state.faltasFuncionarios=rows.faltas_funcionarios;
   // Hora de conclusão: o servidor manda quando outro aparelho concluiu primeiro. Fica a
   // PRIMEIRA hora de cada grupo — quem concluiu antes é a resposta certa pra "a que horas
@@ -7361,12 +7428,12 @@ async function onDataChange(val){
 
   // Se o novo dia não tinha dados salvos, herda as pendências do dia anterior
   if(!state.faltas.length && carryFaltas.length){
-    state.faltas = carryFaltas.map((f,i) => ({...f, id: novoIdLocalChk()}));
+    state.faltas = _dedupPorOrigChk(carryFaltas, 'faltas').map((f,i) => ({...f, id: novoIdLocalChk(), orig_id: f.orig_id||f.id}));
     renderFaltas();
     autoSave();
   }
   if(!state.manutencao.length && carryManut.length){
-    state.manutencao = carryManut.map(m => ({...m, orig_id: m.orig_id||m.id}));
+    state.manutencao = _dedupPorOrigChk(carryManut, 'manutencao').map(m => ({...m, orig_id: m.orig_id||m.id}));
     renderManutencao();
     autoSave();
   }
@@ -11521,7 +11588,11 @@ function addFalta(){state.faltas.push({id:novoIdLocalChk(),nome:'',quantidade:''
 function removeFalta(id){
   if(!confirm('Excluir esta falta?'))return;
   const f=state.faltas.find(f=>f.id===id);
-  state.faltas=state.faltas.filter(f=>f.id!==id);
+  // Sai junto qualquer cópia do mesmo item (mesmo orig_id) — ver _dedupPorOrigChk.
+  const kOrig=f?_chaveOrigChk(f):'';
+  state.faltas.forEach(x=>{ if(x&&(x.id===id||(kOrig&&_chaveOrigChk(x)===kOrig))) _pendingDelChk.faltas.add(x.id); });
+  state.faltas=state.faltas.filter(x=>!(x&&(x.id===id||(kOrig&&_chaveOrigChk(x)===kOrig))));
+  if(kOrig) _pendingDelOrigChk.faltas.add(kOrig);
   _pendingDelChk.faltas.add(id);
   renderFaltas();autoSave();
   if(f) _logAuditoriaChk('RECEBER_INSUMO',{nome:f.nome,quantidade:f.quantidade});
@@ -11697,7 +11768,12 @@ function addManutencao(){state.manutencao.unshift({id:novoIdLocalChk(),setor:'Sa
 function removeManutencao(id){
   if(!confirm('Excluir este item de manutenção?'))return;
   const m=state.manutencao.find(m=>m.id===id);
-  state.manutencao=state.manutencao.filter(m=>m.id!==id);
+  // Sai junto qualquer cópia do mesmo item (mesmo orig_id): sem isto a cópia irmã que ainda
+  // está no servidor voltava na mesclagem e o item "excluído" reaparecia.
+  const kOrig=m?_chaveOrigChk(m):'';
+  state.manutencao.forEach(x=>{ if(x&&(x.id===id||(kOrig&&_chaveOrigChk(x)===kOrig))) _pendingDelChk.manutencao.add(String(x.id)); });
+  state.manutencao=state.manutencao.filter(x=>!(x&&(x.id===id||(kOrig&&_chaveOrigChk(x)===kOrig))));
+  if(kOrig) _pendingDelOrigChk.manutencao.add(kOrig);
   _pendingDelChk.manutencao.add(String(id));   // sem isto, a mesclagem traria o item de volta do banco
   renderManutencao();autoSave();
   if(m) _logAuditoriaChk('EXCLUIR_MANUTENCAO',{setor:m.setor,descricao:m.descricao});
@@ -18206,11 +18282,11 @@ async function initAppWithLoja(){
   // Carryover: aplica se hoje ainda está vazio — independente de todayFound
   // (mergeState não sobrescreve com array vazio, então state.faltas só tem dados se Supabase tinha algo)
   if(!state.faltas.length && carryFaltasInit.length){
-    state.faltas = carryFaltasInit.map((f,i) => ({...f, id: novoIdLocalChk()}));
+    state.faltas = _dedupPorOrigChk(carryFaltasInit, 'faltas').map((f,i) => ({...f, id: novoIdLocalChk(), orig_id: f.orig_id||f.id}));
     renderFaltas();
   }
   if(!state.manutencao.length && carryManutInit.length){
-    state.manutencao = carryManutInit.map((m,i) => ({...m, id: novoIdLocalChk(), orig_id: m.orig_id||m.id}));   // orig_id: a quebra herdada é a MESMA (gn-utensilios-quebras.js)
+    state.manutencao = _dedupPorOrigChk(carryManutInit, 'manutencao').map((m,i) => ({...m, id: novoIdLocalChk(), orig_id: m.orig_id||m.id}));   // orig_id: a quebra herdada é a MESMA (gn-utensilios-quebras.js)
     renderManutencao();
   }
   // Fallback Supabase: busca o registro anterior sempre que faltas ou manutenção de
@@ -18231,7 +18307,7 @@ async function initAppWithLoja(){
         if(!state.faltas.length && Array.isArray(ontem.faltas)){
           const carry = ontem.faltas.filter(f => f.nome && f.nome.trim());
           if(carry.length){
-            state.faltas = carry.map((f,i)=>({...f,id:novoIdLocalChk()}));
+            state.faltas = _dedupPorOrigChk(carry, 'faltas').map((f,i)=>({...f,id:novoIdLocalChk(),orig_id:f.orig_id||f.id}));
             await _migrarFotosLegadas(state.faltas, 'fotoBase64', 'checklist-faltas');
             renderFaltas();
           }
@@ -18239,7 +18315,7 @@ async function initAppWithLoja(){
         if(!state.manutencao.length && Array.isArray(ontem.manutencao)){
           const carry = ontem.manutencao.filter(m => !(m.status === 'Resolvido' && m.confirmado_loja));
           if(carry.length){
-            state.manutencao = carry.map((m,i)=>({...m,id:novoIdLocalChk(),orig_id:m.orig_id||m.id}));
+            state.manutencao = _dedupPorOrigChk(carry, 'manutencao').map((m,i)=>({...m,id:novoIdLocalChk(),orig_id:m.orig_id||m.id}));
             await _migrarFotosLegadas(state.manutencao, 'fotoBase64', 'checklist-manutencao');
             renderManutencao();
           }
