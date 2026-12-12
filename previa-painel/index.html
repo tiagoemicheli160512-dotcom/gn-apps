@@ -489,6 +489,8 @@
 <script src="gn-presenca.js"></script>
 <script src="gn-avisos.js"></script>
 <script src="gn-visita-checklist.js"></script>
+<script src="gn-aulas.js"></script>
+<script src="gn-foco-dia.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 </head>
 <body>
@@ -604,6 +606,11 @@
   <div id="home-sec-acao" style="display:none"></div>
   <div id="loja-inativa-card"></div>
   <div id="pra-hoje-card"></div>
+  <!-- 🎯 Foco de hoje (12/12/2026): uma dica por dia para a gerência — o assunto em que a loja
+       está mais longe da rede na semana que terminou ontem, a ação para o turno e a aula de 2
+       minutos do assunto. Logo depois do "Pra fazer hoje": é o que orienta o dia, não uma
+       cobrança. Regra e textos em gn-foco-dia.js; aulas em gn-aulas.js. -->
+  <div id="foco-dia-home-card"></div>
   <!-- Recados (11/12/2026): o aviso da escala 5x2, os avisos do período (eleição, feriado) e a
        data comemorativa ficavam soltos lá embaixo, abaixo de Fechamentos e de Equipe e agenda —
        justo o card da 5x2, que o comentário dele diz que "tem que ser lido". Subiram pra logo
@@ -9055,6 +9062,102 @@ async function _renderOcorrHome(mostrar, sess, isMasterAtivo) {
   }
 }
 
+// ── 🎯 Foco de hoje (12/12/2026) ─────────────────────────────────────────────────────
+// Plateia: a mesma do "Pra fazer hoje" (gerente e sub) e o mestre/supervisão dentro de uma
+// loja. Em "Todas as lojas", mestre e supervisor veem uma linha por loja (o mesmo cálculo).
+// Uma consulta por dia, guardada em memória: a dica é da semana que terminou ONTEM, então
+// não muda ao longo do dia. Só leitura — nada é gravado.
+const FOCO_DIA_CARGOS = PRA_HOJE_CARGOS;
+let _focoDiaDados = null, _focoDiaChave = null, _focoDiaIndo = null;
+async function _focoDiaBuscar(hoje) {
+  if (_focoDiaDados && _focoDiaChave === hoje) return _focoDiaDados;
+  if (_focoDiaIndo) return _focoDiaIndo;
+  const per = window.gnFocoDia.periodoBusca(hoje);
+  const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
+  const uma = async () => {
+    // Teto de tempo, como os cards da rede: a Home dispara dezenas de consultas ao abrir.
+    const corta = new AbortController();
+    const relogio = setTimeout(() => corta.abort(), 20000);
+    try {
+      const [fatRows, fechRows, metas] = await Promise.all([
+        window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?data_operacao=gte.${per.fatDe}&data_operacao=lte.${per.ate}` +
+          `&select=loja,data_operacao,venda_salao,venda_delivery`, H, 'foco:fat', null, { signal: corta.signal }),
+        window.gnFetchJson(`${SB_URL}/rest/v1/gn_caixa_fechamento?data=gte.${per.fechDe}&data=lte.${per.ate}` +
+          `&select=loja,data,gn_caixa_cancelamento(valor,motivo_categoria),gn_caixa_gorjeta(valor,garcom)`, H, 'foco:fech', null, { signal: corta.signal }),
+        window.gnFetchJson(`${SB_URL}/rest/v1/gn_metas_lojas?select=loja,meta_mensal`, H, 'foco:metas', [], { signal: corta.signal }),
+      ]);
+      // null = a consulta não voltou. Dica calculada sobre dado faltando seria pior que nenhuma.
+      if (!fatRows || !fechRows) throw new Error('consulta do Foco de hoje não voltou');
+      return { fatRows, fechRows, metas: metas || [] };
+    } finally { clearTimeout(relogio); }
+  };
+  _focoDiaIndo = (async () => {
+    try {
+      let d = null;
+      for (let t = 1; t <= 2 && !d; t++) {
+        try { d = await uma(); }
+        catch (e) {
+          try { window.gnLogError && window.gnLogError('home:foco#' + t, e); } catch (_) {}
+          if (t < 2) await new Promise(r => setTimeout(r, 8000));
+        }
+      }
+      if (d) { _focoDiaDados = d; _focoDiaChave = hoje; }
+      return d;
+    } finally { _focoDiaIndo = null; }
+  })();
+  return _focoDiaIndo;
+}
+function _focoDiaOpts(hoje) {
+  return {
+    hoje, norm: _normLoja,
+    lojas: _lojasFatConsolidado(LOJAS_TODAS),   // as 11 que operam; Maglia fora (CLAUDE.md)
+    sem10Liberado: window.gnSem10Liberado, cancelLiberado: window.gnCancelamentoLiberado,
+  };
+}
+function _focoDiaRede(d, opts) {
+  return opts.lojas.map(k => {
+    const e = window.gnFocoDia.escolher(d, opts, k);
+    return { k, nome: LOJA_DISPLAY[k] || k, tema: e.tema, titulo: window.gnFocoDia.rotulo(e) };
+  });
+}
+async function _renderFocoDiaHome(mostrar, sess, isMasterAtivo) {
+  const el = document.getElementById('foco-dia-home-card');
+  if (!el) return;
+  if (!window.gnFocoDia || !sess) { el.innerHTML = ''; return; }
+  const cargo = (sess.cargo || '').toLowerCase();
+  const ehMestreNaLoja = isMasterAtivo && masterLoja;
+  const verRede = _podeVerPainelGestao(sess);
+  const modoRede = isMasterAtivo && !masterLoja && verRede && !_ehCargoModuloUnico(sess);
+  const naLoja = mostrar && (FOCO_DIA_CARGOS.includes(cargo) || ehMestreNaLoja);
+  if (!modoRede && !naLoja) { el.innerHTML = ''; return; }
+  const loja = ehMestreNaLoja ? masterLoja : sess.loja;
+  const hoje = (d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'))(new Date());
+  const opts = _focoDiaOpts(hoje);
+  if (naLoja && !opts.lojas.includes(loja)) { el.innerHTML = ''; return; }
+  const caixa = t => `<div style="background:var(--s2);border:1px solid var(--b1);border-left:3px solid #E8580A;border-radius:18px;padding:14px 16px;margin:0 14px 14px;box-shadow:0 1px 10px rgba(0,0,0,.05)">
+    <div style="font-size:10px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:#E8580A">🎯 Foco de hoje</div>
+    <div style="font-size:10.5px;color:var(--t3);margin-top:3px">${t}</div></div>`;
+  if (!(_focoDiaDados && _focoDiaChave === hoje)) el.innerHTML = caixa('Carregando os números da semana…');
+  const pedido = (masterLoja || '') + '|' + (sess.loja || '');
+  el.dataset.focoPedido = pedido;
+  let d = null;
+  try { d = await _focoDiaBuscar(hoje); } catch (e) { d = null; }
+  if (el.dataset.focoPedido !== pedido) return;   // trocou de loja enquanto buscava
+  if (!d) { el.innerHTML = caixa('Não deu pra carregar agora. Abra de novo daqui a pouco.'); return; }
+  try {
+    if (modoRede) {
+      const itens = _focoDiaRede(d, opts);
+      el.innerHTML = window.gnFocoDia.redeCardHtml(itens, window.gnFocoDia.periodoTexto(hoje));
+      return;
+    }
+    const e = window.gnFocoDia.escolher(d, opts, loja);
+    el.innerHTML = window.gnFocoDia.cardHtml(e, { hoje, redeLista: verRede ? _focoDiaRede(d, opts) : null });
+  } catch (e) {
+    try { window.gnLogError && window.gnLogError('home:foco:render', e); } catch (_) {}
+    el.innerHTML = caixa('Não deu pra montar a dica agora.');
+  }
+}
+
 async function _renderCancelRedeHome(mostrar, sess, isMasterAtivo) {
   // Três cards, uma consulta: cancelamento, vendas e nota sem 10%. Cada card decide sozinho
   // se aparece — uma loja fora do controle de cancelamento ainda vê a posição em vendas.
@@ -9233,6 +9336,7 @@ function _refreshPermUI(sess) {
   const _mostrarCards = (!isMaster || !!masterLoja) && !_ehCargoModuloUnico(sess) && !_lojaInativaAberta;
   _renderPraHojeHome(_mostrarCards, sess, isMaster);
   _renderCancelamentosOntemHome(_mostrarCards, sess, isMaster);
+  _renderFocoDiaHome(_mostrarCards, sess, isMaster);
   _renderCancelRedeHome(_mostrarCards, sess, isMaster);
   _renderCouverHome(_mostrarCards, sess, isMaster);
   _renderBancoHome(_mostrarCards, sess, isMaster);
@@ -9519,6 +9623,7 @@ function showHome(sess) {
   const _mostrarCards = (!isMaster || !!masterLoja) && !_ehCargoModuloUnico(sess) && !_lojaInativaAberta;
   _renderPraHojeHome(_mostrarCards, sess, isMaster);
   _renderCancelamentosOntemHome(_mostrarCards, sess, isMaster);
+  _renderFocoDiaHome(_mostrarCards, sess, isMaster);
   _renderCancelRedeHome(_mostrarCards, sess, isMaster);
   _renderCouverHome(_mostrarCards, sess, isMaster);
   _renderBancoHome(_mostrarCards, sess, isMaster);

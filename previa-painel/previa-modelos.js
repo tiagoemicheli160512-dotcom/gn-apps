@@ -1,218 +1,290 @@
-/* ── PRÉVIA — 3 modelos de layout do Painel de Gestão ────────────────────────────────
-   Os três modelos vestem o MESMO Painel de verdade (mesmas abas, mesmos cartões, mesmos
-   botões): muda só a arrumação e o visual. Faixa no topo troca entre Atual / 1 / 2 / 3.
-   A escolha fica neste aparelho (localStorage), só nesta prévia.                     */
+/* ── PRÉVIA — Painel de Gestão com VISÃO GERAL (olhar macro) + ABA A ABA ───────────────
+   Pedido do Tiago (12/12/2026), depois de ver a demonstração painel-rede-demo: "algo assim
+   no painel de gestão. Com esse olhar macro rápido e intuitivo, e o detalhado para o uso de
+   quem olha aba a aba."
+
+   O Painel ganha uma chave no topo: 📊 Visão geral | 🗂 Aba a aba.
+   - Visão geral: 4 números grandes, até 5 avisos "Precisa de você hoje", a venda dia a dia
+     e as lojas contra a meta. Tudo sai dos MESMOS dados que o Painel já carrega; cada aviso
+     leva pra aba/cartão onde o assunto se resolve.
+   - Aba a aba: o Painel exatamente como é hoje.
+   A faixa preta no topo é só da prévia (Atual × Nova).                                   */
 (function () {
   'use strict';
-  var CHAVE = 'gn_previa_modelo';
-  var MODELOS = [
-    ['atual', 'Atual'],
-    ['m1', '1 · Menu fixo'],
-    ['m2', '2 · Resumo'],
-    ['m3', '3 · GN escuro']
-  ];
-  var DESCR = {
-    atual: 'Como está hoje.',
-    m1: 'Os 5 grupos viram uma barra fixa embaixo (como app de celular) e as abas + período ficam presos no topo ao rolar.',
-    m2: 'O número do período em destaque, avisos em quadrados e as lojas em lista de ranking.',
-    m3: 'Cores do GN (grafite, laranja, dourado), tudo mais compacto: as lojas viram linhas de tabela.'
-  };
+  var CHAVE = 'gn_previa_painel_v2';      // 'atual' | 'nova'
+  var CHAVE_MODO = 'gn_painel_modo';      // 'geral' | 'abas' (no app de verdade seria por aparelho)
 
   var css = `
-  /* faixa da prévia */
   #previa-faixa{position:fixed;left:0;right:0;top:0;z-index:100000;background:#0D0D1A;color:#fff;font:600 11px system-ui,sans-serif;padding:6px 6px 7px;box-shadow:0 2px 8px rgba(0,0,0,.35)}
   #previa-faixa .pf-l{display:flex;gap:4px}
-  #previa-faixa button{flex:1;min-width:0;border:1px solid rgba(255,255,255,.18);background:transparent;color:#fff;border-radius:8px;padding:7px 2px;font:700 11px system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #previa-faixa button{flex:1;min-width:0;border:1px solid rgba(255,255,255,.18);background:transparent;color:#fff;border-radius:8px;padding:7px 2px;font:700 11.5px system-ui,sans-serif}
   #previa-faixa button.on{background:#E8580A;border-color:#E8580A}
   #previa-faixa .pf-d{margin-top:5px;font-weight:500;opacity:.8;font-size:10.5px;line-height:1.3;text-align:center}
-  body{padding-top:var(--pf-h,62px)!important}
-  .app-hdr{top:var(--pf-h,62px)!important}
+  body{padding-top:var(--pf-h,58px)!important}
+  .app-hdr{top:var(--pf-h,58px)!important}
 
-  /* ═══ MODELO 1 · MENU FIXO ═══════════════════════════════════════════════════════ */
-  html[data-painel="m1"] body{padding-bottom:78px!important}
-  html[data-painel="m1"] #dash-section .dash-grupos{position:fixed!important;left:0;right:0;bottom:0;z-index:9000;margin:0!important;
-    padding:6px 6px calc(6px + env(safe-area-inset-bottom));gap:2px!important;background:var(--chrome-bg2);backdrop-filter:blur(14px);
-    border-top:1px solid var(--b2);box-shadow:0 -4px 18px rgba(0,0,0,.08)}
-  html[data-painel="m1"] #dash-section .dash-grupo{display:flex!important;flex-direction:column;align-items:center;gap:2px;
-    background:transparent!important;border:none!important;color:var(--t3)!important;padding:5px 0 4px!important;font-size:10px!important;border-radius:12px!important}
-  html[data-painel="m1"] #dash-section .dash-grupo .dg-ico{font-size:19px;line-height:1.1}
-  html[data-painel="m1"] #dash-section .dash-grupo.on{color:var(--t1)!important;background:color-mix(in srgb,var(--cor) 30%,transparent)!important}
-  html[data-painel="m1"] #dash-section .pv-fixa{position:sticky;top:calc(var(--pf-h,62px) + var(--hdr-h,52px));z-index:50;
-    margin:0 -14px 12px;padding:8px 14px 2px;background:var(--chrome-bg2);backdrop-filter:blur(14px);border-bottom:1px solid var(--b1)}
-  html[data-painel="m1"] #dash-section .pv-fixa .period-row{margin-bottom:6px}
-  html[data-painel="m1"] #dash-section .pv-fixa .dash-tabs-wrap{margin-bottom:6px}
-  html[data-painel="m1"] #dash-section .pv-fixa .dash-secoes{margin-bottom:4px!important}
-  html[data-painel="m1"] #dash-section .pv-fixa .dash-secao{display:flex;align-items:center;gap:6px;margin-bottom:5px!important}
-  html[data-painel="m1"] #dash-section .pv-fixa .dash-secao > div:first-child{flex:0 0 58px;margin:0!important;font-size:8.5px!important;line-height:1.15;white-space:normal}
-  html[data-painel="m1"] #dash-section .pv-fixa .dash-secao > div:last-child{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
-  html[data-painel="m1"] #dash-section .pv-fixa .dash-secao > div:last-child::-webkit-scrollbar{display:none}
-  html[data-painel="m1"] #dash-section .pv-fixa .dash-secao .dash-tab{flex-shrink:0}
+  /* chave Visão geral | Aba a aba */
+  .vg-chave{display:flex;background:var(--fill-sutil);border:1px solid var(--b1);border-radius:12px;padding:3px;margin:0 0 14px}
+  .vg-chave button{flex:1;border:none;background:transparent;border-radius:9px;padding:9px 4px;font:800 12px inherit;font-family:inherit;color:var(--t3);cursor:pointer}
+  .vg-chave button.on{background:var(--s2);color:var(--t1);box-shadow:0 1px 4px rgba(0,0,0,.12)}
+  .dash-wrap.vg-geral > :not(.dash-titulo):not(.vg-chave):not(.vg){display:none!important}
 
-  /* ═══ MODELO 2 · RESUMO EM DESTAQUE ══════════════════════════════════════════════ */
-  html[data-painel="m2"] #dash-section .kpi-row{grid-template-columns:1fr 1fr!important}
-  html[data-painel="m2"] #dash-section .kpi-row > .kpi-tile:first-child{grid-column:1/-1;border:none!important;border-radius:20px!important;padding:18px 18px 16px!important;
-    background:linear-gradient(135deg,#FDE68A,#FACC15 55%,#F59E0B)!important;box-shadow:0 6px 20px rgba(202,138,4,.25)!important}
-  html[data-painel="m2"] #dash-section .kpi-row > .kpi-tile:first-child .kpi-tile-lbl{color:#422006!important;font-size:11px!important}
-  html[data-painel="m2"] #dash-section .kpi-row > .kpi-tile:first-child .kpi-tile-val{font-size:34px!important;line-height:1.05;color:#1A1D23!important;letter-spacing:-.5px}
-  html[data-painel="m2"] #dash-section .kpi-row > .kpi-tile:first-child .kpi-tile-sub{color:#422006!important;font-size:11.5px!important}
-  html[data-painel="m2"] #dash-section .kpi-row > .kpi-tile:first-child .kpi-tile-sub b{color:#14532d!important}
-  html[data-painel="m2"] #dash-section .kpi-row > div:not(.kpi-tile){grid-column:auto!important}
-  html[data-painel="m2"] #dash-section .kpi-tile{border-left:none!important;border-radius:16px!important}
-  html[data-painel="m2"] #dash-section .kpi-tile-val{font-size:22px!important}
-  html[data-painel="m2"] #painel-topo .pt-lista{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;background:none!important;border:none!important;box-shadow:none!important}
-  html[data-painel="m2"] #painel-topo .pt-row{border:1px solid var(--b2)!important;border-radius:16px!important;background:var(--s2)!important;min-height:74px;align-items:flex-start!important;
-    box-shadow:0 1px 3px rgba(0,0,0,.06)}
-  html[data-painel="m2"] #painel-topo .pt-row{min-width:0;overflow:hidden}
-  html[data-painel="m2"] #painel-topo .pt-row > div:first-child{border-top:none!important;height:100%;align-items:flex-start!important}
-  html[data-painel="m2"] #painel-topo .pt-row b{white-space:normal!important;line-height:1.25}
-  html[data-painel="m2"] #painel-topo .pt-row > div:first-child > span + span{display:none}
-  html[data-painel="m2"] #painel-topo .pt-row:first-child,html[data-painel="m2"] #painel-topo .pt-row:has(> :nth-child(2)){grid-column:1/-1;min-height:0}
-  html[data-painel="m2"] #painel-topo .pt-row:has(> :nth-child(2)) > div:first-child > span + span{display:inline}
-  html[data-painel="m2"] #dash-section .dash-grupos{gap:8px!important;margin-bottom:12px!important}
-  html[data-painel="m2"] #dash-section .dash-grupo{display:flex!important;flex-direction:column;align-items:center;gap:4px;padding:12px 0 10px!important;border-radius:16px!important;
-    font-size:10.5px!important;background:var(--s2)!important;box-shadow:0 1px 3px rgba(0,0,0,.07)}
-  html[data-painel="m2"] #dash-section .dash-grupo .dg-ico{font-size:22px;line-height:1}
-  html[data-painel="m2"] #dash-section .dash-grupo.on{background:var(--cor)!important}
-  html[data-painel="m2"] #dash-section .store-grid{grid-template-columns:1fr!important;gap:0!important;background:var(--s2);border:1px solid var(--b2);border-radius:16px;overflow:hidden;
-    box-shadow:0 1px 3px rgba(0,0,0,.06)}
-  html[data-painel="m2"] #dash-section .store-card{display:grid!important;grid-template-columns:minmax(0,1fr) auto 22px;column-gap:8px;row-gap:4px;align-items:center;
-    background:var(--s2)!important;border:none!important;border-bottom:1px solid var(--b1)!important;border-left:4px solid var(--gi-cor,#999)!important;border-radius:0!important;box-shadow:none!important;padding:10px 10px 9px 12px!important}
-  html[data-painel="m2"] #dash-section .store-card > button:first-child{position:static!important;grid-column:3;grid-row:1}
-  html[data-painel="m2"] #dash-section .store-card > .sc-nome{grid-column:1;grid-row:1;padding-right:0!important;font-size:13px!important;margin:0!important}
-  html[data-painel="m2"] #dash-section .store-card > :nth-child(3){grid-column:2;grid-row:1;align-items:center!important}
-  html[data-painel="m2"] #dash-section .store-card > :nth-child(3) .sc-val{font-size:16px!important;white-space:nowrap}
-  html[data-painel="m2"] #dash-section .store-card > :nth-child(3) svg{width:40px!important;height:14px!important}
-  html[data-painel="m2"] #dash-section .store-card > :nth-child(4){grid-column:1/-1;grid-row:2;margin-top:0!important}
-  html[data-painel="m2"] #dash-section .store-card > :nth-child(5){grid-column:1;grid-row:3;margin-top:0!important}
-  html[data-painel="m2"] #dash-section .store-card > .sc-det-btn{grid-column:2/4;grid-row:3;margin-top:0!important;border-top:none!important;padding:0!important;text-align:right!important;width:auto!important}
-  html[data-painel="m2"] #dash-section .store-card > :nth-child(n+7){grid-column:1/-1}
-
-  /* ═══ MODELO 3 · GN ESCURO, COMPACTO ═════════════════════════════════════════════ */
-  html[data-painel="m3"] #dash-section{--s1:#0D0D1A;--s2:#16162A;--s3:#1D1D36;--s4:#23233F;--fill-sutil:rgba(255,255,255,.05);--fill-sutil2:rgba(255,255,255,.09);
-    --t1:#F4F4F8;--t2:#C9C9D6;--t3:#9393A8;--t4:#74748C;--b1:rgba(255,255,255,.06);--b2:rgba(255,255,255,.11);--b3:rgba(255,255,255,.2);
-    --cor:#E8580A;--txt-amber:#F5D98A;--txt-green:#6EE7A8;--txt-red:#FCA5A5;--txt-blue:#93B4FF;--txt-orange:#FB923C;
-    background:#0D0D1A;color:var(--t1);margin-top:-6px;padding-top:4px;border-radius:22px 22px 0 0}
-  html[data-painel="m3"] #dash-section *{border-color:rgba(255,255,255,.09)}
-  html[data-painel="m3"] #dash-section .dash-titulo div:first-child{color:#F5D98A!important}
-  html[data-painel="m3"] #dash-section .dash-titulo-ico{background:rgba(232,88,10,.15)!important;border-color:rgba(232,88,10,.35)!important}
-  html[data-painel="m3"] #painel-topo .pt-lista{background:#16162A!important;border:1px solid rgba(255,255,255,.08)!important;box-shadow:none!important}
-  html[data-painel="m3"] #painel-topo .pt-row > div:first-child{padding:8px 12px 8px 10px!important;border-top-color:rgba(255,255,255,.06)!important}
-  html[data-painel="m3"] #painel-topo .pt-row > div:first-child > span:first-child{display:flex!important;align-items:baseline;gap:8px}
-  html[data-painel="m3"] #painel-topo .pt-row > div:first-child > span:first-child > b{display:inline!important;flex-shrink:0;font-size:12px!important}
-  html[data-painel="m3"] #painel-topo .pt-row > div:first-child > span:first-child > span{flex:1;min-width:0;color:#9393A8!important}
-  html[data-painel="m3"] #dash-section .dash-grupos{gap:0!important;border-bottom:1px solid rgba(255,255,255,.1);margin-bottom:10px!important}
-  html[data-painel="m3"] #dash-section .dash-grupo{background:transparent!important;border:none!important;border-bottom:3px solid transparent!important;border-radius:0!important;
-    color:#9393A8!important;padding:10px 0 8px!important;font-size:10.5px!important}
-  html[data-painel="m3"] #dash-section .dash-grupo.on{color:#fff!important;border-bottom-color:#E8580A!important}
-  html[data-painel="m3"] #dash-section .dash-tab{background:transparent!important;border:1px solid rgba(255,255,255,.14)!important;color:#C9C9D6!important;padding:6px 11px!important}
-  html[data-painel="m3"] #dash-section .dash-tab.on{background:#E8580A!important;border-color:#E8580A!important;color:#fff!important;box-shadow:none!important}
-  html[data-painel="m3"] #dash-section .dash-tabs-seta span{background:#23233F!important;color:#fff!important}
-  html[data-painel="m3"] #dash-section .period-toggle button.on{background:#E8580A!important;color:#fff!important}
-  html[data-painel="m3"] #dash-section .kpi-row{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px!important}
-  html[data-painel="m3"] #dash-section .kpi-row > div{grid-column:auto!important}
-  html[data-painel="m3"] #dash-section .kpi-tile{background:#16162A!important;border:1px solid rgba(255,255,255,.08)!important;border-top:3px solid #E8580A!important;border-left:1px solid rgba(255,255,255,.08)!important;padding:9px 9px!important;height:100%}
-  html[data-painel="m3"] #dash-section .kpi-tile-val{font-family:Consolas,'SF Mono',Menlo,monospace!important;font-size:17px!important;color:#F5D98A!important}
-  html[data-painel="m3"] #dash-section .kpi-tile-sub{font-size:9.5px!important}
-  html[data-painel="m3"] #dash-section .cons-card,html[data-painel="m3"] #dash-section .view-tog{background:#16162A!important;box-shadow:none!important}
-  html[data-painel="m3"] #dash-section .view-tog button.on{background:#E8580A!important;color:#fff!important}
-  html[data-painel="m3"] #dash-section table td,html[data-painel="m3"] #dash-section table th{color:#C9C9D6}
-  html[data-painel="m3"] #dash-section .store-grid{grid-template-columns:1fr!important;gap:0!important;border:1px solid rgba(255,255,255,.08);border-radius:12px;overflow:hidden}
-  html[data-painel="m3"] #dash-section .store-card{display:grid!important;grid-template-columns:minmax(0,1.25fr) auto minmax(0,1fr) auto;column-gap:8px;align-items:center;
-    background:#16162A!important;border:none!important;border-bottom:1px solid rgba(255,255,255,.06)!important;border-radius:0!important;box-shadow:none!important;padding:8px 10px!important}
-  html[data-painel="m3"] #dash-section .store-card:nth-child(even){background:#12122A!important}
-  html[data-painel="m3"] #dash-section .store-card > button:first-child{position:static!important;grid-column:4;grid-row:1;width:16px!important;height:16px!important;background:transparent!important;border-color:#74748C!important}
-  html[data-painel="m3"] #dash-section .store-card > .sc-nome{grid-column:1;grid-row:1;padding-right:0!important;font-size:12px!important;color:#F4F4F8!important}
-  html[data-painel="m3"] #dash-section .store-card > :nth-child(3){grid-column:2;grid-row:1}
-  html[data-painel="m3"] #dash-section .store-card > :nth-child(3) .sc-val{font-family:Consolas,'SF Mono',Menlo,monospace!important;font-size:13px!important;color:#F5D98A!important;white-space:nowrap}
-  html[data-painel="m3"] #dash-section .store-card > :nth-child(4){grid-column:3;grid-row:1;margin-top:0!important}
-  html[data-painel="m3"] #dash-section .store-card > :nth-child(5){grid-column:1/3;grid-row:2;margin-top:2px!important}
-  html[data-painel="m3"] #dash-section .store-card > .sc-det-btn{grid-column:3/5;grid-row:2;margin-top:2px!important;border-top:none!important;padding:0!important;text-align:right!important;color:#9393A8!important;font-size:9.5px!important}
-  html[data-painel="m3"] #dash-section .store-card > :nth-child(n+7){grid-column:1/-1}
-  html[data-painel="m3"] #dash-section .rank-badge{background:rgba(232,88,10,.18)!important;color:#FB923C!important}
-  html[data-painel="m3"] #dash-section .sc-bar{background:rgba(255,255,255,.08)!important}
+  .vg-sec{font-size:11px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--t2);margin:18px 2px 8px}
+  .vg-sec:first-child{margin-top:0}
+  .vg-per{display:flex;gap:6px;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .vg-per .vg-per-t{display:flex;background:var(--fill-sutil);border:1px solid var(--b1);border-radius:10px;overflow:hidden}
+  .vg-per .vg-per-t button{border:none;background:none;padding:6px 12px;font:700 11px inherit;font-family:inherit;color:var(--t3);cursor:pointer}
+  .vg-per .vg-per-t button.on{background:var(--cor);color:#1A1D23}
+  .vg-per .vg-per-l{font-size:11px;color:var(--t3);font-weight:700;text-align:right}
+  .vg-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .vg-kpi{background:var(--s2);border:1px solid var(--b1);border-radius:16px;padding:12px 13px;box-shadow:0 1px 3px rgba(0,0,0,.06);min-width:0}
+  .vg-kpi.toca{cursor:pointer}
+  .vg-kpi .l{font-size:11.5px;color:var(--t3);font-weight:600}
+  .vg-kpi .v{font-size:25px;font-weight:800;color:var(--t1);letter-spacing:-.5px;line-height:1.15;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .vg-kpi .s{font-size:11px;color:var(--t3);margin-top:2px;line-height:1.3}
+  .vg-kpi .v.ruim{color:var(--txt-red)} .vg-kpi .v.bom{color:var(--txt-green)}
+  .vg-kpi .s .sobe{color:var(--txt-green);font-weight:800} .vg-kpi .s .desce{color:var(--txt-red);font-weight:800}
+  .vg-av{display:flex;gap:10px;align-items:flex-start;background:rgba(239,68,68,.07);border:1px solid rgba(239,68,68,.22);border-radius:14px;padding:11px 12px;margin-bottom:7px;cursor:pointer}
+  .vg-av.medio{background:rgba(245,158,11,.08);border-color:rgba(245,158,11,.28)}
+  .vg-av .i{font-size:18px;line-height:1.2;flex-shrink:0}
+  .vg-av .t{font-size:13px;font-weight:800;color:var(--t1);line-height:1.3}
+  .vg-av .d{font-size:11.5px;color:var(--t2);margin-top:2px;line-height:1.35}
+  .vg-av .seta{margin-left:auto;color:var(--t3);font-size:16px;align-self:center}
+  .vg-ok{background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.25);border-radius:14px;padding:12px;font-size:12.5px;font-weight:700;color:var(--t1)}
+  .vg-mais{font-size:11.5px;color:var(--t3);margin:2px 2px 0;cursor:pointer;text-decoration:underline}
+  .vg-card{background:var(--s2);border:1px solid var(--b1);border-radius:16px;padding:12px 12px 10px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+  .vg-barras{display:flex;align-items:flex-end;gap:6px;height:120px}
+  .vg-barra{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0}
+  .vg-barra .b{width:100%;border-radius:6px 6px 2px 2px;background:var(--cor);min-height:2px}
+  .vg-barra.fds .b{background:#E8580A}
+  .vg-barra.vazio .b{background:var(--fill-sutil2)}
+  .vg-barra .n{font-size:9px;font-weight:700;color:var(--t2);margin-bottom:3px;white-space:nowrap}
+  .vg-barra .x{font-size:9.5px;color:var(--t3);margin-top:4px}
+  .vg-nota{font-size:10.5px;color:var(--t4);margin-top:8px}
+  .vg-loja{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--b1);cursor:pointer}
+  .vg-loja:first-child{border-top:none}
+  .vg-loja .nm{font-size:12px;font-weight:700;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:5px}
+  .vg-loja .nm i{width:8px;height:8px;border-radius:50%;flex-shrink:0;display:inline-block}
+  .vg-loja .tr{position:relative;height:12px;background:var(--fill-sutil2);border-radius:6px}
+  .vg-loja .tr .f{position:absolute;left:0;top:0;bottom:0;border-radius:6px}
+  .vg-loja .tr .m{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--t1);border-radius:1px}
+  .vg-loja .pc{font-size:12px;font-weight:800;color:var(--t1);text-align:right;white-space:nowrap}
+  .vg-loja .pc small{display:block;font-size:10px;font-weight:600;color:var(--t3)}
+  .vg-ir{display:block;width:100%;margin:16px 0 4px;padding:12px;border-radius:12px;border:1px solid var(--b2);background:var(--s2);font:800 12.5px inherit;font-family:inherit;color:var(--t1);cursor:pointer}
   `;
-  var st = document.createElement('style');
-  st.id = 'previa-modelos-css';
-  st.textContent = css;
+  var st = document.createElement('style'); st.id = 'previa-modelos-css'; st.textContent = css;
   document.head.appendChild(st);
 
   var faixa = document.createElement('div');
   faixa.id = 'previa-faixa';
-  faixa.innerHTML = '<div class="pf-l">' + MODELOS.map(function (m) {
-    return '<button type="button" data-m="' + m[0] + '">' + m[1] + '</button>';
-  }).join('') + '</div><div class="pf-d"></div>';
+  faixa.innerHTML = '<div class="pf-l"><button type="button" data-m="atual">Atual</button><button type="button" data-m="nova">Nova: visão geral + aba a aba</button></div><div class="pf-d"></div>';
   document.body.appendChild(faixa);
 
-  function medir() {
-    document.documentElement.style.setProperty('--pf-h', faixa.offsetHeight + 'px');
-    var h = document.querySelector('.app-hdr');
-    if (h) document.documentElement.style.setProperty('--hdr-h', h.offsetHeight + 'px');
+  function ler(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }
+  function gravar(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function versao() { return ler(CHAVE, 'nova'); }
+  function modo() { return ler(CHAVE_MODO, 'geral'); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function brl(v) { return typeof _fmtBRLs === 'function' ? _fmtBRLs(v) : 'R$ ' + Math.round(v); }
+  function brlCheio(v) { return typeof _fmtBRL === 'function' ? _fmtBRL(v) : 'R$ ' + Math.round(v); }
+  function nomeLoja(k) { return (typeof LOJA_DISPLAY !== 'undefined' && LOJA_DISPLAY[k]) || k; }
+  function corLoja(k) { return (typeof COR_LOJA !== 'undefined' && COR_LOJA[k]) || '#999'; }
+
+  // ── Os números da visão geral: só leitura do que o Painel já carregou ───────────────
+  function numeros() {
+    var fat = _dashFat || {}, lojas = _lojasFatConsolidado();
+    var total = 0, totalComp = 0, totalPrev = 0, metaTot = 0, vendaComMeta = 0;
+    lojas.forEach(function (k) {
+      total += fat[k] || 0;
+      totalComp += _dashFatCompDe(k);
+      if (_dashFatPrev) totalPrev += _dashFatPrev[k] || 0;
+      var m = _dashMetaDe(k) || 0;
+      if (m > 0) { metaTot += m; vendaComMeta += fat[k] || 0; }
+    });
+    var delta = totalPrev > 0 ? Math.round((totalComp - totalPrev) / totalPrev * 100) : null;
+    var pctMeta = metaTot > 0 ? Math.round(vendaComMeta / metaTot * 100) : null;
+    var chkN = _dashChk ? LOJAS_LISTA.filter(function (l) { return _dashChk.has(l); }).length : null;
+    var pend = _dashPendenciasEssenciais || {};
+    var travadas = Object.keys(pend).filter(function (k) { return pend[k] && pend[k].length; });
+    return { lojas: lojas, total: total, delta: delta, totalPrev: totalPrev, pctMeta: pctMeta, faltaMeta: Math.max(0, metaTot - vendaComMeta),
+             metaTot: metaTot, chkN: chkN, travadas: travadas, pend: pend };
   }
 
-  function atual() { try { return localStorage.getItem(CHAVE) || 'atual'; } catch (e) { return 'atual'; } }
+  // ── Até 5 avisos, do mais grave pro mais leve. Cada um diz o que fazer e leva pra onde resolve.
+  function avisos(N) {
+    var out = [];
+    var alertas = (_dashAlertasUrgentes || []).filter(function (a) { return !a.resolvido; });
+    if (alertas.length) out.push({ g: 1, i: '🚨', t: alertas.length + ' alerta' + (alertas.length > 1 ? 's' : '') + ' urgente' + (alertas.length > 1 ? 's' : '') + ' em aberto',
+      d: alertas.slice(0, 2).map(function (a) { return nomeLoja(a.loja) + ': ' + (a.motivo || 'sem motivo'); }).join(' · '), ir: { topo: '🚨' } });
+    if (N.travadas.length) {
+      var porTipo = {};
+      N.travadas.forEach(function (k) { N.pend[k].forEach(function (it) { porTipo[it.label] = (porTipo[it.label] || 0) + 1; }); });
+      var tipos = Object.keys(porTipo).sort(function (a, b) { return porTipo[b] - porTipo[a]; });
+      out.push({ g: 1, i: '🔒', t: N.travadas.length + ' loja' + (N.travadas.length > 1 ? 's' : '') + ' com trava agora',
+        d: tipos.slice(0, 3).map(function (t) { return t + ' (' + porTipo[t] + ')'; }).join(' · ') + '. Toque para ver o ranking.', ir: { topo: '🔒' } });
+    }
+    var vf = typeof _vendaFaltaDados !== 'undefined' ? _vendaFaltaDados : null;
+    if (vf && vf.casos && vf.casos.length) out.push({ g: 1, i: '⚠️', t: 'Venda faltando no Check-list em ' + vf.casos.length + ' dia' + (vf.casos.length > 1 ? 's' : ''),
+      d: 'O caixa fechou e a venda do Check-list ficou zerada ou baixa. O faturamento da rede fica menor do que foi.', ir: { topo: '⚠️' } });
+    // Loja mais atrasada contra a meta (abaixo de 85% do que já devia ter feito no período)
+    var fat = _dashFat || {};
+    var piores = N.lojas.map(function (k) { var m = _dashMetaDe(k) || 0; return { k: k, m: m, v: fat[k] || 0, p: m > 0 ? (fat[k] || 0) / m : null }; })
+      .filter(function (x) { return x.p !== null; }).sort(function (a, b) { return a.p - b.p; });
+    var ritmo = ritmoPeriodo();
+    piores.filter(function (x) { return x.p < ritmo * 0.9; }).slice(0, 2).forEach(function (x) {
+      out.push({ g: 2, i: '📉', t: nomeLoja(x.k) + ': ' + Math.round(x.p * 100) + '% da meta do período',
+        d: 'Faltam ' + brl(Math.max(0, x.m - x.v)) + '. A rede está em ' + Math.round(ritmo * 100) + '% do período, então ela está abaixo do ritmo.', ir: { loja: x.k } });
+    });
+    if (_dashManutCrit > 0) out.push({ g: 2, i: '🔧', t: _dashManutCrit + ' manutenç' + (_dashManutCrit > 1 ? 'ões paradas' : 'ão parada') + ' há mais de 5 dias',
+      d: 'No total, ' + (Object.values(_dashManut || {}).reduce(function (s, n) { return s + n; }, 0)) + ' pendentes na rede.', ir: { aba: 'att' } });
+    if (N.chkN !== null && N.chkN < LOJAS_LISTA.length) {
+      var falta = LOJAS_LISTA.filter(function (l) { return !_dashChk.has(l); });
+      out.push({ g: 3, i: '✅', t: falta.length + ' loja' + (falta.length > 1 ? 's' : '') + ' sem checklist hoje',
+        d: falta.map(nomeLoja).join(', '), ir: { chip: 'dashChk' } });
+    }
+    return out.sort(function (a, b) { return a.g - b.g; });
+  }
+  // Quanto do período já passou (dias fechados ÷ dias do período): a meta do período inteiro
+  // contra uma semana pela metade sempre parece ruim — o aviso compara com o ritmo.
+  function ritmoPeriodo() {
+    try {
+      var r = _dashRangeOf(_dashOff()); if (!r || !r.dates || !r.dates.length) return 1;
+      if (!r.isCurrent) return 1;
+      var hoje = new Date(); var iso = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-' + String(hoje.getDate()).padStart(2, '0');
+      var feitos = r.dates.filter(function (d) { return d < iso; }).length;
+      return Math.max(0.05, feitos / r.dates.length);
+    } catch (e) { return 1; }
+  }
+
+  function htmlGeral() {
+    if (!_dashFat) return '<div class="vg"><div class="vg-card" style="text-align:center;color:var(--t3);font-size:12px;padding:24px">⟳ Carregando…</div></div>';
+    var N = numeros();
+    var r = _dashRangeOf(_dashOff()) || {};
+    var perNome = { dia: 'Dia', sem: 'Semana', mes: 'Mês', tri3: 'Trimestre', livre: 'Período' }[_dashPer] || 'Período';
+    var lbl = (r.label || '').replace(/<[^>]*>/g, '');
+    var per = '<div class="vg-per"><div class="vg-per-t">' + [['dia', 'Dia'], ['sem', 'Semana'], ['mes', 'Mês']].map(function (p) {
+      return '<button type="button" class="' + (_dashPer === p[0] ? 'on' : '') + '" onclick="_setPer(\'' + p[0] + '\')">' + p[1] + '</button>'; }).join('') +
+      '</div><div class="vg-per-l">' + esc(lbl) + (r.isCurrent ? ' · em andamento' : '') + '</div></div>';
+
+    var dTxt = N.delta === null ? 'sem comparação ainda' : '<span class="' + (N.delta >= 0 ? 'sobe' : 'desce') + '">' + (N.delta >= 0 ? '▲' : '▼') + ' ' + Math.abs(N.delta) + '%</span> vs período anterior';
+    var ritmo = ritmoPeriodo();
+    var metaCls = N.pctMeta === null ? '' : (N.pctMeta >= Math.round(ritmo * 100) ? 'bom' : 'ruim');
+    var kpis = '<div class="vg-kpis">' +
+      '<div class="vg-kpi toca" onclick="_vgIr({aba:\'fat\'})"><div class="l">Venda da rede</div><div class="v" title="' + esc(brlCheio(N.total)) + '">' + brl(N.total) + '</div><div class="s">' + dTxt + '</div></div>' +
+      '<div class="vg-kpi toca" onclick="_vgIr({aba:\'metas\'})"><div class="l">Da meta</div><div class="v ' + metaCls + '">' + (N.pctMeta === null ? '—' : N.pctMeta + '%') + '</div><div class="s">' +
+        (N.pctMeta === null ? 'nenhuma meta cadastrada' : (N.faltaMeta > 0 ? 'faltam ' + brl(N.faltaMeta) : 'meta batida') + (r.isCurrent ? ' · ' + Math.round(ritmo * 100) + '% do período passou' : '')) + '</div></div>' +
+      '<div class="vg-kpi toca" onclick="_vgIr({chip:\'dashChk\'})"><div class="l">Checklist hoje</div><div class="v ' + (N.chkN === LOJAS_LISTA.length ? 'bom' : '') + '">' + (N.chkN === null ? '—' : N.chkN + '/' + LOJAS_LISTA.length) + '</div><div class="s">' +
+        (N.chkN === null ? '' : N.chkN === LOJAS_LISTA.length ? 'todas enviaram' : (LOJAS_LISTA.length - N.chkN) + ' ainda não enviaram') + '</div></div>' +
+      '<div class="vg-kpi toca" onclick="_vgIr({topo:\'🔒\'})"><div class="l">Lojas com trava</div><div class="v ' + (N.travadas.length ? 'ruim' : 'bom') + '">' + N.travadas.length + '</div><div class="s">' +
+        (N.travadas.length ? 'de ' + N.lojas.length + ' · toque para ver quais' : 'nenhuma travada agora') + '</div></div>' +
+      '</div>';
+
+    var av = avisos(N), mostra = av.slice(0, 5), resto = av.length - mostra.length;
+    window._vgAvisos = mostra;
+    var avHtml = mostra.length ? mostra.map(function (a, i) {
+      return '<div class="vg-av' + (a.g > 1 ? ' medio' : '') + '" onclick="_vgIr(window._vgAvisos[' + i + '].ir)"><span class="i">' + a.i + '</span><div><div class="t">' + esc(a.t) + '</div><div class="d">' + esc(a.d) + '</div></div><span class="seta">›</span></div>';
+    }).join('') + (resto > 0 ? '<div class="vg-mais" onclick="_vgModo(\'abas\')">E mais ' + resto + ' aviso' + (resto > 1 ? 's' : '') + ' menor' + (resto > 1 ? 'es' : '') + ' no detalhado.</div>' : '')
+      : '<div class="vg-ok">✅ Nada pedindo você agora.</div>';
+
+    // Venda dia a dia da semana (o Painel carrega a semana do período ou a atual)
+    var dias = (_dashPer === 'sem' ? r.dates : (_weekRange(_dashSemanaOff()) || {}).dates) || [];
+    var byDay = _dashFatDia || {};
+    var hojeIso = (function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(new Date());
+    var max = Math.max.apply(null, dias.map(function (d) { return byDay[d] || 0; }).concat([1]));
+    var nomesDia = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    var barras = '<div class="vg-card"><div class="vg-barras">' + dias.map(function (d) {
+      var v = byDay[d] || 0, dow = new Date(d + 'T12:00:00').getDay(), fds = dow === 0 || dow === 6 || dow === 5;
+      var h = v ? Math.max(4, Math.round(v / max * 92)) : 2;
+      return '<div class="vg-barra' + (fds ? ' fds' : '') + (v ? '' : ' vazio') + '"><div class="n">' + (v ? brl(v).replace('R$ ', '').replace('R$', '') : (d >= hojeIso ? '' : '—')) + '</div><div class="b" style="height:' + h + '%"></div><div class="x">' + nomesDia[dow] + ' ' + d.slice(8, 10) + '</div></div>';
+    }).join('') + '</div><div class="vg-nota">Soma das ' + N.lojas.length + ' lojas do consolidado. Sexta a domingo em laranja; o dia de hoje entra no fechamento.</div></div>';
+
+    // Lojas contra a meta
+    var fat = _dashFat || {};
+    var linhas = LOJAS_LISTA.map(function (k) { var m = _dashMetaDe(k) || 0, v = fat[k] || 0; return { k: k, v: v, m: m, p: m > 0 ? v / m : null }; })
+      .sort(function (a, b) { if (a.p === null) return 1; if (b.p === null) return -1; return b.p - a.p; });
+    var escala = Math.max.apply(null, linhas.map(function (x) { return x.p || 0; }).concat([1]));
+    var lojasHtml = '<div class="vg-card">' + linhas.map(function (x) {
+      var w = x.p !== null ? Math.min(100, x.p / escala * 100) : 0;
+      var cor = x.p === null ? 'var(--t4)' : x.p >= ritmo ? '#16a34a' : x.p >= ritmo * 0.9 ? '#f59e0b' : '#dc2626';
+      return '<div class="vg-loja" onclick="_vgIr({loja:\'' + x.k + '\'})"><div class="nm"><i style="background:' + corLoja(x.k) + '"></i>' + esc(nomeLoja(x.k)) + '</div>' +
+        '<div class="tr">' + (x.p !== null ? '<div class="f" style="width:' + w + '%;background:' + cor + '"></div><div class="m" style="left:calc(' + Math.min(100, ritmo / escala * 100) + '% - 1px)"></div>' : '') + '</div>' +
+        '<div class="pc">' + (x.p !== null ? Math.round(x.p * 100) + '%' : 'sem meta') + '<small>' + brl(x.v) + '</small></div></div>';
+    }).join('') + '<div class="vg-nota">O traço preto é onde a loja deveria estar hoje (' + Math.round(ritmo * 100) + '% do período). Toque numa loja para abrir só ela.</div></div>';
+
+    return '<div class="vg">' + per +
+      '<div class="vg-sec">A rede · ' + perNome.toLowerCase() + '</div>' + kpis +
+      '<div class="vg-sec">Precisa de você hoje</div>' + avHtml +
+      '<div class="vg-sec">Venda dia a dia · semana</div>' + barras +
+      '<div class="vg-sec">Lojas · venda contra a meta</div>' + lojasHtml +
+      '<button type="button" class="vg-ir" onclick="_vgModo(\'abas\')">🗂 Ver o detalhado, aba a aba ›</button></div>';
+  }
+
+  // ── Para onde cada toque leva ───────────────────────────────────────────────────────
+  window._vgModo = function (m) {
+    gravar(CHAVE_MODO, m);
+    try { renderDashboard(); } catch (e) {}
+    var ds = document.getElementById('dash-section');
+    if (ds) window.scrollTo({ top: ds.getBoundingClientRect().top + window.scrollY - (faixa.offsetHeight + 56), behavior: 'smooth' });
+  };
+  window._vgIr = function (ir) {
+    if (!ir) return;
+    if (ir.loja) { try { selecionarLojaMestre(ir.loja); } catch (e) {} return; }
+    if (ir.chip) { try { _openChipDetail(ir.chip); } catch (e) {} return; }
+    gravar(CHAVE_MODO, 'abas');
+    if (ir.aba) { try { _setDashTab(ir.aba); } catch (e) { renderDashboard(); } }
+    else renderDashboard();
+    setTimeout(function () {
+      var alvo = null;
+      if (ir.topo) {
+        var row = [].slice.call(document.querySelectorAll('#painel-topo .pt-row')).filter(function (r) { return (r.getAttribute('data-pt') || '').indexOf(ir.topo) === 0; })[0];
+        if (row) {
+          var chave = row.getAttribute('data-pt');
+          if (typeof _painelTopoAbertos !== 'undefined' && !_painelTopoAbertos.has(chave)) _painelTopoToggle(chave);
+          alvo = document.querySelector('#painel-topo .pt-row[data-pt="' + chave.replace(/"/g, '\\"') + '"]');
+        }
+      }
+      if (!alvo) alvo = document.querySelector('#dash-section .dash-grupos');
+      if (alvo) window.scrollTo({ top: alvo.getBoundingClientRect().top + window.scrollY - (faixa.offsetHeight + 60), behavior: 'smooth' });
+    }, 60);
+  };
 
   function arrumar() {
-    var m = atual();
     var wrap = document.querySelector('#dash-section .dash-wrap');
-    if (!wrap) return;
-    if (m === 'm1') {
-      // abas (ou seções da Operação) + período num bloco só, preso no topo ao rolar
-      var fixa = document.createElement('div');
-      fixa.className = 'pv-fixa';
-      var g = wrap.querySelector('.dash-grupos');
-      var partes = wrap.querySelectorAll(':scope > .dash-secoes, :scope > .dash-tabs-wrap, :scope > .period-row');
-      if (g && partes.length) {
-        g.parentNode.insertBefore(fixa, g.nextSibling);
-        partes.forEach(function (p) { fixa.appendChild(p); });
-      }
+    if (!wrap || versao() !== 'nova') return;
+    var tit = wrap.querySelector('.dash-titulo');
+    var chave = document.createElement('div');
+    chave.className = 'vg-chave';
+    var m = modo();
+    chave.innerHTML = '<button type="button" class="' + (m === 'geral' ? 'on' : '') + '" onclick="_vgModo(\'geral\')">📊 Visão geral</button><button type="button" class="' + (m === 'abas' ? 'on' : '') + '" onclick="_vgModo(\'abas\')">🗂 Aba a aba</button>';
+    if (tit) tit.parentNode.insertBefore(chave, tit.nextSibling); else wrap.insertBefore(chave, wrap.firstChild);
+    if (m === 'geral') {
+      wrap.classList.add('vg-geral');
+      var box = document.createElement('div');
+      box.className = 'vg';
+      try { box.innerHTML = htmlGeral(); }
+      catch (e) { box.innerHTML = '<div class="vg-card" style="font-size:12px;color:var(--txt-amber)">⚠️ A visão geral não pôde ser montada agora (' + esc(e.message) + '). O detalhado aba a aba está normal.</div>'; wrap.classList.remove('vg-geral'); }
+      chave.parentNode.insertBefore(box, chave.nextSibling);
     }
   }
 
-  function aplicar(m, rolar) {
-    try { localStorage.setItem(CHAVE, m); } catch (e) {}
-    document.documentElement.setAttribute('data-painel', m);
-    faixa.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-m') === m); });
-    faixa.querySelector('.pf-d').textContent = DESCR[m] + ' Dados de exemplo, nada é gravado.';
+  function medir() { document.documentElement.style.setProperty('--pf-h', faixa.offsetHeight + 'px'); }
+  function aplicar(v, rolar) {
+    gravar(CHAVE, v);
+    faixa.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-m') === v); });
+    faixa.querySelector('.pf-d').textContent = (v === 'nova'
+      ? 'No topo do Painel: 📊 Visão geral (números grandes e até 5 avisos) ou 🗂 Aba a aba (como hoje).'
+      : 'O Painel como está hoje.') + ' Dados de exemplo, nada é gravado.';
     medir();
-    if (typeof window.renderDashboard === 'function') { try { window.renderDashboard(); } catch (e) {} }
-    if (rolar) {
-      var ds = document.getElementById('dash-section');
-      if (ds) window.scrollTo({ top: ds.getBoundingClientRect().top + window.scrollY - (faixa.offsetHeight + 56), behavior: 'smooth' });
-    }
+    try { renderDashboard(); } catch (e) {}
+    if (rolar) { var ds = document.getElementById('dash-section'); if (ds) window.scrollTo({ top: ds.getBoundingClientRect().top + window.scrollY - (faixa.offsetHeight + 56), behavior: 'smooth' }); }
   }
+  faixa.addEventListener('click', function (e) { var b = e.target.closest('button[data-m]'); if (b) aplicar(b.getAttribute('data-m'), true); });
 
-  faixa.addEventListener('click', function (e) {
-    var b = e.target.closest('button[data-m]');
-    if (b) aplicar(b.getAttribute('data-m'), true);
-  });
-
-  // Toque num grupo da barra de baixo (modelo 1): volta pro começo do Painel, senão a aba
-  // nova abre fora da tela.
-  document.addEventListener('click', function (e) {
-    if (atual() !== 'm1') return;
-    if (!e.target.closest('#dash-section .dash-grupo')) return;
-    setTimeout(function () {
-      // logo abaixo dos avisos do topo, onde começam as abas do grupo
-      var topo = document.getElementById('painel-topo');
-      var fixa = document.querySelector('#dash-section .pv-fixa');
-      if (!topo || !fixa) return;
-      var hdr = document.querySelector('.app-hdr');
-      var alto = faixa.offsetHeight + (hdr ? hdr.offsetHeight : 52);
-      var y = topo.getBoundingClientRect().bottom + window.scrollY - alto;
-      if (window.scrollY > y) window.scrollTo({ top: y, behavior: 'smooth' });
-    }, 30);
-  }, true);
-
-  function embrulhar() {
-    var orig = window.renderDashboard;
-    if (typeof orig !== 'function' || orig.__previa) return false;
-    var novo = function () { var r = orig.apply(this, arguments); try { arrumar(); } catch (e) {} return r; };
-    novo.__previa = true;
-    window.renderDashboard = novo;
-    return true;
+  var orig = window.renderDashboard;
+  if (typeof orig === 'function') {
+    window.renderDashboard = function () { var r = orig.apply(this, arguments); try { arrumar(); } catch (e) {} return r; };
   }
-  embrulhar();
   window.addEventListener('resize', medir);
-  aplicar(atual(), false);
+  aplicar(versao(), false);
   setTimeout(medir, 600);
 })();
