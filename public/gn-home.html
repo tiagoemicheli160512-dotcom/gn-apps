@@ -25710,6 +25710,9 @@ async function _c27SalvarPct(c) {
   const inp = document.querySelector(`.c27-pct-in[data-chk="${CSS.escape(c)}"]`); if (!inp) return;
   const v = Number(String(inp.value).replace(',', '.'));
   if (!isFinite(v) || v < -50 || v > 200) { alert('Use um número entre -50 e 200 (ex.: 8 = 8% a mais que 2026).'); return; }
+  // 12/12/2026: no tema escuro o número digitado sumia (letra clara em fundo branco) e a Bangu
+  // ficou com 100% achando que era 10. Valor alto pede confirmação.
+  if (Math.abs(v) >= 30 && !confirm(`Confirmar ${v.toLocaleString('pt-BR')}% de crescimento sobre ${C27_BASE}? (a projeção fica ${(1 + v / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}× o ${C27_BASE})`)) return;
   const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' };
   try {
     const r = await fetch(`${SB_URL}/rest/v1/rpc/gn_comparativo_pct_salvar`, { method: 'POST', headers: H,
@@ -25811,10 +25814,117 @@ function _buildComparativo27Panel() {
     <div style="font-size:12px;font-weight:900;color:var(--t1)">% de crescimento sobre ${C27_BASE} ${_c27Mestre() ? '' : '<span style="font-weight:600;color:var(--t3)">(só o mestre muda)</span>'}</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-top:6px">${C.lojas.map(l => `<div style="display:flex;align-items:center;gap:5px;background:var(--fill-sutil);border-radius:9px;padding:5px 7px">
       <span style="flex:1;min-width:0;font-size:11px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l.nome)}</span>
-      ${_c27Mestre() ? `<input class="c27-pct-in" data-chk="${esc(l.c)}" inputmode="decimal" value="${l.temPct ? l.pct : ''}" placeholder="0" style="width:48px;padding:4px;border:1px solid var(--b1);border-radius:6px;font-size:12px;text-align:right;font-family:inherit;background:var(--bg,#fff);color:var(--t1)">%<button type="button" onclick="_c27SalvarPct('${esc(l.c).replace(/'/g, "\\'")}')" style="border:none;background:var(--cor);border-radius:6px;padding:4px 6px;font-size:11px;font-weight:800;cursor:pointer">OK</button>` : `<b style="font-size:12px">${l.pct.toLocaleString('pt-BR')}%</b>`}
+      ${_c27Mestre() ? `<input class="c27-pct-in" data-chk="${esc(l.c)}" inputmode="decimal" value="${l.temPct ? l.pct : ''}" placeholder="0" style="width:48px;padding:4px;border:1px solid var(--b1);border-radius:6px;font-size:12px;text-align:right;font-family:inherit;background:#fff;color:#0f172a;-webkit-text-fill-color:#0f172a">%<button type="button" onclick="_c27SalvarPct('${esc(l.c).replace(/'/g, "\\'")}')" style="border:none;background:var(--cor);border-radius:6px;padding:4px 6px;font-size:11px;font-weight:800;cursor:pointer">OK</button>` : `<b style="font-size:12px">${l.pct.toLocaleString('pt-BR')}%</b>`}
     </div>`).join('')}</div></div>`;
-  return `<div class="c27-painel">${seletor}${statusHtml}${proxHtml}${tabMes}${tabDatas}${pctHtml}</div>`;
+  return `<div class="c27-painel">${seletor}${_reportBtnsRowHtml('C27')}${statusHtml}${proxHtml}${tabMes}${tabDatas}${pctHtml}</div>`;
 }
+// ── Relatório (WhatsApp / PDF) do comparativo (12/12/2026) ─────────────────────────────────
+// Sai com o recorte da tela (Rede ou a loja escolhida no seletor). Mesma conta do painel
+// (_c27Calcular); o ano só compara 2027 com mês fechado, igual à tabela.
+function _c27Visao() {
+  const D = _c27Dados, vh = window.gnVendaHist;
+  if (!vh || !D || !D.mens || !D.dias || !D.hist || !D.pct || !D.ini) return null;
+  const lojas = _lojasFatConsolidado(LOJAS_LISTA).filter(k => k !== 'GERAL' && LOJA_DB_KEY[k]);
+  const C = _c27Calcular(D, lojas, k => LOJA_DB_KEY[k], D.hoje);
+  const L = _c27Loja === 'REDE' ? null : (C.lojas.find(x => x.k === _c27Loja) || null);
+  const meses = L ? L.meses : C.rede.meses, datas = L ? L.datas : C.rede.datas;
+  const prox = datas.filter(x => !x.passou).sort((a, b) => a.data < b.data ? -1 : 1)[0] || null;
+  const faltaDias = prox ? Math.round((new Date(prox.data + 'T12:00:00') - new Date(D.hoje + 'T12:00:00')) / 864e5) : 0;
+  const tot = { v26: 0, proj: 0, v27: 0, v26f: 0, projf: 0, tem27: false };
+  meses.forEach(x => {
+    tot.v26 += x.v26 || 0; tot.proj += x.proj || 0;
+    if (x.v27 != null && x.fechado27) { tot.tem27 = true; tot.v27 += x.v27; tot.v26f += x.v26 || 0; tot.projf += x.proj || 0; }
+  });
+  // Mês com número incompleto: na rede, loja sem 2026; na loja, Check-list parcial/poucos dias.
+  const incompleto = x => L ? ((x.fonte === 'parcial' && !x.andando) || x.poucosDias || x.v26 == null) : !!(x.faltam && x.faltam.length);
+  // O % do ano só é justo se os meses fechados de 2027 têm o 2026 completo.
+  tot.incomp = meses.some(x => x.v27 != null && x.fechado27 && incompleto(x));
+  return { D, C, L, meses, datas, prox, faltaDias, tot, incompleto, nome: L ? L.nome : 'Rede',
+    pctTxt: L ? `${L.pct.toLocaleString('pt-BR')}%${L.temPct ? '' : ' (não definido)'}` : 'o % de cada loja' };
+}
+function _c27VarTxt(a, b) {
+  if (a == null || b == null || !b) return '';
+  const p = (a / b - 1) * 100;
+  return (p >= 0 ? '+' : '') + p.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%';
+}
+function _c27RelatorioTexto(wpp) {
+  const V = _c27Visao(); if (!V) return null;
+  const MES = window.gnVendaHist.MESES, b = t => wpp ? '*' + t + '*' : t;
+  const quando = d => `${_c27Dsem(d)} ${_carnesDM(d)}`;
+  let msg = `${wpp ? '📅 ' : ''}${b(`COMPARATIVO ${C27_ANO} × ${C27_BASE} — ${V.nome.toUpperCase()}`)}\nprojeção = ${C27_BASE} × (1 + ${V.pctTxt})\n`;
+  if (V.prox) {
+    const p = V.prox;
+    msg += `\n${b('Próxima data:')} ${p.nome} · ${quando(p.data)}/${C27_ANO} (${V.faltaDias === 0 ? 'é hoje' : V.faltaDias === 1 ? 'amanhã' : `faltam ${V.faltaDias} dias`})\n`;
+    msg += `Em ${C27_BASE}${p.ant ? ` (${quando(p.ant)})` : ''}: ${_c27Fmt(p.v26)} · projeção: ${_c27Fmt(p.proj)}\n`;
+    if (p.faltam && p.faltam.length) msg += `⚠ sem o ${C27_BASE} de: ${p.faltam.join(', ')}\n`;
+  }
+  msg += `\n${b('Mês a mês')} (${C27_BASE} → projeção${V.tot.tem27 ? ` · ${C27_ANO} real` : ''})\n`;
+  V.meses.forEach(x => {
+    msg += `${MES[x.m - 1].slice(0, 3)}: ${_c27Fmt(x.v26)}${V.incompleto(x) ? ' ⚠' : ''} → ${_c27Fmt(x.proj)}`;
+    if (x.v27 != null) msg += x.fechado27 ? ` · ${C27_ANO}: ${_c27Fmt(x.v27)} (${_c27VarTxt(x.v27, x.v26)})` : ` · ${C27_ANO}: ${_c27Fmt(x.v27)} (em andamento)`;
+    msg += '\n';
+  });
+  msg += `${b('Ano')}: ${_c27Fmt(V.tot.v26)} → ${_c27Fmt(V.tot.proj)}${V.tot.tem27 ? ` · ${C27_ANO} (meses fechados): ${_c27Fmt(V.tot.v27)} (${_c27VarTxt(V.tot.v27, V.tot.v26f)} sobre ${C27_BASE}, ${_c27VarTxt(V.tot.v27, V.tot.projf)} sobre a projeção${V.tot.incomp ? ` — ⚠ ${C27_BASE} incompleto, % inflado` : ''})` : ''}\n`;
+  msg += `\n${b('Datas especiais')} (${C27_BASE} → projeção)\n`;
+  V.datas.forEach(x => {
+    msg += `${x.tipo === 'comercial' ? '★ ' : ''}${x.nome} (${quando(x.data)}): ${_c27Fmt(x.v26)}${x.faltam && x.faltam.length ? ' ⚠' : ''} → ${_c27Fmt(x.proj)}`;
+    if (x.v27 != null) msg += ` · ${C27_ANO}: ${_c27Fmt(x.v27)} (${_c27VarTxt(x.v27, x.v26)})`;
+    msg += '\n';
+  });
+  if (!V.L) {
+    msg += `\n${b('% por loja')}: ${V.C.lojas.map(l => `${l.nome} ${l.pct.toLocaleString('pt-BR')}%`).join(' · ')}\n`;
+    const pend = V.C.lojas.filter(l => l.pend.length);
+    if (pend.length) msg += `\n⏳ ${b(`Falta lançar o ${C27_BASE}`)} (prazo ${_carnesDM(window.gnVendaHist.PRAZO)}): ${pend.map(l => `${l.nome} (${l.pend.length})`).join(', ')}\n`;
+  } else if (V.L.pend.length) {
+    msg += `\n⏳ Falta lançar ${V.L.pend.length} número(s) de ${C27_BASE} (prazo ${_carnesDM(window.gnVendaHist.PRAZO)})\n`;
+  }
+  msg += `\n⚠ = ${V.L ? `número de ${C27_BASE} incompleto` : `alguma loja sem o número de ${C27_BASE}`} · ★ data comercial`;
+  return { msg, titulo: `Comparativo ${C27_ANO} — ${V.nome}`, V };
+}
+function gerarWppC27() { const r = _c27RelatorioTexto(true); if (!r) { alert('Aguarde os dados carregarem.'); return; } window.open('https://wa.me/?text=' + encodeURIComponent(r.msg), '_blank'); }
+function gerarPDFC27() {
+  const V = _c27Visao(); if (!V) { alert('Aguarde os dados carregarem.'); return; }
+  const esc = window.gnPdfEsc, MES = window.gnVendaHist.MESES;
+  const quando = d => `${_c27Dsem(d)} ${_carnesDM(d)}`;
+  const td = 'style="text-align:right;padding:5px 8px;border-bottom:1px solid #eee;white-space:nowrap"';
+  const td0 = 'style="padding:5px 8px;border-bottom:1px solid #eee"';
+  const cor = v => !v ? '' : `<span style="color:${v[0] === '-' ? '#c0392b' : '#15803d'};font-weight:700">${v}</span>`;
+  let html = '';
+  if (V.prox) {
+    const p = V.prox;
+    html += `<div style="border:2px solid ${window.GN_PDF_OURO};border-radius:10px;padding:10px 12px;margin-bottom:16px">
+      <div style="font-size:8pt;color:#777;text-transform:uppercase;letter-spacing:.5px;font-weight:700">Próxima data · ${V.faltaDias === 0 ? 'é hoje' : V.faltaDias === 1 ? 'amanhã' : `faltam ${V.faltaDias} dias`}</div>
+      <div style="font-size:13pt;font-weight:800;margin:2px 0">${esc(p.nome)} · ${quando(p.data)}/${C27_ANO}</div>
+      <div style="font-size:10pt">Em ${C27_BASE}${p.ant ? ` (${quando(p.ant)})` : ''}: <b>${_c27Fmt(p.v26)}</b> · projeção: <b>${_c27Fmt(p.proj)}</b>${p.faltam && p.faltam.length ? `<br><span style="color:#c0392b">⚠ sem o ${C27_BASE} de: ${esc(p.faltam.join(', '))}</span>` : ''}</div></div>`;
+  }
+  html += `<h2 class="sec">Mês a mês</h2><table class="c27-pdf-mes"><thead><tr><th>Mês</th><th>${C27_BASE}</th><th>Projeção</th><th>${C27_ANO}</th><th>×${C27_BASE}</th><th>×proj.</th></tr></thead><tbody>${V.meses.map(x => `<tr>
+    <td ${td0}><b>${MES[x.m - 1]}</b></td><td ${td}>${_c27Fmt(x.v26)}${V.incompleto(x) ? ' ⚠' : ''}</td><td ${td}>${_c27Fmt(x.proj)}</td>
+    <td ${td}>${x.v27 == null ? '—' : _c27Fmt(x.v27) + (x.fechado27 ? '' : ' …')}</td>
+    <td ${td}>${x.fechado27 ? cor(_c27VarTxt(x.v27, x.v26)) : ''}</td><td ${td}>${x.fechado27 ? cor(_c27VarTxt(x.v27, x.proj)) : ''}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><td ${td0}>Ano</td><td ${td}>${_c27Fmt(V.tot.v26)}</td><td ${td}>${_c27Fmt(V.tot.proj)}</td><td ${td}>${V.tot.tem27 ? _c27Fmt(V.tot.v27) : '—'}</td>
+    <td ${td}>${V.tot.tem27 ? cor(_c27VarTxt(V.tot.v27, V.tot.v26f)) : ''}</td><td ${td}>${V.tot.tem27 ? cor(_c27VarTxt(V.tot.v27, V.tot.projf)) : ''}</td></tr></tfoot></table>`;
+  html += `<h2 class="sec">Datas especiais <span style="font-weight:400;font-size:8.5pt;color:#777">★ data comercial</span></h2><table class="c27-pdf-datas"><thead><tr><th>Data ${C27_ANO}</th><th>Em ${C27_BASE}</th><th>${C27_BASE}</th><th>Projeção</th><th>${C27_ANO}</th></tr></thead><tbody>${V.datas.map(x => `<tr>
+    <td ${td0}>${x.tipo === 'comercial' ? '★ ' : ''}<b>${esc(x.nome)}</b> <span style="color:#777">${quando(x.data)}</span></td>
+    <td ${td}>${x.ant ? quando(x.ant) : '—'}</td><td ${td}>${_c27Fmt(x.v26)}${x.faltam && x.faltam.length ? ' ⚠' : ''}</td><td ${td}>${_c27Fmt(x.proj)}</td>
+    <td ${td}>${x.v27 == null ? '—' : `${_c27Fmt(x.v27)} ${cor(_c27VarTxt(x.v27, x.v26))}`}</td></tr>`).join('')}</tbody></table>`;
+  if (!V.L) {
+    const cards = V.C.lojas.map(l => {
+      const t26 = l.meses.reduce((a, x) => a + (x.v26 || 0), 0), tp = l.meses.reduce((a, x) => a + (x.proj || 0), 0);
+      return { titulo: esc(l.nome), valor: `${l.pct >= 0 ? '+' : ''}${l.pct.toLocaleString('pt-BR')}%`, cor: l.temPct ? '' : 'verm',
+        sub: l.temPct ? 'crescimento sobre ' + C27_BASE : '% não definido',
+        linhas: [[C27_BASE + ' (ano)', _c27Fmt(t26)], ['Projeção ' + C27_ANO, _c27Fmt(tp)],
+          l.pend.length ? `<span style="color:#c0392b">⏳ falta lançar ${l.pend.length}</span>` : '<span style="color:#15803d">✅ 2026 completo</span>'] };
+    });
+    html += `<h2 class="sec" style="margin-top:6px">Por loja</h2>` + window.gnPdfCartoes(cards, { leg: `${C27_BASE} = o que a loja lançou ou o Check-list · prazo de lançamento ${_carnesDM(window.gnVendaHist.PRAZO)}` });
+  }
+  html += `<div style="font-size:8.5pt;color:#777;margin-top:8px">⚠ = ${V.L ? `número de ${C27_BASE} incompleto (Check-list parcial e a loja não lançou o total)` : `alguma loja sem o número de ${C27_BASE}`} · … = mês em andamento · ${C27_ANO} só é comparado com mês fechado.</div>`;
+  window.gnRelatorioPDF({ titulo: `Comparativo ${C27_ANO} — ${V.nome}`, subtitulo: `projeção = ${C27_BASE} × (1 + ${V.pctTxt}) · gerado em ${window.gnPdfAgora()}`,
+    kpis: [{ label: C27_BASE + ' (ano)', valor: _c27Fmt(V.tot.v26) }, { label: 'Projeção ' + C27_ANO, valor: _c27Fmt(V.tot.proj) },
+      V.tot.tem27 ? { label: C27_ANO + ' (meses fechados)', valor: _c27Fmt(V.tot.v27), sub: _c27VarTxt(V.tot.v27, V.tot.v26f) + ' sobre ' + C27_BASE + (V.tot.incomp ? ` · ⚠ ${C27_BASE} incompleto` : '') }
+        : V.prox ? { label: 'Próxima data', valor: _carnesDM(V.prox.data), sub: V.prox.nome } : null],
+    html });
+}
+async function enviarPDFC27Wpp() { await _pdfWppComo(gerarPDFC27); }
 const DASH_GRUPOS = [
   { g: 'vendas',   rot: '📈 Vendas',   abas: [['fat', '↓ Faturamento'], ['att', '⚠ Atenção'], ['bi', '📊 BI'], ['comp27', '📅 Comparativo 2027'], ['metas', '⚙ Metas']] },
   { g: 'caixa',    rot: '🧾 Caixa',    abas: [['diverg', '🚨 Divergências'], ['cancel', '🧾 Cancel. e transf.'], ['sem10', '💸 Sem 10%']] },

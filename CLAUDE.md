@@ -479,3 +479,8 @@ sem número de 2026 sai com ⚠N. 2027 só é comparado com mês fechado. Próxi
   (`_dataEspResultadoHtml`): quanto fez (Check-list do dia), % sobre o ano anterior e ✅ meta batida /
   ❌ quanto faltou. Venda do dia ainda não lançada: nada (tenta de novo em 10 min). Teste:
   `e2e_data_esp_lembrete.js`.
+- **Relatório** (desde 12/12/2026, 📲 WhatsApp / 📄 PDF / 📄📲 PDF no Whats no topo da aba): sai com o
+  recorte da tela (Rede ou a loja do seletor) — `_c27Visao` (mesma conta do painel),
+  `_c27RelatorioTexto`, `gerarPDFC27`. Próxima data, mês a mês, datas especiais e, na Rede, cartões
+  por loja (% e quanto falta lançar). ⚠ marca 2026 incompleto; o total de 2027 avisa "% inflado"
+  quando um mês fechado compara com 2026 que falta loja.

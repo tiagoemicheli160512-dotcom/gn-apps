@@ -215,6 +215,27 @@ function rotas(ctx, cen) {
     await _c27SalvarPct('Caxias');
     for (let i = 0; i < 40 && !/12,5%/.test((document.querySelector('.c27-painel') || {}).textContent || ''); i++) await new Promise(r => setTimeout(r, 100));
     out.cJanDepois = mes(1);
+    // % alto pede confirmação; número visível no tema escuro (letra escura no fundo branco).
+    const inpB = document.querySelector('.c27-pct-in[data-chk="Caxias"]');
+    out.corInput = getComputedStyle(inpB).color + ' / ' + getComputedStyle(inpB).backgroundColor;
+    let perguntou = '';
+    const oConf = window.confirm; window.confirm = m => { perguntou = m; return false; };
+    inpB.value = '100'; await _c27SalvarPct('Caxias');
+    window.confirm = oConf; out.perguntou = perguntou;
+    // Relatório (WhatsApp / PDF) — recorte da tela: Caxias, depois Rede.
+    out.botoes = ['gerarWppC27', 'gerarPDFC27', 'enviarPDFC27Wpp'].map(f => !!document.querySelector(`.c27-painel button[onclick^="${f}("]`));
+    const abertos = [], pdfs = [];
+    const oOpen = window.open, oPdf = window.gnRelatorioPDF;
+    window.open = (u) => { abertos.push(decodeURIComponent(String(u).split('text=')[1] || '')); return null; };
+    window.gnRelatorioPDF = (o) => { pdfs.push(o); };
+    if (typeof gerarWppC27 === 'function') try {
+      gerarWppC27(); gerarPDFC27();
+      _c27SetLoja('REDE'); await new Promise(r => setTimeout(r, 100));
+      gerarWppC27(); gerarPDFC27();
+    } finally { window.open = oOpen; window.gnRelatorioPDF = oPdf; }
+    out.wpp = abertos; out.pdf = pdfs.map(o => ({ titulo: o.titulo, sub: o.subtitulo, kpis: o.kpis, html: o.html,
+      texto: (() => { const d = document.createElement('div'); d.innerHTML = o.html; d.querySelectorAll('td,th,.bq-h b,.bq-n,.bq-s').forEach(e => e.append(' ')); return d.textContent.replace(/\s+/g, ' '); })(),
+      doc: window.gnRelatorioHtml(o, false) }));
     return out;
   });
   if (!P) check('Painel tem a aba 📅 Comparativo 2027', false, 'função não existe');
@@ -232,6 +253,34 @@ function rotas(ctx, cen) {
     check('Caxias Dia das Mães: 30 mil → proj. 33 mil → 36 mil (+20%)', /2026: R\$ 30 mil/.test(P.cMaes) && /proj\.: R\$ 33 mil/.test(P.cMaes) && /2027: R\$ 36 mil \+20%/.test(P.cMaes), P.cMaes);
     check('mestre muda o % (grava e a projeção refaz)', cp.pctSalvo.length === 1 && cp.pctSalvo[0].p_pct === 12.5 && cp.pctSalvo[0].p_ano === 2027 && cp.pctSalvo[0].p_usuario === 'Tiago' && /R\$ 315 mil/.test(P.cJanDepois), { s: cp.pctSalvo, j: P.cJanDepois });
     check('nada estoura a largura do celular', P.estouro === 0, P.estouro);
+    check('% alto (100) pede confirmação e, cancelado, não grava', /Confirmar 100% .*2× o 2026/.test(P.perguntou) && cp.pctSalvo.length === 1, { p: P.perguntou, n: cp.pctSalvo.length });
+    check('número do % aparece (letra escura no fundo branco, inclusive no tema escuro)', P.corInput === 'rgb(15, 23, 42) / rgb(255, 255, 255)', P.corInput);
+    // ── Relatório ──
+    check('3 botões de relatório no painel (WhatsApp, PDF, PDF no Whats)', P.botoes && P.botoes.every(Boolean), P.botoes);
+    const [wC, wR] = P.wpp || [], [pC, pR] = P.pdf || [];
+    check('WhatsApp Caxias: título, % da loja e mês a mês com 2027 fechado', !!wC && /\*COMPARATIVO 2027 × 2026 — CAXIAS\*/.test(wC) && /1 \+ 12,5%/.test(wC)
+      && /\nJan: R\$ 280 mil → R\$ 315 mil · 2027: R\$ 300 mil \(\+7,1%\)\n/.test(wC) && /\nJun: — ⚠ → — · 2027: R\$ 100 mil \(em andamento\)\n/.test(wC), wC);
+    check('WhatsApp Caxias: datas especiais com a projeção e o real de 2027', /\n★ Dia das Mães \(Dom 09\/05\): R\$ 30 mil → R\$ 34 mil · 2027: R\$ 36 mil \(\+20%\)\n/.test(wC) && /Próxima data:\* Dia dos Pais/.test(wC), wC);
+    check('WhatsApp Caxias: avisa o que falta lançar', /Falta lançar \d+ número\(s\) de 2026/.test(wC), wC);
+    check('WhatsApp Rede: ⚠ quando loja sem 2026, % por loja e lojas pendentes; sem Maglia', !!wR && /— REDE\*/.test(wR) && /\nJan: R\$ 280 mil ⚠ → /.test(wR)
+      && /\*% por loja\*: Caxias 12,5% · Bangu 0%/.test(wR) && /Falta lançar o 2026\* \(prazo 20\/12\): Caxias \(\d+\), Bangu \(\d+\)/.test(wR) && !/Maglia/.test(wR) && /sobre a projeção — ⚠ 2026 incompleto, % inflado\)/.test(wR) && !/inflado/.test(wC), wR);
+    check('PDF Caxias: título, KPIs (ano 2026, projeção, 2027 fechado) e tabelas', !!pC && pC.titulo === 'Comparativo 2027 — Caxias'
+      && pC.kpis.length === 3 && /2027 \(meses fechados\)/.test(pC.kpis[2].label) && /\+7,1% sobre 2026/.test(pC.kpis[2].sub)
+      && /Janeiro R\$ 280 mil R\$ 315 mil R\$ 300 mil \+7,1% -4,8%/.test(pC.texto) && /★ Dia das Mães Dom 09\/05 Dom 10\/05 R\$ 30 mil R\$ 34 mil R\$ 36 mil \+20%/.test(pC.texto)
+      && !/Por loja/.test(pC.texto), pC && { k: pC.kpis, t: pC.texto.slice(0, 900) });
+    check('PDF Rede: KPI de 2027 avisa que o 2026 está incompleto (Jan sem Bangu)', !!pR && /⚠ 2026 incompleto/.test(pR.kpis[2].sub) && !/incompleto/.test(pC.kpis[2].sub), pR && pR.kpis);
+    check('PDF Rede: cartões por loja com o % e o que falta lançar (sem Maglia)', !!pR && /Por loja/.test(pR.texto) && /Caxias\s*\+12,5%/.test(pR.texto)
+      && /Bangu\s*\+0%\s*% não definido/.test(pR.texto) && /⏳ falta lançar/.test(pR.texto) && !/Maglia/.test(pR.texto), pR && pR.texto.slice(-900));
+    // O PDF como o celular abre: viewport 620, nada estourando.
+    if (pR) {
+      const xc = await browser.newContext({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
+      const pg = await xc.newPage();
+      await pg.setContent(pR.doc); await pg.waitForTimeout(300);
+      const larg = await pg.evaluate(() => ({ sw: document.documentElement.scrollWidth, vw: innerWidth }));
+      check('PDF da Rede cabe na largura do celular (620)', larg.sw <= larg.vw + 2 && larg.vw === 620, larg);
+      await pg.screenshot({ path: require('path').join(require('os').tmpdir(), 'c27_pdf_rede.png'), fullPage: true });
+      await xc.close();
+    }
   }
   await r.x.close();
 
