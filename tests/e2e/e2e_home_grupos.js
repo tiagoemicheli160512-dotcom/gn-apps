@@ -82,7 +82,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
     _datasEspHomeAberto = false;
     _renderDatasEspeciaisHome(true, { loja: 'BANGU', cargo: 'gerente' }, false);
     const el = document.getElementById('datas-especiais-home-card');
-    const linhas = () => [...el.querySelectorAll('div[style*="justify-content:space-between;background"]')].map(x => x.textContent.replace(/\s+/g, ' ').trim());
+    const linhas = () => [...el.querySelectorAll('.data-esp-linha')].map(x => x.textContent.replace(/\s+/g, ' ').trim());
     const fechado = { linhas: linhas(), botao: (el.querySelector('.datas-esp-mais') || {}).textContent || '', h: el.getBoundingClientRect().height };
     _datasEspHomeToggle();
     const aberto = { linhas: linhas(), botao: (el.querySelector('.datas-esp-mais') || {}).textContent || '', dica: /Antecipe escala/.test(el.textContent) };
