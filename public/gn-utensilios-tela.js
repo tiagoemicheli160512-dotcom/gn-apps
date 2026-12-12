@@ -61,16 +61,32 @@
   }
 
   // ── As três portas ──────────────────────────────────────────────────────────────────
+  // o.ativo: 'quebra' | 'entrada' | 'contar' — o botão do formulário que está aberto fica
+  // MARCADO (cheio na cor dele, borda forte, ✓ no fim) até salvar ou cancelar. "Cliquei, fui
+  // pra quebra, mas o botão não fica marcado" (12/12/2026): sem isso não dá pra saber, olhando
+  // os três, em qual se está. aria-pressed diz o mesmo pra leitor de tela.
   function botoesHtml(o) {
     o = o || {};
     var chegou = o.entradaLiberada !== false;
+    var ativo = o.ativo || '';
+    var marca = function (k) { return ativo === k ? ' ✓' : ''; };
+    var pres = function (k) { return ' aria-pressed="' + (ativo === k ? 'true' : 'false') + '"'; };
+    var qAtivo = ativo === 'quebra';
+    var estQuebra = qAtivo
+      ? 'border:2.5px solid #B91C1C;background:#DC2626;color:#fff;box-shadow:0 2px 8px rgba(220,38,38,.35)'
+      : 'border:1.5px solid #DC2626;background:rgba(220,38,38,.12);color:var(--txt-red,#B91C1C)';
+    var estSec = function (k, cor) {
+      return ativo === k
+        ? 'border:2.5px solid ' + cor + ';background:' + cor + ';color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.18)'
+        : (ativo ? 'opacity:.75' : '');
+    };
     return '<div class="utens-portas" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px">' +
-      '<button type="button" id="utens-btn-quebra" class="utens-porta-quebra" onclick="addUtensilio()" ' +
-        'style="width:100%;padding:13px 12px;border-radius:12px;border:1.5px solid #DC2626;background:rgba(220,38,38,.12);color:var(--txt-red,#B91C1C);font:inherit;font-size:15px;font-weight:800;cursor:pointer">' +
-        '💥 Quebrou ou sumiu</button>' +
+      '<button type="button" id="utens-btn-quebra" class="utens-porta-quebra' + (qAtivo ? ' utens-porta-ativa' : '') + '"' + pres('quebra') + ' onclick="addUtensilio()" ' +
+        'style="width:100%;padding:13px 12px;border-radius:12px;' + estQuebra + ';' + (ativo && !qAtivo ? 'opacity:.75;' : '') + 'font:inherit;font-size:15px;font-weight:800;cursor:pointer">' +
+        '💥 Quebrou ou sumiu' + marca('quebra') + '</button>' +
       '<div style="display:grid;grid-template-columns:' + (chegou ? '1fr 1fr' : '1fr') + ';gap:8px">' +
-        '<button type="button" id="utens-btn-entrada" class="btn-secondary" onclick="abrirEntradaUtensilio()" style="padding:11px 8px;font-size:13px;font-weight:700;' + (chegou ? '' : 'display:none') + '">📦 Chegou peça</button>' +
-        '<button type="button" id="utens-btn-contar" class="btn-secondary" onclick="abrirContagemUtensilio()" style="padding:11px 8px;font-size:13px;font-weight:700">📋 Contar</button>' +
+        '<button type="button" id="utens-btn-entrada" class="btn-secondary' + (ativo === 'entrada' ? ' utens-porta-ativa' : '') + '"' + pres('entrada') + ' onclick="abrirEntradaUtensilio()" style="padding:11px 8px;font-size:13px;font-weight:700;' + estSec('entrada', '#1D4ED8') + ';' + (chegou ? '' : 'display:none') + '">📦 Chegou peça' + marca('entrada') + '</button>' +
+        '<button type="button" id="utens-btn-contar" class="btn-secondary' + (ativo === 'contar' ? ' utens-porta-ativa' : '') + '"' + pres('contar') + ' onclick="abrirContagemUtensilio()" style="padding:11px 8px;font-size:13px;font-weight:700;' + estSec('contar', '#047857') + '">📋 Contar' + marca('contar') + '</button>' +
       '</div>' +
     '</div>';
   }
