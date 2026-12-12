@@ -81,7 +81,7 @@
   html[data-painel="m2"] #dash-section .store-card > .sc-nome{grid-column:1;grid-row:1;padding-right:0!important;font-size:13px!important;margin:0!important}
   html[data-painel="m2"] #dash-section .store-card > :nth-child(3){grid-column:2;grid-row:1;align-items:center!important}
   html[data-painel="m2"] #dash-section .store-card > :nth-child(3) .sc-val{font-size:16px!important;white-space:nowrap}
-  html[data-painel="m2"] #dash-section .store-card > :nth-child(3) svg{display:none}
+  html[data-painel="m2"] #dash-section .store-card > :nth-child(3) svg{width:40px!important;height:14px!important}
   html[data-painel="m2"] #dash-section .store-card > :nth-child(4){grid-column:1/-1;grid-row:2;margin-top:0!important}
   html[data-painel="m2"] #dash-section .store-card > :nth-child(5){grid-column:1;grid-row:3;margin-top:0!important}
   html[data-painel="m2"] #dash-section .store-card > .sc-det-btn{grid-column:2/4;grid-row:3;margin-top:0!important;border-top:none!important;padding:0!important;text-align:right!important;width:auto!important}
@@ -123,7 +123,6 @@
   html[data-painel="m3"] #dash-section .store-card > button:first-child{position:static!important;grid-column:4;grid-row:1;width:16px!important;height:16px!important;background:transparent!important;border-color:#74748C!important}
   html[data-painel="m3"] #dash-section .store-card > .sc-nome{grid-column:1;grid-row:1;padding-right:0!important;font-size:12px!important;color:#F4F4F8!important}
   html[data-painel="m3"] #dash-section .store-card > :nth-child(3){grid-column:2;grid-row:1}
-  html[data-painel="m3"] #dash-section .store-card > :nth-child(3) svg{display:none}
   html[data-painel="m3"] #dash-section .store-card > :nth-child(3) .sc-val{font-family:Consolas,'SF Mono',Menlo,monospace!important;font-size:13px!important;color:#F5D98A!important;white-space:nowrap}
   html[data-painel="m3"] #dash-section .store-card > :nth-child(4){grid-column:3;grid-row:1;margin-top:0!important}
   html[data-painel="m3"] #dash-section .store-card > :nth-child(5){grid-column:1/3;grid-row:2;margin-top:2px!important}
