@@ -183,6 +183,11 @@ tela, pergunta `gnPortaDeOutraTrava(nome, sess, app)`. Trava nova com porta: reg
 script tem que ser carregado também no app da porta (por isso o `gn-entrega-acesso.js` entrou no
 Lojas — lá ele só se registra). Toda tela de trava tem **"Sair da conta"** (`data-gn-sair`): o mestre
 entrou com o login do gerente pra ver a trava e não tinha como sair. Teste: `e2e_travas_portas.js`.
+**Dentro do Lojas vale o mesmo** (desde 12/12/2026 — Itaquera com NF de 30/11 + 69 entregas vencidas:
+"Lançar Nota" caía na trava de Entrega e "Ir para Entrega" na de NF). `_lojasPortasAtivas()` junta as
+abas que resolvem cada trava ativa (Entradas, Entrega, Empréstimos, Pedido/barris); o `goTab` deixa
+ir pra qualquer uma delas e o aviso de uma trava não cobre a aba-porta de outra. Na NF em tela cheia
+(hard) dá pra sair só pra Entrega, se houver entrega vencida. Teste: `e2e_lojas_travas_portas.js`.
 
 ## Relatórios PDF no celular (desde 11/12/2026)
 

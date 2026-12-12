@@ -2509,7 +2509,7 @@ function _atualizarTravaEmprestimos() {
 function _renderTravaEmprestimos(forcarExibicao) {
   const idEl = 'emprest-prazo-overlay';
   let el = document.getElementById(idEl);
-  if (!_emprestVencidosAtivos.length || (!forcarExibicao && tab === 'transf')) { if (el) el.remove(); return; }
+  if (!_emprestVencidosAtivos.length || (!forcarExibicao && _lojasPortasAtivas().has(tab))) { if (el) el.remove(); return; }
   if (!el) {
     el = document.createElement('div'); el.id = idEl;
     el.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9998;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box';
@@ -2552,7 +2552,7 @@ function contestarDevolucao(id) {
 function _renderTravaEntregas(forcarExibicao) {
   const idEl = 'entrega-prazo-overlay';
   let el = document.getElementById(idEl);
-  if (!_entregasVencidasAtivas.length || (!forcarExibicao && tab === 'entrega')) { if (el) el.remove(); return; }
+  if (!_entregasVencidasAtivas.length || (!forcarExibicao && _lojasPortasAtivas().has(tab))) { if (el) el.remove(); return; }
   if (!el) {
     el = document.createElement('div');
     el.id = idEl;
@@ -2661,7 +2661,7 @@ function _renderTravaNotaFiscal(forcarExibicao) {
   if (pendHard.length) {
     if (el) el.remove(); // sem overlay-modal no modo hard — a própria tela vira Entradas
     _aplicarModoTelaCheiaNotaFiscal(true);
-    if (tab !== 'entradas') { tab = 'entradas'; render(); }
+    if (tab !== 'entradas' && !(tab === 'entrega' && _entregasVencidasAtivas.length)) { tab = 'entradas'; render(); }
     _renderBannerHardNotaFiscal(pendHard);
     return;
   }
@@ -2675,7 +2675,7 @@ function _renderTravaNotaFiscal(forcarExibicao) {
   // nunca muda (a troca foi barrada antes da linha que reatribuiria), então esse "já está
   // lá" engana e o overlay nunca aparece (mesmo bug corrigido em
   // _renderPendenciasEssenciaisLock() do gn-checklist.html).
-  if (!_notaFiscalPendenciasAtivas.length || (!forcarExibicao && tab === 'entradas')) { if (el) el.remove(); return; }
+  if (!_notaFiscalPendenciasAtivas.length || (!forcarExibicao && _lojasPortasAtivas().has(tab))) { if (el) el.remove(); return; }
   if (!el) {
     el = document.createElement('div');
     el.id = idEl;
@@ -5119,6 +5119,19 @@ async function carregarDivergencias() {
 // Teórico × físico de carnes e bebidas (onde há dado confiável) fica no Painel.
 const ABAS_FLUXO_ANTIGO = ['vendas', 'contagem', 'relatorio'];
 function _fluxoAntigoVisivel() { return !!usuarioAtual && usuarioAtual.cargo === 'mestre'; }
+// Portas das travas de dentro do Lojas (12/12/2026, Itaquera): cada trava deixa aberta a aba
+// onde ela se resolve. Com NF e Entrega ativas juntas, "Lançar Nota" caía na trava de Entrega
+// e "Ir para Entrega" caía na de NF — laço, a loja não conseguia lançar nada. Regra igual à
+// dos outros apps (gnPortaDeOutraTrava): uma trava não fecha a aba que é porta de outra ativa,
+// e o aviso de uma não cobre a aba onde a pessoa está resolvendo a outra.
+function _lojasPortasAtivas() {
+  const s = new Set();
+  if (_notaFiscalPendenciasAtivas.length) s.add('entradas');
+  if (_entregasVencidasAtivas.length) s.add('entrega');
+  if (_emprestVencidosAtivos.length) s.add('transf');
+  if (_barrisSemPendente) s.add('pedido');
+  return s;
+}
 function goTab(t) {
   if (t !== 'guia' && abasPermitidas && !abasPermitidas.includes(t)) return;
   if (ABAS_FLUXO_ANTIGO.includes(t) && !_fluxoAntigoVisivel()) return;
@@ -5126,20 +5139,21 @@ function goTab(t) {
   // `hard`). Diferente do bloqueio soft, aqui NENHUMA troca de aba é permitida — nem pra
   // Entradas explicitamente (já é pra lá que _renderTravaNotaFiscal() força sozinho) nem
   // pro Guia — só dá pra usar a própria tela de Entradas em modo tela cheia.
-  if (_notaFiscalPendenciasAtivas.some(p => p.hard)) { _renderTravaNotaFiscal(true); return; }
+  const _portas = _lojasPortasAtivas(); _portas.add('guia');
+  if (_notaFiscalPendenciasAtivas.some(p => p.hard) && !(t === 'entrega' && _entregasVencidasAtivas.length)) { _renderTravaNotaFiscal(true); return; }
   // Nota fiscal pendente trava qualquer troca de aba que não seja pra Entradas (onde a
   // pendência se resolve) ou Guia — mesmo princípio do bloqueio de Caixa, mas sem tela de
   // boot própria: o overlay reaparece por cima da aba atual em vez de deixar sair dela.
   // forcarExibicao=true porque essa troca está sendo BARRADA aqui mesmo (`tab` não muda).
-  if (_notaFiscalPendenciasAtivas.length && t !== 'entradas' && t !== 'guia') { _renderTravaNotaFiscal(true); return; }
+  if (_notaFiscalPendenciasAtivas.length && !_portas.has(t)) { _renderTravaNotaFiscal(true); return; }
   // Entrega com prazo de confirmação vencido: só a aba Entrega (e o Guia) até resolver.
-  if (_entregasVencidasAtivas.length && t !== 'entrega' && t !== 'guia') { _renderTravaEntregas(true); return; }
+  if (_entregasVencidasAtivas.length && !_portas.has(t)) { _renderTravaEntregas(true); return; }
   // Empréstimo com a confirmação da devolução vencida (3 dias): só Empréstimos (e o Guia).
-  if (_emprestVencidosAtivos.length && t !== 'transf' && t !== 'guia') { _renderTravaEmprestimos(true); return; }
+  if (_emprestVencidosAtivos.length && !_portas.has(t)) { _renderTravaEmprestimos(true); return; }
   // Contagem semanal de barris pendente (só cargo Estoquista) — trava qualquer troca de
   // aba que não seja pro próprio Pedido (onde o overlay de contagem já aparece por cima)
   // ou pro Guia, mesmo princípio das outras pendências essenciais.
-  if (_barrisSemPendente && t !== 'pedido' && t !== 'guia') { _renderTravaBarrisSemanal(); return; }
+  if (_barrisSemPendente && !_portas.has(t)) { _renderTravaBarrisSemanal(); return; }
   tab = t;
   document.querySelectorAll('.sidebar-link').forEach(l => l.classList.remove('active'));
   const sl = document.querySelector(`.sidebar-link[data-sidebar-tab="${t}"]`);
