@@ -500,3 +500,14 @@ passo; a voz sai do `edge-tts` (`pt-BR-FranciscaNeural`; precisa do CA do proxy
 inteira (+0,45 s) e grava o instante em que começou; o ffmpeg põe cada fala no seu instante
 (`adelay` + `amix` + `alimiter`) e corta o carregamento do começo. Valores digitados são sempre de
 exemplo e não vão pro banco.
+
+## Painel de Gestão — Visão geral × Aba a aba (12/12/2026)
+
+O Painel (Todas as lojas) abre na **📊 Visão geral** (`public/gn-painel-geral.js`): 4 números,
+até 5 avisos "Precisa de você hoje", venda dia a dia e lojas × meta. É **só leitura** do que o
+Painel já carregou; não busca nada novo. **🗂 Aba a aba** é o Painel de sempre, o mesmo HTML —
+a visão geral só esconde ele com `.vg-geral` no `.dash-wrap`. A escolha fica no aparelho
+(`localStorage gn_painel_modo`). Se a visão geral estourar, vira aviso e o Painel aparece aba
+a aba. Venda da rede e % da meta usam `_lojasFatConsolidado()` (sem Maglia); a Maglia aparece
+só na lista de lojas. As suítes começam em "aba a aba" (ver `tests/_env.js`); a da visão
+geral é `e2e_painel_visao_geral.js`.
