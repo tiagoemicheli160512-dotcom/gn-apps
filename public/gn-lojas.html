@@ -15162,6 +15162,17 @@ function confirmarEntrega(id){
       novaPrevista: qtdRec, novoValorPrev: Math.round((valPrev-restoValor)*100)/100,
       qtdOriginal: qtdPrev, valorOriginal: valPrev };
   }
+  // Quantidade de carne fora do normal (ver _epQtdCarneAbsurda): mais de 3× o pedido pede
+  // confirmação; mais de 10× só mestre/compras passam. Vem antes do preço porque é o erro
+  // mais provável quando os dois estouram (22.700 kg digitados no lugar de 22,7).
+  const qtdCarne=parcial?null:_epQtdCarneAbsurda(prov, qtdRec);
+  let obsQtd=null;
+  if(qtdCarne){
+    const bloqueia=qtdCarne.nivel==='bloqueia';
+    if(bloqueia && !_epPrecoPodeForcar()){ alert(_epQtdCarneMsg(prov, qtdRec, qtdCarne, false)); return; }
+    if(!confirm(_epQtdCarneMsg(prov, qtdRec, qtdCarne, true))) return;
+    obsQtd='QTD FORA DO NORMAL CONFERIDA POR '+String((usuarioAtual&&usuarioAtual.nome)||'').toUpperCase()+': '+_epPrecoBR(qtdRec)+' (pedido '+_epPrecoBR(qtdCarne.prev)+')';
+  }
   // Preço absurdo (unidade × caixa) não entra: ver _epPrecoAbsurdo. Mestre/compras podem
   // passar por cima, e fica escrito no recebimento.
   const absurdo=_epPrecoAbsurdo(prov, qtdRec, valRec);
@@ -15215,7 +15226,7 @@ function confirmarEntrega(id){
   _epFilaPendente[loja].push({id,qtdRec,valRec,diff,status,validado_por,
     notaNumero: nota.semNota ? '' : nota.numero,
     notaValor:  nota.semNota ? null : nota.valor,
-    obs: _epObsJuntar(_epObsRecebimento(nota), _epObsItem(prov, parcial, und), obsPreco),
+    obs: _epObsJuntar(_epObsRecebimento(nota), _epObsItem(prov, parcial, und), obsQtd, obsPreco),
     parcial, novaData, chegouEm,
     ts:Date.now(),prov});
   _epFilaSalvar();
@@ -15377,6 +15388,43 @@ function _epPrecoAbsurdoMsg(prov, a, forcar) {
   const dica = `Quase sempre é unidade × caixa:\n• o campo Valor é o TOTAL do item (qtd × preço da ${und});\n• a Qtd é em ${und}, não em caixa/fardo.\nConfira a nota e corrija a Qtd ou o Valor.`;
   if (forcar) return topo + dica + '\n\nSe o preço é esse mesmo, OK confirma assim mesmo (fica registrado que você conferiu).';
   return topo + dica + '\n\nSe o preço é esse mesmo, chame o mestre ou compras pra confirmar este item.';
+}
+// ── Quantidade de carne fora do normal na Entrega (13/12/2026) ─────────────
+// Caso real: Norte Shopping, carne seca, semana de 05/10 — pedido de 20 kg, conferido como
+// 22.700 kg (era 22,7). O "diferente do previsto" do tem-certeza passou, a entrada foi pro
+// Check-list e o Painel contou 22.722 kg de saída. Só as 4 carnes da aba Carnes (o que vai
+// pro Painel): em outros itens a unidade do pedido nem sempre é a da conferência (tomate
+// pedido "1" caixa e conferido 20 kg) e quem cuida disso é a trava de preço.
+// Normal = o pedido. Mais de 3× pede confirmação; mais de 10× só mestre/compras passam.
+const EP_CARNE_ITENS = [207, 209, 392, 237];   // carne de sol, carne seca, picanha, camarão
+const EP_QTD_CONFIRMA = 3;
+const EP_QTD_BLOQUEIA = 10;
+function _epEhCarne(prov) {
+  const c = prov && prov.gn_catalogo;
+  if (!c) return false;
+  return EP_CARNE_ITENS.indexOf(Number(c.item_id)) >= 0 || EP_CARNE_ITENS.indexOf(Number(c.origem_item_id)) >= 0;
+}
+// null = normal (ou sem como conferir); senão { nivel: 'confirma'|'bloqueia', x, prev }.
+function _epQtdCarneAbsurda(prov, qtdRec) {
+  if (!_epEhCarne(prov) || !(qtdRec > 0)) return null;
+  const slug = (typeof LOJA_SLUG !== 'undefined' && LOJA_SLUG[loja]) || String(loja || '').toLowerCase();
+  if (slug === 'maglia' || prov.loja_slug === 'maglia') return null;
+  const prev = parseFloat(prov.qtd_prevista) || 0;
+  if (!(prev > 0)) return null;
+  const x = qtdRec / prev;
+  if (x > EP_QTD_BLOQUEIA) return { nivel: 'bloqueia', x, prev };
+  if (x > EP_QTD_CONFIRMA) return { nivel: 'confirma', x, prev };
+  return null;
+}
+function _epQtdCarneMsg(prov, qtdRec, a, podeSeguir) {
+  const und = (prov.gn_catalogo && prov.gn_catalogo.und) || 'KG';
+  const nome = (prov.gn_catalogo && prov.gn_catalogo.produto) || 'esta carne';
+  const vezes = a.x >= 100 ? Math.round(a.x).toLocaleString('pt-BR') : a.x.toFixed(1).replace('.', ',');
+  const topo = (a.nivel === 'bloqueia' ? '🚫' : '⚠️') + ` Quantidade fora do normal — "${nome}"\n\n`
+    + `Você digitou ${_epPrecoBR(qtdRec)} ${und}. O pedido foi de ${_epPrecoBR(a.prev)} ${und} — ${vezes}× mais.\n\n`
+    + `Confira na balança e na nota. Atenção à vírgula: 22,7 é diferente de 22700.`;
+  if (!podeSeguir) return topo + '\n\nSe chegou isso mesmo, chame o mestre ou compras pra confirmar esta entrega.';
+  return topo + '\n\nSe chegou isso mesmo, OK confirma assim mesmo (fica registrado que você conferiu).';
 }
 function _epObsJuntar() {
   const partes = Array.prototype.slice.call(arguments).filter(Boolean);
