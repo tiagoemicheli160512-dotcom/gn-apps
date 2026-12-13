@@ -26,15 +26,19 @@ const check = (n, c, extra) => {
 };
 
 // Gera os dados de um cenário: venda e um fechamento por dia por loja, nos 40 dias antes de
-// hoje. `ajuste[loja]` muda o que aquela loja tem na ÚLTIMA semana (a que o foco olha).
+// hoje. `ajuste[loja]` muda o que aquela loja tem na SEMANA PASSADA (segunda a domingo, a que
+// o foco olha). `semVenda: n` tira os n últimos dias dela (domingo, sábado…); `grande` cai na
+// sexta dela.
 function GERAR(F, lojas, hoje, ajuste) {
   const fatRows = [], fechRows = [];
+  const j = F.janela(hoje);
   for (let i = 40; i >= 1; i--) {
     const d = F.somaDias(hoje, -i);
-    const ultimaSemana = i <= 7;
+    const ultimaSemana = d >= j.de && d <= j.ate;
+    const doFim = ultimaSemana ? Math.round((new Date(j.ate) - new Date(d)) / 864e5) : -1; // 0 = domingo
     lojas.forEach(k => {
       const a = (ajuste && ajuste[k]) || {};
-      if (ultimaSemana && a.semVenda && i <= a.semVenda) return;
+      if (ultimaSemana && a.semVenda && doFim < a.semVenda) return;
       const base = 10000 * (ultimaSemana ? (a.cresc != null ? a.cresc : 1.3) : 1);
       fatRows.push({ loja: k, data_operacao: d, venda_salao: base, venda_delivery: 0 });
       const s10 = ultimaSemana && a.s10 != null ? a.s10 : 0.03;
@@ -42,7 +46,7 @@ function GERAR(F, lojas, hoje, ajuste) {
                      { valor: base * s10 * 0.4, garcom: 'Bia' }];
       const canc = ultimaSemana && a.canc != null ? a.canc : 0.01;
       const cancels = [{ valor: base * canc, motivo_categoria: (ultimaSemana && a.cat) || 'Cliente desistiu' }];
-      if (ultimaSemana && a.grande && i === 3) cancels.push({ valor: a.grande, motivo_categoria: 'Outro' });
+      if (ultimaSemana && a.grande && doFim === 2) cancels.push({ valor: a.grande, motivo_categoria: 'Outro' });
       fechRows.push({ loja: k, data: d, status: 'FECHADO', gn_caixa_gorjeta: notas, gn_caixa_cancelamento: cancels });
     });
   }
@@ -116,20 +120,37 @@ function CENARIOS(F, lojas, hoje, GERAR) {
   t('e o segundo assunto aparece nos intervalos', temas.filter(x => x === 'cancel').length >= 3, temas.join(','));
   const trocou = seq.find(e => e.motivo === 'troca');
   t('o card explica a troca', !!trocou && F.cardHtml(trocou, { hoje }).includes('foi o foco dos últimos 3 dias'), trocou && F.cardHtml(trocou, { hoje }).slice(0, 100));
-  // Piorando, o assunto continua: o peso de hoje bem maior que o de 3 dias atrás.
+  // Piorando, o assunto continua. Os números só mudam de uma semana para a outra (a semana
+  // do app, segunda a domingo), então "piorou" é a semana nova pior que a anterior: na
+  // segunda, terça e quarta ele segue mesmo depois de 3 dias seguidos; na quinta, com a mesma
+  // semana de números, dá o dia ao segundo assunto.
+  const segP = F.somaDias(F.janela(hoje).ate, 1);                 // segunda desta semana
+  const w1 = F.janela(segP).de, w2 = F.janela(F.somaDias(segP, -7)).de;
   const pior = GERAR(F, lojas, hoje, {});
-  pior.fechRows = pior.fechRows.map(r => {
-    if (r.loja !== A) return r;
-    const dd = Math.round((new Date(hoje) - new Date(r.data)) / 864e5);
-    return Object.assign({}, r, {
-      gn_caixa_gorjeta: [{ valor: (r.data >= F.somaDias(hoje, -14) ? 400 + (14 - dd) * 150 : 300), garcom: 'Ana' }],
-      gn_caixa_cancelamento: [{ valor: 10000 * 0.02, motivo_categoria: 'Erro de lançamento' }],
-    });
-  });
+  pior.fechRows = pior.fechRows.map(r => r.loja !== A ? r : Object.assign({}, r, {
+    gn_caixa_gorjeta: [{ valor: r.data >= w1 ? 1600 : r.data >= w2 ? 800 : 300, garcom: 'Ana' }],
+    gn_caixa_cancelamento: [{ valor: 10000 * 0.02, motivo_categoria: 'Erro de lançamento' }],
+  }));
   pior.fatRows = pior.fatRows.map(r => Object.assign({}, r, { venda_salao: 10000 }));
-  const seqP = [];
-  for (let i = 6; i >= 0; i--) seqP.push(F.escolher(pior, Object.assign({}, opts, { hoje: F.somaDias(hoje, -i) }), A).tema);
-  t('se o assunto piora, ele continua sendo o foco', seqP.slice(-4).every(x => x === 's10'), seqP.join(','));
+  const seqP = [0, 1, 2, 3].map(i => F.escolher(pior, Object.assign({}, opts, { hoje: F.somaDias(segP, i) }), A).tema);
+  t('semana pior que a anterior: o assunto continua de segunda a quarta', seqP.slice(0, 3).every(x => x === 's10'), seqP.join(','));
+  t('e na quinta, com a mesma semana de números, dá o dia ao segundo assunto', seqP[3] === 'cancel', seqP.join(','));
+
+  // A semana é a do app: segunda a domingo, a semana passada (a fechada).
+  t('sábado 12/12/2026 olha a semana de 30/11 a 06/12', F.periodoTexto('2026-12-12') === '30/11 a 06/12', F.periodoTexto('2026-12-12'));
+  t('domingo 13/12 ainda olha 30/11 a 06/12 (a semana de hoje não fechou)', F.periodoTexto('2026-12-13') === '30/11 a 06/12', F.periodoTexto('2026-12-13'));
+  t('segunda 14/12 passa a olhar 07/12 a 13/12', F.periodoTexto('2026-12-14') === '07/12 a 13/12', F.periodoTexto('2026-12-14'));
+  t('na virada do ano, a semana de 28/12 a 03/01 é uma só', F.periodoTexto('2027-01-05') === '28/12 a 03/01', F.periodoTexto('2027-01-05'));
+  const jS = F.janela('2026-12-12');
+  t('as 3 semanas de comparação da venda também são segunda a domingo (09/11 a 29/11)',
+    jS.antDe === '2026-11-09' && jS.antAte === '2026-11-29', jS.antDe + ' ' + jS.antAte);
+  const semanaToda = [0, 1, 2, 3, 4, 5, 6].map(i => F.periodoTexto(F.somaDias('2026-12-07', i)));
+  t('de segunda a domingo o card mostra a mesma semana', semanaToda.every(x => x === '30/11 a 06/12'), semanaToda.join(' | '));
+  t('a busca para no domingo da semana passada', F.periodoBusca('2026-12-12').ate === '2026-12-06', JSON.stringify(F.periodoBusca('2026-12-12')));
+  const numSeg = F.calcular(s10, Object.assign({}, opts, { hoje: segP })).lojas[A].s10;
+  const numHoje = F.calcular(s10, opts).lojas[A].s10;
+  t('os números (sem 10%, cancelamentos, venda) são os mesmos todos os dias da semana',
+    numSeg.pct === numHoje.pct && numSeg.n === numHoje.n, numSeg.pct + ' ' + numHoje.pct);
 
   // Aulas: as seis existem, cada uma com telas e uma resposta certa só.
   const A6 = (typeof window !== 'undefined' ? window : globalThis).gnAulas.lista;
@@ -147,7 +168,7 @@ const isoHoje = () => { const d = new Date(); return d.getFullYear() + '-' + Str
 if (process.env.FOCO_SO_LOGICA) {
   require(path.join(CAMINHOS.PUBLICO || path.resolve(__dirname, '../../public'), 'gn-aulas.js'));
   require(path.join(CAMINHOS.PUBLICO || path.resolve(__dirname, '../../public'), 'gn-foco-dia.js'));
-  CENARIOS(globalThis.gnFocoDia, LOJAS11, isoHoje(), GERAR).forEach(([n, c, x]) => check(n, c, x));
+  CENARIOS(globalThis.gnFocoDia, LOJAS11, process.env.FOCO_HOJE || isoHoje(), GERAR).forEach(([n, c, x]) => check(n, c, x));
   console.log(`\n${ok} OK, ${falhou} falhou`);
   process.exit(falhou ? 1 : 0);
 }
