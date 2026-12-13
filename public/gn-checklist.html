@@ -7,7 +7,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>GN Check-list v121</title>
+<title>GN Check-list v122</title>
 <script>
 // RECARGA FORCADA — V tem que subir junto com a versao do titulo.
 //
@@ -24,7 +24,7 @@
 // Subir o V so alcanca a PROXIMA carga da pagina — aba que fica aberta o dia inteiro nao
 // recarrega sozinha. Pra correcao chegar hoje, o aparelho precisa ser reaberto.
 (function(){
-  var V=121;
+  var V=122;
   try{
     var s=parseInt(localStorage.getItem('gn_chk_page_ver')||'0');
     if(s<V){
@@ -1752,9 +1752,10 @@
     </div>
     <div style="display:flex;gap:6px;">
       <button class="btn-secondary" onclick="openRelModal('manutencao')">📄 Relatório</button>
-      <button class="btn-primary" style="padding:7px 12px;font-size:12px;" onclick="addManutencao()">+ Registrar</button>
+      <button class="btn-primary" id="manut-btn-novo" style="padding:7px 12px;font-size:12px;--marca:#B45309" aria-pressed="false" onclick="abrirNovaManutencao()">+ Registrar</button>
     </div>
   </div>
+  <div id="manut-novo"></div>
   <div id="manut-lista" style="display:flex;flex-direction:column;gap:8px;"></div>
   <div id="manut-empty" style="text-align:center;padding:40px;color:var(--t2);">
     <div style="font-size:32px;margin-bottom:6px;">🔧</div>
@@ -11794,7 +11795,154 @@ function _manutResumoChk(m){
   return partes.join(' · ');
 }
 
-function addManutencao(){state.manutencao.unshift({id:novoIdLocalChk(),setor:'Salão',tipo:'Estrutura',descricao:'',contato:'',fotoBase64:'',fotoName:'',status:'Pendente',prioridade:'Normal',confirmado_loja:false});renderManutencao();autoSave();}
+/* ── DESCRIÇÃO OBRIGATÓRIA NA MANUTENÇÃO (13/12/2026) ─────────────────────────────────
+   Itaquera registrou um problema de Estrutura/Salão com foto e telefone, mas sem descrição:
+   o pessoal de manutenção recebe "Estrutura · Salão" e não sabe o que consertar. Pedido do
+   Tiago: "colocar como obrigatório o campo pra não esquecerem", em todas as lojas.
+
+   A causa era o caminho, igual foi na louça: um toque no "+ Registrar" já criava e GRAVAVA
+   um item em branco, e a loja preenchia depois (ou não). Agora o botão abre um rascunho que
+   SÓ VIRA REGISTRO com a descrição escrita (mínimo _manutDescMin() = 10 letras, pra não passar um
+   "ok" ou "porta"). O rascunho é variável de módulo, fora do state: nada incompleto sai pro
+   servidor nem chega na fila da manutenção. Item antigo sem descrição não é apagado nem
+   escondido: o cartão fica vermelho pedindo a descrição. */
+// Função (não const): renderManutencao roda no init antes desta linha ser executada, e
+// um const/let aqui dava ReferenceError e derrubava a tela.
+function _manutDescMin(){ return 10; }
+function _manutDescFalta(desc){
+  const t=String(desc||'').trim();
+  if(!t) return 'Escreva o que aconteceu.';
+  if(t.length<_manutDescMin()) return `Escreva um pouco mais (pelo menos ${_manutDescMin()} letras).`;
+  return '';
+}
+var _manutNovo = null;   // var: mesma razão (o init desenha a aba antes desta linha)
+function abrirNovaManutencao(){
+  if(!_manutNovo) _manutNovo={setor:'Salão',tipo:'Estrutura',prioridade:'Normal',descricao:'',contato:'',fotoBase64:'',fotoName:''};
+  renderManutencao();
+  const t=document.getElementById('manut-novo-desc');
+  if(t){ t.focus(); if(t.scrollIntoView) t.scrollIntoView({block:'center',behavior:'smooth'}); }
+}
+// Digitar NÃO redesenha (o teclado do celular fecharia no meio da palavra): só a dica e o
+// botão mudam.
+function _manutNovoSet(campo,val){
+  if(!_manutNovo) return;
+  _manutNovo[campo]=val;
+  if(campo==='descricao') _manutNovoDicaSync(false);
+}
+function _manutNovoDicaSync(mostrarErro){
+  const f=_manutNovo?_manutDescFalta(_manutNovo.descricao):'';
+  const btn=document.getElementById('manut-novo-ok');
+  if(btn){ btn.style.opacity=f?'.5':'1'; btn.setAttribute('aria-disabled', f?'true':'false'); }
+  const d=document.getElementById('manut-novo-dica');
+  if(d){
+    const n=String((_manutNovo&&_manutNovo.descricao)||'').trim().length;
+    d.textContent = f ? (mostrarErro ? '⚠️ '+f : `Descreva o problema · ${n}/${_manutDescMin()} letras`) : '✓ Pronto pra salvar';
+    d.style.color = f ? (mostrarErro ? '#B91C1C' : 'var(--t3)') : '#047857';
+    d.style.fontWeight = (f&&mostrarErro) ? '700' : '400';
+  }
+  const ta=document.getElementById('manut-novo-desc');
+  if(ta) ta.style.borderColor = (f&&mostrarErro) ? '#DC2626' : '';
+}
+function _manutNovoFoto(input){
+  if(!_manutNovo||!input.files||!input.files[0]) return;
+  const file=input.files[0];
+  compressAndSave(file, async b64=>{
+    const url = await _uploadFotoChk(b64, 'checklist-manutencao');
+    if(!url||!_manutNovo) return;
+    const antiga=_manutNovo.fotoBase64;
+    _manutNovo.fotoBase64=url; _manutNovo.fotoName=file.name;
+    renderManutencao();
+    if(antiga) window.gnDeleteFotoStorage(SB_URL, SB_KEY, antiga);
+  });
+}
+function _manutNovoTirarFoto(){
+  if(!_manutNovo) return;
+  const antiga=_manutNovo.fotoBase64;
+  _manutNovo.fotoBase64=''; _manutNovo.fotoName='';
+  renderManutencao();
+  if(antiga) window.gnDeleteFotoStorage(SB_URL, SB_KEY, antiga);
+}
+function _manutNovoCancelar(){
+  const antiga=_manutNovo&&_manutNovo.fotoBase64;
+  _manutNovo=null;
+  renderManutencao();
+  // Foto enviada pro rascunho que não virou registro: não fica perdida no Storage.
+  if(antiga) window.gnDeleteFotoStorage(SB_URL, SB_KEY, antiga);
+}
+async function _manutNovoSalvar(){
+  if(!_manutNovo) return;
+  const f=_manutDescFalta(_manutNovo.descricao);
+  if(f){
+    _manutNovoDicaSync(true);
+    showToast('⚠️ A descrição é obrigatória. '+f,'error');
+    const t=document.getElementById('manut-novo-desc'); if(t) t.focus();
+    return;
+  }
+  const item=addManutencao(_manutNovo);
+  if(!item) return;
+  _manutNovo=null;
+  renderManutencao();
+  showToast('✅ Problema registrado');
+  await saveAll({ silencioso: true });
+}
+// Cria o item de manutenção. Sem descrição válida NÃO cria (devolve null): é a regra no
+// ponto de entrada, não só na tela.
+function addManutencao(campos){
+  const c=campos||{};
+  if(_manutDescFalta(c.descricao)) return null;
+  const tipo = (c.tipo && c.tipo!==MANUT_TIPO_UTENSILIO && MANUT_TIPOS_CHK.includes(c.tipo)) ? c.tipo : 'Estrutura';
+  const item={id:novoIdLocalChk(),setor:c.setor||'Salão',tipo,descricao:String(c.descricao).trim(),
+    contato:String(c.contato||'').trim(),fotoBase64:c.fotoBase64||'',fotoName:c.fotoName||'',
+    status:'Pendente',prioridade:c.prioridade==='Urgente'?'Urgente':'Normal',confirmado_loja:false,
+    criado_em:new Date().toISOString()};
+  state.manutencao.unshift(item);
+  if(item.fotoBase64) _marcarFotoPendente(_chaveFoto('manutencao','lista',item.id), 'fotoBase64');
+  renderManutencao();autoSave();
+  return item;
+}
+function _manutNovoHtml(){
+  const n=_manutNovo; if(!n) return '';
+  const sel=(v,a)=>v===a?'selected':'';
+  const tipos=MANUT_TIPOS_CHK.filter(t=>t!==MANUT_TIPO_UTENSILIO);   // louça tem aba própria
+  return `<div class="card p-3" style="border:1.5px solid #B45309;margin-bottom:10px;">
+    <div style="font-size:13px;font-weight:800;margin-bottom:8px;">🔧 Novo problema</div>
+    <div style="display:flex;flex-direction:column;gap:7px;">
+      <div><label class="field-label">O que aconteceu? *</label>
+        <textarea id="manut-novo-desc" rows="3" maxlength="500" style="resize:none;font-size:13px;"
+          placeholder="Ex.: porta do banheiro feminino não fecha; ar do salão pingando"
+          oninput="_manutNovoSet('descricao',this.value)">${escHtml(n.descricao||'')}</textarea>
+        <div id="manut-novo-dica" style="font-size:11px;margin-top:3px;"></div></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
+        <div><label class="field-label">Setor</label>
+          <select onchange="_manutNovoSet('setor',this.value)">
+            ${['Salão','Cozinha','Copa/Bar','Estoque','Externo'].map(s=>`<option value="${s}" ${sel(n.setor,s)}>${s}</option>`).join('')}
+          </select></div>
+        <div><label class="field-label">Prioridade</label>
+          <select onchange="_manutNovoSet('prioridade',this.value)">
+            <option value="Normal" ${sel(n.prioridade,'Normal')}>🟡 Normal</option>
+            <option value="Urgente" ${sel(n.prioridade,'Urgente')}>🔴 Urgente</option>
+          </select></div>
+      </div>
+      <div><label class="field-label">Tipo de Manutenção</label>
+        <select onchange="_manutNovoSet('tipo',this.value)">
+          ${tipos.map(t=>`<option value="${t}" ${sel(n.tipo,t)}>${t}</option>`).join('')}
+        </select></div>
+      <div><label class="field-label">📞 Contato</label>
+        <input type="text" style="font-size:12px;" placeholder="Nome / telefone do responsável"
+          oninput="_manutNovoSet('contato',this.value)" value="${escHtml(n.contato||'')}"></div>
+      <div><label class="field-label">📷 Foto</label>
+        <input type="file" accept="image/*" capture="environment" onchange="_manutNovoFoto(this)">
+        ${n.fotoBase64?`<div style="display:flex;align-items:flex-start;gap:8px;margin-top:4px;">
+          <img src="${n.fotoBase64}" class="foto-thumb">
+          <button class="btn-danger" style="font-size:10px;padding:3px 8px;" onclick="_manutNovoTirarFoto()">🗑 Tirar foto</button>
+        </div>`:''}</div>
+      <div style="display:flex;gap:8px;margin-top:4px;">
+        <button class="btn-secondary" style="flex:1;" onclick="_manutNovoCancelar()">Cancelar</button>
+        <button class="btn-primary" id="manut-novo-ok" style="flex:2;" onclick="_manutNovoSalvar()">Salvar problema</button>
+      </div>
+    </div>
+  </div>`;
+}
 function removeManutencao(id){
   if(!confirm('Excluir este item de manutenção?'))return;
   const m=state.manutencao.find(m=>m.id===id);
@@ -12043,7 +12191,13 @@ function _manutCardHtml(m){
     // (ou que vieram atravessando o dia) não somem nem são apagados por mim: ficam aqui,
     // marcados em vermelho e com os dois campos no topo, pra loja completar.
     const utFalta = m.tipo===MANUT_TIPO_UTENSILIO ? _utensFalta(m.descricao,m.qtd) : '';
-    return `<div class="card p-3" ${utFalta?'style="border:1.5px solid #DC2626"':''}>
+    // Equipamento sem descrição (lançado antes de ela virar obrigatória, ou apagada depois):
+    // fica, em vermelho, pedindo a descrição. Nada é apagado.
+    const descFalta = m.tipo!==MANUT_TIPO_UTENSILIO ? _manutDescFalta(m.descricao) : '';
+    return `<div class="card p-3" ${(utFalta||descFalta)?'style="border:1.5px solid #DC2626"':''}>
+      ${descFalta?`<div style="background:#FEE2E2;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:11.5px;color:#991B1B;font-weight:700;line-height:1.4;">
+        ⚠️ Falta a descrição — ${escHtml(descFalta.replace(/\.$/,''))}. Sem ela a manutenção não sabe o que consertar.
+      </div>`:''}
       ${utFalta?`<div style="background:#FEE2E2;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:11.5px;color:#991B1B;font-weight:700;line-height:1.4;">
         ⚠️ Lançamento incompleto — ${escHtml(utFalta.replace(/\.$/,''))}. Assim o pessoal de manutenção não sabe o que repor.
       </div>`:''}
@@ -12115,9 +12269,9 @@ function _manutCardHtml(m){
           <input type="text" style="font-size:12px;" placeholder="Nome / telefone do responsável"
             oninput="updateManut(${m.id},'contato',this.value)" value="${escHtml(m.contato||'')}"></div>
         ${m.tipo===MANUT_TIPO_UTENSILIO?'' /* na louça a descrição É o nome da peça, e já está no topo */:`
-        <div><label class="field-label">Descrição</label>
-          <textarea rows="2" style="resize:none;font-size:12px;" placeholder="Descreva o problema..."
-            oninput="updateManut(${m.id},'descricao',this.value)">${escHtml(m.descricao)}</textarea></div>`}
+        <div><label class="field-label">Descrição *</label>
+          <textarea rows="2" style="resize:none;font-size:12px;${descFalta?'border-color:#DC2626;':''}" placeholder="Descreva o problema..."
+            oninput="updateManut(${m.id},'descricao',this.value)" onchange="renderManutencao()">${escHtml(m.descricao||'')}</textarea></div>`}
         <div><label class="field-label">📷 Foto</label>
           <input type="file" accept="image/*" capture="environment" onchange="handleFotoManut(${m.id},this)">
           ${m.fotoBase64?`<div style="display:flex;align-items:flex-start;gap:8px;margin-top:4px;">
@@ -12764,6 +12918,19 @@ function renderManutencao(){
       </div>`;
     }).join('') : '');
   lista.innerHTML=_manutItensEquipamento().map(_manutCardHtml).join('') + itensOficialHtml;
+  _manutNovoRender();
+}
+// O formulário do novo problema fica fora da lista. Se alguém está digitando nele, não é
+// redesenhado (o teclado fecharia); o resto da aba segue normal.
+function _manutNovoRender(){
+  const box=document.getElementById('manut-novo');
+  const btn=document.getElementById('manut-btn-novo');
+  if(btn){ btn.classList.toggle('btn-marcado', !!_manutNovo); btn.setAttribute('aria-pressed', _manutNovo?'true':'false'); }
+  if(!box) return;
+  const ae=document.activeElement;
+  if(_manutNovo && ae && box.contains(ae) && (ae.tagName==='TEXTAREA'||ae.tagName==='INPUT'||ae.tagName==='SELECT')) return;
+  box.innerHTML=_manutNovoHtml();
+  if(_manutNovo) _manutNovoDicaSync(false);
 }
 
 // =============================================
