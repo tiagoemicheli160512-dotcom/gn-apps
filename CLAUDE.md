@@ -390,6 +390,16 @@ começou em 07/12 — a Entrega tem desde agosto.
   não recusa: a fila offline reenviaria pra sempre). Maglia fora. Nos 30 dias antes pegaria 13
   de 3.548 recebimentos, todos erro.
 
+**Contagem de carne fora do normal no Check-list** (desde 13/12/2026, `_carneConferirContagem` em
+`gn-checklist.html`): contagem do dia, início e contagem de 2ª conferidos quando o número sai do
+campo (onchange). Normal = o maior entre a **mediana** das maiores contagens das últimas 8 semanas
+da loja naquela carne (mediana pra erro antigo não virar normal; uma consulta por loja/semana) e o
+que a semana permite (maior contagem já lançada + entradas). Mais de 3× pergunta (cancelar apaga o
+número); mais de 10× a loja não salva, só supervisão/mestre, com auditoria
+`CARNE_CONTAGEM_FORA_DO_NORMAL`. Sem referência nenhuma, não confere. Contra o histórico (5.762
+contagens até 12/12): 4 barradas, todas erro (Rancho 39.050 kg de camarão), e 6 perguntas. Teste:
+`e2e_carnes_contagem_fora.js`.
+
 **Relatório da loja na 🧮 Semana** (desde 10/12/2026, `montarRelLoja`/`vRelLoja` em `gn-estoque.js`):
 ao abrir uma loja, "🖨 Relatório desta loja" — 📦 só saldo ou 📋 completo, filtro por categoria
 (`gn_catalogo.grupo`: PETISCOS, BEBIDAS…), WhatsApp/PDF, agrupado por categoria. Saldo = contado
