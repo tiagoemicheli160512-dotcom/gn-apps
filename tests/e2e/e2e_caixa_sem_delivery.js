@@ -168,7 +168,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   check('com iFood lançado, nada a declarar', (await txtBox()).trim() === '' && !/Delivery:/.test(await erroFechar()));
 
   check('nenhum erro de JavaScript na página', erros.length === 0, erros.join(' | '));
-  console.log(`\n${ok} OK, ${falhou} FALHOU`);
+  console.log(`\n${ok} OK, ${falhou} falhou`);
   await browser.close();
   process.exit(falhou ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
