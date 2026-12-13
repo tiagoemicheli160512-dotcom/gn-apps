@@ -37,7 +37,7 @@ const RODADAS = 300;
   const erros = []; page.on('pageerror', e => erros.push(String(e.message || e)));
   await page.goto('file://' + CHK);
   await page.waitForFunction(() => { try {
-    return typeof addManutencao === 'function' && typeof addFalta === 'function'
+    return typeof addManutencao === 'function' /* desde 13/12/2026 a manutenção pede descrição */ && typeof addFalta === 'function'
         && typeof updateManut === 'function' && typeof _utensNovoRegistrar === 'function'; }
     catch (e) { return false; } }, null, { timeout: 25000 });
   await page.evaluate(() => { hideLogin(); LOJA = 'Pedreira';
@@ -48,8 +48,8 @@ const RODADAS = 300;
     let colisoes = 0;
     for (let i = 0; i < N; i++) {
       state.manutencao = [];
-      addManutencao(); const a = state.manutencao[0].id;
-      addManutencao(); const b = state.manutencao[0].id;
+      addManutencao({ descricao: 'Porta do banheiro quebrada' }); const a = state.manutencao[0].id;
+      addManutencao({ descricao: 'Porta do banheiro quebrada' }); const b = state.manutencao[0].id;
       if (a === b) colisoes++;
     }
     return { colisoes };
@@ -75,7 +75,7 @@ const RODADAS = 300;
     let colisoes = 0;
     for (let i = 0; i < N; i++) {
       state.manutencao = [];
-      addManutencao(); const a = state.manutencao[0].id;
+      addManutencao({ descricao: 'Porta do banheiro quebrada' }); const a = state.manutencao[0].id;
       _utensNovo = { nome: 'Copo de shot', qtd: '2', situacao: 'Quebrou', setor: 'Salão', motivo: 'Caiu no salão', inicial: '10' };   // quebra pede o motivo (e as boas, se a peça é nova) desde a opção A
       _utensNovoRegistrar(); const b = state.manutencao[0].id;
       if (a === b) colisoes++;
@@ -112,7 +112,7 @@ const RODADAS = 300;
     let editouErrado = 0, apagouDemais = 0;
     for (let i = 0; i < N; i++) {
       state.manutencao = [];
-      addManutencao(); addManutencao();
+      addManutencao({ descricao: 'Porta do banheiro quebrada' }); addManutencao({ descricao: 'Porta do banheiro quebrada' });
       const [primeiro, segundo] = state.manutencao;
       updateManut(segundo.id, 'descricao', 'era pro de baixo');
       if (segundo.descricao !== 'era pro de baixo' || primeiro.descricao === 'era pro de baixo') editouErrado++;
