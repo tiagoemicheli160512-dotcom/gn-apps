@@ -37,7 +37,13 @@
      - 3 atrasos ou mais nas 8 semanas também pedem atenção (peso 1 cada);
      - quem pede atenção e não tem nenhuma ação registrada (ocorrência que não seja atraso ou
        elogio, nem advertência/suspensão com foto na Escala) ganha a linha "nenhuma ação
-       registrada" — é a pergunta do dono: o que a gerente fez. */
+       registrada" — é a pergunta do dono: o que a gerente fez.
+
+   VISÃO DA REDE (13/12/2026, "Pode fazer a visão da rede"): mestre e supervisor em "Todas as
+   lojas" ganham "👥 RH das lojas" — uma linha por loja que opera (sem inativas e sem a Maglia):
+   quem pede atenção, quantos sem ação registrada, faltas, atrasos, dias de atestado, avaliados
+   em 90 dias e o aviso de Escala sem marcação. A mesma regra da tela da loja (calcular), loja a
+   loja. Tocar na linha abre o RH daquela loja, com "← Lojas" pra voltar. Só leitura. */
 (function (G) {
   'use strict';
 
@@ -73,6 +79,30 @@
     if (!sess || !loja || loja === 'GERAL' || loja === 'MAGLIA') return false;
     const cargo = String(sess.cargo || '').toLowerCase();
     return CARGOS.includes(cargo) || !!((sess.permissoes || {}).master);
+  }
+
+  // Rede: só mestre e supervisor (outros cargos GERAL, como compras, não).
+  function podeVerRede(sess) {
+    const cargo = String(sess && sess.cargo || '').toLowerCase();
+    return cargo === 'mestre' || cargo === 'supervisor';
+  }
+
+  // Resumo de uma loja a partir do resultado de calcular (null = não carregou).
+  function resumoLoja(r) {
+    if (!r) return null;
+    const t = r.totais;
+    return {
+      pessoas: t.pessoas, atencao: r.atencao.length, semAcao: t.semAcao || 0, faltas: t.faltas,
+      atrasos: t.atrasos || 0, atestDias: t.atestDias, suspDias: t.suspDias, avalEmDia: t.avalEmDia,
+      semMarcacao: !!t.semMarcacao,
+    };
+  }
+  // Ordem da rede: mais gente pedindo atenção primeiro; depois sem ação; depois faltas.
+  function ordenarRede(linhas) {
+    return linhas.slice().sort((a, b) => {
+      if (!a.res || !b.res) return (a.res ? -1 : 1) - (b.res ? -1 : 1) || a.nome.localeCompare(b.nome, 'pt-BR');
+      return b.res.atencao - a.res.atencao || b.res.semAcao - a.res.semAcao || b.res.faltas - a.res.faltas || a.nome.localeCompare(b.nome, 'pt-BR');
+    });
   }
 
   // Índices das semanas da janela, a de hoje por último.
@@ -398,7 +428,7 @@
     #${ID} .rhl-erro{color:#b91c1c;font-size:12.5px;font-weight:700;margin-top:6px;min-height:1px}
     #${ID} .rhl-rodape{font-size:11px;color:var(--t3,#6B7280);margin-top:12px;line-height:1.45}`;
 
-  function montarFolha(titulo, corpo) {
+  function montarFolha(titulo, corpo, voltar) {
     fechar();
     if (!document.getElementById(ID + '-css')) {
       const st = document.createElement('style');
@@ -408,7 +438,7 @@
     const f = document.createElement('div');
     f.id = ID;
     f.onclick = e => { if (e.target === f) fechar(); };
-    f.innerHTML = `<div class="rhl-caixa"><div class="rhl-topo"><h2>${esc(titulo)}</h2>
+    f.innerHTML = `<div class="rhl-caixa"><div class="rhl-topo">${voltar ? '<button class="rhl-fechar rhl-voltar" onclick="gnRhLoja.voltarRede()">← Lojas</button>' : ''}<h2>${esc(titulo)}</h2>
       <button class="rhl-fechar" onclick="gnRhLoja.fechar()">Fechar</button></div>
       <div class="rhl-corpo">${corpo}</div></div>`;
     document.body.appendChild(f);
@@ -549,7 +579,7 @@
   async function abrir(ctx) {
     if (!ctx || !podeVer(ctx.sess, ctx.loja)) return null;
     const titulo = '👥 RH · ' + (ctx.nomeLoja || ctx.loja);
-    montarFolha(titulo, '<div class="rhl-vazio">Carregando a equipe…</div>');
+    montarFolha(titulo, '<div class="rhl-vazio">Carregando a equipe…</div>', !!ctx.daRede);
     const hojeISO = ctx.hojeISO || (() => { const d = new Date(); return iso(d.getFullYear(), d.getMonth() + 1, d.getDate()); })();
     const jan = janela(G.COMISSOES_CAL || [], hojeISO);
     const corpo = () => document.querySelector('#' + ID + ' .rhl-corpo');
@@ -579,6 +609,118 @@
     return E.r;
   }
 
+  // ── Visão da rede ─────────────────────────────────────────────────────────────────────
+  let REDE = null;   // { ctx, linhas, ocorrStatus } da última vez que a rede foi aberta
+
+  function htmlRede(linhas, o) {
+    o = o || {};
+    const ok = linhas.filter(l => l.res);
+    const tot = ok.reduce((t, l) => { ['atencao', 'semAcao', 'faltas', 'atrasos', 'atestDias', 'pessoas', 'avalEmDia'].forEach(k => { t[k] += l.res[k]; }); return t; },
+      { atencao: 0, semAcao: 0, faltas: 0, atrasos: 0, atestDias: 0, pessoas: 0, avalEmDia: 0 });
+    const barra = o.ocorr === 'senha'
+      ? '<div class="rhl-aviso">Atrasos e "sem ação registrada" precisam da sua senha uma vez neste aparelho. <button class="rhl-novo" onclick="gnRhLoja.liberarRede()">🔒 Confirmar senha</button></div>'
+      : o.ocorr === 'erro' ? '<div class="rhl-aviso">As ocorrências (atrasos e ações) não carregaram agora; faltas e atestados estão certos.</div>' : '';
+    const linha = l => {
+      if (!l.res) return `<div class="rhl-pessoa"><div class="rhl-cab"><div class="rhl-nome">${esc(l.nome)}</div><div class="rhl-motivos">Não carregou agora</div></div></div>`;
+      const r = l.res;
+      const partes = [];
+      if (r.faltas) partes.push(['❌ ' + plural(r.faltas, 'falta', 'faltas'), '#b91c1c']);
+      if (r.atrasos) partes.push(['⏰ ' + plural(r.atrasos, 'atraso', 'atrasos'), '#7c3aed']);
+      if (r.atestDias) partes.push(['📄 atestado ' + plural(r.atestDias, 'dia', 'dias'), '#b45309']);
+      partes.push(['⭐ avaliados ' + r.avalEmDia + '/' + r.pessoas, r.avalEmDia * 2 < r.pessoas ? '#b45309' : '#15803d']);
+      return `<div class="rhl-pessoa rhl-loja" data-loja="${esc(l.userKey)}"><div class="rhl-cab" onclick="gnRhLoja.abrirDaRede(this.parentNode.dataset.loja)">
+        <div class="rhl-nome">${esc(l.nome)}<span class="rhl-setor">${plural(r.pessoas, 'pessoa', 'pessoas')} ›</span></div>
+        <div class="rhl-motivos">${r.atencao ? '⚠️ ' + plural(r.atencao, 'pede atenção', 'pedem atenção') : '<span style="color:#15803d">Ninguém pede atenção</span>'}${r.semAcao && o.ocorr === 'ok' ? ' · ' + plural(r.semAcao, 'sem ação registrada', 'sem ação registrada') : ''}</div>
+        ${r.semMarcacao ? '<div class="rhl-semacao">Nenhuma falta ou atestado marcado na Escala em 8 semanas</div>' : ''}
+        <div class="rhl-chips">${partes.map(([t, c]) => `<span class="rhl-chip" style="color:${c};border-color:${c}55">${esc(t)}</span>`).join('')}</div>
+      </div></div>`;
+    };
+    return `
+      <div class="rhl-periodo">Últimas 8 semanas${o.de ? ' · ' + ddmm(o.de) + ' a ' + ddmm(o.ate) : ''} · ${ok.length} de ${linhas.length} lojas</div>
+      <div class="rhl-numeros">
+        <div><b>${tot.atencao}</b><span>pedem atenção</span></div>
+        <div><b>${o.ocorr === 'ok' ? tot.semAcao : '–'}</b><span>sem ação registrada</span></div>
+        <div><b>${tot.faltas}</b><span>faltas</span></div>
+        <div><b>${tot.avalEmDia}/${tot.pessoas}</b><span>avaliados em 90 dias</span></div>
+      </div>
+      ${barra}
+      ${linhas.map(linha).join('')}
+      <div class="rhl-rodape">Toque na loja pra ver a equipe. Mesma regra da tela da loja: 3 faltas em 8 semanas (ou 2 nas últimas 2), suspensão, atestado em 3 ocasiões, 3 atrasos ou avaliação vermelha. Sem as lojas inativas e sem a Maglia.</div>`;
+  }
+
+  // Lê escala + avaliações (+ ocorrências, se houver crachá) de uma loja e devolve calcular().
+  async function carregarLoja(ctx, l, jan, hojeISO, comOcorr) {
+    const sel = jan.idxs.map(i => `s${i}:all_data->"${i}"`).join(',');
+    const [rowsEsc, rowsAval] = await Promise.all([
+      ctx.fetchJson(`${ctx.sbUrl}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(l.comKey)}&select=${encodeURIComponent(sel)}`, ctx.headers, 'rhRede:escala', null),
+      ctx.fetchJson(`${ctx.sbUrl}/rest/v1/gn_avaliacoes_colab?loja=eq.${encodeURIComponent(l.userKey)}&select=all_data`, ctx.headers, 'rhRede:aval', null),
+    ]);
+    if (!Array.isArray(rowsEsc)) return { r: null, ocOk: false };
+    const r0 = rowsEsc[0] || {};
+    const allData = {};
+    jan.idxs.forEach(i => { if (r0['s' + i]) allData[String(i)] = r0['s' + i]; });
+    let ocorr = [], ocOk = false;
+    if (comOcorr) {
+      const res = await comOcorr('gn_rh_ocorrencias_listar', { p_loja: l.userKey, p_desde: jan.de });
+      if (res && res.ok && Array.isArray(res.data)) { ocorr = res.data; ocOk = true; }
+    }
+    const avaliacoes = Array.isArray(rowsAval) && rowsAval[0] && Array.isArray(rowsAval[0].all_data) ? rowsAval[0].all_data : [];
+    return { r: calcular({ allData, avaliacoes, ocorrencias: ocorr, hojeISO }), ocOk };
+  }
+
+  /* ctx: { sess, lojas: [{ userKey, comKey, display }], sbUrl, headers, fetchJson, hojeISO, rpc?, temCracha? } */
+  async function abrirRede(ctx, pedirSenha) {
+    if (!ctx || !podeVerRede(ctx.sess)) return null;
+    montarFolha('👥 RH das lojas', '<div class="rhl-vazio rhl-progresso">Carregando as lojas…</div>');
+    const hojeISO = ctx.hojeISO || (() => { const d = new Date(); return iso(d.getFullYear(), d.getMonth() + 1, d.getDate()); })();
+    const jan = janela(G.COMISSOES_CAL || [], hojeISO);
+    const corpo = () => document.querySelector('#' + ID + ' .rhl-corpo');
+    if (!jan) { corpo().innerHTML = html(null); return null; }
+    const s = ctx.sess || {};
+    const quemR = { usuarioId: s.id, nome: s.nome, app: 'gn-home' };
+    const rpcF = ctx.rpc || G.gnRpcCracha;
+    const temCracha = ctx.temCracha ? ctx.temCracha() : !!(G.gnCrachaDe && G.gnCrachaDe(s.id));
+    let ocorrStatus = 'senha';
+    let comOcorr = null;
+    if (typeof rpcF === 'function' && (temCracha || pedirSenha)) {
+      // A primeira chamada é a que pode pedir a senha; as outras já usam o crachá guardado.
+      const t = await rpcF('gn_rh_ocorrencias_listar', { p_loja: ctx.lojas[0].userKey, p_desde: jan.de }, quemR);
+      if (t && t.ok) { ocorrStatus = 'ok'; comOcorr = (fn, a) => rpcF(fn, a, quemR); }
+      else ocorrStatus = t && t.cancelado ? 'senha' : 'erro';
+    }
+    let feitas = 0;
+    const linhas = await Promise.all(ctx.lojas.map(async l => {
+      let out;
+      try { out = await carregarLoja(ctx, l, jan, hojeISO, comOcorr); } catch (e) { out = { r: null, ocOk: false }; }
+      feitas++;
+      const pg = document.querySelector('#' + ID + ' .rhl-progresso');
+      if (pg) pg.textContent = `Carregando as lojas… ${feitas} de ${ctx.lojas.length}`;
+      if (comOcorr && !out.ocOk) ocorrStatus = 'erro';
+      return { userKey: l.userKey, comKey: l.comKey, nome: l.display || l.userKey, res: resumoLoja(out.r) };
+    }));
+    if (!document.getElementById(ID)) return null;
+    REDE = { ctx, linhas: ordenarRede(linhas), ocorrStatus, jan, hojeISO };
+    corpo().innerHTML = htmlRede(REDE.linhas, { ocorr: ocorrStatus, de: jan.de, ate: hojeISO });
+    return REDE;
+  }
+  function liberarRede() { if (REDE) abrirRede(REDE.ctx, true); }
+  function abrirDaRede(userKey) {
+    if (!REDE) return;
+    const l = REDE.linhas.find(x => x.userKey === userKey);
+    if (!l) return;
+    const c = REDE.ctx;
+    abrir({ sess: c.sess, loja: l.userKey, comKey: l.comKey, nomeLoja: l.nome, sbUrl: c.sbUrl, headers: c.headers,
+      fetchJson: c.fetchJson, hojeISO: c.hojeISO, rpc: c.rpc, temCracha: c.temCracha, daRede: true });
+  }
+  function voltarRede() {
+    if (!REDE) { fechar(); return; }
+    const salvo = REDE;
+    montarFolha('👥 RH das lojas', '');
+    REDE = salvo;
+    document.querySelector('#' + ID + ' .rhl-corpo').innerHTML = htmlRede(REDE.linhas, { ocorr: REDE.ocorrStatus, de: REDE.jan.de, ate: REDE.hojeISO });
+  }
+
   G.gnRhLoja = { calcular, janela, podeVer, html, abrir, fechar, alternar, norm, validar, SEMANAS, TIPOS,
-    liberarOcorrencias, formNovo, formTipo, formFechar, formSalvar, apagar };
+    liberarOcorrencias, formNovo, formTipo, formFechar, formSalvar, apagar,
+    podeVerRede, resumoLoja, ordenarRede, htmlRede, abrirRede, liberarRede, abrirDaRede, voltarRede };
 })(typeof window !== 'undefined' ? window : globalThis);

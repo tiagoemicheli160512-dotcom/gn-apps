@@ -15,6 +15,8 @@
 //      atenção; quem pede atenção sem ação registrada é marcado); a tela não pede senha sozinha;
 //      lê e grava só pelas funções com crachá (gnRpcCracha, aqui trocado); o formulário confere
 //      as mesmas regras da função do banco; salvar e apagar redesenham com a ficha aberta.
+//   5. VISÃO DA REDE: só mestre/supervisor em "Todas as lojas"; uma linha por loja que opera (sem
+//      inativa, sem Maglia), na ordem de quem mais pede atenção; tocar abre a loja e "← Lojas" volta.
 //
 // Contraprova: no origin/main não existe gn-rh-loja.js — a suíte para em "a Home carregou".
 //
@@ -146,6 +148,13 @@ function CENARIOS(R, all, aval, hoje, avalFn) {
   const re = R.calcular({ allData: exp, avaliacoes: [], hojeISO: hoje, aval: avalFn });
   t('experiência: 50 dias desde o início do contrato', re.pessoas[0].exp && re.pessoas[0].exp.dias === 50, JSON.stringify(re.pessoas[0].exp));
 
+  // Rede.
+  t('rede: só mestre e supervisor', R.podeVerRede({ cargo: 'mestre' }) && R.podeVerRede({ cargo: 'supervisor' }) && !R.podeVerRede({ cargo: 'gerente' }) && !R.podeVerRede({ cargo: 'compras', loja: 'GERAL', permissoes: { master: true } }));
+  const rs = R.resumoLoja(ro);
+  t('resumo da loja: pedem atenção, sem ação, faltas, atrasos e avaliados', rs.atencao === ro.atencao.length && rs.semAcao === ro.totais.semAcao && rs.faltas === 5 && rs.atrasos === 3 && rs.avalEmDia === 2 && rs.pessoas === 5, JSON.stringify(rs));
+  const ord = R.ordenarRede([{ nome: 'B', res: { atencao: 1, semAcao: 0, faltas: 9 } }, { nome: 'A', res: null }, { nome: 'C', res: { atencao: 3, semAcao: 1, faltas: 1 } }, { nome: 'D', res: { atencao: 1, semAcao: 1, faltas: 0 } }]);
+  t('ordem da rede: mais gente pedindo atenção, depois sem ação, depois faltas; loja que não carregou no fim', ord.map(x => x.nome).join('') === 'CDBA', ord.map(x => x.nome).join(''));
+
   // Quem vê.
   t('gerente e sub da loja veem', R.podeVer({ cargo: 'gerente' }, 'BANGU') && R.podeVer({ cargo: 'sub_gerente' }, 'BANGU'));
   t('mestre e supervisor veem a loja escolhida', R.podeVer({ cargo: 'mestre', loja: 'GERAL' }, 'PEDREIRA') && R.podeVer({ cargo: 'supervisor', loja: 'GERAL' }, 'PEDREIRA'));
@@ -224,6 +233,12 @@ const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
   check('mestre dentro de uma loja vê', (await modulos({ loja: 'GERAL', cargo: 'mestre', nome: 'Dono', permissoes: { master: true } }, 'PEDREIRA')).includes('RH da loja'));
   check('mestre em "Todas as lojas" não vê (escolhe a loja antes)', !(await modulos({ loja: 'GERAL', cargo: 'mestre', nome: 'Dono', permissoes: { master: true } })).includes('RH da loja'));
   check('compras (conta GERAL) dentro de uma loja não vê', !(await modulos({ loja: 'GERAL', cargo: 'compras', nome: 'C' }, 'PEDREIRA')).includes('RH da loja'));
+  const mTodas = await modulos({ loja: 'GERAL', cargo: 'mestre', nome: 'Dono', permissoes: { master: true } });
+  check('mestre em "Todas as lojas" vê "RH das lojas"', mTodas.includes('RH das lojas'), mTodas.join(','));
+  check('supervisor em "Todas as lojas" vê', (await modulos({ loja: 'GERAL', cargo: 'supervisor', nome: 'Sup' })).includes('RH das lojas'));
+  const mLoja = await modulos({ loja: 'GERAL', cargo: 'mestre', nome: 'Dono', permissoes: { master: true } }, 'PEDREIRA');
+  check('mestre dentro de uma loja não vê a da rede (vê a da loja)', !mLoja.includes('RH das lojas') && mLoja.includes('RH da loja'));
+  check('compras e gerente não veem "RH das lojas"', !(await modulos({ loja: 'GERAL', cargo: 'compras', nome: 'C', permissoes: { master: true } })).includes('RH das lojas') && !(await modulos({ loja: 'BANGU', cargo: 'gerente', nome: 'G', permissoes: comPerm })).includes('RH das lojas'));
 
   // ── 3. A tela ────────────────────────────────────────────────────────────────────────
   const abrir = (sess, ml, dados, rpcCfg) => page.evaluate(async ({ sess, ml, e, a, dados, rpcCfg }) => {
@@ -386,6 +401,55 @@ const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
   const falha = await abrir({ loja: 'BANGU', cargo: 'gerente', nome: 'G' }, null, 'falha');
   check('consulta que não volta: avisa e não mostra número inventado', /Não deu pra carregar a Escala agora/.test(falha.texto) && !/Pede atenção/.test(falha.texto), falha.texto.slice(0, 200));
   await page.evaluate(() => gnRhLoja.fechar());
+
+  // ── 5. Visão da rede ─────────────────────────────────────────────────────────────────
+  const rede = await page.evaluate(async ({ e, a }) => {
+    const ESC = eval('(' + e + ')');
+    const all = ESC();
+    const vazio = {}; for (let i = 41; i <= 48; i++) vazio[String(i)] = { funcs: Array.from({ length: 12 }, (_, k) => ({ nome: 'P' + k, dias: Array(7).fill('PRESENTE') })) };
+    const urls = [], rpcs = [];
+    const orig = window.gnFetchJson, origRpc = window.gnRpcCracha, origDe = window.gnCrachaDe;
+    window.gnFetchJson = async url => {
+      urls.push(url);
+      if (/gn_comissoes\?loja=eq\.CAXIAS/.test(url)) return null;                  // uma loja falha
+      if (/gn_comissoes/.test(url)) { const src = /ITAQUERA/.test(url) ? vazio : all; const r = {}; Object.keys(src).forEach(k => { r['s' + k] = src[k]; }); return [r]; }
+      if (/gn_avaliacoes_colab/.test(url)) return [{ all_data: a }];
+      return [];
+    };
+    window.gnCrachaDe = () => null;
+    window.gnRpcCracha = async (fn, args) => { rpcs.push(fn + ':' + args.p_loja); return { ok: true, data: [] }; };
+    const camp = GN_LOJAS.find(l => l.userKey === 'CAMPO GRANDE'); const inatAntes = camp.inativa; camp.inativa = true;
+    session = { id: 1, loja: 'GERAL', cargo: 'mestre', nome: 'Dono', permissoes: { master: true } }; masterLoja = null;
+    const D = window.Date, fixo = new D('2026-12-10T15:00:00');
+    window.Date = class extends D { constructor(...x) { return x.length ? new D(...x) : new D(fixo); } static now() { return fixo.getTime(); } };
+    let txt, lojas, semRpc, aberta, voltou, comCracha;
+    try {
+      abrirRhRede(); await new Promise(r => setTimeout(r, 120));
+      const f = document.getElementById('gn-rh-loja');
+      txt = f.textContent; lojas = [...f.querySelectorAll('.rhl-loja')].map(x => x.dataset.loja);
+      semRpc = rpcs.length === 0;
+      f.querySelector('.rhl-loja[data-loja="PEDREIRA"] .rhl-cab').click(); await new Promise(r => setTimeout(r, 80));
+      aberta = document.getElementById('gn-rh-loja').textContent;
+      document.querySelector('#gn-rh-loja .rhl-voltar').click(); await new Promise(r => setTimeout(r, 20));
+      voltou = document.getElementById('gn-rh-loja').textContent;
+      gnRhLoja.fechar();
+      window.gnCrachaDe = () => 'tok'; rpcs.length = 0;
+      abrirRhRede(); await new Promise(r => setTimeout(r, 120));
+      comCracha = { rpcs: rpcs.slice(), txt: document.getElementById('gn-rh-loja').textContent };
+      gnRhLoja.fechar();
+    } finally { window.gnFetchJson = orig; window.gnRpcCracha = origRpc; window.gnCrachaDe = origDe; window.Date = D; camp.inativa = inatAntes; }
+    return { txt, lojas, semRpc, aberta, voltou, comCracha, urls };
+  }, { e: ESCALA.toString(), a: AVALIACOES });
+  check('a rede abre com o título e o período', /RH das lojas/.test(rede.txt) && /Últimas 8 semanas · 19\/10 a 10\/12/.test(rede.txt), rede.txt.slice(0, 200));
+  check('uma linha por loja que opera: sem Maglia e sem a inativa (Campo Grande); Caxias que falhou aparece como "não carregou"', !rede.lojas.includes('MAGLIA') && !rede.lojas.includes('CAMPO GRANDE') && !/Campo Grande/.test(rede.txt) && rede.lojas.length === 9 && /Caxias.{0,5}Não carregou agora/.test(rede.txt) && /9 de 10 lojas/.test(rede.txt), rede.lojas.join(',') + ' | ' + rede.txt.slice(0, 300));
+  check('Itaquera (12 pessoas, nada marcado) vem com o aviso de Escala sem marcação e por último entre as que carregaram', /Itaquera[\s\S]{0,200}Nenhuma falta ou atestado marcado na Escala em 8 semanas/.test(rede.txt) && rede.lojas[rede.lojas.length - 1] === 'ITAQUERA', rede.lojas.join(','));
+  check('cada loja mostra quantos pedem atenção', /5 pedem atenção/.test(rede.txt));
+  check('sem crachá: não chama ocorrências e oferece confirmar a senha', rede.semRpc && /precisam da sua senha uma vez/.test(rede.txt));
+  check('tocar na loja abre o RH dela, com "← Lojas"', /RH · Pedreira/.test(rede.aberta) && /← Lojas/.test(rede.aberta) && /Pede atenção/.test(rede.aberta), rede.aberta.slice(0, 200));
+  check('"← Lojas" volta pra lista da rede sem baixar de novo', /RH das lojas/.test(rede.voltou) && /Pedreira/.test(rede.voltou));
+  // 1 leitura que confere o crachá + 1 por loja que carregou (9; Caxias falhou na Escala e nem chega lá).
+  check('com crachá: lê as ocorrências de cada loja pela função e mostra "sem ação registrada"', rede.comCracha.rpcs.filter(x => /gn_rh_ocorrencias_listar/.test(x)).length === 10 && /sem ação registrada/.test(rede.comCracha.txt), rede.comCracha.rpcs.join(','));
+  check('a rede só lê: nenhuma gravação', gravacoes.length === 0);
 
   check('nenhum erro de JS', erros.length === 0, erros.join(' | '));
   await ctx.close();
