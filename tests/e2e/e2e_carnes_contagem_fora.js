@@ -11,6 +11,7 @@
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
 const CHK = process.env.ARQ_CHK || CAMINHOS.pub('gn-checklist.html');
+const SB_LIB = require('fs').readFileSync(CAMINHOS.fix('supabase.min.js'), 'utf8');
 let ok = 0, falhou = 0;
 const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (!c && extra !== undefined ? ' >> ' + String(extra).slice(0, 300) : '')); c ? ok++ : falhou++; };
 
@@ -21,7 +22,8 @@ const SEM = '2026-12-07';
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
   await ctx.addInitScript(() => { try { localStorage.setItem('gn_chk_page_ver', '9999'); } catch (e) {} });
   await ctx.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
-  await ctx.route('https://cdn.jsdelivr.net/**', r => r.abort());
+  // A biblioteca do Supabase vem do CDN; sem ela o `sb` não existe e o Check-list não sobe.
+  await ctx.route('**/cdn.jsdelivr.net/**', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: SB_LIB }));
   const page = await ctx.newPage();
   const erros = [];
   page.on('pageerror', e => erros.push(String(e.message || e)));
