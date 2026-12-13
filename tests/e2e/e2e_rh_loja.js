@@ -11,6 +11,11 @@
 //      não grava nada; nome vindo do banco não vira HTML; o atestado não mostra motivo nem foto;
 //      a ficha abre ao tocar; cabe no celular.
 //
+//   3. PARTE 2, ocorrências (atraso e o que a gerência fez): entram na regra (3 atrasos pedem
+//      atenção; quem pede atenção sem ação registrada é marcado); a tela não pede senha sozinha;
+//      lê e grava só pelas funções com crachá (gnRpcCracha, aqui trocado); o formulário confere
+//      as mesmas regras da função do banco; salvar e apagar redesenham com a ficha aberta.
+//
 // Contraprova: no origin/main não existe gn-rh-loja.js — a suíte para em "a Home carregou".
 //
 // A parte 1 roda também sem navegador: RH_SO_LOGICA=1 node tests/e2e/e2e_rh_loja.js
@@ -100,6 +105,34 @@ function CENARIOS(R, all, aval, hoje, avalFn) {
   t('totais da loja: 5 faltas, 5 dias de atestado, 2 de suspensão', r.totais.faltas === 5 && r.totais.atestDias === 5 && r.totais.suspDias === 2, JSON.stringify(r.totais));
   t('avaliados em 90 dias: Duda (20 dias) e Caio (8 dias) = 2', r.totais.avalEmDia === 2, r.totais.avalEmDia);
   t('com faltas marcadas, não avisa Escala sem marcação', !r.totais.semMarcacao);
+
+  t('sem ocorrências lançadas: Caio (advertência com foto na Escala) não é "sem ação"; Ana é', !caio.semAcao && ana.semAcao);
+
+  // Parte 2 — ocorrências.
+  const oc = [
+    { id: 1, funcionario: 'Duda Tranquila', data: '2026-11-03', tipo: 'atraso', minutos: 15, criado_por_nome: 'Gerente' },
+    { id: 2, funcionario: 'duda tranquila', data: '2026-11-20', tipo: 'atraso', minutos: 30 },
+    { id: 3, funcionario: 'Duda Tranquila', data: '2026-12-09', tipo: 'atraso', minutos: 10 },
+    { id: 4, funcionario: 'Duda Tranquila', data: '2026-10-10', tipo: 'atraso', minutos: 99 },          // antes da janela
+    { id: 5, funcionario: 'Duda Tranquila', data: '2026-12-11', tipo: 'atraso', minutos: 99 },          // depois de hoje
+    { id: 6, funcionario: 'Ana Faltosa', data: '2026-12-09', tipo: 'conversa', texto: 'Conversei sobre as faltas' },
+    { id: 7, funcionario: 'Edu Velho', data: '2026-12-01', tipo: 'elogio', texto: 'Ajudou no fechamento' },
+    { id: 8, funcionario: 'Ninguém Daqui', data: '2026-12-01', tipo: 'conversa', texto: 'x' },
+    { id: 9, funcionario: 'Ana Faltosa', data: '2026-12-01', tipo: 'inventado', texto: 'x' },
+  ];
+  const ro = R.calcular({ allData: all, avaliacoes: aval, ocorrencias: oc, hojeISO: hoje, aval: avalFn });
+  const PO = n => ro.pessoas.find(p => p.nome === n);
+  t('3 atrasos na janela (fora: o de antes de 19/10 e o de depois de hoje), 55 minutos', PO('Duda Tranquila').atrasos === 3 && PO('Duda Tranquila').atrasoMin === 55, PO('Duda Tranquila').atrasos + '/' + PO('Duda Tranquila').atrasoMin);
+  t('3 atrasos pedem atenção', PO('Duda Tranquila').motivos.join('|') === '3 atrasos', PO('Duda Tranquila').motivos.join('|'));
+  t('a conversa registrada tira a Ana de "sem ação"', !PO('Ana Faltosa').semAcao && PO('Ana Faltosa').ocorr.length === 1);
+  t('elogio não conta como ação: Edu (nome antigo casado) segue "sem ação"', PO('Edu Novo Nome').ocorr.length === 1 && PO('Edu Novo Nome').semAcao);
+  t('ocorrência de quem não está na equipe e de tipo inválido ficam fora', ro.pessoas.every(p => !p.ocorr.some(x => x.id === 8 || x.id === 9)));
+  t('atrasos e "sem ação" entram nos totais', ro.totais.atrasos === 3 && ro.totais.semAcao === ro.pessoas.filter(p => p.semAcao).length && ro.totais.semAcao >= 2, JSON.stringify(ro.totais));
+  t('validar: advertência sem texto é recusada; atraso sem minutos também; data futura e de 61 dias atrás também',
+    R.validar({ tipo: 'advertencia_escrita', data: hoje, texto: '' }, hoje) && R.validar({ tipo: 'atraso', data: hoje }, hoje) &&
+    R.validar({ tipo: 'conversa', data: '2026-12-11', texto: 'x' }, hoje) && R.validar({ tipo: 'conversa', data: '2026-10-10', texto: 'x' }, hoje) &&
+    R.validar({ tipo: 'outro', data: hoje, texto: 'x' }, hoje));
+  t('validar: atraso de 20 min sem texto e conversa com texto passam', R.validar({ tipo: 'atraso', data: hoje, minutos: 20 }, hoje) === null && R.validar({ tipo: 'conversa', data: '2026-10-11', texto: 'ok' }, hoje) === null);
 
   // Loja com 12 pessoas e nada marcado em 8 semanas (Itaquera em 13/12): aviso.
   const limpa = {};
@@ -193,7 +226,7 @@ const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
   check('compras (conta GERAL) dentro de uma loja não vê', !(await modulos({ loja: 'GERAL', cargo: 'compras', nome: 'C' }, 'PEDREIRA')).includes('RH da loja'));
 
   // ── 3. A tela ────────────────────────────────────────────────────────────────────────
-  const abrir = (sess, ml, dados) => page.evaluate(async ({ sess, ml, e, a, dados }) => {
+  const abrir = (sess, ml, dados, rpcCfg) => page.evaluate(async ({ sess, ml, e, a, dados, rpcCfg }) => {
     const ESC = eval('(' + e + ')');
     const all = ESC();
     for (let i = 41; i <= 48; i++) all[String(i)].funcs[0].nome = '<img src=x onerror=alert(1)> Ana';
@@ -206,14 +239,27 @@ const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
       if (/gn_avaliacoes_colab/.test(url)) return [{ all_data: a }];
       return [];
     };
+    window.__rpc = [];
+    window.__ocorr = (rpcCfg && rpcCfg.ocorr) || [];
+    const origRpc = window.gnRpcCracha, origDe = window.gnCrachaDe;
+    window.gnCrachaDe = () => (rpcCfg && rpcCfg.cracha ? 'tok' : null);
+    window.gnRpcCracha = async (fn, args, quem) => {
+      window.__rpc.push({ fn, args, quem });
+      if (rpcCfg && rpcCfg.falha) return { ok: false, erro: 'HTTP 500' };
+      if (fn === 'gn_rh_ocorrencias_listar') return { ok: true, data: window.__ocorr.slice() };
+      if (fn === 'gn_rh_ocorrencia_salvar') { window.__ocorr.push({ id: 100 + window.__ocorr.length, funcionario: args.p_funcionario, data: args.p_data, tipo: args.p_tipo, minutos: args.p_minutos, texto: args.p_texto, criado_por_nome: quem.nome, pode_apagar: true }); return { ok: true, data: 100 }; }
+      if (fn === 'gn_rh_ocorrencia_apagar') { window.__ocorr = window.__ocorr.filter(o => o.id !== args.p_id); return { ok: true, data: true }; }
+      return { ok: false, erro: 'fn?' };
+    };
+    window.__restaurarRpc = () => { window.gnRpcCracha = origRpc; window.gnCrachaDe = origDe; };
     session = sess; masterLoja = ml || null;
     const D = window.Date, fixo = new D('2026-12-10T15:00:00');
     window.Date = class extends D { constructor(...x) { return x.length ? new D(...x) : new D(fixo); } static now() { return fixo.getTime(); } };
     try { abrirRhLoja(); await new Promise(r => setTimeout(r, 50)); }
     finally { window.gnFetchJson = orig; window.Date = D; }
     const f = document.getElementById('gn-rh-loja');
-    return { html: f ? f.innerHTML : null, texto: f ? f.textContent : '', urls };
-  }, { sess, ml, e: ESCALA.toString(), a: AVALIACOES, dados });
+    return { html: f ? f.innerHTML : null, texto: f ? f.textContent : '', urls, rpc: window.__rpc.slice() };
+  }, { sess, ml, e: ESCALA.toString(), a: AVALIACOES, dados, rpcCfg: rpcCfg || null });
 
   const g = await abrir({ loja: 'BANGU', cargo: 'gerente', nome: 'G' });
   check('a tela abre com o nome da loja e o período', /RH · Bangu/.test(g.texto) && /Últimas 8 semanas · 19\/10 a 10\/12/.test(g.texto), g.texto.slice(0, 200));
@@ -226,8 +272,8 @@ const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
   check('as avaliações vêm da loja da sessão (userKey)', g.urls.some(u => /gn_avaliacoes_colab\?loja=eq\.BANGU/.test(u)));
   check('só leitura: nenhuma rpc, nenhuma gravação', g.urls.every(u => !/rpc\//.test(u)) && gravacoes.length === 0, gravacoes.join(' '));
   check('o atestado aparece só como dias: a foto do atestado não é posta na tela', !/BBBB|data:image/.test(g.html));
-  check('Caio mostra a advertência lançada na Escala', /Advertência lançada na Escala, semana de 23\/11/.test(g.texto));
-  check('a ficha diz que atraso ainda não é registrado', /Atraso e conversas ainda não são registrados/.test(g.texto));
+  check('Caio mostra a advertência lançada na Escala', /Advertência lançada com foto na Escala, semana de 23\/11/.test(g.texto));
+  check('sem crachá no aparelho: a tela não pede senha sozinha, nem chama a função, e oferece "Confirmar senha"', g.rpc.length === 0 && /confirme sua senha uma vez/.test(g.texto) && !/Registrar ocorrência/.test(g.texto), JSON.stringify(g.rpc));
 
   const fichaAbre = await page.evaluate(() => {
     const p = document.querySelector('#gn-rh-loja .rhl-pessoa');
@@ -239,8 +285,96 @@ const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
   check('a ficha começa fechada e abre ao tocar no nome', fichaAbre.antes === 'none' && fichaAbre.depois === '' && /Semana a semana/.test(fichaAbre.txt), JSON.stringify(fichaAbre).slice(0, 200));
   const larg = await page.evaluate(() => { const c = document.querySelector('#gn-rh-loja .rhl-caixa'); const r = c.getBoundingClientRect(); return { w: r.width, sw: c.scrollWidth, cw: c.clientWidth }; });
   check('a tela cabe no celular (390 px), sem rolar para o lado', larg.w <= 390 && larg.sw <= larg.cw + 1, JSON.stringify(larg));
-  await page.evaluate(() => document.querySelector('#gn-rh-loja .rhl-fechar').click());
+  await page.evaluate(() => { document.querySelector('#gn-rh-loja .rhl-fechar').click(); window.__restaurarRpc(); });
   check('e fecha', await page.evaluate(() => !document.getElementById('gn-rh-loja')));
+
+  // ── 4. Parte 2: ocorrências ───────────────────────────────────────────────────────────
+  const gerSess = { id: 7, loja: 'BANGU', cargo: 'gerente', nome: 'Gerente Bangu' };
+  const ocIni = [{ id: 1, funcionario: 'Bia Atestado', data: '2026-12-02', tipo: 'conversa', texto: 'Pedi o <script>x</script> comprovante', criado_por_nome: 'Gerente Bangu', pode_apagar: true },
+                 { id: 2, funcionario: 'Duda Tranquila', data: '2026-12-03', tipo: 'atraso', minutos: 25, criado_por_nome: 'Sub', pode_apagar: false }];
+  const o1 = await abrir(gerSess, null, null, { cracha: true, ocorr: ocIni });
+  const lis = o1.rpc.find(x => x.fn === 'gn_rh_ocorrencias_listar');
+  check('com crachá: lê as ocorrências pela função, da loja e desde o começo da janela', o1.rpc.length === 1 && lis && lis.args.p_loja === 'BANGU' && lis.args.p_desde === '2026-10-19' && lis.quem.usuarioId === 7, JSON.stringify(o1.rpc));
+  check('mostra a conversa e o atraso nas fichas, com o texto escapado', /💬 Conversa · 02\/12/.test(o1.texto) && /⏰ Atraso de 25 min · 03\/12/.test(o1.texto) && !/<script>x/.test(o1.html) && /&lt;script&gt;x/.test(o1.html), o1.texto.slice(0, 300));
+  check('quem pede atenção sem ação registrada ganha a marca (Ana); Bia tem conversa e não', (() => {
+    const blocos = o1.html.split('class="rhl-pessoa"');
+    const ana = blocos.find(b => /&lt;img src=x onerror=alert\(1\)&gt; Ana/.test(b)) || '';
+    const bia = blocos.find(b => /Bia Atestado/.test(b)) || '';
+    return /Nenhuma ação registrada ainda/.test(ana) && !/Nenhuma ação registrada ainda/.test(bia);
+  })());
+  check('só a ocorrência que a pessoa pode apagar tem o botão', (o1.html.match(/class="rhl-apagar"/g) || []).length === 1);
+
+  const salvar = await page.evaluate(async () => {
+    const pes = [...document.querySelectorAll('#gn-rh-loja .rhl-pessoa')].find(p => /Caio Suspenso/.test(p.textContent));
+    pes.querySelector('.rhl-cab').click();
+    pes.querySelector('.rhl-novo').click();
+    const box = pes.querySelector('.rhl-form');
+    const vis = box.style.display;
+    box.querySelector('.rhl-f-tipo').value = 'advertencia_escrita';
+    box.querySelector('.rhl-f-tipo').dispatchEvent(new Event('change'));
+    const minEsc = box.querySelector('.rhl-f-minbox').style.display;
+    const antes = window.__rpc.length;
+    box.querySelector('.rhl-salvar').click();
+    await new Promise(r => setTimeout(r, 20));
+    const erroVazio = box.querySelector('.rhl-erro').textContent;
+    const semChamada = antes === window.__rpc.length;
+    box.querySelector('.rhl-f-txt').value = 'Advertência por discussão com cliente. Combinado acompanhar.';
+    box.querySelector('.rhl-salvar').click();
+    await new Promise(r => setTimeout(r, 80));
+    const sv = window.__rpc.find(x => x.fn === 'gn_rh_ocorrencia_salvar');
+    const pes2 = [...document.querySelectorAll('#gn-rh-loja .rhl-pessoa')].find(p => /Caio Suspenso/.test(p.textContent));
+    return { vis, minEsc, erroVazio, semChamada, sv, fichaAberta: pes2.querySelector('.rhl-ficha').style.display === '',
+             txt: pes2.textContent, relistou: window.__rpc.filter(x => x.fn === 'gn_rh_ocorrencias_listar').length };
+  });
+  check('o formulário abre dentro da ficha; advertência esconde os minutos', salvar.vis === 'block' && salvar.minEsc === 'none', JSON.stringify(salvar).slice(0, 200));
+  check('advertência sem texto não vai pro banco e avisa', /Escreva o que aconteceu/.test(salvar.erroVazio) && salvar.semChamada, salvar.erroVazio);
+  check('salvar chama a função com loja, nome, data de hoje, tipo e texto (minutos nulos)', salvar.sv && salvar.sv.args.p_loja === 'BANGU' && salvar.sv.args.p_funcionario === 'Caio Suspenso' && salvar.sv.args.p_data === '2026-12-10' && salvar.sv.args.p_tipo === 'advertencia_escrita' && salvar.sv.args.p_minutos === null && /discussão/.test(salvar.sv.args.p_texto), JSON.stringify(salvar.sv));
+  check('depois de salvar: lê de novo e a ficha do Caio continua aberta mostrando a advertência', salvar.relistou === 2 && salvar.fichaAberta && /📝 Advertência escrita · 10\/12/.test(salvar.txt), salvar.txt.slice(0, 300));
+
+  const atr = await page.evaluate(async () => {
+    const pes = [...document.querySelectorAll('#gn-rh-loja .rhl-pessoa')].find(p => /Duda Tranquila/.test(p.textContent));
+    if (pes.querySelector('.rhl-ficha').style.display === 'none') pes.querySelector('.rhl-cab').click();
+    pes.querySelector('.rhl-novo').click();
+    const box = pes.querySelector('.rhl-form');
+    const minVis = box.querySelector('.rhl-f-minbox').style.display;
+    box.querySelector('.rhl-salvar').click();
+    await new Promise(r => setTimeout(r, 20));
+    const erro = box.querySelector('.rhl-erro').textContent;
+    box.querySelector('.rhl-f-min').value = '20';
+    box.querySelector('.rhl-salvar').click();
+    await new Promise(r => setTimeout(r, 80));
+    const sv = window.__rpc.filter(x => x.fn === 'gn_rh_ocorrencia_salvar').pop();
+    return { minVis, erro, sv };
+  });
+  check('atraso é o tipo padrão, pede os minutos e aceita sem texto', atr.minVis === '' && /minutos de atraso/.test(atr.erro) && atr.sv && atr.sv.args.p_tipo === 'atraso' && atr.sv.args.p_minutos === 20 && atr.sv.args.p_texto === '', JSON.stringify(atr).slice(0, 300));
+
+  const apg = await page.evaluate(async () => {
+    const b = document.querySelector('#gn-rh-loja .rhl-apagar[data-id="1"]');
+    b.click();
+    const depois1 = { txt: b.textContent, chamou: window.__rpc.some(x => x.fn === 'gn_rh_ocorrencia_apagar') };
+    b.click();
+    await new Promise(r => setTimeout(r, 80));
+    const ap = window.__rpc.find(x => x.fn === 'gn_rh_ocorrencia_apagar');
+    return { depois1, ap, some: !/Pedi o/.test(document.getElementById('gn-rh-loja').textContent) };
+  });
+  check('apagar pede um segundo toque antes de chamar a função', /Toque de novo/.test(apg.depois1.txt) && !apg.depois1.chamou);
+  check('no segundo toque apaga (pela função, com o id) e some da ficha', apg.ap && apg.ap.args.p_id === 1 && apg.some, JSON.stringify(apg.ap));
+  check('nenhuma gravação direta em tabela', gravacoes.length === 0, gravacoes.join(' '));
+  await page.evaluate(() => { gnRhLoja.fechar(); window.__restaurarRpc(); });
+
+  const semCr = await abrir(gerSess, null, null, { cracha: false, ocorr: ocIni });
+  const lib = await page.evaluate(async () => {
+    window.gnCrachaDe = () => 'tok';
+    document.querySelector('#gn-rh-loja .rhl-aviso .rhl-novo').click();
+    await new Promise(r => setTimeout(r, 60));
+    return { txt: document.getElementById('gn-rh-loja').textContent, rpc: window.__rpc.map(x => x.fn) };
+  });
+  check('"Confirmar senha" chama a leitura com crachá e mostra as ocorrências', semCr.rpc.length === 0 && lib.rpc.join() === 'gn_rh_ocorrencias_listar' && /⏰ Atraso de 25 min/.test(lib.txt) && /Registrar ocorrência/.test(lib.txt), JSON.stringify(lib.rpc));
+  await page.evaluate(() => { gnRhLoja.fechar(); window.__restaurarRpc(); });
+
+  const fal = await abrir(gerSess, null, null, { cracha: true, falha: true });
+  check('ocorrências que não carregam: avisa e o resto da tela aparece', /As ocorrências \(atrasos, conversas, advertências\) não carregaram/.test(fal.texto) && /Pede atenção/.test(fal.texto) && !/Registrar ocorrência/.test(fal.texto));
+  await page.evaluate(() => { gnRhLoja.fechar(); window.__restaurarRpc(); });
 
   const m = await abrir({ loja: 'GERAL', cargo: 'mestre', nome: 'Dono', permissoes: { master: true } }, 'NORTE SHOPPING');
   check('mestre na loja escolhida: Escala pela chave da Escala (NORTE) e avaliação pela da loja (NORTE SHOPPING)', m.urls.some(u => /gn_comissoes\?loja=eq\.NORTE&/.test(u)) && m.urls.some(u => /gn_avaliacoes_colab\?loja=eq\.NORTE%20SHOPPING/.test(u)) && /RH · Norte Shopping/.test(m.texto), m.urls.join(' '));
