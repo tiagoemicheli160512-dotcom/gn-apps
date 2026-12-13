@@ -389,6 +389,14 @@ começou em 07/12 — a Entrega tem desde agosto.
   mesmo assim e o recebimento ganha `PREÇO FORA DO NORMAL CONFERIDO POR …`. Só no app (o banco
   não recusa: a fila offline reenviaria pra sempre). Maglia fora. Nos 30 dias antes pegaria 13
   de 3.548 recebimentos, todos erro.
+- **A Entrega confere a quantidade das 4 carnes** (desde 13/12/2026, `_epQtdCarneAbsurda` em
+  `gn-lojas.html`): carne de sol, carne seca, picanha e camarão (item 207/209/392/237, ou a cópia
+  de SP pelo `origem_item_id`) conferidos com mais de 3× o pedido pedem confirmação; mais de 10×
+  a loja não confirma, só mestre/compras, e o recebimento ganha `QTD FORA DO NORMAL CONFERIDA POR
+  …`. Vem antes da trava de preço. Outros itens não: a unidade do pedido nem sempre é a da
+  conferência (tomate pedido "1" e conferido 20 kg). Entrega parcial e Maglia fora. Caso real:
+  Norte Shopping 05/10, carne seca 22.700 kg conferidos de 20 pedidos (era 22,7) — o Painel
+  contava. Teste: `e2e_entrega_carne_qtd_absurda.js`.
 
 **Relatório da loja na 🧮 Semana** (desde 10/12/2026, `montarRelLoja`/`vRelLoja` em `gn-estoque.js`):
 ao abrir uma loja, "🖨 Relatório desta loja" — 📦 só saldo ou 📋 completo, filtro por categoria
