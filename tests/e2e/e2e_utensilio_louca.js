@@ -70,7 +70,7 @@ const TIPO = 'Utensílio / Louça';
     const id2 = state.manutencao[0].id;
     renderUtensilios();
     // Equipamento de verdade, pra provar que as duas abas não se misturam.
-    addManutencao();
+    addManutencao({ descricao: 'Porta do banheiro quebrada' });
     const idEq = state.manutencao[0].id;
     updateManut(idEq, 'tipo', 'Ar Condicionado');
     updateManut(idEq, 'descricao', 'Ar do salão pingando');
@@ -123,7 +123,7 @@ const TIPO = 'Utensílio / Louça';
   // tela com razão, e a checagem falhou acusando o código de um erro que era meu.
   const outroTipo = await chk.evaluate(() => {
     state.manutencao = [];
-    addManutencao();
+    addManutencao({ descricao: 'Porta do banheiro quebrada' });
     const id = state.manutencao[0].id;
     updateManut(id, 'tipo', 'Ar Condicionado');
     renderManutencao(); renderUtensilios();
