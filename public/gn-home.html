@@ -618,6 +618,9 @@
        minutos do assunto. Logo depois do "Pra fazer hoje": é o que orienta o dia, não uma
        cobrança. Regra e textos em gn-foco-dia.js; aulas em gn-aulas.js. -->
   <div id="foco-dia-home-card"></div>
+  <!-- 🎯 Foco: enquanto a loja não escolhe o que vai fazer (✅ Vou fazer), uma linha em
+       "Precisa de você hoje" leva até o card (13/12/2026). Vazio para quem não escolhe. -->
+  <div id="foco-confirmar-home-card"></div>
   <!-- Recados (11/12/2026): o aviso da escala 5x2, os avisos do período (eleição, feriado) e a
        data comemorativa ficavam soltos lá embaixo, abaixo de Fechamentos e de Equipe e agenda —
        justo o card da 5x2, que o comentário dele diz que "tem que ser lido". Subiram pra logo
@@ -4011,6 +4014,7 @@ const HOME_ORG_IDS = [   // ordem das linhas em "Precisa de você hoje"
   'avarias-semana-home-card', 'utensilios-semana-home-card', 'pendencias-loja-home-card',
   'xml-mes-home-card', 'carnes-docs-home-card', 'avaliacoes-aviso-home-card',
   'entregas-conf-home-card', 'contagem-segunda-home-card', 'barris-semanal-home-card', 'banco-horas-fecha-home-card',
+  'foco-confirmar-home-card',
 ];
 const _homeOrgAbertos = new Set();
 let _homeOrgOkAberto = false;
@@ -9192,20 +9196,106 @@ function _focoDiaRede(d, opts) {
     return { k, nome: LOJA_DISPLAY[k] || k, tema: e.tema, titulo: window.gnFocoDia.rotulo(e) };
   });
 }
+/* ── Quem viu e o que a loja vai fazer (13/12/2026) ─────────────────────────────────────
+   "Quero que seja algo que eles olhem. Como saber se abriram mesmo? E se estão agindo?"
+   Grava em gn_foco_registros pelas funções gn_foco_registrar / gn_foco_listar (migração
+   20261213210000), com o crachá de sessão:
+     - "viu": quando o card aparece para gerente/sub. SEM pedir senha: só manda se o crachá já
+       está neste aparelho, 1× por pessoa por dia (o banco também não repete);
+     - "aula": abrir e responder uma aula (gn-foco-dia.js chama), também sem pedir senha;
+     - "vou_fazer": o toque em uma das 3 ações; esse PODE pedir a senha uma vez, como o RH.
+   Mestre/supervisor leem: na loja, o bloco mostra se a loja já escolheu; em "Todas as lojas",
+   cada linha mostra quem abriu, o que escolheu e se o número melhorou na semana seguinte.
+   Se nada disso responder (sem crachá, banco fora), o card é o mesmo de antes.            */
+let _focoSit = null;          // { chave, ts, mapa } — statusLojas, guardado 60 s
+let _focoTrocando = false;    // "Trocar" a escolha de hoje: mostra as 3 opções de novo
+let _focoUltimoRender = null; // argumentos do último _renderFocoDiaHome, para redesenhar
+async function _focoRpcSilencioso(sess, fn, args) {
+  const token = sess && window.gnCrachaDe ? window.gnCrachaDe(sess.id) : null;
+  if (!token) return { ok: false, semCracha: true };
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, {
+      method: 'POST',
+      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ p_token: token }, args || {}))
+    });
+    let corpo = null; try { corpo = await r.json(); } catch (e) {}
+    if (!r.ok) { try { window.gnLogError && window.gnLogError('foco:' + fn, (corpo && corpo.message) || ('HTTP ' + r.status)); } catch (_) {} return { ok: false, erro: (corpo && corpo.message) || '' }; }
+    return { ok: true, data: corpo };
+  } catch (e) { return { ok: false, erro: 'Sem conexão' }; }
+}
+async function _focoSituacao(sess, de, ate, hoje, pedirSenha) {
+  const chave = (sess && sess.id) + '|' + de + '|' + ate;
+  if (_focoSit && _focoSit.chave === chave && Date.now() - _focoSit.ts < 60000) return _focoSit.mapa;
+  const args = { p_de: de, p_ate: ate };
+  const r = pedirSenha && window.gnRpcCracha
+    ? await window.gnRpcCracha('gn_foco_listar', args, { usuarioId: sess.id, nome: sess.nome, app: 'gn-home:foco' })
+    : await _focoRpcSilencioso(sess, 'gn_foco_listar', args);
+  if (!r || !r.ok || !Array.isArray(r.data)) return null;
+  const mapa = window.gnFocoDia.statusLojas(r.data, hoje);
+  _focoSit = { chave, ts: Date.now(), mapa };
+  return mapa;
+}
+function _focoRedesenhar() { if (_focoUltimoRender) _renderFocoDiaHome.apply(null, _focoUltimoRender); }
+function _focoConfigurarRegistro(sess, tema, podeGravar) {
+  window.gnFocoDia.configurarRegistro({
+    tema,
+    enviar: async (tipo, temaR, ref, acertou, pedirSenha) => {
+      if (!podeGravar) return { ok: false, pulou: true };
+      const args = { p_tipo: tipo, p_tema: temaR, p_ref: ref || null, p_acertou: acertou == null ? null : !!acertou };
+      if (pedirSenha && window.gnRpcCracha) return window.gnRpcCracha('gn_foco_registrar', args, { usuarioId: sess.id, nome: sess.nome, app: 'gn-home:foco' });
+      return _focoRpcSilencioso(sess, 'gn_foco_registrar', args);
+    },
+    depoisDeEscolher: () => { _focoSit = null; _focoTrocando = false; _focoRedesenhar(); },
+    trocar: () => { _focoTrocando = true; _focoRedesenhar(); },
+    verSituacao: async () => {
+      const hoje = (d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'))(new Date());
+      const m = await _focoSituacao(sess, window.gnFocoDia.janela(hoje).de, hoje, hoje, true);
+      if (m) _focoRedesenhar();
+    },
+  });
+}
+// "Viu" 1× por pessoa por dia; a marca no aparelho só evita chamadas repetidas a cada redesenho.
+function _focoMarcarViu(sess, tema, hoje) {
+  const chave = 'gn_foco_viu', marca = sess.id + '|' + hoje;
+  try { if (localStorage.getItem(chave) === marca) return; } catch (e) {}
+  _focoRpcSilencioso(sess, 'gn_foco_registrar', { p_tipo: 'viu', p_tema: tema, p_ref: null, p_acertou: null })
+    .then(r => { if (r && r.ok) { try { localStorage.setItem(chave, marca); } catch (e) {} } });
+}
+// Linha em "Precisa de você hoje" enquanto a loja não escolheu o que vai fazer.
+function _focoPrecisa(e, conf) {
+  const el = document.getElementById('foco-confirmar-home-card');
+  if (!el) return;
+  const pendente = !!(e && conf && conf.pode && ['s10', 'cancel', 'venda'].includes(e.tema) &&
+    !(conf.st && conf.st.conf && conf.st.conf.tema === e.tema));
+  if (!pendente) {
+    if (el.innerHTML) { el.innerHTML = ''; _homeMarcar(el, '', {}); }
+    return;
+  }
+  el.innerHTML = `<div style="background:var(--s2);border:1px solid var(--b1);border-radius:14px;padding:11px 13px;margin:0 14px 10px">
+    <div style="font-size:12px;color:var(--t1);line-height:1.45">O Foco de hoje é <b>${window.escapeHtml(window.gnFocoDia.rotulo(e))}</b>. Escolha no card o que a loja vai fazer — a supervisão acompanha.</div>
+    <button type="button" onclick="(document.querySelector('#foco-dia-home-card .foco-conf')||document.getElementById('foco-dia-home-card')).scrollIntoView({behavior:'smooth',block:'center'})"
+      style="margin-top:8px;font:inherit;font-size:12px;font-weight:800;border:0;border-radius:10px;padding:8px 12px;background:#E8580A;color:#fff;cursor:pointer">Ir para o Foco</button></div>`;
+  _homeMarcar(el, 'acao', { icone: '🎯', titulo: 'Escolher o que fazer no Foco de hoje', resumo: window.gnFocoDia.rotulo(e), urgente: false });
+}
+
 async function _renderFocoDiaHome(mostrar, sess, isMasterAtivo) {
+  _focoUltimoRender = [mostrar, sess, isMasterAtivo];
   const el = document.getElementById('foco-dia-home-card');
   if (!el) return;
-  if (!window.gnFocoDia || !sess) { el.innerHTML = ''; return; }
+  if (!window.gnFocoDia || !sess) { el.innerHTML = ''; _focoPrecisa(null, null); return; }
   const cargo = (sess.cargo || '').toLowerCase();
   const ehMestreNaLoja = isMasterAtivo && masterLoja;
   const verRede = _podeVerPainelGestao(sess);
   const modoRede = isMasterAtivo && !masterLoja && verRede && !_ehCargoModuloUnico(sess);
   const naLoja = mostrar && (FOCO_DIA_CARGOS.includes(cargo) || ehMestreNaLoja);
-  if (!modoRede && !naLoja) { el.innerHTML = ''; return; }
+  if (!modoRede && !naLoja) { el.innerHTML = ''; _focoPrecisa(null, null); return; }
   const loja = ehMestreNaLoja ? masterLoja : sess.loja;
   const hoje = (d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'))(new Date());
   const opts = _focoDiaOpts(hoje);
-  if (naLoja && !opts.lojas.includes(loja)) { el.innerHTML = ''; return; }
+  if (naLoja && !opts.lojas.includes(loja)) { el.innerHTML = ''; _focoPrecisa(null, null); return; }
+  // Só gerente/sub da própria loja gravam e escolhem; mestre na loja só lê.
+  const podeGravar = naLoja && !ehMestreNaLoja && FOCO_DIA_CARGOS.includes(cargo);
   const caixa = t => `<div style="background:var(--s2);border:1px solid var(--b1);border-left:3px solid #E8580A;border-radius:18px;padding:14px 16px;margin:0 14px 14px;box-shadow:0 1px 10px rgba(0,0,0,.05)">
     <div style="font-size:10px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:#E8580A">🎯 Foco de hoje</div>
     <div style="font-size:10.5px;color:var(--t3);margin-top:3px">${t}</div></div>`;
@@ -9215,15 +9305,35 @@ async function _renderFocoDiaHome(mostrar, sess, isMasterAtivo) {
   let d = null;
   try { d = await _focoDiaBuscar(hoje); } catch (e) { d = null; }
   if (el.dataset.focoPedido !== pedido) return;   // trocou de loja enquanto buscava
-  if (!d) { el.innerHTML = caixa('Não deu pra carregar agora. Abra de novo daqui a pouco.'); return; }
+  if (!d) { el.innerHTML = caixa('Não deu pra carregar agora. Abra de novo daqui a pouco.'); _focoPrecisa(null, null); return; }
   try {
     if (modoRede) {
+      _focoConfigurarRegistro(sess, null, false);
       const itens = _focoDiaRede(d, opts);
-      el.innerHTML = window.gnFocoDia.redeCardHtml(itens, window.gnFocoDia.periodoTexto(hoje));
+      let sit = null;
+      try { sit = await _focoSituacao(sess, window.gnFocoDia.janela(hoje).de, hoje, hoje, false); } catch (e) { sit = null; }
+      if (el.dataset.focoPedido !== pedido) return;
+      if (sit) itens.forEach(i => {
+        i.st = sit[String(i.k).toUpperCase()] || { viu: [], conf: null, aulas: 0, acertos: 0, semana: { dias: 0, temas: {} } };
+        i.res = window.gnFocoDia.resultado(d, opts, i.k, i.st);
+      });
+      el.innerHTML = window.gnFocoDia.redeCardHtml(itens, window.gnFocoDia.periodoTexto(hoje), { semRegistros: !sit });
+      _focoPrecisa(null, null);
       return;
     }
     const e = window.gnFocoDia.escolher(d, opts, loja);
-    el.innerHTML = window.gnFocoDia.cardHtml(e, { hoje, redeLista: verRede ? _focoDiaRede(d, opts) : null });
+    _focoConfigurarRegistro(sess, e.tema, podeGravar);
+    let sitLoja = null;
+    if (podeGravar || ehMestreNaLoja) {
+      let m = null;
+      try { m = await _focoSituacao(sess, hoje, hoje, hoje, false); } catch (er) { m = null; }
+      if (el.dataset.focoPedido !== pedido) return;
+      if (m) sitLoja = m[String(loja).toUpperCase()] || { viu: [], conf: null, aulas: 0, acertos: 0, semana: { dias: 0, temas: {} } };
+    }
+    const conf = { pode: podeGravar, st: sitLoja, trocando: podeGravar && _focoTrocando };
+    el.innerHTML = window.gnFocoDia.cardHtml(e, { hoje, redeLista: verRede ? _focoDiaRede(d, opts) : null, conf });
+    _focoPrecisa(e, conf);
+    if (podeGravar) _focoMarcarViu(sess, e.tema, hoje);
   } catch (e) {
     try { window.gnLogError && window.gnLogError('home:foco:render', e); } catch (_) {}
     el.innerHTML = caixa('Não deu pra montar a dica agora.');
