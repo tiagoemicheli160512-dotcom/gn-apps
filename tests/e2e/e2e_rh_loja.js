@@ -185,6 +185,26 @@ function CENARIOS(R, all, aval, hoje, avalFn) {
   const ord = R.ordenarRede([{ nome: 'B', res: { atencao: 1, semAcao: 0, faltas: 9 } }, { nome: 'A', res: null }, { nome: 'C', res: { atencao: 3, semAcao: 1, faltas: 1 } }, { nome: 'D', res: { atencao: 1, semAcao: 1, faltas: 0 } }]);
   t('ordem da rede: mais gente pedindo atenção, depois sem ação, depois faltas; loja que não carregou no fim', ord.map(x => x.nome).join('') === 'CDBA', ord.map(x => x.nome).join(''));
 
+  // Relatórios (📲 / 📄 / 📄📲): por pessoa, casos críticos da loja e rede.
+  const rp = R.relPessoa(PO('Ana Faltosa'), 'Bangu', ro.janela, true);
+  t('relatório da pessoa: nome, loja, período, faltas e o que já foi feito', /Ana Faltosa\* — Bangu/.test(rp.texto) && /19\/10 a 10\/12/.test(rp.texto) && /3 faltas/.test(rp.texto) && /Conversa: Conversei sobre as faltas/.test(rp.texto), rp.texto);
+  t('relatório da pessoa: KPIs de faltas, atestado e atrasos; título vira nome de arquivo', rp.kpis.length === 3 && rp.kpis[0].valor === '3' && /RH — Ana Faltosa — Bangu/.test(rp.tituloDoc));
+  const rb = R.relPessoa(PO('Bia Atestado'), 'Bangu', ro.janela, true);
+  t('atestado no relatório só em dias e vezes, e o aviso "sem motivo"', /atestado 5 dias em 3 vezes/.test(rb.texto) && /sem motivo/.test(rb.html) && !/CID/i.test(rb.texto + rb.html));
+  const rx = R.relPessoa({ ...PO('Duda Tranquila'), ocorr: [{ data: '2026-12-01', tipo: 'conversa', texto: '<b>X</b>', por: 'G' }] }, 'Bangu', ro.janela, true);
+  t('PDF escapa o que veio do usuário', !/<b>X<\/b>/.test(rx.html) && /&lt;b&gt;X/.test(rx.html) && /Conversa \(G\): <b>X<\/b>/.test(rx.texto), rx.html.slice(0, 300));
+  const rc = R.relCriticos(ro, 'Bangu', true);
+  t('casos críticos: só quem pede atenção, na ordem da tela, com motivo e última ação', rc.texto.indexOf('Ana Faltosa') > 0 && rc.texto.indexOf('Ana Faltosa') < rc.texto.indexOf('Caio Suspenso') && /Última ação: Conversa em 09\/12/.test(rc.texto) && !/Duda Tranquila/.test(rc.texto.split('\n').slice(0, 3).join('')), rc.texto);
+  t('casos críticos: quem não tem ação ganha "Nenhuma ação registrada"', /Edu Novo Nome[\s\S]*?Nenhuma ação registrada/.test(rc.texto));
+  const rcSem = R.relCriticos(ro, 'Bangu', false);
+  t('sem as ocorrências carregadas, não afirma "nenhuma ação"', !/Nenhuma ação registrada/.test(rcSem.texto + rcSem.html) && /não carregaram/.test(rcSem.texto) && rcSem.kpis[1].valor === '–');
+  const rr = R.relRede([
+    { nome: 'Bangu', res: R.resumoLoja(ro), criticos: ro.atencao.map(p => ({ nome: p.nome, motivos: p.motivos, semAcao: p.semAcao })) },
+    { nome: 'Caxias', res: null, criticos: [] },
+  ], ro.janela, true);
+  t('rede: uma linha por loja, os casos de cada loja e a que não carregou', /🏪 \*Bangu\*/.test(rr.texto) && /Ana Faltosa: 3 faltas em 8 semanas/.test(rr.texto) && /Caxias\*: não carregou/.test(rr.texto) && /1 de 2 lojas/.test(rr.subtitulo), rr.texto);
+  t('rede: totais nos KPIs', rr.kpis[0].valor === String(ro.atencao.length) && /Rede<\/td>/.test(rr.html));
+
   // Quem vê.
   t('gerente e sub da loja veem', R.podeVer({ cargo: 'gerente' }, 'BANGU') && R.podeVer({ cargo: 'sub_gerente' }, 'BANGU'));
   t('mestre e supervisor veem a loja escolhida', R.podeVer({ cargo: 'mestre', loja: 'GERAL' }, 'PEDREIRA') && R.podeVer({ cargo: 'supervisor', loja: 'GERAL' }, 'PEDREIRA'));
@@ -428,6 +448,35 @@ const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
   const nega = await abrir({ loja: 'BANGU', cargo: 'garcom', nome: 'X' });
   check('garçom chamando a função direto não abre nada nem consulta', nega.html === null && nega.urls.length === 0);
 
+  // ── 4b. Relatórios na tela da loja ───────────────────────────────────────────────────
+  await abrir(gerSess, null, null, { cracha: true, ocorr: ocIni });
+  const rel = await page.evaluate(async () => {
+    const chamadas = [];
+    const oOpen = window.open, oPdf = window.gnRelatorioPDF, oComp = window.gnRelatorioPDFCompartilhar;
+    window.open = (u) => { chamadas.push(['open', u]); return null; };
+    window.gnRelatorioPDF = o => chamadas.push(['pdf', o.titulo, o.html.length]);
+    window.gnRelatorioPDFCompartilhar = async o => { chamadas.push(['pdfwpp', o.titulo]); };
+    try {
+      const f = document.getElementById('gn-rh-loja');
+      const barraCrit = f.querySelector('.rhl-rel');
+      const botoes = [...barraCrit.querySelectorAll('.rhl-rel-btn')].map(b => b.textContent);
+      barraCrit.querySelector('[data-rel="wpp"]').click();
+      barraCrit.querySelector('[data-rel="pdf"]').click();
+      barraCrit.querySelector('[data-rel="pdfwpp"]').click();
+      const pessoa = f.querySelector('.rhl-pessoa .rhl-ficha .rhl-rel');
+      const nomePessoa = f.querySelector('.rhl-pessoa .rhl-nome').textContent;
+      pessoa.querySelector('[data-rel="wpp"]').click();
+      pessoa.querySelector('[data-rel="pdf"]').click();
+      await new Promise(r => setTimeout(r, 10));
+      return { botoes, chamadas, nomePessoa, porPessoa: f.querySelectorAll('.rhl-ficha .rhl-rel').length, pessoas: f.querySelectorAll('.rhl-pessoa').length };
+    } finally { window.open = oOpen; window.gnRelatorioPDF = oPdf; window.gnRelatorioPDFCompartilhar = oComp; gnRhLoja.fechar(); window.__restaurarRpc(); }
+  });
+  check('loja: barra dos casos críticos com 📲 WhatsApp, 📄 PDF e 📄📲 PDF no Whats', rel.botoes.join('|') === '📲 WhatsApp|📄 PDF|📄📲 PDF no Whats', rel.botoes.join('|'));
+  check('📲 abre o WhatsApp com o texto dos casos críticos', rel.chamadas[0][0] === 'open' && /^https:\/\/wa\.me\/\?text=/.test(rel.chamadas[0][1]) && /casos que pedem atenção/.test(decodeURIComponent(rel.chamadas[0][1])), JSON.stringify(rel.chamadas[0]));
+  check('📄 gera o PDF e 📄📲 compartilha o arquivo', rel.chamadas[1][0] === 'pdf' && rel.chamadas[1][2] > 100 && rel.chamadas[2][0] === 'pdfwpp' && /casos que pedem atenção/.test(rel.chamadas[2][1]), JSON.stringify(rel.chamadas.slice(1, 3)));
+  check('cada ficha tem a sua barra de relatório', rel.porPessoa === rel.pessoas && rel.pessoas > 0, rel.porPessoa + '/' + rel.pessoas);
+  check('📲 da ficha manda o relatório daquela pessoa', rel.chamadas[3][0] === 'open' && decodeURIComponent(rel.chamadas[3][1]).includes(rel.nomePessoa.replace(/\s+$/, '').slice(0, 8)) && rel.chamadas[4][0] === 'pdf' && /^RH — /.test(rel.chamadas[4][1]), JSON.stringify(rel.chamadas.slice(3)));
+
   const falha = await abrir({ loja: 'BANGU', cargo: 'gerente', nome: 'G' }, null, 'falha');
   check('consulta que não volta: avisa e não mostra número inventado', /Não deu pra carregar a Escala agora/.test(falha.texto) && !/Pede atenção/.test(falha.texto), falha.texto.slice(0, 200));
   await page.evaluate(() => gnRhLoja.fechar());
@@ -466,6 +515,9 @@ const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
       window.gnCrachaDe = () => 'tok'; rpcs.length = 0;
       abrirRhRede(); await new Promise(r => setTimeout(r, 120));
       comCracha = { rpcs: rpcs.slice(), txt: document.getElementById('gn-rh-loja').textContent };
+      { const ch = []; const oOpen = window.open; window.open = u => { ch.push(u); return null; };
+        try { document.querySelector('#gn-rh-loja .rhl-rel [data-rel="wpp"]').click(); } finally { window.open = oOpen; }
+        comCracha.wpp = decodeURIComponent(ch[0] || ''); }
       gnRhLoja.fechar();
     } finally { window.gnFetchJson = orig; window.gnRpcCracha = origRpc; window.gnCrachaDe = origDe; window.Date = D; camp.inativa = inatAntes; }
     return { txt, lojas, semRpc, aberta, voltou, comCracha, urls };
@@ -479,6 +531,7 @@ const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
   check('"← Lojas" volta pra lista da rede sem baixar de novo', /RH das lojas/.test(rede.voltou) && /Pedreira/.test(rede.voltou));
   // 1 leitura que confere o crachá + 1 por loja que carregou (9; Caxias falhou na Escala e nem chega lá).
   check('com crachá: lê as ocorrências de cada loja pela função e mostra "sem ação registrada"', rede.comCracha.rpcs.filter(x => /gn_rh_ocorrencias_listar/.test(x)).length === 10 && /sem ação registrada/.test(rede.comCracha.txt), rede.comCracha.rpcs.join(','));
+  check('rede (Painel de Gestão): 📲 manda uma linha por loja e os casos de cada uma', /RH das lojas — casos que pedem atenção/.test(rede.comCracha.wpp) && /🏪 \*Pedreira\*/.test(rede.comCracha.wpp) && /Caxias\*: não carregou/.test(rede.comCracha.wpp) && /Ana Faltosa: 3 faltas/.test(rede.comCracha.wpp), rede.comCracha.wpp.slice(0, 400));
   check('a rede só lê: nenhuma gravação', gravacoes.length === 0);
 
   check('nenhum erro de JS', erros.length === 0, erros.join(' | '));
