@@ -41,7 +41,19 @@
    meia semana mente.
 
    Este arquivo só calcula e desenha. Quem busca os dados e decide quem vê é a Home
-   (_renderFocoDiaHome em gn-home.html). Nada aqui grava no banco.                         */
+   (_renderFocoDiaHome em gn-home.html).
+
+   Quem viu e o que a loja vai fazer (13/12/2026). Pedido do dono: "Quero que seja algo que
+   eles olhem. Como saber se abriram mesmo? E se estão agindo?" Três registros, gravados pela
+   Home com o crachá de sessão na tabela gn_foco_registros (migração 20261213210000, só por
+   funções do banco):
+     viu       — o card apareceu na Home de um gerente ou sub (sem pedir senha, 1 por dia);
+     aula      — abriu uma aula e, se respondeu, se acertou;
+     vou_fazer — "✅ Vou fazer": a loja escolhe 1 de 3 ações do assunto de hoje (1 por dia).
+   Aqui fica o que é regra e desenho: as ações de cada assunto (ACOES), o botão no card, a
+   situação de cada loja na lista da rede (statusLojas) e se o número do assunto melhorou na
+   semana seguinte (resultado). Quem grava de fato é a função que a Home entrega em
+   configurarRegistro — sem ela (prévia, teste, Home antiga) o card funciona como antes.    */
 (function (root) {
   'use strict';
 
@@ -62,6 +74,49 @@
     'Problema no produto': ['Confira o primeiro prato de cada praça antes de abrir e resolva reclamação na hora.', 'reclamacao'],
   };
   const CANCEL_ACAO_PADRAO = ['Peça que todo cancelamento venha com o motivo certo, para a loja saber o que corrigir.', 'pedido'];
+
+  // "✅ Vou fazer" (13/12/2026): três ações curtas por assunto; a loja escolhe uma por dia.
+  // O id vai para o banco (gn_foco_registros.ref) — NUNCA reaproveite um id com outro texto,
+  // senão o histórico muda de sentido. Texto novo = id novo.
+  const ACOES = {
+    s10: [
+      { id: 's10_reuniao',  t: 'Treinar os 10% na reunião antes do turno' },
+      { id: 's10_conversa', t: 'Conversar em particular com quem mais teve mesa sem 10%' },
+      { id: 's10_conferir', t: 'Conferir no fechamento cada mesa que saiu sem 10%' },
+    ],
+    cancel: [
+      { id: 'canc_falta',    t: 'Avisar o salão do que está em falta antes de abrir' },
+      { id: 'canc_repetir',  t: 'Pedir que o garçom repita o pedido antes de lançar' },
+      { id: 'canc_tempo',    t: 'Avisar o tempo dos pratos e voltar na mesa se atrasar' },
+      { id: 'canc_confirma', t: 'Confirmar ponto, acompanhamento e tamanho ao anotar' },
+      { id: 'canc_prato',    t: 'Conferir o primeiro prato de cada praça antes de abrir' },
+      { id: 'canc_motivo',   t: 'Conferir o motivo de cada cancelamento no fechamento' },
+      { id: 'canc_reuniao',  t: 'Falar dos cancelamentos da semana na reunião do turno' },
+    ],
+    venda: [
+      { id: 'venda_item',    t: 'Oferecer um item em toda mesa hoje e contar quantos saíram' },
+      { id: 'venda_reuniao', t: 'Combinar na reunião a meta de venda do turno' },
+      { id: 'venda_aula',    t: 'Fazer a aula de venda sugestiva com a equipe' },
+    ],
+  };
+  // Cancelamento: a 1ª opção é a do motivo que mais apareceu; as outras duas valem sempre.
+  const CANCEL_ACAO_ID = {
+    'Produto em falta': 'canc_falta', 'Erro de lançamento': 'canc_repetir', 'Cliente desistiu': 'canc_tempo',
+    'Troca de pedido ou produto': 'canc_confirma', 'Problema no produto': 'canc_prato',
+  };
+  const ACAO_POR_ID = {};
+  Object.keys(ACOES).forEach(k => ACOES[k].forEach(a => { ACAO_POR_ID[a.id] = a.t; }));
+  const TEMAS_ACAO = ['s10', 'cancel', 'venda'];
+  function acoesDe(e) {
+    if (!e || TEMAS_ACAO.indexOf(e.tema) < 0) return [];
+    if (e.tema !== 'cancel') return ACOES[e.tema].slice();
+    const top = e.l && e.l.cancel && e.l.cancel.top;
+    const primeira = (top && CANCEL_ACAO_ID[top.nome]) || 'canc_motivo';
+    const ids = [primeira].concat(['canc_motivo', 'canc_reuniao'].filter(x => x !== primeira)).slice(0, 3);
+    if (ids.length < 3) ids.push('canc_repetir');
+    return ids.map(id => ({ id, t: ACAO_POR_ID[id] }));
+  }
+  function acaoTexto(id) { return ACAO_POR_ID[id] || ''; }
 
   // ── datas ──────────────────────────────────────────────────────────────────────────
   const pad = n => String(n).padStart(2, '0');
@@ -381,8 +436,9 @@
 
   const CAIXA = 'background:var(--s2);border:1px solid var(--b1);border-left:3px solid #E8580A;border-radius:18px;padding:14px 16px;margin:0 14px 14px;box-shadow:0 1px 10px rgba(0,0,0,.05)';
 
-  /* cardHtml(escolha, {hoje, redeLista}) — o card da loja.
-     redeLista: [{nome, tema, titulo}] — só para mestre/supervisão (ver as 11 de uma vez).    */
+  /* cardHtml(escolha, {hoje, redeLista, conf}) — o card da loja.
+     redeLista: [{nome, tema, titulo, st?, res?}] — só para mestre/supervisão (ver as 11 de uma vez).
+     conf: bloco "✅ Vou fazer" (ver vouFazerHtml); sem ele o card é o de antes.             */
   function cardHtml(e, op) {
     const o = op || {};
     const t = texto(e);
@@ -401,6 +457,7 @@
       (t.acao ? '<div class="foco-acao" style="margin-top:8px;background:var(--fill-sutil, rgba(232,88,10,.08));border-radius:12px;padding:9px 11px">' +
         '<div style="font-size:9.5px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--t3);margin-bottom:2px">O que fazer hoje</div>' +
         '<div style="font-size:12.5px;font-weight:700;color:var(--t1);line-height:1.45">' + escH(t.acao) + '</div></div>' : '') +
+      vouFazerHtml(e, o.conf) +
       troca +
       (aula ? '<button type="button" class="foco-aula-btn" data-aula="' + escH(aula) + '" onclick="gnFocoDia.abrirAula(this.dataset.aula)" ' +
         'style="margin-top:10px;width:100%;text-align:left;background:transparent;border:1px solid var(--b1);border-radius:12px;padding:9px 11px;color:var(--t1);font:inherit;cursor:pointer">' +
@@ -417,9 +474,7 @@
   // Lista "uma linha por loja" — mestre/supervisão, na loja ou em "Todas as lojas".
   function redeHtml(itens, escondida) {
     return '<div class="foco-rede" style="' + (escondida ? 'display:none;' : '') + 'margin-top:10px;border-top:1px solid var(--b1);padding-top:6px">' +
-      itens.map(i => '<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--b1);font-size:11.5px">' +
-        '<span style="font-weight:800;color:var(--t1)">' + escH(i.nome) + '</span>' +
-        '<span style="color:' + (i.tema === 'ok' ? 'var(--txt-green)' : i.tema === 'semdados' ? 'var(--t3)' : 'var(--t1)') + ';text-align:right">' + escH(i.titulo) + '</span></div>').join('') +
+      itens.map(linhaRede).join('') +
       '</div>';
   }
   // Em "Todas as lojas" o card vem RECOLHIDO (12/12/2026, pedido do Tiago: "toma muito
@@ -428,15 +483,31 @@
   // da rede. Tocar no título abre a lista inteira. A escolha fica no aparelho.
   const CHAVE_ABERTO = 'gn_foco_rede_aberto';
   function redeAberto() { try { return localStorage.getItem(CHAVE_ABERTO) === '1'; } catch (e) { return false; } }
+  // Uma loja: nome e assunto na 1ª linha; com os registros carregados, embaixo quem viu, o que
+  // escolheu fazer e o resultado da semana passada (13/12/2026).
   function linhaRede(i) {
-    return '<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--b1);font-size:11.5px">' +
+    const cab = '<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0 ' + (i.st ? '1px' : '5px') + ';' + (i.st ? '' : 'border-bottom:1px solid var(--b1);') + 'font-size:11.5px">' +
       '<span style="font-weight:800;color:var(--t1)">' + escH(i.nome) + '</span>' +
       '<span style="color:' + (i.tema === 'ok' ? 'var(--txt-green)' : i.tema === 'semdados' ? 'var(--t3)' : 'var(--t1)') + ';text-align:right">' + escH(i.titulo) + '</span></div>';
+    if (!i.st) return cab;
+    return '<div class="foco-rede-loja" style="border-bottom:1px solid var(--b1);padding-bottom:5px">' + cab + situacaoHtml(i) + '</div>';
   }
-  function redeCardHtml(itens, periodo) {
+  /* op: { semRegistros: true } — os registros de quem viu não carregaram (mestre sem crachá
+     neste aparelho): mostra o botão que pede a senha uma vez e carrega.                     */
+  function redeCardHtml(itens, periodo, op) {
+    const o = op || {};
     const aberto = redeAberto();
     const atencao = itens.filter(i => i.tema !== 'ok');
     const nOk = itens.length - atencao.length;
+    const comAssunto = itens.filter(i => TEMAS_ACAO.indexOf(i.tema) >= 0);
+    const carregou = itens.some(i => i.st);
+    const nConf = comAssunto.filter(i => i.st && i.st.conf && i.st.conf.tema === i.tema).length;
+    const nViu = itens.filter(i => i.st && i.st.viu.length).length;
+    const linhaConf = carregou
+      ? '<div class="foco-rede-conf" style="font-size:10.5px;font-weight:700;margin-top:7px;color:' + (comAssunto.length && nConf < comAssunto.length ? 'var(--txt-amber, #b45309)' : 'var(--txt-green)') + '">' +
+          '👁 ' + nViu + ' de ' + itens.length + ' lojas abriram hoje' +
+          (comAssunto.length ? ' · ✅ ' + nConf + ' de ' + comAssunto.length + ' escolheram o que fazer' : '') + '</div>'
+      : (o.semRegistros ? '<div style="margin-top:7px"><button type="button" class="foco-ver-sit" onclick="gnFocoDia.verSituacao()" style="background:none;border:0;padding:0;font:inherit;font-size:10.5px;font-weight:700;color:var(--t2);cursor:pointer;text-decoration:underline">👁 Ver quem abriu e o que cada loja vai fazer</button></div>' : '');
     const btnLink = 'background:none;border:0;padding:0;font:inherit;font-size:10.5px;font-weight:700;color:var(--t2);cursor:pointer;text-decoration:underline';
     const resumo = atencao.length
       ? '<div style="margin-top:8px;border-top:1px solid var(--b1);padding-top:2px">' + atencao.map(linhaRede).join('') + '</div>' +
@@ -447,10 +518,10 @@
         '<div style="font-size:10px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:#E8580A">🎯 Foco de hoje nas lojas</div>' +
         '<div style="display:flex;align-items:center;gap:6px;font-size:9.5px;color:var(--t3);white-space:nowrap">semana ' + escH(periodo) +
           '<span class="foco-rede-seta" style="font-size:14px;color:var(--t3);display:inline-block;transform:rotate(' + (aberto ? 90 : 0) + 'deg)">›</span></div></div>' +
-      '<div class="foco-rede-resumo" style="' + (aberto ? 'display:none' : '') + '">' + resumo +
+      '<div class="foco-rede-resumo" style="' + (aberto ? 'display:none' : '') + '">' + resumo + linhaConf +
         '<div style="margin-top:8px"><button type="button" onclick="gnFocoDia.alternarRedeCard(this)" style="' + btnLink + '">Ver as ' + itens.length + ' lojas</button></div></div>' +
       '<div class="foco-rede-tudo" style="' + (aberto ? '' : 'display:none') + '">' +
-        '<div style="font-size:10.5px;color:var(--t3);margin:4px 0 2px">O assunto que cada loja vê hoje na Home. Abra a loja para ver os números e a ação.</div>' +
+        '<div style="font-size:10.5px;color:var(--t3);margin:4px 0 2px">O assunto que cada loja vê hoje na Home. Abra a loja para ver os números e a ação.</div>' + linhaConf +
         redeHtml(itens, false) +
         '<div style="margin-top:8px;display:flex;gap:16px"><button type="button" onclick="gnFocoDia.abrirLista()" style="' + btnLink + '">Ver todas as aulas</button>' +
         '<button type="button" onclick="gnFocoDia.alternarRedeCard(this)" style="' + btnLink + '">Recolher</button></div>' +
@@ -483,6 +554,143 @@
     if (e.tema === 'venda') return '📈 Venda ' + sinal(e.l.vendaInfo.cresc) + ' (rede ' + sinal(e.rede.vendaCresc) + ')';
     return t.icone + ' ' + t.titulo;
   }
+
+  // ── quem viu, o que a loja vai fazer e se melhorou (13/12/2026) ─────────────────────
+  const hhmm = iso => { try { const d = new Date(iso); return pad(d.getHours()) + ':' + pad(d.getMinutes()); } catch (e) { return ''; } };
+  const primeiroNome = n => String(n || '').trim().split(/\s+/)[0] || '';
+
+  /* statusLojas(registros, hoje) → { LOJA: {viu:[{nome,hora}], conf:{nome,hora,ref,tema}|null,
+       aulas, acertos, semana:{dias, temas:{tema:n}}} }
+     registros: linhas de gn_foco_listar (data, loja, tipo, tema, ref, acertou, nome, criado_em,
+     atualizado_em). "semana" é a SEMANA PASSADA (a mesma do card): em quantos dias a loja
+     escolheu o que ia fazer, e sobre qual assunto.                                         */
+  function statusLojas(registros, hoje) {
+    const j = janela(hoje), out = {};
+    const de = k => (out[k] = out[k] || { viu: [], conf: null, aulas: 0, acertos: 0, semana: { dias: 0, temas: {} } });
+    (registros || []).forEach(r => {
+      if (!r || !r.loja || !r.data) return;
+      const st = de(String(r.loja).toUpperCase());
+      if (r.data === hoje) {
+        if (r.tipo === 'viu') st.viu.push({ nome: r.nome, hora: hhmm(r.criado_em) });
+        else if (r.tipo === 'aula') { st.aulas++; if (r.acertou) st.acertos++; }
+        else if (r.tipo === 'vou_fazer') st.conf = { nome: r.nome, hora: hhmm(r.atualizado_em || r.criado_em), ref: r.ref, tema: r.tema };
+      } else if (r.tipo === 'vou_fazer' && r.data >= j.de && r.data <= j.ate) {
+        st.semana.dias++;
+        st.semana.temas[r.tema] = (st.semana.temas[r.tema] || 0) + 1;
+      }
+    });
+    return out;
+  }
+
+  // O número de cada assunto, no sentido "maior = pior" para s10/cancel e "maior = melhor" na venda.
+  function medida(c, loja, tema) {
+    const l = c && c.lojas[loja];
+    if (!l || l.dias < LIMIAR.venda.minDias) return null;
+    if (tema === 's10') return l.s10.pct;
+    if (tema === 'cancel') return l.cancel.pct;
+    if (tema === 'venda') return l.vendaInfo.cresc != null && c.rede.vendaCresc != null ? l.vendaInfo.cresc - c.rede.vendaCresc : null;
+    return null;
+  }
+  /* resultado(dados, opts, loja, st) → null | {tema, dias, antes, depois, efeito: 'melhorou'|'piorou'|'igual'}
+     A semana passada (em que a loja confirmou) contra a semana anterior a ela, no assunto que
+     a loja mais confirmou. Pequenas variações (até 0,3 ponto no %, 2 pontos na venda contra
+     a rede) contam como "igual" — número de uma semana balança sozinho.                     */
+  function resultado(dados, opts, loja, st) {
+    if (!st || !st.semana || !st.semana.dias) return null;
+    const tema = Object.keys(st.semana.temas).sort((a, b) => st.semana.temas[b] - st.semana.temas[a])[0];
+    if (TEMAS_ACAO.indexOf(tema) < 0) return null;
+    const hojeAnt = somaDias(segundaDe(opts.hoje), -7);   // segunda da semana passada: o card dela olhava a retrasada
+    const depois = medida(calcular(dados, opts), loja, tema);
+    const antes = medida(calcular(dados, Object.assign({}, opts, { hoje: hojeAnt })), loja, tema);
+    const out = { tema, dias: st.semana.dias, antes, depois, efeito: null };
+    if (antes == null || depois == null) return out;
+    const dif = depois - antes, folga = tema === 'venda' ? 2 : 0.3;
+    const melhor = tema === 'venda' ? dif > folga : dif < -folga;
+    const pior = tema === 'venda' ? dif < -folga : dif > folga;
+    out.efeito = melhor ? 'melhorou' : pior ? 'piorou' : 'igual';
+    return out;
+  }
+  const NOME_TEMA = { s10: 'Sem 10%', cancel: 'Cancelamentos', venda: 'Venda × rede' };
+  function resultadoTexto(r) {
+    if (!r) return '';
+    const fmt = v => r.tema === 'venda' ? sinal(v).replace('%', ' pts') : fmtPct(v);
+    const base = r.dias + ' de 7 dias confirmados';
+    if (r.antes == null || r.depois == null) return base;
+    const ic = r.efeito === 'melhorou' ? '✅ melhorou' : r.efeito === 'piorou' ? '🔻 piorou' : '➖ igual';
+    return base + ' · ' + NOME_TEMA[r.tema] + ' ' + fmt(r.antes) + ' → ' + fmt(r.depois) + ' ' + ic;
+  }
+
+  // Linha de situação de uma loja na lista da rede. Sem `st` (registros não carregados) não mostra nada.
+  function situacaoHtml(i) {
+    if (!i.st) return '';
+    const st = i.st, partes = [];
+    partes.push(st.viu.length ? '👁 ' + st.viu.map(v => primeiroNome(v.nome) + ' ' + v.hora).join(', ') : '👁 ninguém abriu hoje');
+    if (TEMAS_ACAO.indexOf(i.tema) >= 0) {
+      partes.push(st.conf ? '✅ ' + primeiroNome(st.conf.nome) + ' ' + st.conf.hora + ': ' + acaoTexto(st.conf.ref)
+                          : '⏳ ainda não escolheu o que vai fazer');
+    }
+    if (st.aulas) partes.push('📚 ' + st.aulas + ' aula' + (st.aulas === 1 ? '' : 's'));
+    const res = i.res ? resultadoTexto(i.res) : '';
+    return '<div class="foco-sit" style="font-size:10px;color:var(--t3);line-height:1.45;margin-top:1px">' + escH(partes.join(' · ')) + '</div>' +
+      (res ? '<div class="foco-res" style="font-size:10px;line-height:1.45;color:' + (i.res.efeito === 'melhorou' ? 'var(--txt-green)' : i.res.efeito === 'piorou' ? 'var(--txt-red)' : 'var(--t3)') + '">Semana passada: ' + escH(res) + '</div>' : '');
+  }
+
+  /* Bloco "✅ Vou fazer" dentro do card da loja.
+     conf: { pode: bool (gerente/sub), st: status da loja hoje | null, erro?: texto }      */
+  function vouFazerHtml(e, conf) {
+    if (!conf || TEMAS_ACAO.indexOf(e.tema) < 0) return '';
+    const st = conf.st, c = st && st.conf && st.conf.tema === e.tema ? st.conf : null;
+    const caixa = 'margin-top:10px;border:1px solid var(--b1);border-radius:12px;padding:9px 11px';
+    if (c && !conf.trocando) {
+      return '<div class="foco-conf feito" style="' + caixa + ';border-color:var(--txt-green)">' +
+        '<div style="font-size:9.5px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--txt-green)">✅ A loja vai fazer hoje</div>' +
+        '<div style="font-size:12.5px;font-weight:700;color:var(--t1);line-height:1.45;margin-top:2px">' + escH(acaoTexto(c.ref)) + '</div>' +
+        '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:3px"><span style="font-size:10px;color:var(--t3)">Escolhido por ' + escH(c.nome) + ' às ' + escH(c.hora) + '</span>' +
+        (conf.pode ? '<button type="button" onclick="gnFocoDia.trocarVouFazer()" style="background:none;border:0;padding:0;font:inherit;font-size:10.5px;font-weight:700;color:var(--t2);cursor:pointer;text-decoration:underline">Trocar</button>' : '') +
+        '</div></div>';
+    }
+    if (!conf.pode) {
+      return st ? '<div class="foco-conf" style="' + caixa + ';font-size:11px;color:var(--t3)">⏳ A loja ainda não escolheu o que vai fazer hoje.</div>' : '';
+    }
+    return '<div class="foco-conf pendente" style="' + caixa + ';border-color:#E8580A">' +
+      '<div style="font-size:12px;font-weight:900;color:var(--t1)">✅ O que a loja vai fazer hoje?</div>' +
+      '<div style="font-size:10.5px;color:var(--t3);margin:2px 0 6px">Escolha uma. A supervisão vê a escolha e, na semana que vem, se o número melhorou.</div>' +
+      acoesDe(e).map(a => '<button type="button" class="foco-conf-op" data-acao="' + escH(a.id) + '" onclick="gnFocoDia.vouFazer(this.dataset.acao)" ' +
+        'style="display:block;width:100%;text-align:left;font:inherit;font-size:12px;font-weight:700;background:var(--s2);border:1px solid var(--b1);border-radius:10px;padding:9px 11px;margin-bottom:6px;color:var(--t1);cursor:pointer">' + escH(a.t) + '</button>').join('') +
+      (conf.erro ? '<div class="foco-conf-erro" style="font-size:11px;color:var(--txt-red);margin-top:2px">' + escH(conf.erro) + '</div>' : '') +
+      '</div>';
+  }
+
+  /* Registro. A Home entrega: configurarRegistro({ enviar(tipo, tema, ref, acertou, pedirSenha)
+     → Promise<{ok, erro?}>, tema, depoisDeEscolher(acaoId) }). Abrir aula e responder gravam
+     em silêncio (sem pedir senha); "Vou fazer" pode pedir a senha uma vez neste aparelho.    */
+  let REG = null;
+  function configurarRegistro(cfg) { REG = cfg || null; }
+  function enviar(tipo, ref, acertou, pedirSenha) {
+    if (!REG || typeof REG.enviar !== 'function') return Promise.resolve({ ok: false, semRegistro: true });
+    try { return Promise.resolve(REG.enviar(tipo, REG.tema || null, ref, acertou, !!pedirSenha)).catch(e => ({ ok: false, erro: String(e && e.message || e) })); }
+    catch (e) { return Promise.resolve({ ok: false, erro: String(e && e.message || e) }); }
+  }
+  let _escolhendo = false;
+  async function vouFazer(acaoId) {
+    if (_escolhendo || !acaoTexto(acaoId)) return;
+    _escolhendo = true;
+    const bts = typeof document !== 'undefined' ? document.querySelectorAll('.foco-conf-op') : [];
+    bts.forEach(b => { b.disabled = true; if (b.dataset.acao === acaoId) b.style.borderColor = '#E8580A'; });
+    let r;
+    try { r = await enviar('vou_fazer', acaoId, null, true); } finally { _escolhendo = false; }
+    if (r && r.ok) { if (REG && REG.depoisDeEscolher) REG.depoisDeEscolher(acaoId); return r; }
+    bts.forEach(b => { b.disabled = false; });
+    const box = typeof document !== 'undefined' ? document.querySelector('.foco-conf.pendente') : null;
+    if (box && !(r && r.cancelado)) {
+      let er = box.querySelector('.foco-conf-erro');
+      if (!er) { er = document.createElement('div'); er.className = 'foco-conf-erro'; er.style.cssText = 'font-size:11px;color:var(--txt-red);margin-top:2px'; box.appendChild(er); }
+      er.textContent = (r && r.erro) || 'Não deu para salvar agora. Tente de novo.';
+    }
+    return r;
+  }
+  function trocarVouFazer() { if (REG && REG.trocar) REG.trocar(); }
+  function verSituacao() { if (REG && REG.verSituacao) REG.verSituacao(); }
 
   // ── aulas (folha que sobe de baixo) ─────────────────────────────────────────────────
   const FOLHA_ID = 'gn-aula-folha';
@@ -517,6 +725,7 @@
   function abrirAula(id, passo) {
     const a = root.gnAulas && root.gnAulas.porId[id];
     if (!a) return;
+    if (!passo) enviar('aula', a.id, null, false);   // abriu (andar entre as telas não conta de novo)
     const p = Math.max(0, Math.min(passo || 0, a.telas.length));   // a última "tela" é a pergunta
     const total = a.telas.length + 1;
     const bolinhas = '<div style="display:flex;gap:4px;margin:0 0 12px">' +
@@ -547,6 +756,7 @@
     const f = document.getElementById(FOLHA_ID);
     if (!a || !f) return;
     const op = a.pergunta.opcoes[i];
+    if (op && !f.dataset.respondeu) { f.dataset.respondeu = '1'; enviar('aula', a.id, !!op.certo, false); }
     f.querySelectorAll('.gn-aula-opcao').forEach(b => {
       const k = +b.dataset.i, o2 = a.pergunta.opcoes[k];
       b.disabled = true;
@@ -566,5 +776,6 @@
   root.gnFocoDia = {
     LIMIAR, janela, periodoBusca, periodoTexto, somaDias, calcular, candidatos, escolher, texto, aulaDoDia,
     cardHtml, redeCardHtml, rotulo, alternarRede, alternarRedeCard, abrirAula, abrirLista, responder, fecharAula: fechar,
+    ACOES, acoesDe, acaoTexto, statusLojas, resultado, resultadoTexto, configurarRegistro, vouFazer, trocarVouFazer, verSituacao,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
