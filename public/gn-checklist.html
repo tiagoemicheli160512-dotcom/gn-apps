@@ -6122,6 +6122,7 @@ async function loadSupabaseWeek(semanaIni){
       return;
     }
     mergeWeekState(rows);
+    _carneCarregarHistRef(semanaIni);   // referência da trava de contagem (não espera)
     // Se o inicial ainda estiver todo em branco, semeia da semana anterior
     const inicialVazio = CARNES_DEF.every(c=>(stateWeek.carnes[c.key]?.inicial||'')==='');
     if(inicialVazio) await _seedInicialFromPrevWeek(semanaIni);
@@ -11324,7 +11325,8 @@ function renderCarnes(){
             <div style="font-size:11px;color:var(--t1);margin-bottom:3px;">CONTAGEM</div>
             <input type="number" min="0" step="0.1" placeholder="0" value="${rd[diaKey]||''}"
               style="width:100%;background:var(--s2);border:1px solid #505050;color:var(--t1);border-radius:6px;padding:6px;font-size:13px;font-family:'JetBrains Mono',monospace;text-align:center;outline:none;box-sizing:border-box;"
-              oninput="updateCarneDia('${carne.key}','${diaKey}',this.value)">
+              oninput="updateCarneDia('${carne.key}','${diaKey}',this.value)"
+              onchange="_carneConferirContagem('${carne.key}','${diaKey}',this)">
           </div>
         </div>
         <div style="background:var(--s4);border-radius:6px;padding:6px 10px;display:flex;justify-content:space-between;align-items:center;border-left:2px solid ${diffCol};">
@@ -11562,7 +11564,7 @@ function renderInputTab(titulo, subtitulo, cor, campoKey){
       <span style="font-size:12px;font-weight:700;color:var(--t1);">${carne.icon} ${carne.label}</span>
       <input type="number" min="0" step="0.1" placeholder="0" value="${val}"
         style="width:100px;background:var(--s4);border:1px solid #2a2a2a;color:${cor};border-radius:7px;padding:7px 10px;font-size:13px;font-family:'JetBrains Mono',monospace;text-align:center;outline:none;"
-        oninput="updateCarneCampo('${carne.key}','${campoKey}',this.value)">
+        oninput="updateCarneCampo('${carne.key}','${campoKey}',this.value)"${_carneCampoEhContagem(campoKey)?` onchange="_carneConferirContagem('${carne.key}','${campoKey}',this)"`:''}>
     </div>`;
   }).join('');
 }
@@ -11604,6 +11606,123 @@ function updateCarneCampo(carneKey, campoKey, val){
 
 function updateCarne(carneKey, val){
   updateCarneCampo(carneKey, carneTabAtiva, val);
+}
+
+// ── Contagem de carne fora do normal (13/12/2026) ──────────────────────────
+// Pedido do dono: "Fazer as travas". Casos reais nas contagens: Rancho 14/09 com 39.050 kg de
+// camarão e 29.950 kg de carne seca num domingo, Guarulhos 16/11 com 402 kg de picanha (o normal
+// é ~45), Itaquera 26/10 com 1.065 kg de carne de sol. Conferido quando o número sai do campo
+// (onchange), não a cada tecla.
+//
+// "Normal" = o maior entre:
+//  • a referência da loja: mediana das maiores contagens de cada uma das últimas 8 semanas
+//    daquela carne (mediana, pra um erro antigo não virar o normal);
+//  • o que esta semana permite: a maior contagem já lançada nela (início, dias, contagem de 2ª)
+//    mais as entradas da semana — carne que chegou agora não é erro.
+// Mais de 3× pede confirmação; mais de 10× só supervisão/mestre salvam. Sem referência nenhuma
+// (loja nova, sem rede e semana vazia), não confere.
+const CARNE_CONTAGEM_CONFIRMA = 3;
+const CARNE_CONTAGEM_BLOQUEIA = 10;
+const CARNE_HIST_SEMANAS = 8;
+const _CARNE_DIAS_CONT = ['seg','ter','qua','qui','sex','sab','dom'];
+let _carneHistRef = null, _carneHistRefChave = '', _carneHistRefPend = null;
+function _carneCampoEhContagem(campoKey){
+  return campoKey==='inicial' || campoKey==='contagem_final' || _CARNE_DIAS_CONT.indexOf(campoKey)>=0;
+}
+function _carneNum(v){
+  if(v===undefined||v===null||v==='') return null;
+  const n=parseFloat(String(v).replace(',','.'));
+  return isFinite(n)?n:null;
+}
+function _carneMaiorContagem(cd, excluir){
+  let m=0;
+  ['inicial','contagem_final'].concat(_CARNE_DIAS_CONT).forEach(k=>{
+    if(k===excluir) return;
+    const n=_carneNum(cd&&cd[k]); if(n!==null && n>m) m=n;
+  });
+  return m;
+}
+// rows: [{carnes}] de semanas ANTERIORES. Devolve {carne_key: referência}.
+function _carneRefDasSemanas(rows){
+  const ref={};
+  CARNES_DEF.forEach(c=>{
+    const maiores=(rows||[]).map(r=>_carneMaiorContagem(((r&&r.carnes)||{})[c.key]||{}, null)).filter(x=>x>0).sort((a,b)=>a-b);
+    if(!maiores.length) return;
+    const meio=Math.floor(maiores.length/2);
+    ref[c.key]= maiores.length%2 ? maiores[meio] : (maiores[meio-1]+maiores[meio])/2;
+  });
+  return ref;
+}
+function _carneRefDaSemana(cd, campoKey){
+  let ent=0;
+  _CARNE_DIAS_CONT.forEach(d=>{ const n=_carneNum(cd&&cd['ent_'+d]); if(n!==null && n>0) ent+=n; });
+  return _carneMaiorContagem(cd, campoKey) + ent;
+}
+// null = normal (ou sem como conferir); senão {nivel:'confirma'|'bloqueia', x, ref}.
+function _carneContagemFora(valor, refHist, refSemana){
+  const ref=Math.max(refHist||0, refSemana||0);
+  if(!(valor>0) || !(ref>0)) return null;
+  const x=valor/ref;
+  if(x>CARNE_CONTAGEM_BLOQUEIA) return {nivel:'bloqueia', x, ref};
+  if(x>CARNE_CONTAGEM_CONFIRMA) return {nivel:'confirma', x, ref};
+  return null;
+}
+function _carneCarregarHistRef(semanaIni){
+  const ini=semanaIni||(stateWeek&&stateWeek.semanaInicio)||'';
+  const chave=LOJA+'|'+ini;
+  if(!LOJA || !ini) return Promise.resolve(null);
+  if(_carneHistRefChave===chave && _carneHistRef) return Promise.resolve(_carneHistRef);
+  if(_carneHistRefPend && _carneHistRefPend.chave===chave) return _carneHistRefPend.p;
+  const d=new Date(ini+'T12:00:00'); d.setDate(d.getDate()-7*CARNE_HIST_SEMANAS);
+  const desde=d.toISOString().slice(0,10);
+  const p=(async()=>{
+    try{
+      const {data,error}=await sb.from('checklist_carnes').select('semana_inicio,carnes')
+        .eq('loja',LOJA).gte('semana_inicio',desde).lt('semana_inicio',ini);
+      if(error) throw error;
+      const ref=_carneRefDasSemanas(data||[]);
+      if(_carneHistRefPend && _carneHistRefPend.chave===chave){ _carneHistRef=ref; _carneHistRefChave=chave; }
+      return ref;
+    }catch(e){ return null; }
+    finally{ if(_carneHistRefPend && _carneHistRefPend.chave===chave) _carneHistRefPend=null; }
+  })();
+  _carneHistRefPend={chave, p};
+  return p;
+}
+function _carneContagemMsg(carneKey, valor, a, podeSalvar){
+  const c=CARNES_DEF.find(x=>x.key===carneKey)||{label:'esta carne', unit:'kg'};
+  const br=v=>(Math.round(v*100)/100).toLocaleString('pt-BR');
+  const vezes=a.x>=100 ? Math.round(a.x).toLocaleString('pt-BR') : a.x.toFixed(1).replace('.',',');
+  const topo=(a.nivel==='bloqueia'?'🚫':'⚠️')+' Contagem fora do normal — '+c.label+'\n\n'
+    +'Você digitou '+br(valor)+' '+c.unit+'. O normal desta loja fica em até '+br(a.ref)+' '+c.unit+' — '+vezes+'× mais.\n\n'
+    +'Confira na balança. Atenção à vírgula: 40,2 é diferente de 402.';
+  if(!podeSalvar) return topo+'\n\nO número foi apagado. Se a contagem é essa mesma, chame a supervisão pra lançar.';
+  return topo+'\n\nOK salva assim mesmo. Cancelar apaga o número.';
+}
+async function _carneConferirContagem(carneKey, campoKey, el){
+  const valor=_carneNum(el && el.value);
+  if(valor===null || !(valor>0)) return;
+  const semana=stateWeek && stateWeek.semanaInicio;
+  let hist=null;
+  try{ hist=await Promise.race([_carneCarregarHistRef(semana), new Promise(r=>setTimeout(()=>r(null),4000))]); }catch(e){ hist=null; }
+  // Trocou de semana/loja ou o número mudou enquanto a referência carregava: não confere este.
+  if(!stateWeek || stateWeek.semanaInicio!==semana) return;
+  const cd=(stateWeek.carnes&&stateWeek.carnes[carneKey])||{};
+  if(_carneNum(cd[campoKey])!==valor) return;
+  const a=_carneContagemFora(valor, hist&&hist[carneKey], _carneRefDaSemana(cd, campoKey));
+  if(!a) return;
+  const pode=a.nivel==='confirma' || _podeEditarEntradaCarne();
+  let apagar=false;
+  if(!pode){ alert(_carneContagemMsg(carneKey, valor, a, false)); apagar=true; }
+  else if(!confirm(_carneContagemMsg(carneKey, valor, a, true))) apagar=true;
+  if(apagar){
+    if(el) el.value='';
+    if(_CARNE_DIAS_CONT.indexOf(campoKey)>=0) updateCarneDia(carneKey, campoKey, '');
+    else updateCarneCampo(carneKey, campoKey, '');
+    renderCarnes();
+    return;
+  }
+  try{ if(typeof _logAuditoriaChk==='function') _logAuditoriaChk('CARNE_CONTAGEM_FORA_DO_NORMAL',{carne:carneKey, campo:campoKey, valor, normal:Math.round(a.ref*100)/100, semana}); }catch(e){}
 }
 
 // =============================================
@@ -15502,6 +15621,7 @@ function _formatarDetalhesAuditoriaChk(acao, d){
     if(acao==='EXCLUIR_VISITA')           return `${d.loja||''} — ${d.data||''} ${d.hora_chegada||''}`;
     if(acao==='CONFIRMAR_PRESENCA_BANDA') return d.artista||'';
     if(acao==='BANDA_NAO_VEIO')           return `${d.artista||''} — ${d.motivo||''}`;
+    if(acao==='CARNE_CONTAGEM_FORA_DO_NORMAL') return `${d.carne||''} ${d.campo||''} — ${d.valor} (normal até ${d.normal}) · semana ${d.semana||''}`;
     if(acao==='EXCLUIR_FOTO_FUNC')        return `${d.funcionario||''} — ${d.tipo||''}`;
     if(acao==='EXCLUIR_FUNCIONARIO')      return `${d.nome||''} — ${d.semana||''}${d.motivo?' — '+gnExclusaoMotivoRotulo(d.motivo):''}`;
   }catch(e){}
