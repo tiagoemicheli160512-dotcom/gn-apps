@@ -27,8 +27,17 @@
      - última avaliação na faixa vermelha.
    A ordem é por peso: falta 3, suspensão 4, ocasião de atestado 1, avaliação vermelha 3.
 
-   PARTE 2 (ainda não feita, precisa de tabela nova): registrar atraso e o que a gerente fez
-   (conversa, advertência, elogio). Por isso a ficha diz que atraso ainda não é registrado. */
+   PARTE 2 (13/12/2026, "Pode seguir para as próximas etapas. E publicar."): OCORRÊNCIAS —
+   atraso (com minutos) e o que a gerência fez (conversa, advertência verbal ou escrita,
+   suspensão, elogio), com data e texto. Tabela gn_rh_ocorrencias, fechada para a chave pública;
+   lê e grava só pelas funções gn_rh_ocorrencias_listar / gn_rh_ocorrencia_salvar /
+   gn_rh_ocorrencia_apagar, que conferem o crachá de sessão e a loja (migração
+   20261213150000). Sem crachá no aparelho, a tela mostra o resto e um botão que pede a senha
+   uma vez (gnRpcCracha). Entram na regra:
+     - 3 atrasos ou mais nas 8 semanas também pedem atenção (peso 1 cada);
+     - quem pede atenção e não tem nenhuma ação registrada (ocorrência que não seja atraso ou
+       elogio, nem advertência/suspensão com foto na Escala) ganha a linha "nenhuma ação
+       registrada" — é a pergunta do dono: o que a gerente fez. */
 (function (G) {
   'use strict';
 
@@ -41,6 +50,14 @@
   };
   const DOCS_ACAO = { ADVERTENCIA: 'Advertência', SUSPENSAO: 'Suspensão', DEMISSAO: 'Carta de demissão' };
   const CARGOS = ['gerente', 'sub_gerente', 'supervisor', 'mestre'];
+  const TIPOS = {
+    atraso:              { ico: '⏰', label: 'Atraso' },
+    conversa:            { ico: '💬', label: 'Conversa' },
+    advertencia_verbal:  { ico: '🗣️', label: 'Advertência verbal' },
+    advertencia_escrita: { ico: '📝', label: 'Advertência escrita' },
+    suspensao:           { ico: '🚫', label: 'Suspensão' },
+    elogio:              { ico: '👏', label: 'Elogio' },
+  };
   const AVAL_EM_DIA_DIAS = 90;
 
   const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -114,7 +131,7 @@
           nome: String(f.nome).trim(), setor: f.setor || '', tipo: f.tipo || '', nomes,
           inicio: f.inicio_contrato || '', exp45: f.aval_exp_45 || null, exp90: f.aval_exp_90 || null,
           faltas: 0, faltasRecentes: 0, atestDias: 0, atestVezes: 0, suspDias: 0, suspVezes: 0,
-          justDias: 0, semanas: [], acoes: [], _ult: null,
+          justDias: 0, semanas: [], acoes: [], ocorr: [], atrasos: 0, atrasoMin: 0, _ult: null,
         });
       });
     }
@@ -156,6 +173,18 @@
       pessoas.forEach((p, k) => { if (!vistos.has(k)) p._ult = null; });
     });
 
+    // Ocorrências (parte 2): só as da janela, casadas pelo nome de hoje ou um antigo.
+    (Array.isArray(o.ocorrencias) ? o.ocorrencias : []).forEach(oc => {
+      const d = String(oc && oc.data || '').slice(0, 10);
+      if (!d || d < jan.de || d > hoje || !TIPOS[oc.tipo]) return;
+      const chave = apelido.get(norm(oc.funcionario));
+      if (!chave) return;
+      const p = pessoas.get(chave);
+      p.ocorr.push({ id: oc.id, data: d, tipo: oc.tipo, minutos: oc.minutos || null, texto: String(oc.texto || ''),
+        por: oc.criado_por_nome || '', podeApagar: !!oc.pode_apagar });
+      if (oc.tipo === 'atraso') { p.atrasos++; p.atrasoMin += Number(oc.minutos) || 0; }
+    });
+
     const lista = [];
     let avalEmDia = 0;
     pessoas.forEach(p => {
@@ -185,6 +214,10 @@
       if (p.suspVezes) m.push(p.suspVezes === 1 ? 'suspensão' : p.suspVezes + ' suspensões');
       if (p.atestVezes >= 3) m.push('atestado ' + p.atestVezes + ' vezes');
       if (p.aval && p.aval.faixa === 'vermelho') { m.push('avaliação ' + (p.aval.pct != null ? p.aval.pct + '%' : 'vermelha')); pontos += 3; }
+      if (p.atrasos >= 3) m.push(plural(p.atrasos, 'atraso', 'atrasos'));
+      pontos += p.atrasos;
+      p.ocorr.sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : (b.id || 0) - (a.id || 0)));
+      p.semAcao = m.length > 0 && !p.acoes.length && !p.ocorr.some(x => x.tipo !== 'atraso' && x.tipo !== 'elogio');
       p.motivos = m;
       p.pontos = pontos;
       p.semanas.reverse();   // mais recente primeiro
@@ -194,8 +227,9 @@
     lista.sort((a, b) => b.pontos - a.pontos || a.nome.localeCompare(b.nome, 'pt-BR'));
 
     const tot = lista.reduce((t, p) => {
-      t.faltas += p.faltas; t.atestDias += p.atestDias; t.suspDias += p.suspDias; return t;
-    }, { faltas: 0, atestDias: 0, suspDias: 0 });
+      t.faltas += p.faltas; t.atestDias += p.atestDias; t.suspDias += p.suspDias; t.atrasos += p.atrasos;
+      t.semAcao += p.semAcao ? 1 : 0; return t;
+    }, { faltas: 0, atestDias: 0, suspDias: 0, atrasos: 0, semAcao: 0 });
 
     return {
       janela: jan, pessoas: lista, atencao: lista.filter(p => p.motivos.length),
@@ -222,6 +256,7 @@
     if (p.faltas) c.push(['❌ ' + plural(p.faltas, 'falta', 'faltas'), '#b91c1c']);
     if (p.suspVezes) c.push(['🚫 ' + (p.suspVezes === 1 ? 'suspensão' : p.suspVezes + ' suspensões'), '#c2410c']);
     if (p.atestDias) c.push(['📄 atestado ' + plural(p.atestDias, 'dia', 'dias'), '#b45309']);
+    if (p.atrasos) c.push(['⏰ ' + plural(p.atrasos, 'atraso', 'atrasos'), '#7c3aed']);
     if (p.aval && p.aval.pct != null) {
       const f = FAIXA[p.aval.faixa] || FAIXA.padrao;
       c.push([f.emoji + ' ' + p.aval.pct + '%', f.cor]);
@@ -229,7 +264,7 @@
     return c.map(([t, cor]) => `<span class="rhl-chip" style="color:${cor};border-color:${cor}55">${esc(t)}</span>`).join('');
   }
 
-  function ficha(p) {
+  function ficha(p, opts) {
     const linhas = [];
     if (p.semanas.length) {
       linhas.push('<div class="rhl-sub">Semana a semana</div>' + p.semanas.map(s => {
@@ -258,29 +293,48 @@
       linhas.push(`<div class="rhl-sub">Experiência</div><div class="rhl-lin">Começou em ${ddmm(p.exp.inicio)} (${p.exp.dias} dias) · 45 dias: ${e45} · 90 dias: ${e90}</div>`);
     }
 
-    linhas.push('<div class="rhl-sub">O que já foi feito</div>');
-    linhas.push(p.acoes.length
-      ? p.acoes.map(a => `<div class="rhl-lin">📎 ${esc(a.label)} lançada na Escala, semana de ${ddmm(a.semana)}</div>`).join('')
-      : '<div class="rhl-lin rhl-mudo">Nenhuma advertência ou suspensão lançada com foto na Escala.</div>');
-    linhas.push('<div class="rhl-lin rhl-mudo">Atraso e conversas ainda não são registrados no sistema.</div>');
+    linhas.push('<div class="rhl-sub">Ocorrências e o que já foi feito</div>');
+    const oc = (p.ocorr || []).map(x => {
+      const t = TIPOS[x.tipo];
+      const det = x.tipo === 'atraso' ? ` de ${x.minutos} min` : '';
+      return `<div class="rhl-lin rhl-oc">${t.ico} <b>${esc(t.label)}${det}</b> · ${ddmm(x.data)}${x.por ? ' · ' + esc(x.por) : ''}` +
+        (x.texto ? `<div class="rhl-octxt">${esc(x.texto)}</div>` : '') +
+        (x.podeApagar && x.id != null ? `<button class="rhl-apagar" data-id="${Number(x.id)}" onclick="gnRhLoja.apagar(this)">Apagar</button>` : '') + '</div>';
+    });
+    const docs = p.acoes.map(a => `<div class="rhl-lin">📎 ${esc(a.label)} lançada com foto na Escala, semana de ${ddmm(a.semana)}</div>`);
+    if (oc.length || docs.length) linhas.push(oc.join('') + docs.join(''));
+    else linhas.push('<div class="rhl-lin rhl-mudo">Nada registrado nas 8 semanas.</div>');
+    if (opts && opts.ocorr === 'ok') {
+      linhas.push(`<div class="rhl-form" data-i="${opts.i}"></div><button class="rhl-novo" onclick="gnRhLoja.formNovo(${opts.i})">➕ Registrar ocorrência</button>`);
+    }
     return linhas.join('');
   }
 
-  function linhaPessoa(p, i, lista) {
-    return `<div class="rhl-pessoa" data-rhl="${lista}-${i}">
+  function linhaPessoa(p, i, o) {
+    const aberto = o.abertos && o.abertos.has(p.nome);
+    return `<div class="rhl-pessoa" data-i="${i}">
       <div class="rhl-cab" onclick="gnRhLoja.alternar(this)">
         <div class="rhl-nome">${esc(p.nome)}<span class="rhl-setor">${esc(p.setor)}</span></div>
         ${p.motivos.length ? `<div class="rhl-motivos">${esc(p.motivos.join(' · '))}</div>` : ''}
+        ${p.semAcao && o.ocorr === 'ok' ? '<div class="rhl-semacao">Nenhuma ação registrada ainda</div>' : ''}
         <div class="rhl-chips">${chips(p)}</div>
       </div>
-      <div class="rhl-ficha" style="display:none">${ficha(p)}</div>
+      <div class="rhl-ficha" style="${aberto ? '' : 'display:none'}">${ficha(p, { ocorr: o.ocorr, i })}</div>
     </div>`;
   }
 
-  function html(r, nomeLoja) {
+  /* o: { ocorr: 'ok' | 'senha' | 'erro' | 'off', abertos: Set de nomes com a ficha aberta } */
+  function html(r, o) {
+    o = o || {};
     if (!r) return '<div class="rhl-vazio">Não deu pra montar o calendário das semanas.</div>';
     const t = r.totais;
+    const idx = new Map(r.pessoas.map((p, i) => [p, i]));
     const outros = r.pessoas.filter(p => !p.motivos.length);
+    const barra = o.ocorr === 'senha'
+      ? '<div class="rhl-aviso">Para ver e registrar atrasos, conversas e advertências, confirme sua senha uma vez neste aparelho. <button class="rhl-novo" onclick="gnRhLoja.liberarOcorrencias()">🔒 Confirmar senha</button></div>'
+      : o.ocorr === 'erro'
+        ? '<div class="rhl-aviso">As ocorrências (atrasos, conversas, advertências) não carregaram agora. O resto da tela está certo.</div>'
+        : '';
     return `
       <div class="rhl-periodo">Últimas 8 semanas · ${ddmm(r.janela.de)} a ${ddmm(r.janela.ate)}</div>
       <div class="rhl-numeros">
@@ -289,14 +343,15 @@
         <div><b>${t.suspDias}</b><span>dias de suspensão</span></div>
         <div><b>${t.avalEmDia}/${t.pessoas}</b><span>avaliados em 90 dias</span></div>
       </div>
+      ${barra}
       ${t.semMarcacao ? `<div class="rhl-aviso">Nenhuma falta, atestado ou suspensão marcada na Escala em 8 semanas, com ${t.pessoas} pessoas. Vale conferir se a Escala está sendo marcada todo dia.</div>` : ''}
       ${!t.pessoas ? '<div class="rhl-vazio">A Escala desta loja não tem ninguém nas últimas 8 semanas.</div>' : ''}
       ${t.pessoas ? `<div class="rhl-titulo">⚠️ Pede atenção (${r.atencao.length})</div>
-      ${r.atencao.length ? r.atencao.map((p, i) => linhaPessoa(p, i, 'a')).join('') : '<div class="rhl-vazio">Ninguém pede atenção nas 8 semanas.</div>'}
-      <details class="rhl-todos"><summary>Toda a equipe (${outros.length})</summary>
-        ${outros.map((p, i) => linhaPessoa(p, i, 't')).join('')}
+      ${r.atencao.length ? r.atencao.map(p => linhaPessoa(p, idx.get(p), o)).join('') : '<div class="rhl-vazio">Ninguém pede atenção nas 8 semanas.</div>'}
+      <details class="rhl-todos"${outros.some(p => o.abertos && o.abertos.has(p.nome)) ? ' open' : ''}><summary>Toda a equipe (${outros.length})</summary>
+        ${outros.map(p => linhaPessoa(p, idx.get(p), o)).join('')}
       </details>` : ''}
-      <div class="rhl-rodape">Toque no nome pra ver a ficha. Atestado mostra só os dias, sem motivo. Pede atenção: 3 faltas ou mais em 8 semanas (ou 2 nas últimas 2), suspensão, atestado em 3 ocasiões ou avaliação vermelha.</div>`;
+      <div class="rhl-rodape">Toque no nome pra ver a ficha. Atestado mostra só os dias, sem motivo. Pede atenção: 3 faltas ou mais em 8 semanas (ou 2 nas últimas 2), suspensão, atestado em 3 ocasiões, 3 atrasos ou avaliação vermelha.</div>`;
   }
 
   const CSS = `
@@ -327,6 +382,20 @@
     #${ID} .rhl-todos{margin-top:10px}
     #${ID} .rhl-todos summary{cursor:pointer;font-size:13px;font-weight:800;margin-bottom:8px}
     #${ID} .rhl-vazio{font-size:12.5px;color:var(--t3,#6B7280);padding:6px 2px}
+    #${ID} .rhl-semacao{font-size:12px;color:#b45309;font-weight:700;margin-top:2px}
+    #${ID} .rhl-oc{border-left:3px solid var(--s5,#E1E4E9);padding-left:7px;margin:5px 0}
+    #${ID} .rhl-octxt{color:var(--t3,#6B7280);font-size:12px;white-space:pre-wrap}
+    #${ID} .rhl-apagar{border:none;background:none;color:#b91c1c;font:inherit;font-size:11.5px;font-weight:700;padding:4px 0;cursor:pointer;min-height:32px}
+    #${ID} .rhl-novo{border:1px solid #0284c7;background:#0284c71a;color:var(--t1,#1A1D23);border-radius:9px;padding:9px 12px;font:inherit;font-weight:700;cursor:pointer;margin-top:8px;min-height:44px}
+    #${ID} .rhl-form{display:none;background:var(--s1,#F5F6F8);border:1px solid var(--s5,#E1E4E9);border-radius:10px;padding:10px;margin-top:8px}
+    #${ID} .rhl-form label{display:block;font-size:12px;font-weight:700;margin:6px 0 3px}
+    #${ID} .rhl-form select,#${ID} .rhl-form input,#${ID} .rhl-form textarea{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--s5,#E1E4E9);background:var(--s2,#fff);color:var(--t1,#1A1D23)}
+    #${ID} .rhl-form textarea{min-height:70px;resize:vertical}
+    #${ID} .rhl-form .rhl-botoes{display:flex;gap:8px;margin-top:10px}
+    #${ID} .rhl-form .rhl-botoes button{flex:1;min-height:44px;border-radius:9px;border:none;font:inherit;font-weight:800;cursor:pointer}
+    #${ID} .rhl-salvar{background:#0284c7;color:#fff}
+    #${ID} .rhl-cancelar{background:var(--s4,#EEF1F4);color:var(--t1,#1A1D23)}
+    #${ID} .rhl-erro{color:#b91c1c;font-size:12.5px;font-weight:700;margin-top:6px;min-height:1px}
     #${ID} .rhl-rodape{font-size:11px;color:var(--t3,#6B7280);margin-top:12px;line-height:1.45}`;
 
   function montarFolha(titulo, corpo) {
@@ -345,13 +414,138 @@
     document.body.appendChild(f);
     return f;
   }
-  function fechar() { const f = document.getElementById(ID); if (f) f.remove(); }
+  function fechar() { const f = document.getElementById(ID); if (f) f.remove(); E = null; }
   function alternar(cab) {
     const fi = cab && cab.parentNode && cab.parentNode.querySelector('.rhl-ficha');
-    if (fi) fi.style.display = fi.style.display === 'none' ? '' : 'none';
+    if (!fi) return;
+    const abrir = fi.style.display === 'none';
+    fi.style.display = abrir ? '' : 'none';
+    const p = E && E.r && E.r.pessoas[Number(cab.parentNode.dataset.i)];
+    if (p) { if (abrir) E.abertos.add(p.nome); else E.abertos.delete(p.nome); }
   }
 
-  /* Abre a tela. ctx: { sess, loja (userKey), comKey, nomeLoja, sbUrl, headers, fetchJson, hojeISO } */
+  /* Estado da tela aberta: o que veio do banco, pra redesenhar depois de gravar sem baixar a
+     Escala de novo. */
+  let E = null;
+
+  function redesenhar() {
+    const corpo = document.querySelector('#' + ID + ' .rhl-corpo');
+    if (!corpo || !E) return;
+    E.r = calcular({ allData: E.allData, avaliacoes: E.avaliacoes, ocorrencias: E.ocorr || [], hojeISO: E.hojeISO });
+    corpo.innerHTML = html(E.r, { ocorr: E.ocorrStatus, abertos: E.abertos }) +
+      (E.avalOk ? '' : '<div class="rhl-aviso">As avaliações não carregaram agora; o resto está certo.</div>');
+  }
+
+  function quem() { const s = E && E.ctx.sess || {}; return { usuarioId: s.id, nome: s.nome, app: 'gn-home' }; }
+  function rpc() { return (E && E.ctx.rpc) || G.gnRpcCracha; }
+
+  // Lê as ocorrências. pedirSenha=false: só tenta se já há crachá no aparelho (abrir a tela
+  // nunca pede senha sozinha).
+  async function carregarOcorrencias(pedirSenha) {
+    const temCracha = E.ctx.temCracha ? E.ctx.temCracha() : !!(G.gnCrachaDe && G.gnCrachaDe(quem().usuarioId));
+    if (!pedirSenha && !temCracha) { E.ocorrStatus = 'senha'; return; }
+    const f = rpc();
+    if (typeof f !== 'function') { E.ocorrStatus = 'off'; return; }
+    const res = await f('gn_rh_ocorrencias_listar', { p_loja: E.ctx.loja, p_desde: E.jan.de }, quem());
+    if (res && res.ok && Array.isArray(res.data)) { E.ocorr = res.data; E.ocorrStatus = 'ok'; }
+    else if (res && res.cancelado) E.ocorrStatus = 'senha';
+    else E.ocorrStatus = 'erro';
+  }
+
+  async function liberarOcorrencias() {
+    if (!E) return;
+    await carregarOcorrencias(true);
+    redesenhar();
+  }
+
+  function pessoaDe(i) { return E && E.r && E.r.pessoas[Number(i)]; }
+
+  function formNovo(i) {
+    const p = pessoaDe(i);
+    const box = document.querySelector(`#${ID} .rhl-form[data-i="${Number(i)}"]`);
+    if (!p || !box) return;
+    const min = (() => { const d = new Date(E.hojeISO + 'T12:00:00'); d.setDate(d.getDate() - 60); return iso(d.getFullYear(), d.getMonth() + 1, d.getDate()); })();
+    box.innerHTML = `
+      <label>Tipo</label>
+      <select class="rhl-f-tipo" onchange="gnRhLoja.formTipo(${Number(i)})">
+        ${Object.keys(TIPOS).map(k => `<option value="${k}">${TIPOS[k].ico} ${esc(TIPOS[k].label)}</option>`).join('')}
+      </select>
+      <label>Data</label>
+      <input type="date" class="rhl-f-data" value="${E.hojeISO}" min="${min}" max="${E.hojeISO}">
+      <div class="rhl-f-minbox"><label>Minutos de atraso</label>
+      <input type="number" inputmode="numeric" class="rhl-f-min" min="1" max="600" placeholder="Ex.: 20"></div>
+      <label class="rhl-f-txtlabel">Observação (opcional)</label>
+      <textarea class="rhl-f-txt" maxlength="500" placeholder="O que aconteceu e o que foi feito. Não escreva motivo de saúde."></textarea>
+      <div class="rhl-erro"></div>
+      <div class="rhl-botoes"><button class="rhl-cancelar" onclick="gnRhLoja.formFechar(${Number(i)})">Cancelar</button>
+      <button class="rhl-salvar" onclick="gnRhLoja.formSalvar(${Number(i)})">Salvar</button></div>`;
+    box.style.display = 'block';
+    formTipo(i);
+  }
+  function formTipo(i) {
+    const box = document.querySelector(`#${ID} .rhl-form[data-i="${Number(i)}"]`);
+    if (!box) return;
+    const atraso = box.querySelector('.rhl-f-tipo').value === 'atraso';
+    box.querySelector('.rhl-f-minbox').style.display = atraso ? '' : 'none';
+    box.querySelector('.rhl-f-txtlabel').textContent = atraso ? 'Observação (opcional)' : 'O que aconteceu e o que foi feito';
+  }
+  function formFechar(i) {
+    const box = document.querySelector(`#${ID} .rhl-form[data-i="${Number(i)}"]`);
+    if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+  }
+  // Mesmas regras da função do banco, pra avisar antes de mandar.
+  function validar(v, hojeISO) {
+    if (!TIPOS[v.tipo]) return 'Escolha o tipo.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.data || '')) return 'Escolha a data.';
+    if (v.data > hojeISO) return 'A data não pode ser depois de hoje.';
+    if (diasEntre(v.data, hojeISO) > 60) return 'A data tem que ser dos últimos 60 dias.';
+    if (v.tipo === 'atraso' && !(v.minutos >= 1 && v.minutos <= 600)) return 'Diga quantos minutos de atraso.';
+    if (v.tipo !== 'atraso' && !String(v.texto || '').trim()) return 'Escreva o que aconteceu e o que foi feito.';
+    if (String(v.texto || '').length > 500) return 'O texto passou de 500 letras.';
+    return null;
+  }
+  async function formSalvar(i) {
+    const p = pessoaDe(i);
+    const box = document.querySelector(`#${ID} .rhl-form[data-i="${Number(i)}"]`);
+    if (!p || !box) return;
+    const v = {
+      tipo: box.querySelector('.rhl-f-tipo').value,
+      data: box.querySelector('.rhl-f-data').value,
+      minutos: Math.round(Number(box.querySelector('.rhl-f-min').value)) || null,
+      texto: box.querySelector('.rhl-f-txt').value.trim(),
+    };
+    const erroEl = box.querySelector('.rhl-erro');
+    const err = validar(v, E.hojeISO);
+    if (err) { erroEl.textContent = err; return; }
+    const bt = box.querySelector('.rhl-salvar');
+    bt.disabled = true; bt.textContent = 'Salvando…';
+    const res = await rpc()('gn_rh_ocorrencia_salvar', {
+      p_loja: E.ctx.loja, p_funcionario: p.nome, p_data: v.data, p_tipo: v.tipo,
+      p_minutos: v.tipo === 'atraso' ? v.minutos : null, p_texto: v.texto,
+    }, quem());
+    if (!res || !res.ok) {
+      bt.disabled = false; bt.textContent = 'Salvar';
+      erroEl.textContent = (res && res.erro) || 'Não salvou. Tente de novo.';
+      return;
+    }
+    E.abertos.add(p.nome);
+    await carregarOcorrencias(true);
+    redesenhar();
+  }
+  async function apagar(btn) {
+    if (!btn || !E) return;
+    if (!btn.dataset.confirmar) { btn.dataset.confirmar = '1'; btn.textContent = 'Toque de novo para apagar'; return; }
+    btn.disabled = true;
+    const res = await rpc()('gn_rh_ocorrencia_apagar', { p_id: Number(btn.dataset.id) }, quem());
+    if (!res || !res.ok) { btn.disabled = false; btn.textContent = (res && res.erro) || 'Não apagou'; return; }
+    const p = btn.closest('.rhl-pessoa'); const pe = p && pessoaDe(p.dataset.i);
+    if (pe) E.abertos.add(pe.nome);
+    await carregarOcorrencias(true);
+    redesenhar();
+  }
+
+  /* Abre a tela. ctx: { sess, loja (userKey), comKey, nomeLoja, sbUrl, headers, fetchJson, hojeISO,
+     rpc? (troca o gnRpcCracha, p/ teste e prévia), temCracha? } */
   async function abrir(ctx) {
     if (!ctx || !podeVer(ctx.sess, ctx.loja)) return null;
     const titulo = '👥 RH · ' + (ctx.nomeLoja || ctx.loja);
@@ -374,12 +568,17 @@
     const r0 = rowsEsc[0] || {};
     const allData = {};
     jan.idxs.forEach(i => { if (r0['s' + i]) allData[String(i)] = r0['s' + i]; });
-    const avaliacoes = Array.isArray(rowsAval) && rowsAval[0] && Array.isArray(rowsAval[0].all_data) ? rowsAval[0].all_data : [];
-    const r = calcular({ allData, avaliacoes, hojeISO });
-    corpo().innerHTML = html(r, ctx.nomeLoja) +
-      (Array.isArray(rowsAval) ? '' : '<div class="rhl-aviso">As avaliações não carregaram agora; o resto está certo.</div>');
-    return r;
+    E = {
+      ctx, jan, hojeISO, allData, abertos: new Set(), ocorr: [], ocorrStatus: 'senha',
+      avalOk: Array.isArray(rowsAval),
+      avaliacoes: Array.isArray(rowsAval) && rowsAval[0] && Array.isArray(rowsAval[0].all_data) ? rowsAval[0].all_data : [],
+    };
+    await carregarOcorrencias(false);
+    if (!document.getElementById(ID)) return null;
+    redesenhar();
+    return E.r;
   }
 
-  G.gnRhLoja = { calcular, janela, podeVer, html, abrir, fechar, alternar, norm, SEMANAS };
+  G.gnRhLoja = { calcular, janela, podeVer, html, abrir, fechar, alternar, norm, validar, SEMANAS, TIPOS,
+    liberarOcorrencias, formNovo, formTipo, formFechar, formSalvar, apagar };
 })(typeof window !== 'undefined' ? window : globalThis);
