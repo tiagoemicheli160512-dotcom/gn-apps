@@ -248,6 +248,18 @@ pela data prevista; `rec`/`nf` = as linhas do `gn_nf_semana`) + `gn_travas_regis
 - Nova Iguaçu é `RANCHO` no `gn_lojas`; a linha `SÃO GONÇALO` guarda uma cópia antiga das notas
   da Caxias (`CAXIAS|…`), igual à da Caxias e ignorada por toda conta — não é dado perdido.
 
+## Caixa — "dia sem delivery" (desde 13/12/2026)
+
+No Fechar do `gn-caixa.html`, caixa sem comprovante IFOOD/Online não fecha sem resposta: ou lança o
+delivery (o "Pagamento online" do sistema vai na bandeira **Online**), ou um gerente assina "dia sem
+delivery" (nome + senha, `gn-caixa:sem-delivery`, colunas `sem_delivery_por/em` em
+`gn_caixa_fechamento`). Mesmo desenho do "dia sem nota sem 10%". Regras em `gn-lojas-config.js`
+(`gnSemDeliveryExigido`): Maglia fora; `GN_DELIVERY_SO_NOITE` (Norte Shopping) não pergunta no caixa
+do DIA, porque lá o delivery do dia inteiro vai no caixa da noite; caixa com data anterior a
+`GN_SEM_DELIVERY_DESDE` não é cobrado. Motivo: Norte 10 e 11/12 com "Pagamento online" no sistema
+(R$ 219,81 e R$ 999,14) e nada lançado — corrigidos no banco em 13/12 com cópia em
+`gn_backup.viagem_norte_20261213`. Teste: `e2e_caixa_sem_delivery.js`.
+
 ## Workflow de PR
 
 Commits vão pra branch `claude/repository-migrations-7xps6s`, PR em draft até o usuário
