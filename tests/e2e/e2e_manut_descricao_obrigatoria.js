@@ -104,11 +104,17 @@ const check = (n, c, d) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (!c && 
   check('com 10 letras ou mais a dica diz que está pronto', /Pronto/.test(naoRedesenha.dica), naoRedesenha);
   // sincronização em segundo plano com o foco no formulário não apaga o que foi digitado
   const foco = await chk.evaluate(() => {
+    // a aba precisa estar visível: num navegador de verdade, campo escondido não recebe foco
+    try { if (typeof hideLogin === 'function') hideLogin(); } catch (e) {}
+    const tab = document.getElementById('tab-manutencao'); tab.classList.add('active');
+    for (let el = tab; el && el !== document.body; el = el.parentElement)
+      if (getComputedStyle(el).display === 'none') el.style.display = 'block';
     const ta = document.getElementById('manut-novo-desc'); ta.focus();
+    const focado = document.activeElement === ta;
     renderManutencao();
-    return { mesmo: document.getElementById('manut-novo-desc') === ta, valor: document.getElementById('manut-novo-desc').value };
+    return { focado, mesmo: document.getElementById('manut-novo-desc') === ta, valor: document.getElementById('manut-novo-desc').value };
   });
-  check('a lista redesenhando em segundo plano não mexe no formulário em uso', foco.mesmo && /banheiro feminino/.test(foco.valor), foco);
+  check('a lista redesenhando em segundo plano não mexe no formulário em uso', foco.focado && foco.mesmo && /banheiro feminino/.test(foco.valor), foco);
 
   // ── 3. Salvar com descrição ──────────────────────────────────────────────────────────
   await chk.evaluate(() => {
