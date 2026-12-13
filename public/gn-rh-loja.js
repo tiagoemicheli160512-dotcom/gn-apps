@@ -309,6 +309,202 @@
     };
   }
 
+
+  // ── Relatórios: 📲 WhatsApp, 📄 PDF e 📄📲 PDF no Whats (13/12/2026) ────────────────────
+  // "No app rh da home das lojas ter opção de enviar relatório por funcionário e dos casos
+  // mais críticos. Mesmo padrão WhatsApp, pdf e PDF WhatsApp. E também no painel de gestão."
+  // Mesmo formato dos outros relatórios da Home: { titulo, tituloDoc, subtitulo, kpis, html,
+  // texto } → gnRelatorioPDF / gnRelatorioPDFCompartilhar (gn-lojas-config.js) e wa.me.
+  // Atestado só em DIAS e VEZES, sem motivo — igual à tela.
+  const pe = v => esc(v);
+  function linhaSemanaTxt(sm) {
+    const partes = [];
+    if (sm.falta) partes.push(plural(sm.falta, 'falta', 'faltas'));
+    if (sm.susp) partes.push(plural(sm.susp, 'dia', 'dias') + ' de suspensão');
+    if (sm.atest) partes.push(plural(sm.atest, 'dia', 'dias') + ' de atestado');
+    if (sm.just) partes.push(plural(sm.just, 'justificativa', 'justificativas'));
+    return partes.join(' · ');
+  }
+  function resumoNumeros(p) {
+    const n = [];
+    if (p.faltas) n.push(plural(p.faltas, 'falta', 'faltas'));
+    if (p.suspVezes) n.push(p.suspVezes === 1 ? '1 suspensão' : p.suspVezes + ' suspensões');
+    if (p.atestDias) n.push('atestado ' + plural(p.atestDias, 'dia', 'dias') + (p.atestVezes > 1 ? ' em ' + p.atestVezes + ' vezes' : ''));
+    if (p.atrasos) n.push(plural(p.atrasos, 'atraso', 'atrasos') + (p.atrasoMin ? ' (' + p.atrasoMin + ' min)' : ''));
+    return n;
+  }
+  function avalTxt(p) {
+    if (!p.aval) return 'ainda não avaliado';
+    const f = FAIXA[p.aval.faixa];
+    return (f ? f.emoji + ' ' : '') + (p.aval.pct != null ? p.aval.pct + '% · ' : '') + ddmm(p.aval.data) +
+      (p.aval.dias != null && p.aval.dias > AVAL_EM_DIA_DIAS ? ' (há ' + p.aval.dias + ' dias)' : '');
+  }
+  // O que já foi feito, mais recente primeiro: ocorrências (menos atraso) e documentos da Escala.
+  function acoesDe(p) {
+    const a = (p.ocorr || []).filter(x => x.tipo !== 'atraso').map(x => ({ data: x.data, label: TIPOS[x.tipo].label, texto: x.texto, por: x.por }));
+    (p.acoes || []).forEach(x => a.push({ data: x.semana, label: x.label + ' (com foto na Escala)', texto: '', por: '' }));
+    return a.sort((x, y) => String(y.data).localeCompare(String(x.data)));
+  }
+  const periodo = jan => jan ? ddmm(jan.de) + ' a ' + ddmm(jan.ate) : '';
+  // Números que o motivo ainda não disse ("4 faltas" já está em "4 faltas em 8 semanas").
+  function numerosExtras(p) {
+    const m = norm(p.motivos.join(' · '));
+    return resumoNumeros(p).filter(n => {
+      const base = norm(n.replace(/\s*\(.*\)$/, ''));
+      if (/suspens/.test(base) && /suspens/.test(m)) return false;
+      return !m.includes(base);
+    });
+  }
+
+  function relPessoa(p, nomeLoja, jan, ocOk) {
+    ocOk = ocOk !== false;
+    const T = ['👤 *' + p.nome + '* — ' + nomeLoja, 'RH · últimas 8 semanas (' + periodo(jan) + ')', ''];
+    const nums = resumoNumeros(p);
+    T.push(nums.length ? nums.join(' · ') : 'Nenhuma falta, atestado, suspensão ou atraso.');
+    if (p.motivos.length) T.push('⚠️ Pede atenção: ' + p.motivos.join(' · '));
+    if (p.semAcao && ocOk) T.push('Nenhuma ação registrada ainda.');
+    T.push('⭐ Avaliação: ' + avalTxt(p));
+    if (p.aval && p.aval.plano) T.push('Plano de ação: ' + p.aval.plano);
+    if (p.exp) T.push('Experiência: começou em ' + ddmm(p.exp.inicio) + ' (' + p.exp.dias + ' dias)');
+    if (p.semanas.length) { T.push('', '*Semana a semana*'); p.semanas.forEach(sm => T.push('• ' + ddmm(sm.ini) + ': ' + linhaSemanaTxt(sm))); }
+    const at = (p.ocorr || []).filter(x => x.tipo === 'atraso');
+    if (at.length) { T.push('', '*Atrasos*'); at.forEach(x => T.push('• ' + ddmm(x.data) + ': ' + x.minutos + ' min')); }
+    const ac = acoesDe(p);
+    T.push('', '*O que já foi feito*');
+    if (ac.length) ac.forEach(x => T.push('• ' + ddmm(x.data) + ' ' + x.label + (x.por ? ' (' + x.por + ')' : '') + (x.texto ? ': ' + x.texto : '')));
+    else T.push(ocOk ? 'Nada registrado nas 8 semanas.' : 'Atrasos e ações não carregaram (falta confirmar a senha neste aparelho).');
+
+    const tab = (cab, linhas) => `<table><thead><tr>${cab.map(c => `<th>${pe(c)}</th>`).join('')}</tr></thead><tbody>${linhas.map(l => `<tr>${l.map((c, i) => `<td style="padding:6px 8px;border-bottom:1px solid #eee;${i ? 'text-align:right' : ''}">${pe(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    let h = '';
+    if (p.motivos.length) h += `<div class="sec" style="color:#b91c1c">⚠️ Pede atenção: ${pe(p.motivos.join(' · '))}</div>`;
+    if (p.semAcao && ocOk) h += '<div class="lin" style="color:#b45309;font-weight:700">Nenhuma ação registrada ainda.</div>';
+    h += `<div class="sec">Avaliação</div><div class="lin">${pe(avalTxt(p))}</div>`;
+    if (p.aval && p.aval.plano) h += `<div class="det">Plano de ação: ${pe(p.aval.plano)}</div>`;
+    if (p.exp) h += `<div class="det">Experiência: começou em ${ddmm(p.exp.inicio)} (${p.exp.dias} dias)</div>`;
+    h += '<div class="sec">Semana a semana</div>' + (p.semanas.length
+      ? tab(['Semana', 'Faltas', 'Atestado (dias)', 'Suspensão (dias)'], p.semanas.map(sm => [ddmm(sm.ini), sm.falta || '—', sm.atest || '—', sm.susp || '—']))
+      : '<div class="lin">Nenhuma falta, atestado ou suspensão nas 8 semanas.</div>');
+    if (at.length) h += '<div class="sec">Atrasos</div>' + tab(['Dia', 'Minutos'], at.map(x => [ddmm(x.data), x.minutos]));
+    h += '<div class="sec">O que já foi feito</div>' + (ac.length
+      ? ac.map(x => `<div class="lin"><b>${ddmm(x.data)} · ${pe(x.label)}</b>${x.por ? ' · ' + pe(x.por) : ''}</div>${x.texto ? `<div class="det">${pe(x.texto)}</div>` : ''}`).join('')
+      : `<div class="lin">${ocOk ? 'Nada registrado nas 8 semanas.' : 'Atrasos e ações não carregaram (falta confirmar a senha neste aparelho).'}</div>`);
+    h += '<div class="det" style="margin-top:12px">Atestado aparece só em dias, sem motivo.</div>';
+    const titulo = 'RH — ' + p.nome;
+    return {
+      titulo, tituloDoc: titulo + ' — ' + nomeLoja + ' ' + periodo(jan).replace(/\//g, '-'),
+      subtitulo: nomeLoja + ' · últimas 8 semanas (' + periodo(jan) + ') · gerado em ' + (G.gnPdfAgora ? G.gnPdfAgora() : ''),
+      kpis: [
+        { label: 'Faltas', valor: String(p.faltas) },
+        { label: 'Atestado', valor: plural(p.atestDias, 'dia', 'dias'), sub: p.atestVezes ? plural(p.atestVezes, 'vez', 'vezes') : '' },
+        { label: 'Atrasos', valor: String(p.atrasos || 0), sub: p.suspVezes ? (p.suspVezes === 1 ? '1 suspensão' : p.suspVezes + ' suspensões') : '' },
+      ],
+      html: h, texto: T.join('\n'),
+    };
+  }
+
+  function relCriticos(r, nomeLoja, ocOk) {
+    ocOk = ocOk !== false;
+    const t = r.totais;
+    const crit = r.atencao;
+    const T = ['⚠️ *RH — casos que pedem atenção — ' + nomeLoja + '*', 'Últimas 8 semanas (' + periodo(r.janela) + ')',
+      plural(crit.length, 'pessoa pede', 'pessoas pedem') + ' atenção de ' + t.pessoas + (ocOk && t.semAcao ? ' · ' + t.semAcao + ' sem ação registrada' : ''), ''];
+    if (!ocOk) T.splice(3, 0, '(atrasos e ações não carregaram neste aparelho)');
+    let h = '';
+    if (!crit.length) { T.push('Ninguém pede atenção nas 8 semanas.'); h = '<div class="lin">Ninguém pede atenção nas 8 semanas.</div>'; }
+    crit.forEach((p, i) => {
+      const ac = acoesDe(p)[0];
+      T.push((i + 1) + '. *' + p.nome + '*' + (p.setor ? ' (' + p.setor + ')' : ''));
+      T.push('   ' + p.motivos.join(' · '));
+      const nums = numerosExtras(p);
+      if (nums.length) T.push('   ' + nums.join(' · '));
+      T.push('   Avaliação: ' + avalTxt(p));
+      T.push('   ' + (ac ? 'Última ação: ' + ac.label + ' em ' + ddmm(ac.data) : ocOk ? '🔴 Nenhuma ação registrada' : 'Ações: não carregaram'));
+      T.push('');
+      h += `<div style="border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px;margin-bottom:8px;break-inside:avoid;page-break-inside:avoid">
+        <div class="sec" style="margin:0">${i + 1}. ${pe(p.nome)}${p.setor ? ` <span style="font-weight:400;color:#888;font-size:9pt">${pe(p.setor)}</span>` : ''}</div>
+        <div class="lin" style="color:#b91c1c">${pe(p.motivos.join(' · '))}</div>
+        ${nums.length ? `<div class="det">${pe(nums.join(' · '))}</div>` : ''}
+        <div class="det">Avaliação: ${pe(avalTxt(p))}</div>
+        <div class="lin" style="${ac || !ocOk ? '' : 'color:#b45309;font-weight:700'}">${ac ? 'Última ação: ' + pe(ac.label) + ' em ' + ddmm(ac.data) : ocOk ? 'Nenhuma ação registrada' : 'Ações: não carregaram'}</div>
+      </div>`;
+    });
+    h += '<div class="det" style="margin-top:10px">Pede atenção: 3 faltas ou mais em 8 semanas (ou 2 nas últimas 2), suspensão, atestado em 3 ocasiões, 3 atrasos ou avaliação vermelha. Atestado aparece só em dias, sem motivo.</div>';
+    const titulo = 'RH — casos que pedem atenção';
+    return {
+      titulo, tituloDoc: titulo + ' — ' + nomeLoja + ' ' + periodo(r.janela).replace(/\//g, '-'),
+      subtitulo: nomeLoja + ' · últimas 8 semanas (' + periodo(r.janela) + ') · gerado em ' + (G.gnPdfAgora ? G.gnPdfAgora() : ''),
+      kpis: [
+        { label: 'Pedem atenção', valor: crit.length + ' de ' + t.pessoas },
+        { label: 'Sem ação registrada', valor: ocOk ? String(t.semAcao || 0) : '–' },
+        { label: 'Faltas', valor: String(t.faltas), sub: 'atestado ' + plural(t.atestDias, 'dia', 'dias') },
+      ],
+      html: h, texto: T.join('\n').replace(/\n+$/, ''),
+    };
+  }
+
+  // Rede (Painel de Gestão): uma linha por loja + os casos críticos de cada loja.
+  // linhas: [{ nome, res (resumoLoja), criticos: [pessoa] }]
+  function relRede(linhas, jan, ocOk) {
+    ocOk = ocOk !== false;
+    const sa = v => ocOk ? String(v) : '–';
+    const ok = linhas.filter(l => l.res);
+    const tot = ok.reduce((a, l) => { ['atencao', 'semAcao', 'faltas', 'pessoas', 'avaliados', 'avalEmDia', 'atestDias', 'atrasos'].forEach(k => { a[k] += l.res[k] || 0; }); return a; },
+      { atencao: 0, semAcao: 0, faltas: 0, pessoas: 0, avaliados: 0, avalEmDia: 0, atestDias: 0, atrasos: 0 });
+    const T = ['👥 *RH das lojas — casos que pedem atenção*', 'Últimas 8 semanas (' + periodo(jan) + ')',
+      tot.atencao + ' pedem atenção de ' + tot.pessoas + (ocOk ? ' · ' + tot.semAcao + ' sem ação registrada' : ' · ações não carregaram') + ' · ' + tot.faltas + ' faltas', ''];
+    linhas.forEach(l => {
+      if (!l.res) { T.push('⬜ *' + l.nome + '*: não carregou'); T.push(''); return; }
+      const r = l.res;
+      T.push('🏪 *' + l.nome + '*: ' + plural(r.atencao, 'pede', 'pedem') + ' atenção' + (ocOk ? ' · ' + r.semAcao + ' sem ação' : '') + ' · ' + plural(r.faltas, 'falta', 'faltas') + ' · avaliados ' + r.avaliados + '/' + r.pessoas);
+      if (r.semMarcacao) T.push('   Nenhuma falta ou atestado marcado na Escala em 8 semanas');
+      (l.criticos || []).forEach(p => T.push('   • ' + p.nome + ': ' + p.motivos.join(' · ') + (ocOk && p.semAcao ? ' 🔴 sem ação' : '')));
+      T.push('');
+    });
+    const td = 'padding:6px 8px;border-bottom:1px solid #eee;text-align:right';
+    let h = `<table><thead><tr><th>Loja</th><th>Pedem atenção</th><th>Sem ação</th><th>Faltas</th><th>Atestado (dias)</th><th>Avaliados</th></tr></thead><tbody>` +
+      linhas.map(l => l.res
+        ? `<tr><td style="padding:6px 8px;border-bottom:1px solid #eee;font-weight:700">${pe(l.nome)}</td><td style="${td};font-weight:700;color:${l.res.atencao ? '#b91c1c' : '#15803d'}">${l.res.atencao}</td><td style="${td};color:${ocOk && l.res.semAcao ? '#b45309' : '#555'}">${sa(l.res.semAcao)}</td><td style="${td}">${l.res.faltas}</td><td style="${td}">${l.res.atestDias}</td><td style="${td}">${l.res.avaliados}/${l.res.pessoas}</td></tr>`
+        : `<tr><td style="padding:6px 8px;border-bottom:1px solid #eee;font-weight:700">${pe(l.nome)}</td><td style="${td}" colspan="5">não carregou</td></tr>`).join('') +
+      `</tbody><tfoot><tr><td style="padding:6px 8px">Rede</td><td style="${td}">${tot.atencao}</td><td style="${td}">${sa(tot.semAcao)}</td><td style="${td}">${tot.faltas}</td><td style="${td}">${tot.atestDias}</td><td style="${td}">${tot.avaliados}/${tot.pessoas}</td></tr></tfoot></table>`;
+    linhas.filter(l => l.res && (l.criticos || []).length).forEach(l => {
+      h += `<div class="sec">${pe(l.nome)}</div>` + l.criticos.map(p =>
+        `<div class="lin"><b>${pe(p.nome)}</b>: ${pe(p.motivos.join(' · '))}${ocOk && p.semAcao ? ' <span style="color:#b45309;font-weight:700">· sem ação registrada</span>' : ''}</div>`).join('');
+    });
+    h += '<div class="det" style="margin-top:12px">Mesma regra da tela da loja. Atestado aparece só em dias, sem motivo. Sem as lojas inativas e sem a Maglia.</div>';
+    const titulo = 'RH das lojas — casos que pedem atenção';
+    return {
+      titulo, tituloDoc: 'RH das lojas ' + periodo(jan).replace(/\//g, '-'),
+      subtitulo: 'Últimas 8 semanas (' + periodo(jan) + ') · ' + ok.length + ' de ' + linhas.length + ' lojas · gerado em ' + (G.gnPdfAgora ? G.gnPdfAgora() : ''),
+      kpis: [
+        { label: 'Pedem atenção', valor: String(tot.atencao), sub: 'de ' + tot.pessoas + ' pessoas' },
+        { label: 'Sem ação registrada', valor: sa(tot.semAcao) },
+        { label: 'Avaliados', valor: tot.avaliados + '/' + tot.pessoas, sub: tot.avalEmDia + ' nos últimos 90 dias' },
+      ],
+      html: h, texto: T.join('\n').replace(/\n+$/, ''),
+    };
+  }
+
+  function barraRel(onclickDe, rotulo) {
+    const b = (ac, txt, cor, fundo, tit) => `<button type="button" class="rhl-rel-btn" data-rel="${ac}" onclick="${onclickDe(ac)}" ${tit ? `title="${tit}"` : ''} style="background:${fundo};border:1px solid ${fundo.replace('.12', '.3')};color:${cor}">${txt}</button>`;
+    return `<div class="rhl-rel"><span>${rotulo}</span>${b('wpp', '📲 WhatsApp', 'var(--txt-green,#15803d)', 'rgba(37,211,102,.12)')}${b('pdf', '📄 PDF', 'var(--txt-red,#b91c1c)', 'rgba(192,57,43,.12)')}${b('pdfwpp', '📄📲 PDF no Whats', 'var(--txt-green,#15803d)', 'rgba(37,211,102,.12)', 'Enviar PDF pelo WhatsApp')}</div>`;
+  }
+  // Manda o relatório: wpp = texto no WhatsApp; pdf = página pra imprimir/salvar; pdfwpp = arquivo PDF no WhatsApp.
+  function mandar(R, ac) {
+    if (!R) { alert('Espere a tela terminar de carregar e tente de novo.'); return null; }
+    const op = { titulo: R.titulo, tituloDoc: R.tituloDoc, subtitulo: R.subtitulo, kpis: R.kpis, html: R.html };
+    if (ac === 'wpp') G.open('https://wa.me/?text=' + encodeURIComponent(R.texto), '_blank');
+    else if (ac === 'pdfwpp' && G.gnRelatorioPDFCompartilhar) G.gnRelatorioPDFCompartilhar(op);
+    else if (G.gnRelatorioPDF) G.gnRelatorioPDF(op);
+    return R;
+  }
+  function nomeLojaE() { return E ? (E.ctx.nomeLoja || E.ctx.loja) : ''; }
+  function relatorio(tipo, ac, i) {
+    if (tipo === 'pessoa') { const p = pessoaDe(i); return mandar(p ? relPessoa(p, nomeLojaE(), E.r.janela, E.ocorrStatus === 'ok') : null, ac); }
+    if (tipo === 'criticos') return mandar(E && E.r ? relCriticos(E.r, nomeLojaE(), E.ocorrStatus === 'ok') : null, ac);
+    if (tipo === 'rede') return mandar(REDE ? relRede(REDE.linhas, REDE.jan, REDE.ocorrStatus === 'ok') : null, ac);
+    return null;
+  }
+
   // ── Tela ──────────────────────────────────────────────────────────────────────────────
   const FAIXA = {
     ouro:     { emoji: '🥇', cor: '#B8860B' },
@@ -374,6 +570,7 @@
     if (opts && opts.ocorr === 'ok') {
       linhas.push(`<div class="rhl-form" data-i="${opts.i}"></div><button class="rhl-novo" onclick="gnRhLoja.formNovo(${opts.i})">➕ Registrar ocorrência</button>`);
     }
+    if (opts && opts.i != null) linhas.push(barraRel(ac => `gnRhLoja.relatorio('pessoa','${ac}',${Number(opts.i)})`, 'Relatório desta pessoa:'));
     return linhas.join('');
   }
 
@@ -414,6 +611,7 @@
       ${t.semMarcacao ? `<div class="rhl-aviso">Nenhuma falta, atestado ou suspensão marcada na Escala em 8 semanas, com ${t.pessoas} pessoas. Vale conferir se a Escala está sendo marcada todo dia.</div>` : ''}
       ${!t.pessoas ? '<div class="rhl-vazio">A Escala desta loja não tem ninguém nas últimas 8 semanas.</div>' : ''}
       ${t.pessoas ? `<div class="rhl-titulo">⚠️ Pede atenção (${r.atencao.length})</div>
+      ${barraRel(ac => `gnRhLoja.relatorio('criticos','${ac}')`, 'Relatório dos casos críticos:')}
       ${r.atencao.length ? r.atencao.map(p => linhaPessoa(p, idx.get(p), o)).join('') : '<div class="rhl-vazio">Ninguém pede atenção nas 8 semanas.</div>'}
       <details class="rhl-todos"${outros.some(p => o.abertos && o.abertos.has(p.nome)) ? ' open' : ''}><summary>Toda a equipe (${outros.length})</summary>
         ${outros.map(p => linhaPessoa(p, idx.get(p), o)).join('')}
@@ -463,6 +661,9 @@
     #${ID} .rhl-salvar{background:#0284c7;color:#fff}
     #${ID} .rhl-cancelar{background:var(--s4,#EEF1F4);color:var(--t1,#1A1D23)}
     #${ID} .rhl-erro{color:#b91c1c;font-size:12.5px;font-weight:700;margin-top:6px;min-height:1px}
+    #${ID} .rhl-rel{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
+    #${ID} .rhl-rel span{font-size:11px;font-weight:700;color:var(--t3,#6B7280)}
+    #${ID} .rhl-rel-btn{border-radius:8px;padding:7px 10px;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer;min-height:36px}
     #${ID} .rhl-rodape{font-size:11px;color:var(--t3,#6B7280);margin-top:12px;line-height:1.45}`;
 
   function montarFolha(titulo, corpo, voltar) {
@@ -681,6 +882,7 @@
         <div><b>${tot.avaliados}/${tot.pessoas}</b><span>já avaliados · ${tot.avalEmDia} nos últimos 90 dias</span></div>
       </div>
       ${barra}
+      ${ok.length ? barraRel(ac => `gnRhLoja.relatorio('rede','${ac}')`, 'Relatório das lojas:') : ''}
       ${linhas.map(linha).join('')}
       <div class="rhl-rodape">Toque na loja pra ver a equipe. Mesma regra da tela da loja: 3 faltas em 8 semanas (ou 2 nas últimas 2), suspensão, atestado em 3 ocasiões, 3 atrasos ou avaliação vermelha. Sem as lojas inativas e sem a Maglia.</div>`;
   }
@@ -733,7 +935,8 @@
       const pg = document.querySelector('#' + ID + ' .rhl-progresso');
       if (pg) pg.textContent = `Carregando as lojas… ${feitas} de ${ctx.lojas.length}`;
       if (comOcorr && !out.ocOk) ocorrStatus = 'erro';
-      return { userKey: l.userKey, comKey: l.comKey, nome: l.display || l.userKey, res: resumoLoja(out.r) };
+      return { userKey: l.userKey, comKey: l.comKey, nome: l.display || l.userKey, res: resumoLoja(out.r),
+        criticos: out.r ? out.r.atencao.map(p => ({ nome: p.nome, motivos: p.motivos, semAcao: !!(p.semAcao && out.ocOk) })) : [] };
     }));
     if (!document.getElementById(ID)) return null;
     REDE = { ctx, linhas: ordenarRede(linhas), ocorrStatus, jan, hojeISO };
@@ -757,7 +960,7 @@
     document.querySelector('#' + ID + ' .rhl-corpo').innerHTML = htmlRede(REDE.linhas, { ocorr: REDE.ocorrStatus, de: REDE.jan.de, ate: REDE.hojeISO });
   }
 
-  G.gnRhLoja = { calcular, casarAvaliacoes, janela, podeVer, html, abrir, fechar, alternar, norm, validar, SEMANAS, TIPOS,
+  G.gnRhLoja = { calcular, casarAvaliacoes, relPessoa, relCriticos, relRede, relatorio, janela, podeVer, html, abrir, fechar, alternar, norm, validar, SEMANAS, TIPOS,
     liberarOcorrencias, formNovo, formTipo, formFechar, formSalvar, apagar,
     podeVerRede, resumoLoja, ordenarRede, htmlRede, abrirRede, liberarRede, abrirDaRede, voltarRede };
 })(typeof window !== 'undefined' ? window : globalThis);
