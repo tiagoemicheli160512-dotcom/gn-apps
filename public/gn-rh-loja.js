@@ -94,6 +94,7 @@
     return {
       pessoas: t.pessoas, atencao: r.atencao.length, semAcao: t.semAcao || 0, faltas: t.faltas,
       atrasos: t.atrasos || 0, atestDias: t.atestDias, suspDias: t.suspDias, avalEmDia: t.avalEmDia,
+      avaliados: t.avaliados || 0,
       semMarcacao: !!t.semMarcacao,
     };
   }
@@ -120,11 +121,45 @@
       .filter(f => f && !f._removidoEm && !f.arquivado && String(f.nome || '').trim());
   }
 
-  function ultimaAvaliacao(avaliacoes, chaves) {
-    let melhor = null;
+  // Nome sem o " - cargo" que a Escala às vezes guarda junto ("Felipe - garçom" → "felipe").
+  const semCargo = s => norm(s).replace(/\s+-\s+.*$/, '').replace(/\s*-\s*$/, '').trim();
+
+  /* Avaliação → pessoa da equipe de hoje (13/12/2026: lojas avaliaram em set/out com o nome
+     daquela época, e a Escala depois trocou para o nome completo). Em ordem:
+       1) nome igual ao de hoje ou a um nome antigo guardado na Escala (_nomesAnteriores);
+       2) igual sem o " - cargo";
+       3) a avaliação tem só o começo do nome ("CAIO" → "Caio Ferreira") e só UMA pessoa
+          da equipe começa assim — e essa pessoa não entrou depois da avaliação.
+     Na dúvida (2 Caios), não casa: melhor faltar do que pôr a nota de um no outro. */
+  function casarAvaliacoes(avaliacoes, pessoas, apelido) {
+    const porBase = new Map();
+    const bases = [];
+    pessoas.forEach((p, chave) => {
+      p.nomes.forEach(n => {
+        const b = semCargo(n);
+        if (!b) return;
+        porBase.set(b, porBase.has(b) && porBase.get(b) !== chave ? null : chave);
+        bases.push([b, chave]);
+      });
+    });
+    const melhor = new Map();
     (Array.isArray(avaliacoes) ? avaliacoes : []).forEach(a => {
-      if (!a || !a.finalizada || !chaves.has(norm(a.colaborador))) return;
-      if (!melhor || String(a.data || '') > String(melhor.data || '')) melhor = a;
+      if (!a || !a.finalizada) return;
+      let chave = apelido.get(norm(a.colaborador)) || null;
+      const b = semCargo(a.colaborador);
+      if (!chave && b) chave = porBase.get(b) || null;
+      if (!chave && b) {
+        const achou = new Set(bases.filter(([x]) => x.startsWith(b + ' ')).map(([, c]) => c));
+        if (achou.size === 1) {
+          const c = [...achou][0];
+          const ini = String(pessoas.get(c).inicio || '').slice(0, 10);
+          const dAv = String(a.data || '').slice(0, 10);
+          if (!(/^\d{4}-\d{2}-\d{2}$/.test(ini) && dAv && ini > dAv)) chave = c;
+        }
+      }
+      if (!chave) return;
+      const atual = melhor.get(chave);
+      if (!atual || String(a.data || '') > String(atual.data || '')) melhor.set(chave, a);
     });
     return melhor;
   }
@@ -216,10 +251,11 @@
     });
 
     const lista = [];
-    let avalEmDia = 0;
-    pessoas.forEach(p => {
+    let avalEmDia = 0, avaliados = 0;
+    const avalDe = casarAvaliacoes(o.avaliacoes, pessoas, apelido);
+    pessoas.forEach((p, chaveP) => {
       delete p._ult;
-      const av = ultimaAvaliacao(o.avaliacoes, p.nomes);
+      const av = avalDe.get(chaveP) || null;
       if (av) {
         const dias = av.data ? diasEntre(String(av.data).slice(0, 10), hoje) : null;
         p.aval = {
@@ -229,6 +265,7 @@
           plano: String(av.planoAcao || '').trim(),
           avaliador: av.avaliador || '',
         };
+        avaliados++;
         if (dias != null && dias <= AVAL_EM_DIA_DIAS) avalEmDia++;
       } else p.aval = null;
 
@@ -264,7 +301,7 @@
     return {
       janela: jan, pessoas: lista, atencao: lista.filter(p => p.motivos.length),
       totais: Object.assign(tot, {
-        pessoas: lista.length, avalEmDia, semanasGravadas,
+        pessoas: lista.length, avalEmDia, avaliados, semanasGravadas,
         // 10+ pessoas e nem uma falta ou atestado em 8 semanas: mais provável a Escala não
         // estar sendo marcada do que a equipe não ter faltado (Itaquera, 13/12/2026).
         semMarcacao: lista.length >= 10 && tot.faltas + tot.atestDias + tot.suspDias === 0,
@@ -371,7 +408,7 @@
         <div><b>${t.faltas}</b><span>faltas</span></div>
         <div><b>${t.atestDias}</b><span>dias de atestado</span></div>
         <div><b>${t.suspDias}</b><span>dias de suspensão</span></div>
-        <div><b>${t.avalEmDia}/${t.pessoas}</b><span>avaliados em 90 dias</span></div>
+        <div><b>${t.avaliados}/${t.pessoas}</b><span>já avaliados · ${t.avalEmDia} nos últimos 90 dias</span></div>
       </div>
       ${barra}
       ${t.semMarcacao ? `<div class="rhl-aviso">Nenhuma falta, atestado ou suspensão marcada na Escala em 8 semanas, com ${t.pessoas} pessoas. Vale conferir se a Escala está sendo marcada todo dia.</div>` : ''}
@@ -615,8 +652,8 @@
   function htmlRede(linhas, o) {
     o = o || {};
     const ok = linhas.filter(l => l.res);
-    const tot = ok.reduce((t, l) => { ['atencao', 'semAcao', 'faltas', 'atrasos', 'atestDias', 'pessoas', 'avalEmDia'].forEach(k => { t[k] += l.res[k]; }); return t; },
-      { atencao: 0, semAcao: 0, faltas: 0, atrasos: 0, atestDias: 0, pessoas: 0, avalEmDia: 0 });
+    const tot = ok.reduce((t, l) => { ['atencao', 'semAcao', 'faltas', 'atrasos', 'atestDias', 'pessoas', 'avalEmDia', 'avaliados'].forEach(k => { t[k] += l.res[k]; }); return t; },
+      { atencao: 0, semAcao: 0, faltas: 0, atrasos: 0, atestDias: 0, pessoas: 0, avalEmDia: 0, avaliados: 0 });
     const barra = o.ocorr === 'senha'
       ? '<div class="rhl-aviso">Atrasos e "sem ação registrada" precisam da sua senha uma vez neste aparelho. <button class="rhl-novo" onclick="gnRhLoja.liberarRede()">🔒 Confirmar senha</button></div>'
       : o.ocorr === 'erro' ? '<div class="rhl-aviso">As ocorrências (atrasos e ações) não carregaram agora; faltas e atestados estão certos.</div>' : '';
@@ -627,7 +664,7 @@
       if (r.faltas) partes.push(['❌ ' + plural(r.faltas, 'falta', 'faltas'), '#b91c1c']);
       if (r.atrasos) partes.push(['⏰ ' + plural(r.atrasos, 'atraso', 'atrasos'), '#7c3aed']);
       if (r.atestDias) partes.push(['📄 atestado ' + plural(r.atestDias, 'dia', 'dias'), '#b45309']);
-      partes.push(['⭐ avaliados ' + r.avalEmDia + '/' + r.pessoas, r.avalEmDia * 2 < r.pessoas ? '#b45309' : '#15803d']);
+      partes.push(['⭐ avaliados ' + r.avaliados + '/' + r.pessoas + ' (' + r.avalEmDia + ' em 90 dias)', r.avaliados * 2 < r.pessoas ? '#b45309' : '#15803d']);
       return `<div class="rhl-pessoa rhl-loja" data-loja="${esc(l.userKey)}"><div class="rhl-cab" onclick="gnRhLoja.abrirDaRede(this.parentNode.dataset.loja)">
         <div class="rhl-nome">${esc(l.nome)}<span class="rhl-setor">${plural(r.pessoas, 'pessoa', 'pessoas')} ›</span></div>
         <div class="rhl-motivos">${r.atencao ? '⚠️ ' + plural(r.atencao, 'pede atenção', 'pedem atenção') : '<span style="color:#15803d">Ninguém pede atenção</span>'}${r.semAcao && o.ocorr === 'ok' ? ' · ' + plural(r.semAcao, 'sem ação registrada', 'sem ação registrada') : ''}</div>
@@ -641,7 +678,7 @@
         <div><b>${tot.atencao}</b><span>pedem atenção</span></div>
         <div><b>${o.ocorr === 'ok' ? tot.semAcao : '–'}</b><span>sem ação registrada</span></div>
         <div><b>${tot.faltas}</b><span>faltas</span></div>
-        <div><b>${tot.avalEmDia}/${tot.pessoas}</b><span>avaliados em 90 dias</span></div>
+        <div><b>${tot.avaliados}/${tot.pessoas}</b><span>já avaliados · ${tot.avalEmDia} nos últimos 90 dias</span></div>
       </div>
       ${barra}
       ${linhas.map(linha).join('')}
@@ -720,7 +757,7 @@
     document.querySelector('#' + ID + ' .rhl-corpo').innerHTML = htmlRede(REDE.linhas, { ocorr: REDE.ocorrStatus, de: REDE.jan.de, ate: REDE.hojeISO });
   }
 
-  G.gnRhLoja = { calcular, janela, podeVer, html, abrir, fechar, alternar, norm, validar, SEMANAS, TIPOS,
+  G.gnRhLoja = { calcular, casarAvaliacoes, janela, podeVer, html, abrir, fechar, alternar, norm, validar, SEMANAS, TIPOS,
     liberarOcorrencias, formNovo, formTipo, formFechar, formSalvar, apagar,
     podeVerRede, resumoLoja, ordenarRede, htmlRede, abrirRede, liberarRede, abrirDaRede, voltarRede };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -143,6 +143,36 @@ function CENARIOS(R, all, aval, hoje, avalFn) {
   t('12 pessoas e nenhuma falta/atestado em 8 semanas: avisa que a Escala pode não estar sendo marcada', rl.totais.semMarcacao && rl.atencao.length === 0);
   t('ninguém avaliado: 0 de 12', rl.totais.avalEmDia === 0 && rl.totais.pessoas === 12);
 
+  // Avaliações feitas com o nome antigo (13/12/2026: Bangu salvou "CAIO", Boulevard "Felipe - garçom").
+  const nomesVelhos = { '48': { funcs: [
+    { nome: 'CAIO Ferreira', dias: Array(7).fill('PRESENTE') },
+    { nome: 'LENILSON FELIPE SOUSA - garçom ', _nomesAnteriores: ['Felipe - garçom'], dias: Array(7).fill('PRESENTE') },
+    { nome: 'Rafa Lima - cozinha', dias: Array(7).fill('PRESENTE') },
+    { nome: 'Ana Souza', dias: Array(7).fill('PRESENTE') },
+    { nome: 'Ana Paula', dias: Array(7).fill('PRESENTE') },
+    { nome: 'Bruno Novo', inicio_contrato: '2026-11-01', dias: Array(7).fill('PRESENTE') },
+    { nome: 'Zeca Sem Avaliação', dias: Array(7).fill('PRESENTE') },
+  ] } };
+  const avVelhas = [
+    { colaborador: 'CAIO', data: '2026-08-20', finalizada: true },
+    { colaborador: 'Felipe  - garçom', data: '2026-08-22', finalizada: true },
+    { colaborador: 'Rafa Lima', data: '2026-11-30', finalizada: true },
+    { colaborador: 'ANA', data: '2026-09-14', finalizada: true },          // 2 Anas: não casa
+    { colaborador: 'BRUNO', data: '2026-09-14', finalizada: true },        // Bruno entrou em 01/11: era outro Bruno
+    { colaborador: 'Zeca', data: '2026-11-30', finalizada: false },        // rascunho não conta
+  ];
+  const rv = R.calcular({ allData: nomesVelhos, avaliacoes: avVelhas, hojeISO: hoje, aval: avalFn });
+  const PV = n => rv.pessoas.find(p => p.nome === n);
+  t('avaliação só com o primeiro nome casa quando só uma pessoa começa assim ("CAIO" → "CAIO Ferreira")', PV('CAIO Ferreira').aval && PV('CAIO Ferreira').aval.data === '2026-08-20');
+  t('nome antigo com " - cargo" e espaço sobrando casa pelo _nomesAnteriores', PV('LENILSON FELIPE SOUSA - garçom').aval && PV('LENILSON FELIPE SOUSA - garçom').aval.data === '2026-08-22');
+  t('avaliação sem o " - cozinha" casa com "Rafa Lima - cozinha"', PV('Rafa Lima - cozinha').aval && PV('Rafa Lima - cozinha').aval.data === '2026-11-30');
+  t('"ANA" com 2 Anas na equipe não casa com nenhuma', !PV('Ana Souza').aval && !PV('Ana Paula').aval);
+  t('"BRUNO" de 14/09 não casa com quem entrou em 01/11', !PV('Bruno Novo').aval);
+  t('rascunho não conta como avaliado', !PV('Zeca Sem Avaliação').aval);
+  t('já avaliados 3 de 7, e 1 nos últimos 90 dias', rv.totais.avaliados === 3 && rv.totais.avalEmDia === 1 && rv.totais.pessoas === 7, JSON.stringify({ a: rv.totais.avaliados, d: rv.totais.avalEmDia }));
+  t('avaliação de agosto (mais de 90 dias) aparece na ficha com o aviso de avaliar de novo', /vale avaliar de novo/.test(R.html(rv, { ocorr: 'ok' })) && /3\/7<\/b><span>já avaliados · 1 nos últimos 90 dias/.test(R.html(rv, { ocorr: 'ok' })));
+  t('resumo da rede leva os já avaliados', R.resumoLoja(rv).avaliados === 3);
+
   // Experiência: começou há 50 dias e a de 45 não foi feita.
   const exp = { '48': { funcs: [{ nome: 'Novata', dias: Array(7).fill('PRESENTE'), inicio_contrato: '2026-10-21', aval_exp_45: null }] } };
   const re = R.calcular({ allData: exp, avaliacoes: [], hojeISO: hoje, aval: avalFn });
