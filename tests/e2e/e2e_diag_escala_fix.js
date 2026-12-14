@@ -94,10 +94,10 @@ const ver = (page, s) => page.evaluate(([s, h]) => gnEscalaAcesso.verificar(s, {
   // No Check-list: abre só a Escala; sair sem marcar traz a tela de volta; marcar resolve.
   const c = await abrir(browser, CHK, { sessao: S('Junior LIMA', 'gerente') });
   await c.page.waitForFunction(() => { try { return typeof switchTab === 'function' && !!document.getElementById('gn-escala-bloqueio'); } catch (e) { return false; } }, null, { timeout: 30000 }).catch(() => {});
-  await c.page.evaluate(() => { window.__trocas = []; const o = switchTab; switchTab = function (t) { window.__trocas.push(t + ' @' + Math.round(performance.now()) + ' ' + (new Error().stack || '').split('\n').slice(2, 6).map(x => x.trim().replace(/^at /, '').replace(/\(file:.*?:(\d+):\d+\)/, ':$1')).join(' < ')); return o.apply(this, arguments); }; window.__clique = Math.round(performance.now()); });
+  await c.page.evaluate(() => { window.__trocas = []; const o = switchTab; switchTab = function (t) { window.__trocas.push(t + ' @' + Math.round(performance.now()) + ' ' + (new Error().stack || '').split('\n').slice(2, 6).map(x => x.trim().replace(/^at /, '').replace(/\(file:.*?:(\d+):\d+\)/, ':$1')).join(' < ')); return o.apply(this, arguments); }; window.__clique = Math.round(performance.now()); window.__pendNoClique = (typeof _pendenciasEssenciaisAtivas !== 'undefined' ? _pendenciasEssenciaisAtivas.map(p => p.chave) : null); });
   await c.page.click('#gn-eb-marcar').catch(() => {});
   await c.page.waitForTimeout(1500);
-  check('DIAG forçado pra imprimir', false); console.log('DIAG escala: ' + JSON.stringify(await c.page.evaluate(() => ({ clique: window.__clique, trocas: window.__trocas, aba: _activeTab, pend: (typeof _pendenciasEssenciaisAtivas !== 'undefined' ? _pendenciasEssenciaisAtivas.map(p => p.chave) : null) }))));
+  check('DIAG forçado pra imprimir', false); console.log('DIAG escala: ' + JSON.stringify(await c.page.evaluate(() => ({ clique: window.__clique, trocas: window.__trocas, aba: _activeTab, pendNoClique: window.__pendNoClique, usuario: usuarioLogado && usuarioLogado.cargo, pend: (typeof _pendenciasEssenciaisAtivas !== 'undefined' ? _pendenciasEssenciaisAtivas.map(p => p.chave) : null) }))));
   await c.page.waitForTimeout(400);
   const naEscala = await c.page.evaluate(() => ({ aba: typeof _activeTab !== 'undefined' ? _activeTab : null, tela: !!document.getElementById('gn-escala-bloqueio') }));
   check('Check-list: "Marcar a folga agora" fecha a tela e abre a aba Escala', naEscala.aba === 'escala' && !naEscala.tela, naEscala);
