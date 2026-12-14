@@ -52,13 +52,18 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   // A correção NAVEGA de verdade (navTo faz location.href). Então o teste deixa sair e
   // confere o que sobrevive à navegação: o localStorage, que é o canal pelo qual a loja
   // chega no app de destino, e a URL em que foi parar.
+  // O que vale é o que o Painel GRAVOU ao sair: sob file:// a página seguinte às vezes
+  // abre com o armazenamento vazio (medido no CI em 14/12/2026 — ver levarArmazenamento no
+  // tests/_env). Ler lá depois media o navegador, não o app.
+  await CAMINHOS.gravarAoSair(page, ['gn_nav_loja', 'gn_last_loja']);
   await Promise.all([ page.waitForURL(/gn-checklist\.html/, { timeout: 15000 }).catch(() => {}), acao.click() ]);
   await page.waitForTimeout(400);
 
-  const estado = await page.evaluate(() => {
-    const ler = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
-    return { nav: ler('gn_nav_loja'), last: ler('gn_last_loja'), url: location.pathname.split('/').pop() };
-  });
+  const gravado = await CAMINHOS.lerGravadoAoSair(page) || {};
+  const estado = await page.evaluate(g => {
+    const ler = v => { try { return JSON.parse(v || 'null'); } catch (e) { return null; } };
+    return { nav: ler(g.gn_nav_loja), last: ler(g.gn_last_loja), url: location.pathname.split('/').pop() };
+  }, gravado);
 
   check('clicar em "ir corrigir" leva a loja que está aberta no Painel (BANGU)',
     estado.nav && estado.nav.loja === 'BANGU',
@@ -81,10 +86,13 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   });
   await page.waitForTimeout(400);
   const acao2 = page.locator('a:has-text("Abrir o Check-list")').first();
+  await CAMINHOS.gravarAoSair(page, ['gn_nav_loja']);
   await Promise.all([ page.waitForURL(/gn-checklist\.html/, { timeout: 15000 }).catch(() => {}), acao2.click() ]);
   await page.waitForTimeout(400);
+  const gravado2 = await CAMINHOS.lerGravadoAoSair(page);
+  // gravado2 null = o retrato não atravessou: aí não dá pra afirmar nada, e isso conta como falha.
   check('com "todas as lojas" selecionado, o token de trânsito é limpo em vez de fixar uma loja',
-    await page.evaluate(() => !localStorage.getItem('gn_nav_loja')));
+    !!gravado2 && !gravado2.gn_nav_loja, gravado2);
 
   // ── O botão do PRÓPRIO card, que é por onde se clica primeiro ─────────────────────
   // O card de validades tem seu próprio "📋 Abrir o Check-list", separado do da tela
@@ -113,12 +121,14 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   const fonteCard = require('fs').readFileSync(ARQ, 'utf8');
   check('o botão do card de validades passa pelo caminho que leva a loja',
     /<a href="gn-checklist\.html" onclick="return _irComLoja\(this\)"[^>]*>\s*📋 Abrir o Check-list<\/a>/.test(fonteCard));
+  await CAMINHOS.gravarAoSair(page, ['gn_nav_loja']);
   await Promise.all([ page.waitForURL(/gn-checklist\.html/, { timeout: 15000 }).catch(() => {}),
                       page.locator('#btn-card-val').click() ]);
   await page.waitForTimeout(400);
+  const gravado3 = await CAMINHOS.lerGravadoAoSair(page) || {};
   check('e abre o Check-list na loja que está no Painel, não na última visitada',
-    await page.evaluate(() => { try { return (JSON.parse(localStorage.getItem('gn_nav_loja')||'null')||{}).loja === 'BANGU'; } catch (e) { return false; } }),
-    await page.evaluate(() => localStorage.getItem('gn_nav_loja')));
+    (() => { try { return (JSON.parse(gravado3.gn_nav_loja || 'null') || {}).loja === 'BANGU'; } catch (e) { return false; } })(),
+    gravado3.gn_nav_loja);
 
   // Guarda contra a volta do defeito: nenhum link pra app interno pode ficar sem o
   // caminho que leva a loja. Isto é lido do ARQUIVO, não da tela — pega os que não

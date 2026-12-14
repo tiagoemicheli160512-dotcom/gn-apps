@@ -119,6 +119,81 @@ async function recarregarPreservando(page) {
   await page.reload();
 }
 
+/* Abrir OUTRA página com o que esta já gravou.
+
+   Mesmo defeito do recarregarPreservando, visto de outro ângulo: sob file:// o Chromium às
+   vezes entrega à página nova uma partição de armazenamento vazia. Medido no CI em
+   14/12/2026 (e2e_validade_loja_certa, com diagnóstico): ao sair do Painel o localStorage
+   tinha gn_nav_loja e gn_last_loja = BANGU; na página seguinte, as DUAS chaves voltaram
+   null — nem a loja antiga (CAXIAS) estava lá. Não é o app: é a partição. Era a causa das
+   vermelhas que mudavam de suíte a cada corrida (validades, loja inativa, visita).
+
+   Use quando a suíte grava numa página e abre OUTRA (ou fecha uma e abre outra) esperando
+   ler o mesmo armazenamento. Chame ANTES do goto da página nova.
+
+   `so` diz em que endereço semear (regex no href). Semeia a cada carga desse endereço —
+   inclusive na recarga que o próprio app faz (o Check-list se recarrega com ?v=N na
+   primeira abertura, e essa recarga também pode cair numa partição vazia). Fora dele não
+   semeia: se o app apagar uma chave e for pra outra tela (ex.: "Sair" tira a sessão e
+   volta pro Painel), o retrato antigo não volta.                                        */
+async function levarArmazenamento(origem, destino, so) {
+  const guardado = await origem.evaluate(() => {
+    const o = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k != null) o[k] = localStorage.getItem(k);
+      }
+    } catch (e) {}
+    return o;
+  });
+  await destino.addInitScript(([dados, padrao]) => {
+    try {
+      if (location.protocol === 'about:') return;
+      if (padrao && !new RegExp(padrao).test(location.href)) return;
+      Object.keys(dados).forEach(k => localStorage.setItem(k, dados[k]));
+    } catch (e) {}
+  }, [guardado, so ? so.source : null]);
+  return guardado;
+}
+
+/* O que a página GRAVOU no clique que a fez sair.
+
+   Pra quem testa "clicar leva X pro próximo app": a página seguinte pode abrir com a
+   partição vazia (ver levarArmazenamento), e ler o localStorage depois da navegação mede o
+   navegador, não o app. Aqui o retrato é tirado na própria página que gravou, logo depois
+   do clique — o onclick já rodou (gravou e mandou navegar), mas o documento ainda está
+   vivo — e entregue à suíte na hora, por uma função exposta.
+   Tentado antes e descartado (CI, 14/12): window.name (às vezes zera ao trocar de
+   documento sob file://) e tirar o retrato no pagehide (a entrega não chega a tempo).
+
+     await CAMINHOS.gravarAoSair(page, ['gn_nav_loja', 'gn_last_loja']);
+     await clique que navega…
+     const g = await CAMINHOS.lerGravadoAoSair(page);   // { gn_nav_loja: '…', … }      */
+const _aoSair = new WeakMap();
+async function gravarAoSair(page, chaves) {
+  if (!_aoSair.has(page)) {
+    const caixa = { valor: null };
+    _aoSair.set(page, caixa);
+    await page.exposeBinding('__gnAoSair', (_src, json) => { caixa.valor = json; });
+  }
+  _aoSair.get(page).valor = null;   // retrato de uma saída anterior não pode valer
+  await page.evaluate(ks => {
+    // Na fase de bolha, no window: roda depois do onclick do próprio elemento.
+    window.addEventListener('click', () => {
+      const o = {};
+      ks.forEach(k => { try { o[k] = localStorage.getItem(k); } catch (e) { o[k] = null; } });
+      try { window.__gnAoSair(JSON.stringify(o)); } catch (e) {}
+    });
+  }, chaves);
+}
+async function lerGravadoAoSair(page) {
+  const caixa = _aoSair.get(page);
+  for (let t = 0; t < 30 && caixa && caixa.valor == null; t++) await new Promise(r => setTimeout(r, 100));
+  if (!caixa || caixa.valor == null) return null;
+  try { return JSON.parse(caixa.valor); } catch (e) { return null; }
+}
+
 /* O Painel de Gestão abre na VISÃO GERAL desde 12/12/2026 (gn-painel-geral.js): títulos,
    abas e cards do detalhado ficam escondidos atrás da chave "🗂 Aba a aba". As suítes do
    Painel foram escritas medindo o detalhado — então, por padrão, todo navegador de suíte
@@ -155,7 +230,7 @@ try {
 
 module.exports = {
   RAIZ, PUBLICO, FIXTURES, CHROMIUM, TMP, BASE_CHK, BASE_HOME, esperarApp, fixarRelogio,
-  recarregarPreservando,
+  recarregarPreservando, levarArmazenamento, gravarAoSair, lerGravadoAoSair,
   pub: n => path.join(PUBLICO, n),
   fix: n => path.join(FIXTURES, n),
 };

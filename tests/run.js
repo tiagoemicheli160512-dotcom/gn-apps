@@ -7,6 +7,8 @@
      node tests/run.js --lista         só lista, não roda
      node tests/run.js --paralelo 2    quantas de cada vez (padrão 1)
      node tests/run.js --reguas        gera os arquivos de comparação do origin/main
+     node tests/run.js --vezes 5 x     roda a lista 5 vezes (medir instabilidade)
+     node tests/run.js --sem-repetir   não roda de novo quem falhou (ver abaixo)
 
    Cada suíte é um processo próprio que sobe o seu Chromium e termina com código 0 quando
    passa. O corredor não interpreta o conteúdo: lê a última linha "N ok, M falhou" e o
@@ -21,7 +23,10 @@ const args = process.argv.slice(2);
 const soLista = args.includes('--lista');
 const iPar = args.indexOf('--paralelo');
 const paralelo = iPar >= 0 ? Math.max(1, parseInt(args[iPar + 1] || '1', 10)) : 1;
-const termos = args.filter((a, i) => !a.startsWith('--') && !(iPar >= 0 && i === iPar + 1));
+const iVezes = args.indexOf('--vezes');
+const vezes = iVezes >= 0 ? Math.max(1, parseInt(args[iVezes + 1] || '1', 10)) : 1;
+const termos = args.filter((a, i) => !a.startsWith('--') && !(iPar >= 0 && i === iPar + 1) &&
+                                     !(iVezes >= 0 && i === iVezes + 1));
 
 // Várias suítes medem REGRESSÃO contra a versão que está no origin/main, e sem o arquivo de
 // comparação não têm contra o que medir. Cada uma recebe o seu em public/_base_<X>.html;
@@ -64,6 +69,9 @@ suites = suites.filter(f => !modelos.includes(f));
 
 if (!suites.length) { console.error('nenhuma suíte casa com: ' + termos.join(' ')); process.exit(2); }
 if (soLista) { suites.forEach(s => console.log(s)); process.exit(0); }
+// --vezes N: roda a mesma lista N vezes seguidas. Serve pra medir instabilidade — uma
+// suíte que só falha de vez em quando precisa de várias corridas pra aparecer.
+if (vezes > 1) suites = [].concat(...Array.from({ length: vezes }, () => suites));
 modelos.forEach(m => console.log('· pulada: ' + m + ' — modelo parametrizado, roda com APP=<app>'));
 
 // Cada suíte sobe um Chromium inteiro. Acima de ~metade dos núcleos, elas passam a
@@ -98,7 +106,20 @@ const inicio = Date.now();
 const resultados = [];
 let proxima = 0;
 
-function rodar(nome) {
+// A linha FALHOU sozinha esconde o porquê: as suítes imprimem o valor encontrado na linha
+// recuada logo abaixo. Sem ela, a falha de validades no CI dizia só "não levou BANGU" e
+// não dava pra saber se tinha ido CAXIAS, nada, ou outra coisa.
+function comDetalhe(saida) {
+  const ls = saida.split('\n'), out = [];
+  for (let i = 0; i < ls.length; i++) {
+    if (!/^FALHOU/.test(ls[i])) continue;
+    out.push(ls[i].slice(0, 300));
+    for (let j = i + 1; j < ls.length && /^\s{4,}\S/.test(ls[j]) && j <= i + 2; j++) out.push('  ' + ls[j].trim().slice(0, 300));
+  }
+  return out;
+}
+
+function rodar(nome, guardar = true) {
   return new Promise(resolve => {
     const t0 = Date.now();
     const p = spawn(process.execPath, [path.join(dir, nome)], { env: process.env });
@@ -109,10 +130,10 @@ function rodar(nome) {
       const m = saida.match(/^(\d+) (?:OK|ok), (\d+) falhou/m);
       const r = { nome, code, ok: m ? +m[1] : 0, falhou: m ? +m[2] : 0,
                   semResumo: !m, seg: Math.round((Date.now() - t0) / 1000), saida };
-      resultados.push(r);
+      if (guardar) resultados.push(r);
       const marca = r.semResumo ? '  SEM RESUMO' : (r.falhou ? `  ${r.falhou} FALHOU` : `  ${r.ok} ok`);
       console.log((r.semResumo || r.falhou ? '✗ ' : '✓ ') + nome.padEnd(36) + marca.padStart(13) + ('  ' + r.seg + 's').padStart(7));
-      resolve();
+      resolve(r);
     });
   });
 }
@@ -123,17 +144,51 @@ function rodar(nome) {
   });
   await Promise.all(trabalhadores);
 
-  const ruins = resultados.filter(r => r.falhou || r.semResumo);
+  // ── Segunda chance, sozinha ─────────────────────────────────────────────────────────
+  // Defeito de verdade é repetível: nas 17 corridas vermelhas de 11 a 13/12/2026, toda falha
+  // causada por código falhou igual quando rodada de novo. As outras — o navegador de teste
+  // perdendo o armazenamento no file://, disputa de CPU — passavam sozinhas, e cada corrida
+  // derrubava uma suíte diferente. Então quem falha roda de novo, UMA vez, sozinha:
+  //   • falhou de novo  → vermelho, como sempre;
+  //   • passou          → "instável": não derruba o CI, mas aparece em destaque no resumo e
+  //                       como aviso no PR, pra não virar costume ignorar.
+  // Se falharem muitas de uma vez, é outra coisa (máquina, rede, base quebrada): não repete.
+  const repetir = !args.includes('--sem-repetir') && vezes === 1;
+  const primeiras = resultados.filter(r => r.falhou || r.semResumo);
+  if (repetir && primeiras.length && primeiras.length <= 6) {
+    console.log('\n· rodando de novo, sozinha(s), pra separar defeito de instabilidade:');
+    for (const r of primeiras) {
+      const r2 = await rodar(r.nome, false);
+      if (!r2.falhou && !r2.semResumo) r.instavel = r2;
+    }
+  }
+  const instaveis = resultados.filter(r => r.instavel);
+
+  const ruins = resultados.filter(r => (r.falhou || r.semResumo) && !r.instavel);
   const totalOk = resultados.reduce((s, r) => s + r.ok, 0);
-  const totalRuim = resultados.reduce((s, r) => s + r.falhou, 0);
+  const totalRuim = ruins.reduce((s, r) => s + r.falhou, 0);
   console.log('\n' + '─'.repeat(64));
   console.log(`${resultados.length} suíte(s) · ${totalOk} verificações ok · ${totalRuim} falharam · ` +
               `${Math.round((Date.now() - inicio) / 1000)}s`);
+  if (instaveis.length) {
+    console.log('\ninstáveis (falharam e passaram na 2ª, sozinhas — não derrubam o CI):');
+    instaveis.forEach(r => {
+      console.log('  ' + r.nome + (r.semResumo ? '  (1ª: não imprimiu o resumo)' : '  (1ª: ' + r.falhou + ' falhou)'));
+      comDetalhe(r.saida).slice(0, 4).forEach(l => console.log('      ' + l));
+    });
+  }
   if (ruins.length) {
     console.log('\ncom problema:');
     ruins.forEach(r => {
       console.log('  ' + r.nome + (r.semResumo ? '  (não imprimiu o resumo)' : '  (' + r.falhou + ' falhou)'));
-      r.saida.split('\n').filter(l => /^FALHOU/.test(l)).slice(0, 4).forEach(l => console.log('      ' + l));
+      comDetalhe(r.saida).slice(0, 8).forEach(l => console.log('      ' + l));
+      // GN_SAIDA_COMPLETA=1: a saída inteira da suíte que falhou vai pro log. O artefato
+      // do CI nem sempre é alcançável de fora; o log é.
+      if (process.env.GN_SAIDA_COMPLETA) {
+        console.log('      ┌── saída completa de ' + r.nome);
+        r.saida.split('\n').slice(-150).forEach(l => console.log('      │ ' + l.slice(0, 400)));
+        console.log('      └──');
+      }
       if (r.semResumo) r.saida.split('\n').filter(Boolean).slice(-3).forEach(l => console.log('      ' + l.slice(0, 160)));
     });
   }
@@ -147,8 +202,17 @@ function rodar(nome) {
     l.push('## Suítes e2e', '');
     l.push(`**${resultados.length}** suíte(s) · **${totalOk}** verificações ok · ` +
            `**${totalRuim}** falharam · ${Math.round((Date.now() - inicio) / 1000)}s`, '');
+    if (instaveis.length) {
+      l.push(`### ${instaveis.length} instável(is) — falhou e passou na 2ª, sozinha`, '');
+      instaveis.forEach(r => {
+        l.push(`<details><summary><code>${r.nome}</code> — 1ª: ` +
+               (r.semResumo ? 'não imprimiu o resumo' : `${r.falhou} falhou`) + '</summary>', '', '```');
+        comDetalhe(r.saida).slice(0, 8).forEach(x => l.push(x.slice(0, 200)));
+        l.push('```', '</details>', '');
+      });
+    }
     if (!ruins.length) {
-      l.push('Tudo verde.');
+      l.push(instaveis.length ? 'Nenhum defeito repetível.' : 'Tudo verde.');
     } else {
       l.push(`### ${ruins.length} com problema`, '');
       ruins.forEach(r => {
@@ -158,7 +222,7 @@ function rodar(nome) {
         l.push('```');
         // As linhas FALHOU dizem o que quebrou; as últimas dizem como morreu quando nem
         // chegou a imprimir resumo. Cortado pra o resumo do job não estourar o limite.
-        const falhas = r.saida.split('\n').filter(x => /^FALHOU/.test(x)).slice(0, 8);
+        const falhas = comDetalhe(r.saida).slice(0, 12);
         falhas.forEach(x => l.push(x.slice(0, 200)));
         if (r.semResumo) {
           if (falhas.length) l.push('…');
@@ -174,6 +238,11 @@ function rodar(nome) {
   // O resumo acima só existe na INTERFACE: a API do GitHub não o devolve, então quem está
   // investigando por fora continua vendo só "exit code 1". Anotação a API devolve — e ela
   // também aparece em cima do job, que é onde se olha primeiro.
+  if (process.env.GITHUB_ACTIONS) instaveis.forEach(r => {
+    const esc = s => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+    console.log('::warning title=' + esc('instável: ' + r.nome) + '::' +
+                esc('falhou na 1ª e passou sozinha na 2ª\n' + comDetalhe(r.saida).slice(0, 4).map(x => x.slice(0, 200)).join('\n')));
+  });
   if (process.env.GITHUB_ACTIONS && ruins.length) {
     // Anotação não aceita quebra de linha crua; o GitHub exige estes escapes.
     const esc = s => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
@@ -187,7 +256,7 @@ function rodar(nome) {
         ? [].concat(
             linhas.filter(x => /^(OK|FALHOU):/.test(x)).slice(-3),
             linhas.filter(Boolean).slice(-6))
-        : linhas.filter(x => /^FALHOU/.test(x)).slice(0, 6);
+        : comDetalhe(r.saida).slice(0, 8);
       console.log('::error title=' + esc(r.nome) + '::' +
                   esc((r.semResumo ? 'não imprimiu o resumo\n' : r.falhou + ' falhou\n') +
                       motivo.map(x => x.slice(0, 200)).join('\n')));
