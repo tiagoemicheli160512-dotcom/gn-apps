@@ -157,13 +157,15 @@ async function levarArmazenamento(origem, destino, so) {
   return guardado;
 }
 
-/* O que a página GRAVOU no instante em que saiu.
+/* O que a página GRAVOU no clique que a fez sair.
 
    Pra quem testa "clicar leva X pro próximo app": a página seguinte pode abrir com a
    partição vazia (ver levarArmazenamento), e ler o localStorage depois da navegação mede o
-   navegador, não o app. Aqui o retrato é tirado no pagehide da própria página que gravou e
-   entregue à suíte na hora, por uma função exposta (window.name não serve: o Chromium às
-   vezes zera ao trocar de documento sob file:// — medido em 14/12).
+   navegador, não o app. Aqui o retrato é tirado na própria página que gravou, logo depois
+   do clique — o onclick já rodou (gravou e mandou navegar), mas o documento ainda está
+   vivo — e entregue à suíte na hora, por uma função exposta.
+   Tentado antes e descartado (CI, 14/12): window.name (às vezes zera ao trocar de
+   documento sob file://) e tirar o retrato no pagehide (a entrega não chega a tempo).
 
      await CAMINHOS.gravarAoSair(page, ['gn_nav_loja', 'gn_last_loja']);
      await clique que navega…
@@ -177,7 +179,8 @@ async function gravarAoSair(page, chaves) {
   }
   _aoSair.get(page).valor = null;   // retrato de uma saída anterior não pode valer
   await page.evaluate(ks => {
-    window.addEventListener('pagehide', () => {
+    // Na fase de bolha, no window: roda depois do onclick do próprio elemento.
+    window.addEventListener('click', () => {
       const o = {};
       ks.forEach(k => { try { o[k] = localStorage.getItem(k); } catch (e) { o[k] = null; } });
       try { window.__gnAoSair(JSON.stringify(o)); } catch (e) {}
@@ -186,7 +189,7 @@ async function gravarAoSair(page, chaves) {
 }
 async function lerGravadoAoSair(page) {
   const caixa = _aoSair.get(page);
-  for (let t = 0; t < 20 && caixa && caixa.valor == null; t++) await new Promise(r => setTimeout(r, 100));
+  for (let t = 0; t < 30 && caixa && caixa.valor == null; t++) await new Promise(r => setTimeout(r, 100));
   if (!caixa || caixa.valor == null) return null;
   try { return JSON.parse(caixa.valor); } catch (e) { return null; }
 }
