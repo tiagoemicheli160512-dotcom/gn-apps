@@ -15,6 +15,8 @@ function rotas(ctx, cen) {
   return ctx.route('**/rest/v1/**', r => {
     const req = r.request(), u = decodeURIComponent(req.url());
     const json = b => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b) });
+    // Nota a nota da semana cobrada (14/12/2026): fora da contagem de semanas lidas.
+    if (/rpc\/gn_nf_semana_notas_situacao/.test(u)) return json([]);
     if (/rpc\/gn_nf_semana/.test(u)) {
       if (cen.falhar) return r.abort('internetdisconnected');
       const sem = JSON.parse(req.postData() || '{}').p_semana;
