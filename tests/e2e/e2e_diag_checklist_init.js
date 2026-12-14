@@ -38,8 +38,8 @@ async function cenario(browser, nome, itens) {
   const user = { id: 9, nome: 'Gerente Bangu', cargo: 'gerente', loja: 'BANGU', lojaDisplay: 'BANGU' };
   const sess = { ...user, permissoes: { checklist: true }, ts: agora };
   const a = await cenario(browser, 'A sessão do Painel (ponte)', { gn_chk_page_ver: '122', gn_session_v1: JSON.stringify(sess) });
-  const b = await cenario(browser, 'B só login do próprio Check-list', { gn_chk_page_ver: '122', gn_chk_user_BANGU: JSON.stringify(user) });
-  const c = await cenario(browser, 'C sessão do Painel vencida + login do Check-list', { gn_chk_page_ver: '122', gn_session_v1: JSON.stringify({ ...sess, ts: agora - 13 * 3600e3 }), gn_chk_user_BANGU: JSON.stringify(user) });
+  const b = await cenario(browser, 'B só login do próprio Check-list', { gn_chk_page_ver: '122', gn_chk_user_Bangu: JSON.stringify(user) });
+  const c = await cenario(browser, 'C sessão do Painel vencida + login do Check-list', { gn_chk_page_ver: '122', gn_session_v1: JSON.stringify({ ...sess, ts: agora - 13 * 3600e3 }), gn_chk_user_Bangu: JSON.stringify(user) });
   check('A: sem erro de JS', a.erros.length === 0, a.erros);
   check('A: init roda uma vez só', a.leituras === 1, a.leituras);
   check('B: sem erro de JS', b.erros.length === 0, b.erros);
