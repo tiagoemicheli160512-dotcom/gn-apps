@@ -104,6 +104,12 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   data e pra qual semana foi — corrigir a Data NF), não lançada e o que chegou **sem número** de nota.
   Aparece na trava e num card no topo das Entradas (`#nfSemanaCobrada`, a trava some lá por ser a
   porta). Falha de rede = sem detalhe, a trava não muda. Teste: `e2e_nf_semana_errada.js`.
+  **Nos outros apps também** (desde 14/12/2026 — Norte Shopping "já lançou tudo" e voltou a travar: a tela
+  do `gn-nf-acesso.js` só dizia recebido × lançado). `rpc gn_nf_semana_notas_situacao(p_loja, p_slug,
+  p_semana)` faz a mesma separação no banco (certa / outra com `data_nf` / falta / sem_numero; nota liberada
+  pelo mestre fica fora); a trava busca só pras semanas pendentes (`calcular(..., {comNotas: true})` — o card
+  da Home não). Mostra até 10 não lançadas. Campo com duas notas ("123-456") divide o valor entre elas
+  (nos dois lados), senão o total dobrava. Teste: `e2e_nf_acesso_nota_a_nota.js`.
 - Trava (desde 05/12/2026): toda semana fechada pendente desde 23/11 continua cobrada (não só a
   última). No Lojas é leve (só Entradas) pra quem tem a aba; nos **outros** apps
   (`gn-nf-acesso.js`, carregado junto do `gn-semlanc-acesso.js`) fecha tudo pra gerente e sub

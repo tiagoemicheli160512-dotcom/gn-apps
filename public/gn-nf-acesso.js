@@ -58,6 +58,33 @@
     }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
   }
 
+  // Nota a nota da semana cobrada (14/12/2026 — Norte Shopping "já lançou tudo" e a trava só
+  // mostrava recebido × lançado): rpc gn_nf_semana_notas_situacao dá cada nota digitada na
+  // Entrega daquela semana como certa / outra (lançada com data de outra semana) / falta, e o
+  // que chegou sem número. Mesma separação do Lojas (_nfSemanaDetalhe). Falha = sem detalhe.
+  function _rpcNotasSemana(uk, slug, ini) {
+    return fetch(SB_URL + '/rest/v1/rpc/gn_nf_semana_notas_situacao', {
+      method: 'POST',
+      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_loja: uk, p_slug: slug, p_semana: ini }),
+    }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (x) { return Array.isArray(x) ? x : null; }).catch(function () { return null; });
+  }
+  function detalheSemana(rows) {
+    if (!Array.isArray(rows)) return null;
+    var det = { outra: [], falta: [], certa: 0, semNumero: { valor: 0, forn: [] } };
+    rows.forEach(function (r) {
+      var v = Number(r.valor) || 0;
+      if (r.situacao === 'sem_numero') {
+        det.semNumero.valor += v;
+        if (r.fornecedor && det.semNumero.forn.indexOf(r.fornecedor) < 0) det.semNumero.forn.push(r.fornecedor);
+      } else if (r.situacao === 'outra') det.outra.push({ numero: r.numero, fornecedor: r.fornecedor || '', valor: v, recebidoEm: r.recebido_em, dataNF: r.data_nf || '' });
+      else if (r.situacao === 'falta') det.falta.push({ numero: r.numero, fornecedor: r.fornecedor || '', valor: v });
+      else det.certa++;
+    });
+    return det;
+  }
+
   // Situação da loja nas semanas cobradas: [{ini, fim, recebido, itens, lancado, minimo, pendente}].
   // Semana cuja leitura falhou fica de fora (não cobra). null = nada pra cobrar / não deu pra ler.
   function calcular(lojaKey, opts) {
@@ -82,7 +109,13 @@
           out.push({ ini: w.ini, fim: w.fim, recebido: recebido, itens: rec ? rec.n || 0 : 0, lancado: lancado,
                      minimo: recebido * MINIMO, pendente: recebido > 0 && lancado < recebido * MINIMO });
         });
-        return out.length ? { semanas: out } : null;
+        if (!out.length) return null;
+        if (!opts.comNotas) return { semanas: out };
+        var pend = out.filter(function (s) { return s.pendente; });
+        return Promise.all(pend.map(function (s) { return _rpcNotasSemana(uk, slug, s.ini); })).then(function (nn) {
+          pend.forEach(function (s, i) { s.notas = nn[i]; });
+          return { semanas: out };
+        });
       }).catch(function (e) { _log('nfAcesso:calcular', e); return null; });
     } catch (e) { _log('nfAcesso:calcular', e); return Promise.resolve(null); }
   }
@@ -178,7 +211,7 @@
   }
 
   window.gnNfSemana = { DESDE: DESDE, COMECA: COMECA, MINIMO: MINIMO, CARGOS: CARGOS, calcular: calcular, pendentes: pendentes, _semanas: _semanas,
-    NOTAS_COMECA: NOTAS_COMECA, NOTAS_DIAS: NOTAS_DIAS, tokens: tokens, notasAtrasadas: notasAtrasadas, notasValendo: notasValendo, liberarNota: liberarNota };
+    NOTAS_COMECA: NOTAS_COMECA, NOTAS_DIAS: NOTAS_DIAS, tokens: tokens, detalheSemana: detalheSemana, notasAtrasadas: notasAtrasadas, notasValendo: notasValendo, liberarNota: liberarNota };
 
   // ── A trava dos apps (menos o Lojas, que tem a dele) ─────────────────────────────────
   var _ss = document.currentScript && document.currentScript.getAttribute('data-sessao');
@@ -217,7 +250,7 @@
       var chave = [sess.id, loja, _iso(hoje)].join('|');
       if (!opts.semCache && _cacheOk(chave)) return Promise.resolve(livre);
       var pNotas = notasValendo(hoje) ? notasAtrasadas(sess.loja, { hoje: hoje }) : Promise.resolve([]);
-      return Promise.all([calcular(sess.loja, { hoje: hoje }), pNotas]).then(function (x) {
+      return Promise.all([calcular(sess.loja, { hoje: hoje, comNotas: true }), pNotas]).then(function (x) {
         var res = x[0], notas = x[1] || [];
         var pend = res ? pendentes(res) : [];
         if (window.gnTravasRegistro) window.gnTravasRegistro('nf_acesso', sess.loja, ['nota_fiscal'],
@@ -231,6 +264,34 @@
   }
 
   var _overlay = null;
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function _detalheHtml(s) {
+    var det = detalheSemana(s.notas);
+    if (!det) return '';
+    var lin = function (txt, extra) { return '<div style="font-size:12px;line-height:1.45;margin-top:6px;' + (extra || '') + '">' + txt + '</div>'; };
+    var h = '';
+    if (det.outra.length) {
+      h += '<div class="gn-nf-outra" style="background:rgba(251,191,36,.18);border:1px solid rgba(251,191,36,.6);border-radius:9px;padding:8px 10px;margin-top:8px">' +
+        '<div style="font-size:12.5px;font-weight:800;color:#fde68a">⚠️ ' + (det.outra.length === 1 ? 'Nota desta semana lançada com data de outra semana' : det.outra.length + ' notas desta semana lançadas com data de outra semana') + '</div>' +
+        det.outra.slice(0, 5).map(function (n) {
+          return lin('NF <b>' + esc(n.numero) + '</b> · ' + esc(n.fornecedor) + ' (chegou ' + _dm(n.recebidoEm) + ') — lançada com data <b>' + (n.dataNF ? _dm(n.dataNF) : 'em branco') + '</b>', 'margin-top:4px');
+        }).join('') + (det.outra.length > 5 ? lin('+ ' + (det.outra.length - 5) + ' nota(s)', 'opacity:.8') : '') +
+        lin('Se a data impressa na nota é desta semana, corrija a <b>Data NF</b> nas Entradas: a nota passa a contar aqui.', 'opacity:.9') +
+      '</div>';
+    }
+    if (det.falta.length) {
+      var tot = det.falta.reduce(function (a, n) { return a + n.valor; }, 0);
+      h += '<div class="gn-nf-falta">' + lin('🧾 <b>Não lançadas (' + det.falta.length + ') — ' + _rs(tot) + ':</b>') +
+        det.falta.slice(0, 10).map(function (n) {
+          return '<div class="gn-nf-falta-item" style="font-size:12px;opacity:.92;margin-top:2px">• NF <b>' + esc(n.numero) + '</b> · ' + esc(n.fornecedor) + ' · ' + _rs(n.valor) + '</div>';
+        }).join('') + (det.falta.length > 10 ? '<div style="font-size:12px;opacity:.8;margin-top:2px">+ ' + (det.falta.length - 10) + ' nota(s) — lista completa em Lojas › Entradas</div>' : '') +
+      '</div>';
+    }
+    if (det.semNumero.valor > 0) {
+      h += '<div class="gn-nf-semnum">' + lin('📄 <b>' + _rs(det.semNumero.valor) + '</b> chegou sem número de nota na Entrega (' + det.semNumero.forn.slice(0, 3).map(esc).join(', ') + (det.semNumero.forn.length > 3 ? '…' : '') + '): lance pela nota em papel, com a data dela.', 'opacity:.92') + '</div>';
+    }
+    return h;
+  }
   function _rs(v) { return 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function mostrar(sess, r) {
     fechar();
@@ -244,9 +305,9 @@
         '<div style="font-size:13px;font-weight:800">' + rotulo(s) + '</div>' +
         '<div style="font-size:12px;opacity:.92;margin-top:3px">Recebido (confirmado na Entrega): <b>' + _rs(s.recebido) + '</b>' + (s.itens ? ' · ' + s.itens + ' itens' : '') + '</div>' +
         '<div style="font-size:12px;opacity:.92;margin-top:1px">NF lançada: <b>' + _rs(s.lancado) + '</b> — mínimo pra liberar: ' + _rs(s.minimo) + '</div>' +
+        _detalheHtml(s) +
       '</div>';
     }).join('');
-    var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
     var linhasNotas = notas.length ? '<div class="gn-nf-notas" style="background:rgba(0,0,0,.22);border-radius:12px;padding:11px 13px;margin-top:10px">' +
       '<div style="font-size:13px;font-weight:800">' + notas.length + ' nota' + (notas.length > 1 ? 's' : '') + ' recebida' + (notas.length > 1 ? 's' : '') + ' há mais de ' + NOTAS_DIAS + ' dias e não lançada' + (notas.length > 1 ? 's' : '') + '</div>' +
       notas.slice(0, 12).map(function (n) {
