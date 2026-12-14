@@ -131,9 +131,12 @@ async function recarregarPreservando(page) {
    Use quando a suíte grava numa página e abre OUTRA (ou fecha uma e abre outra) esperando
    ler o mesmo armazenamento. Chame ANTES do goto da página nova.
 
-   Semeia uma vez só por aba: se o app depois apagar uma chave (ex.: "Sair" tira a sessão e
-   volta pro Painel), a navegação seguinte não traz o retrato antigo de volta.            */
-async function levarArmazenamento(origem, destino) {
+   `so` diz em que endereço semear (regex no href). Semeia a cada carga desse endereço —
+   inclusive na recarga que o próprio app faz (o Check-list se recarrega com ?v=N na
+   primeira abertura, e essa recarga também pode cair numa partição vazia). Fora dele não
+   semeia: se o app apagar uma chave e for pra outra tela (ex.: "Sair" tira a sessão e
+   volta pro Painel), o retrato antigo não volta.                                        */
+async function levarArmazenamento(origem, destino, so) {
   const guardado = await origem.evaluate(() => {
     const o = {};
     try {
@@ -144,14 +147,13 @@ async function levarArmazenamento(origem, destino) {
     } catch (e) {}
     return o;
   });
-  await destino.addInitScript(dados => {
+  await destino.addInitScript(([dados, padrao]) => {
     try {
       if (location.protocol === 'about:') return;
-      if (sessionStorage.getItem('__gn_semeado')) return;
-      sessionStorage.setItem('__gn_semeado', '1');
+      if (padrao && !new RegExp(padrao).test(location.href)) return;
+      Object.keys(dados).forEach(k => localStorage.setItem(k, dados[k]));
     } catch (e) {}
-    try { Object.keys(dados).forEach(k => localStorage.setItem(k, dados[k])); } catch (e) {}
-  }, guardado);
+  }, [guardado, so ? so.source : null]);
   return guardado;
 }
 
@@ -160,27 +162,33 @@ async function levarArmazenamento(origem, destino) {
    Pra quem testa "clicar leva X pro próximo app": a página seguinte pode abrir com a
    partição vazia (ver levarArmazenamento), e ler o localStorage depois da navegação mede o
    navegador, não o app. Aqui o retrato é tirado no pagehide da própria página que gravou e
-   atravessa a navegação no window.name, que é da aba e não do armazenamento.
+   entregue à suíte na hora, por uma função exposta (window.name não serve: o Chromium às
+   vezes zera ao trocar de documento sob file:// — medido em 14/12).
 
      await CAMINHOS.gravarAoSair(page, ['gn_nav_loja', 'gn_last_loja']);
      await clique que navega…
      const g = await CAMINHOS.lerGravadoAoSair(page);   // { gn_nav_loja: '…', … }      */
+const _aoSair = new WeakMap();
 async function gravarAoSair(page, chaves) {
+  if (!_aoSair.has(page)) {
+    const caixa = { valor: null };
+    _aoSair.set(page, caixa);
+    await page.exposeBinding('__gnAoSair', (_src, json) => { caixa.valor = json; });
+  }
+  _aoSair.get(page).valor = null;   // retrato de uma saída anterior não pode valer
   await page.evaluate(ks => {
-    window.name = '';   // retrato de uma saída anterior, nesta mesma aba, não pode valer
     window.addEventListener('pagehide', () => {
       const o = {};
       ks.forEach(k => { try { o[k] = localStorage.getItem(k); } catch (e) { o[k] = null; } });
-      try { window.name = '__gn_ao_sair:' + JSON.stringify(o); } catch (e) {}
+      try { window.__gnAoSair(JSON.stringify(o)); } catch (e) {}
     });
   }, chaves);
 }
 async function lerGravadoAoSair(page) {
-  return page.evaluate(() => {
-    const n = String(window.name || '');
-    if (n.indexOf('__gn_ao_sair:') !== 0) return null;
-    try { return JSON.parse(n.slice(13)); } catch (e) { return null; }
-  });
+  const caixa = _aoSair.get(page);
+  for (let t = 0; t < 20 && caixa && caixa.valor == null; t++) await new Promise(r => setTimeout(r, 100));
+  if (!caixa || caixa.valor == null) return null;
+  try { return JSON.parse(caixa.valor); } catch (e) { return null; }
 }
 
 /* O Painel de Gestão abre na VISÃO GERAL desde 12/12/2026 (gn-painel-geral.js): títulos,

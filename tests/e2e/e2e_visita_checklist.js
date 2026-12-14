@@ -275,7 +275,7 @@ async function rota(route) {
   // armazenamento vazio (levarArmazenamento, tests/_env). O que se mede aqui é o app LER a
   // fila guardada e não apagá-la — a gravação já foi conferida acima (off.fila >= 2).
   const D0 = await ctx.newPage();
-  await CAMINHOS.levarArmazenamento(B, D0);
+  await CAMINHOS.levarArmazenamento(B, D0, /gn-home\.html/);
   await B.close();
   const D = await abrirPainel(D0);   // recarregou a página ainda sem internet pra gravar
   await abrirCk(D, 'salao');
