@@ -70,6 +70,13 @@ const avaliar = (page, cfg) => page.evaluate(async (cfg) => {
   const semDet = await avaliar(page, { notas: NOTAS, falhaNotas: true });
   check('falha no detalhe não muda a trava (só não mostra o nota a nota)', semDet.pend === 1 && /mínimo pra liberar/.test(semDet.texto) && !/Não lançadas/.test(semDet.texto), semDet.texto);
 
+  // Campo com duas notas ("458721-458722", R$ 2.000): cada uma vale R$ 1.000 — senão o total dobra (14/12/2026).
+  const duas = await page.evaluate(() => {
+    const d = _nfSemanaDetalhe({ semIni: '2026-11-30', semFim: '2026-12-06', notasRec: [{ fornecedor: 'COCA COLA', nota_digitada: '458721-458722', valor: 2000, itens: 3, recebido_em: '2026-12-02' }] }, {}, 'ITAQUERA');
+    return d.falta.map(n => n.numero + ':' + n.valor).join();
+  });
+  check('duas notas no mesmo campo: o valor é dividido entre elas', duas === '458721:1000,458722:1000', duas);
+
   check('nenhum erro de JavaScript', erros.length === 0, erros);
   console.log(`\n${ok} OK, ${falhou} falhou`);
   await browser.close();
