@@ -156,8 +156,8 @@ async function rota(route) {
   await ctx.route('**/rest/v1/**', rota);
   await ctx.route('**/storage/v1/**', rota);
 
-  async function abrirPainel() {
-    const page = await ctx.newPage();
+  async function abrirPainel(jaAberta) {
+    const page = jaAberta || await ctx.newPage();
     for (let t = 1; ; t++) {
       await page.goto('file://' + HOME);
       try {
@@ -271,8 +271,13 @@ async function rota(route) {
   const syncTxt = await B.evaluate(() => document.getElementById('_vck-sync').textContent);
   check('sem internet: a tela avisa que ficou guardado no aparelho', off.fila >= 2 && /sem enviar/.test(syncTxt), syncTxt);
   check('e o servidor ainda não tem', srv1.dados.itens.operacao.etiquetas === undefined);
+  // O que o B guardou vai junto pro D: sob file:// a página nova às vezes abre com o
+  // armazenamento vazio (levarArmazenamento, tests/_env). O que se mede aqui é o app LER a
+  // fila guardada e não apagá-la — a gravação já foi conferida acima (off.fila >= 2).
+  const D0 = await ctx.newPage();
+  await CAMINHOS.levarArmazenamento(B, D0);
   await B.close();
-  const D = await abrirPainel();   // recarregou a página ainda sem internet pra gravar
+  const D = await abrirPainel(D0);   // recarregou a página ainda sem internet pra gravar
   await abrirCk(D, 'salao');
   const e2 = await estado(D);
   check('recarregar sem internet NÃO apaga a marcação (era o "some às vezes")',

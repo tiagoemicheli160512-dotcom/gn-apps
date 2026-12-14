@@ -119,6 +119,70 @@ async function recarregarPreservando(page) {
   await page.reload();
 }
 
+/* Abrir OUTRA página com o que esta já gravou.
+
+   Mesmo defeito do recarregarPreservando, visto de outro ângulo: sob file:// o Chromium às
+   vezes entrega à página nova uma partição de armazenamento vazia. Medido no CI em
+   14/12/2026 (e2e_validade_loja_certa, com diagnóstico): ao sair do Painel o localStorage
+   tinha gn_nav_loja e gn_last_loja = BANGU; na página seguinte, as DUAS chaves voltaram
+   null — nem a loja antiga (CAXIAS) estava lá. Não é o app: é a partição. Era a causa das
+   vermelhas que mudavam de suíte a cada corrida (validades, loja inativa, visita).
+
+   Use quando a suíte grava numa página e abre OUTRA (ou fecha uma e abre outra) esperando
+   ler o mesmo armazenamento. Chame ANTES do goto da página nova.
+
+   Semeia uma vez só por aba: se o app depois apagar uma chave (ex.: "Sair" tira a sessão e
+   volta pro Painel), a navegação seguinte não traz o retrato antigo de volta.            */
+async function levarArmazenamento(origem, destino) {
+  const guardado = await origem.evaluate(() => {
+    const o = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k != null) o[k] = localStorage.getItem(k);
+      }
+    } catch (e) {}
+    return o;
+  });
+  await destino.addInitScript(dados => {
+    try {
+      if (location.protocol === 'about:') return;
+      if (sessionStorage.getItem('__gn_semeado')) return;
+      sessionStorage.setItem('__gn_semeado', '1');
+    } catch (e) {}
+    try { Object.keys(dados).forEach(k => localStorage.setItem(k, dados[k])); } catch (e) {}
+  }, guardado);
+  return guardado;
+}
+
+/* O que a página GRAVOU no instante em que saiu.
+
+   Pra quem testa "clicar leva X pro próximo app": a página seguinte pode abrir com a
+   partição vazia (ver levarArmazenamento), e ler o localStorage depois da navegação mede o
+   navegador, não o app. Aqui o retrato é tirado no pagehide da própria página que gravou e
+   atravessa a navegação no window.name, que é da aba e não do armazenamento.
+
+     await CAMINHOS.gravarAoSair(page, ['gn_nav_loja', 'gn_last_loja']);
+     await clique que navega…
+     const g = await CAMINHOS.lerGravadoAoSair(page);   // { gn_nav_loja: '…', … }      */
+async function gravarAoSair(page, chaves) {
+  await page.evaluate(ks => {
+    window.name = '';   // retrato de uma saída anterior, nesta mesma aba, não pode valer
+    window.addEventListener('pagehide', () => {
+      const o = {};
+      ks.forEach(k => { try { o[k] = localStorage.getItem(k); } catch (e) { o[k] = null; } });
+      try { window.name = '__gn_ao_sair:' + JSON.stringify(o); } catch (e) {}
+    });
+  }, chaves);
+}
+async function lerGravadoAoSair(page) {
+  return page.evaluate(() => {
+    const n = String(window.name || '');
+    if (n.indexOf('__gn_ao_sair:') !== 0) return null;
+    try { return JSON.parse(n.slice(13)); } catch (e) { return null; }
+  });
+}
+
 /* O Painel de Gestão abre na VISÃO GERAL desde 12/12/2026 (gn-painel-geral.js): títulos,
    abas e cards do detalhado ficam escondidos atrás da chave "🗂 Aba a aba". As suítes do
    Painel foram escritas medindo o detalhado — então, por padrão, todo navegador de suíte
@@ -155,7 +219,7 @@ try {
 
 module.exports = {
   RAIZ, PUBLICO, FIXTURES, CHROMIUM, TMP, BASE_CHK, BASE_HOME, esperarApp, fixarRelogio,
-  recarregarPreservando,
+  recarregarPreservando, levarArmazenamento, gravarAoSair, lerGravadoAoSair,
   pub: n => path.join(PUBLICO, n),
   fix: n => path.join(FIXTURES, n),
 };

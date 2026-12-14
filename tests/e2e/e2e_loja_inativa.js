@@ -168,6 +168,7 @@ const RPCS = [];
   const sessLoja = { id: 9, nome: 'Gerente Bangu', cargo: 'gerente', loja: 'BANGU', permissoes: { checklist: true }, ts: Date.now() };
   await page.evaluate(s => { localStorage.setItem('gn_session_v1', JSON.stringify(s)); }, sessLoja);
   const chk = await nova();
+  await CAMINHOS.levarArmazenamento(page, chk);   // sessão gravada no Painel (file:// pode abrir vazio)
   await chk.goto('file://' + CHK);
   await chk.waitForSelector('#gn-loja-inativa-bloqueio', { timeout: 15000 }).catch(() => {});
   const bloq = await chk.evaluate(() => { const d = document.getElementById('gn-loja-inativa-bloqueio'); return d ? d.innerText.replace(/\s+/g, ' ') : ''; });
@@ -183,6 +184,7 @@ const RPCS = [];
   // Loja ativa: nada de bloqueio.
   await page.evaluate(s => { localStorage.setItem('gn_session_v1', JSON.stringify({ ...s, loja: 'CAXIAS', nome: 'Gerente Caxias' })); }, sessLoja);
   const chk2 = await nova();
+  await CAMINHOS.levarArmazenamento(page, chk2);   // sessão gravada no Painel (file:// pode abrir vazio)
   await chk2.goto('file://' + CHK);
   await chk2.waitForTimeout(1500);
   check('usuário de loja ativa entra normal (sem bloqueio)', !(await chk2.$('#gn-loja-inativa-bloqueio')));
@@ -196,6 +198,7 @@ const RPCS = [];
   STATUS.bangu.ativa = true;
   await page.evaluate(s => { localStorage.setItem('gn_session_v1', JSON.stringify(s)); }, sessLoja);
   const chk3 = await nova();
+  await CAMINHOS.levarArmazenamento(page, chk3);   // sessão gravada no Painel (file:// pode abrir vazio)
   await chk3.goto('file://' + CHK);
   await chk3.waitForTimeout(1500);
   check('reativada no banco: o usuário da loja volta a lançar', !(await chk3.$('#gn-loja-inativa-bloqueio')));
