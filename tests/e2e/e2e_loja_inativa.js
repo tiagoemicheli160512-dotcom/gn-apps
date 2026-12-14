@@ -175,9 +175,13 @@ const RPCS = [];
   check('usuário da loja inativa abre o Check-list e vê o bloqueio (lançamentos suspensos)', /Bangu/.test(bloq) && /INATIVA desde 03\/12\/2026/.test(bloq) && /suspensos/.test(bloq) && /histórico foi mantido/.test(bloq), bloq);
   const cobre = await chk.evaluate(() => { const d = document.getElementById('gn-loja-inativa-bloqueio'); const r = d.getBoundingClientRect(); return r.width >= innerWidth - 1 && r.height >= innerHeight - 1 && getComputedStyle(d).position === 'fixed'; });
   check('o bloqueio cobre a tela inteira', cobre);
+  // Lido na própria página, logo depois do clique: o Painel que abre em seguida pode ver uma
+  // partição de armazenamento velha (file://; ver gravarAoSair no tests/_env).
+  await CAMINHOS.gravarAoSair(chk, ['gn_session_v1']);
   await chk.click('#gn-loja-inativa-sair');
   await chk.waitForTimeout(400);
-  const saiu = await chk.evaluate(() => localStorage.getItem('gn_session_v1'));
+  const aoSair = await CAMINHOS.lerGravadoAoSair(chk);
+  const saiu = aoSair ? aoSair.gn_session_v1 : 'sem retrato';
   check('"Sair" encerra a sessão', saiu === null, saiu);
   await chk.close();
 
