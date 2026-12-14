@@ -52,8 +52,26 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   // A correção NAVEGA de verdade (navTo faz location.href). Então o teste deixa sair e
   // confere o que sobrevive à navegação: o localStorage, que é o canal pelo qual a loja
   // chega no app de destino, e a URL em que foi parar.
+  // Diagnóstico (GN_DIAG=1): o que o Painel gravou no instante de sair da página. Vai no
+  // window.name, que atravessa a navegação na mesma aba — assim dá pra separar "o Painel
+  // não gravou" de "gravou, mas a página nova não enxergou".
+  if (process.env.GN_DIAG) await page.evaluate(() => {
+    const ler = k => localStorage.getItem(k);
+    window.__diagErro = '';
+    window.addEventListener('error', e => { window.__diagErro += String(e.message) + ' | '; });
+    window.addEventListener('pagehide', () => {
+      window.name = JSON.stringify({ masterLoja: String(masterLoja), gnGuardar: typeof gnGuardar,
+        nav: ler('gn_nav_loja'), last: ler('gn_last_loja'), erro: window.__diagErro });
+    });
+  });
+  if (process.env.GN_DIAG) console.log('DIAG antes do clique: ' + await page.evaluate(() => JSON.stringify({
+    masterLoja, nav: localStorage.getItem('gn_nav_loja'), last: localStorage.getItem('gn_last_loja'),
+    alvo: (document.querySelector('a[onclick*="_irComLoja"]') || {}).outerHTML })));
   await Promise.all([ page.waitForURL(/gn-checklist\.html/, { timeout: 15000 }).catch(() => {}), acao.click() ]);
   await page.waitForTimeout(400);
+  if (process.env.GN_DIAG) console.log('DIAG ao sair do Painel: ' + await page.evaluate(() => window.name));
+  if (process.env.GN_DIAG) console.log('DIAG na página nova: ' + await page.evaluate(() => JSON.stringify({
+    url: location.href.slice(-40), nav: localStorage.getItem('gn_nav_loja'), last: localStorage.getItem('gn_last_loja') })));
 
   const estado = await page.evaluate(() => {
     const ler = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };

@@ -21,7 +21,10 @@ const args = process.argv.slice(2);
 const soLista = args.includes('--lista');
 const iPar = args.indexOf('--paralelo');
 const paralelo = iPar >= 0 ? Math.max(1, parseInt(args[iPar + 1] || '1', 10)) : 1;
-const termos = args.filter((a, i) => !a.startsWith('--') && !(iPar >= 0 && i === iPar + 1));
+const iVezes = args.indexOf('--vezes');
+const vezes = iVezes >= 0 ? Math.max(1, parseInt(args[iVezes + 1] || '1', 10)) : 1;
+const termos = args.filter((a, i) => !a.startsWith('--') && !(iPar >= 0 && i === iPar + 1) &&
+                                     !(iVezes >= 0 && i === iVezes + 1));
 
 // Várias suítes medem REGRESSÃO contra a versão que está no origin/main, e sem o arquivo de
 // comparação não têm contra o que medir. Cada uma recebe o seu em public/_base_<X>.html;
@@ -64,6 +67,9 @@ suites = suites.filter(f => !modelos.includes(f));
 
 if (!suites.length) { console.error('nenhuma suíte casa com: ' + termos.join(' ')); process.exit(2); }
 if (soLista) { suites.forEach(s => console.log(s)); process.exit(0); }
+// --vezes N: roda a mesma lista N vezes seguidas. Serve pra medir instabilidade — uma
+// suíte que só falha de vez em quando precisa de várias corridas pra aparecer.
+if (vezes > 1) suites = [].concat(...Array.from({ length: vezes }, () => suites));
 modelos.forEach(m => console.log('· pulada: ' + m + ' — modelo parametrizado, roda com APP=<app>'));
 
 // Cada suíte sobe um Chromium inteiro. Acima de ~metade dos núcleos, elas passam a
@@ -97,6 +103,19 @@ process.on('SIGTERM', () => process.exit(143));
 const inicio = Date.now();
 const resultados = [];
 let proxima = 0;
+
+// A linha FALHOU sozinha esconde o porquê: as suítes imprimem o valor encontrado na linha
+// recuada logo abaixo. Sem ela, a falha de validades no CI dizia só "não levou BANGU" e
+// não dava pra saber se tinha ido CAXIAS, nada, ou outra coisa.
+function comDetalhe(saida) {
+  const ls = saida.split('\n'), out = [];
+  for (let i = 0; i < ls.length; i++) {
+    if (!/^FALHOU/.test(ls[i])) continue;
+    out.push(ls[i].slice(0, 300));
+    for (let j = i + 1; j < ls.length && /^\s{4,}\S/.test(ls[j]) && j <= i + 2; j++) out.push('  ' + ls[j].trim().slice(0, 300));
+  }
+  return out;
+}
 
 function rodar(nome) {
   return new Promise(resolve => {
@@ -133,7 +152,14 @@ function rodar(nome) {
     console.log('\ncom problema:');
     ruins.forEach(r => {
       console.log('  ' + r.nome + (r.semResumo ? '  (não imprimiu o resumo)' : '  (' + r.falhou + ' falhou)'));
-      r.saida.split('\n').filter(l => /^FALHOU/.test(l)).slice(0, 4).forEach(l => console.log('      ' + l));
+      comDetalhe(r.saida).slice(0, 8).forEach(l => console.log('      ' + l));
+      // GN_SAIDA_COMPLETA=1: a saída inteira da suíte que falhou vai pro log. O artefato
+      // do CI nem sempre é alcançável de fora; o log é.
+      if (process.env.GN_SAIDA_COMPLETA) {
+        console.log('      ┌── saída completa de ' + r.nome);
+        r.saida.split('\n').slice(-150).forEach(l => console.log('      │ ' + l.slice(0, 400)));
+        console.log('      └──');
+      }
       if (r.semResumo) r.saida.split('\n').filter(Boolean).slice(-3).forEach(l => console.log('      ' + l.slice(0, 160)));
     });
   }
@@ -158,7 +184,7 @@ function rodar(nome) {
         l.push('```');
         // As linhas FALHOU dizem o que quebrou; as últimas dizem como morreu quando nem
         // chegou a imprimir resumo. Cortado pra o resumo do job não estourar o limite.
-        const falhas = r.saida.split('\n').filter(x => /^FALHOU/.test(x)).slice(0, 8);
+        const falhas = comDetalhe(r.saida).slice(0, 12);
         falhas.forEach(x => l.push(x.slice(0, 200)));
         if (r.semResumo) {
           if (falhas.length) l.push('…');
@@ -187,7 +213,7 @@ function rodar(nome) {
         ? [].concat(
             linhas.filter(x => /^(OK|FALHOU):/.test(x)).slice(-3),
             linhas.filter(Boolean).slice(-6))
-        : linhas.filter(x => /^FALHOU/.test(x)).slice(0, 6);
+        : comDetalhe(r.saida).slice(0, 8);
       console.log('::error title=' + esc(r.nome) + '::' +
                   esc((r.semResumo ? 'não imprimiu o resumo\n' : r.falhou + ' falhou\n') +
                       motivo.map(x => x.slice(0, 200)).join('\n')));
