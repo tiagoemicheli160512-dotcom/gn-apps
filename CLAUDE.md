@@ -601,3 +601,17 @@ a visão geral só esconde ele com `.vg-geral` no `.dash-wrap`. A escolha fica n
 a aba. Venda da rede e % da meta usam `_lojasFatConsolidado()` (sem Maglia); a Maglia aparece
 só na lista de lojas. As suítes começam em "aba a aba" (ver `tests/_env.js`); a da visão
 geral é `e2e_painel_visao_geral.js`.
+
+## Topo da Home (Todas as lojas): "lojas ok" e "💵 cx" (desde 17/12/2026)
+
+Pedido do dono ("Corrigir os chips"): os dois chips ficavam "⛔ 0/N" o dia todo, porque
+cobravam o caixa de **hoje**, que só fecha à noite (mediana 19h, a maioria 20h–0h, alguns até
+2h). Regra agora (`_chipsDatas` / `_chipsLojasOk` em `gn-home.html`, puras):
+- **Caixa**: cobra o do **dia anterior**; o dia vira às 4h (`CHIPS_VIRADA_H`). Só de quem
+  abriu naquele dia (tem checklist dele) — loja fechada no Natal não tem caixa pra fechar. Sem
+  conseguir ler o checklist de ontem, cobra de todas. O chip "💵 N sem caixa de DD/MM" só
+  aparece com caixa em aberto.
+- **Checklist de hoje**: só a partir das 12h (`CHIPS_CHK_DESDE_H`; medido: 95% abrem até 12h).
+- **Maglia fora** desses dois chips (`CHIPS_FORA`): não usa Caixa nem Check-list no app, e com
+  ela o chip nunca ficava verde.
+Teste: `e2e_chips_lojas_ok.js`.
