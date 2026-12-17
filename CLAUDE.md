@@ -305,6 +305,16 @@ card em cima da lista), no dia em que começa (início = hoje ou até 7 dias pra
   provisória NOVIDADES, gramas da Carnes provisórias nos 4 queijos.
 - Teste: `e2e_cardapio_novo.js`.
 
+## Observações das abas do Check-list (desde 17/12/2026)
+
+`obs_abertura` / `obs_checklist` / `obs_fechamento` não existiam em `checklist_diario`: o update
+falhava calado e a observação nunca ficava no banco (~2.755 recusas por dia). As colunas foram
+criadas com o ok do dono. Para dois aparelhos não se apagarem (o parado regravava a cada 30 s),
+`saveAll` só sobe a observação que **este** aparelho mudou desde o último retrato do servidor
+(`_chkObsMudancas` / `_chkObsBase`); na carga, a do servidor só troca a daqui quando a daqui não
+foi mexida (`_chkObsAntesDaCarga` / `_chkObsDepoisDaCarga`). Sem retrato, nunca sobe o vazio.
+Continuam fora de `CHK_COLS_REBASE` e do SELECT de `saveAll`. Teste: `e2e_chk_obs_dois_aparelhos.js`.
+
 ## Workflow de PR
 
 Commits vão pra branch `claude/repository-migrations-7xps6s`, PR em draft até o usuário
