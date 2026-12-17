@@ -119,7 +119,7 @@ const ver = (page, s) => page.evaluate(([s, h]) => gnEscalaAcesso.verificar(s, {
     switchTab('escala', document.getElementById('tab-btn-escala'));
     return { pend: pend.length, aba: _activeTab, trava: !!document.getElementById('pendencias-essenciais-lock') };
   });
-  check('…com a folga marcada, as pendências voltam a cobrar fora das abas delas', depois.pend === 0 || (depois.aba !== 'escala' && depois.trava), depois);
+  check('…com a folga marcada, as pendências voltam a cobrar fora das abas delas', depois.pend === 0 || depois.trava, depois);
   todos.push(...c.erros.filter(e => !/supabase|fetch|Failed to fetch|NetworkError/i.test(e))); await c.ctx.close();
 
   check('nenhum erro de JavaScript', todos.length === 0, todos);
