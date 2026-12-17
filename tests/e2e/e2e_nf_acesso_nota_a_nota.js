@@ -118,6 +118,8 @@ const cenario = extra => Object.assign({
 
   check('sem erro de JS', erros.length === 0, erros);
   await browser.close();
+  // "falhou", não "falharam": o corredor (tests/run.js) só reconhece o resumo "N OK, M falhou".
+  // Com "falharam" ele contava a suíte como morta sem resumo, mesmo com tudo OK (14/12/2026).
   console.log(`\n${ok} OK, ${falhou} falhou`);
   process.exit(falhou ? 1 : 0);
 })();
