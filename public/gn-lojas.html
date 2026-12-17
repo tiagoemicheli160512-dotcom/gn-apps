@@ -970,7 +970,16 @@ const EP_SEM_NOTA_MOTIVOS = [
   'Brinde / bonificação do fornecedor',
   'Troca de mercadoria avariada',
   'Compra de emergência sem nota',
+  'Nota de conferência (não é nota fiscal)',
+  'Nota manual (escrita à mão)',
 ];
+// 17/12/2026 (dono: "tem nota que é de conferência e não fiscal, e outras que vem manual. Só
+// pra não travar"): esse documento não é NF eletrônica e nunca vai casar com as Entradas. Digitado
+// no campo "Número da nota", ele entraria na cobrança nota a nota (gn_nf_notas_faltando) e, a
+// partir de 21/12, travaria a loja depois de 7 dias. Aqui ele vai como "sem nota fiscal" — o
+// nota_numero fica vazio, como em todo "Chegou sem nota" — e o número do documento, se a loja
+// quiser, fica só na observação ("DOC: …"), pra consulta.
+const EP_DOC_NAO_FISCAL = ['Nota de conferência (não é nota fiscal)', 'Nota manual (escrita à mão)'];
 
 // ── "Chegou sem nota" em fornecedor que manda nota quase sempre (12/12/2026) ─────────────
 // Itaquera teve Coca e Casa Nordestina sem número de nota na semana 07/12; na rede a Coca veio
@@ -1018,6 +1027,7 @@ function _epFornNotaHabitoHtml(forn) {
 function _epObsRecebimento(nota) {
   const partes = [];
   if (nota && nota.semNota) partes.push('SEM NOTA: ' + (nota.motivo || 'não informado'));
+  if (nota && nota.semNota && nota.docNumero) partes.push('DOC: ' + nota.docNumero);
   if (nota && nota.semNota && nota.habitoConfirmado) partes.push(EP_NOTA_HABITO_OBS);
   if (nota && nota.entregou) partes.push('ENTREGUE POR: ' + nota.entregou);
   return partes.length ? partes.join(' · ') : null;
@@ -12743,7 +12753,7 @@ function render() {
           const _entregouTxt=notaForn&&notaForn.entregou?` · 🚚 ${escapeHtml(notaForn.entregou)}`:'';
           const notaHtml=!notaForn ? ''
             : notaForn.semNota
-              ? _notaChip(`⚠️ SEM NOTA · ${escapeHtml(notaForn.motivo||'motivo não informado')}${_entregouTxt}`,'#B45309','rgba(217,119,6,.10)')
+              ? _notaChip(`⚠️ SEM NOTA · ${escapeHtml(notaForn.motivo||'motivo não informado')}${notaForn.docNumero ? ' · doc ' + escapeHtml(notaForn.docNumero) : ''}${_entregouTxt}`,'#B45309','rgba(217,119,6,.10)')
               : _notaChip(`🧾 Nota ${escapeHtml(notaForn.numero)} · R$ ${(parseFloat(notaForn.valor)||0).toFixed(2).replace('.',',')}${_entregouTxt}`,'#047857','rgba(5,150,105,.08)');
           return `<div class="ep-grupo${_epGruposAbertos.has(gid)?' aberto':''}" id="${gid}">
             <div class="ep-grupo-header" onclick="toggleEpGrupo('${gid}')" style="border-left:3px solid ${finalizado?'#16A34A':'#D97706'};flex-direction:column;align-items:stretch;gap:5px">
@@ -14422,7 +14432,7 @@ function _epRec(prov) {
 // (entrega parcial, fornecedor trocado) é de um item só e não pode aparecer como se fosse
 // da nota inteira.
 function _epObsDaNota(obs) {
-  const partes = String(obs || '').split(' · ').filter(x => /^(SEM NOTA|ENTREGUE POR)/.test(x.trim()));
+  const partes = String(obs || '').split(' · ').filter(x => /^(SEM NOTA|DOC:|ENTREGUE POR)/.test(x.trim()));
   return partes.join(' · ');
 }
 function _epAgruparNotas(rows) {
@@ -14925,7 +14935,7 @@ function abrirModalNotaEntrega(id, fornecedor) {
     + '</div>'
     + '<div style="overflow-y:auto;padding:14px 16px">'
     + '<div style="background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.25);border-radius:10px;padding:9px 11px;font-size:11px;color:var(--txt-amber);font-weight:600;margin-bottom:14px">'
-    + 'A nota vale pra <b>todos os itens deste fornecedor</b> nesta entrega — só precisa digitar uma vez. Chegou sem nota? Marque a opção no fim.'
+    + 'A nota vale pra <b>todos os itens deste fornecedor</b> nesta entrega — só precisa digitar uma vez. Chegou sem nota fiscal, ou só com nota de conferência ou nota manual? Marque a opção no fim.'
     + '</div>'
     + '<div id="notaEntregaCampos">'
     + '<label style="font-size:9px;color:var(--t3);font-weight:700;text-transform:uppercase;display:block;margin-bottom:3px">Número da nota</label>'
@@ -14949,17 +14959,24 @@ function abrirModalNotaEntrega(id, fornecedor) {
     + '<input id="notaEntregaSemNota" type="checkbox" onchange="_epNotaToggleSemNota()"'
     + (atual && atual.semNota ? ' checked' : '')
     + ' style="width:18px;height:18px;flex-shrink:0;margin:1px 0 0;accent-color:var(--txt-amber)"/>'
-    + '<span style="font-size:12px;font-weight:700;color:var(--t1);line-height:1.35">Chegou sem nota'
-    + '<span style="display:block;font-size:10.5px;font-weight:500;color:var(--t3);margin-top:1px">A mercadoria entra no estoque e fica marcada como pendente de documento.</span>'
+    + '<span style="font-size:12px;font-weight:700;color:var(--t1);line-height:1.35">Chegou sem nota fiscal'
+    + '<span style="display:block;font-size:10.5px;font-weight:500;color:var(--t3);margin-top:1px">Também para nota de conferência ou nota manual. A mercadoria entra no estoque e fica marcada como pendente de documento.</span>'
     + '</span></label>'
     + '<div id="notaEntregaMotivoBox" style="margin-top:10px;' + (atual && atual.semNota ? '' : 'display:none') + '">'
     + _epFornNotaHabitoHtml(forn)
     + '<label style="font-size:9px;color:var(--t3);font-weight:700;text-transform:uppercase;display:block;margin-bottom:3px">Por que chegou sem nota?</label>'
-    + '<select id="notaEntregaMotivo" style="width:100%;background:var(--s2);border:1px solid #E1E4E9;border-radius:8px;color:var(--t2);padding:9px;font-size:13px;box-sizing:border-box">'
+    + '<select id="notaEntregaMotivo" onchange="_epNotaToggleDoc()" style="width:100%;background:var(--s2);border:1px solid #E1E4E9;border-radius:8px;color:var(--t2);padding:9px;font-size:13px;box-sizing:border-box">'
     + '<option value="">Selecione o motivo</option>'
     + EP_SEM_NOTA_MOTIVOS.map(function(m){
         return '<option value="' + escapeHtml(m) + '"' + (atual && atual.motivo === m ? ' selected' : '') + '>' + escapeHtml(m) + '</option>'; }).join('')
-    + '</select></div></div>'
+    + '</select>'
+    + '<div id="notaEntregaDocBox" style="margin-top:10px;' + (atual && EP_DOC_NAO_FISCAL.includes(atual.motivo) ? '' : 'display:none') + '">'
+    + '<label style="font-size:9px;color:var(--t3);font-weight:700;text-transform:uppercase;display:block;margin-bottom:3px">Número do documento <span style="font-weight:500;text-transform:none">(se tiver)</span></label>'
+    + '<input id="notaEntregaDoc" type="text" autocomplete="off" placeholder="Ex.: 4521"'
+    + ' value="' + escapeHtml(atual && atual.docNumero ? atual.docNumero : '') + '"'
+    + ' style="width:100%;background:var(--s2);border:1px solid #E1E4E9;border-radius:8px;color:var(--t2);padding:9px;font-size:13px;box-sizing:border-box"/>'
+    + '<div style="font-size:10px;color:var(--t3);margin-top:4px">Fica só anotado. Não é cobrado como nota fiscal e não trava a loja.</div>'
+    + '</div></div></div>'
     // ── Entregue por outra empresa ─────────────────────────────────────────────────────
     // "Mercadoria prevista chegar por uma empresa e chega em outra." O item continua no
     // grupo do fornecedor que Compras previu (é de lá que vem o pedido e o valor), mas
@@ -14992,6 +15009,11 @@ function _epNotaToggleSemNota() {
   if (campos) campos.style.display = sem ? 'none' : '';
   if (motivo) motivo.style.display = sem ? '' : 'none';
 }
+function _epNotaToggleDoc() {
+  const m = ((document.getElementById('notaEntregaMotivo') || {}).value || '');
+  const box = document.getElementById('notaEntregaDocBox');
+  if (box) box.style.display = EP_DOC_NAO_FISCAL.includes(m) ? '' : 'none';
+}
 
 function _salvarNotaEntrega() {
   const modal = document.getElementById('modalNotaEntrega');
@@ -15011,7 +15033,9 @@ function _salvarNotaEntrega() {
     const habito = EP_NOTA_HABITO_SEM_AVISO.includes(motivo) ? null : _epFornNotaHabito(forn);
     if (habito && !confirm('⚠️ ' + forn + ' mandou nota em ' + habito.comNota + ' de ' + habito.entregas + ' entregas nos últimos 60 dias.\n\n'
         + 'Conferiu com o motorista, no boleto e nos papéis da entrega?\n\nOK = chegou mesmo sem nota · Cancelar = voltar e digitar o número')) return;
-    _epNotaSet(forn, '', null, { semNota: true, motivo: motivo, entregou: entregou || '', habitoConfirmado: !!habito });
+    const docNumero = EP_DOC_NAO_FISCAL.includes(motivo)
+      ? ((document.getElementById('notaEntregaDoc') || {}).value || '').trim().slice(0, 40) : '';
+    _epNotaSet(forn, '', null, { semNota: true, motivo: motivo, entregou: entregou || '', habitoConfirmado: !!habito, docNumero: docNumero });
     modal.remove();
     if (id) { _epSeguirAposNota(id); return; }
     showToast('⚠️ Marcado como SEM NOTA para ' + forn + ' — ' + motivo + '.');
@@ -15028,7 +15052,7 @@ function _salvarNotaEntrega() {
   // (gn_nf_notas_faltando) confere este número com as Entradas; um número inventado não casa
   // com nada e some da conferência. Quem não tem nota marca "Chegou sem nota".
   if (!_nfNumTokens(numero).length) {
-    if (err) err.textContent = '⚠️ "' + numero + '" não é número de nota. Digite o número que está na NF — se chegou sem nota, marque "Chegou sem nota" abaixo.';
+    if (err) err.textContent = '⚠️ "' + numero + '" não é número de nota. Digite o número que está na NF — se chegou sem nota fiscal, marque "Chegou sem nota fiscal" abaixo.';
     return;
   }
   if (!valorTxt || !isFinite(valor) || valor <= 0) { if (err) err.textContent = '⚠️ Informe o valor total da nota (maior que zero).'; return; }
@@ -15207,7 +15231,7 @@ function confirmarEntrega(id){
   // A linha da nota no "tem certeza" muda conforme o caso — quem declarou sem nota tem que
   // ver isso escrito antes de confirmar, senão a declaração passa sem ninguém reparar.
   const linhaNota = nota.semNota
-    ? `SEM NOTA — ${nota.motivo || 'motivo não informado'}`
+    ? `SEM NOTA — ${nota.motivo || 'motivo não informado'}${nota.docNumero ? ' (doc ' + nota.docNumero + ')' : ''}`
     : `Nota: ${nota.numero} (R$ ${(parseFloat(nota.valor)||0).toFixed(2).replace('.',',')})`;
   const linhaEntregou = nota.entregou ? `\nEntregue por: ${nota.entregou}` : '';
   const linhaParcial = parcial
