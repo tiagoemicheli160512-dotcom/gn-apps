@@ -70,7 +70,9 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
     window.__buscasCarnes = 0;
     _carnesBuscarSemana = off => { window.__buscasCarnes++; window.__offCarnes = off;
       return new Promise(r => { window.__soltarCarnes = () => r({ porLoja, iniISO: '2026-11-30', fimISO: '2026-12-06' }); }); };
-    _dashChk = new Set(LOJAS_LISTA.slice(0, LOJAS_LISTA.length - 2));
+    // 2 lojas sem checklist, e a Maglia também sem (ela não usa o Check-list: não conta, 17/12/2026).
+    const semChk = LOJAS_LISTA.filter(k => k !== 'MAGLIA').slice(-2).concat(['MAGLIA']);
+    _dashChk = new Set(LOJAS_LISTA.filter(k => !semChk.includes(k)));
     _dashAlertasUrgentes = [];
     _dashManut = {}; _dashManutCrit = 0;
     _dashPendenciasEssenciais = { [LOJAS_LISTA[0]]: [{ chave: 'nf', emoji: '🧾', label: 'Nota Fiscal' }] };
@@ -133,6 +135,14 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   check('venda da rede = consolidado sem a Maglia', e.kpis[0] && e.kpis[0].v === montar.esperado && e.kpis[0].v !== montar.comMaglia, JSON.stringify({ v: e.kpis[0] && e.kpis[0].v, esperado: montar.esperado, comMaglia: montar.comMaglia }));
   check('aviso da trava e das lojas sem checklist aparecem', e.avisos.some(a => /1 loja com trava/.test(a)) && e.avisos.some(a => /2 lojas sem checklist/.test(a)), JSON.stringify(e.avisos));
   check('no máximo 3 avisos', e.avisos.length <= 3, e.avisos.length);
+  check('a Maglia não entra no aviso "sem checklist" (não usa o Check-list)', !e.avisos.some(a => /sem checklist/.test(a) && /Maglia/.test(a)), JSON.stringify(e.avisos));
+  const toqueChk = await page.evaluate(() => { const d = (window._chipDetail || {}).vgChk; return d ? d.lines.map(l => l.nome) : null; });
+  check('tocar no aviso abre a lista das 2 lojas, sem a Maglia', toqueChk && toqueChk.length === 2 && !toqueChk.some(n => /Maglia/.test(n)), JSON.stringify(toqueChk));
+  await page.evaluate(() => { _dashChk = new Set(LOJAS_LISTA.filter(k => k !== 'MAGLIA')); renderDashboard(); }); await espera();
+  e = await estado();
+  check('só a Maglia sem checklist: nenhum aviso de checklist', !e.avisos.some(a => /sem checklist/.test(a)), JSON.stringify(e.avisos));
+  await page.evaluate(() => { const semChk = LOJAS_LISTA.filter(k => k !== 'MAGLIA').slice(-2).concat(['MAGLIA']); _dashChk = new Set(LOJAS_LISTA.filter(k => !semChk.includes(k))); renderDashboard(); }); await espera();
+  e = await estado();
   check('uma linha por loja, com a Maglia individual e "sem meta"', e.lojas.length === montar.nLojas && e.lojas.some(l => l.nm === montar.maglia && /sem meta/.test(l.pc)), JSON.stringify(e.lojas.slice(-2)));
   check('venda dia a dia começa recolhida numa linha', e.barras === 0 && e.diasLinha, JSON.stringify({ barras: e.barras, linha: e.diasLinha }));
   await page.evaluate(() => { const r = document.querySelector('.vg .vg-rec'); r && r.click(); }); await espera();

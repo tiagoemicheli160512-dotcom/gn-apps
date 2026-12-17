@@ -118,11 +118,14 @@
     });
     var delta = totalPrev > 0 ? Math.round((totalComp - totalPrev) / totalPrev * 100) : null;
     var pctMeta = metaTot > 0 ? Math.round(vendaComMeta / metaTot * 100) : null;
-    var chkN = _dashChk ? LOJAS_LISTA.filter(function (l) { return _dashChk.has(l); }).length : null;
+    // Checklist: a Maglia não usa o Check-list no app (17/12/2026, Tiago: tirar ela do aviso
+    // "sem checklist", como já saiu dos chips do topo — CHIPS_FORA em gn-home.html).
+    var chkCobradas = LOJAS_LISTA.filter(function (l) { return (typeof CHIPS_FORA === 'undefined' ? ['MAGLIA'] : CHIPS_FORA).indexOf(l) < 0; });
+    var chkFalta = _dashChk ? chkCobradas.filter(function (l) { return !_dashChk.has(l); }) : null;
     var pend = _dashPendenciasEssenciais || {};
     var travadas = Object.keys(pend).filter(function (k) { return pend[k] && pend[k].length; });
     return { lojas: lojas, total: total, delta: delta, totalPrev: totalPrev, pctMeta: pctMeta, faltaMeta: Math.max(0, metaTot - vendaComMeta),
-             metaTot: metaTot, chkN: chkN, travadas: travadas, pend: pend };
+             metaTot: metaTot, chkFalta: chkFalta, travadas: travadas, pend: pend };
   }
 
   // ── Até 5 avisos, do mais grave pro mais leve. Cada um diz o que fazer e leva pra onde resolve.
@@ -146,10 +149,13 @@
     // aqui fica só o que é pra resolver HOJE, cada assunto uma vez.
     if (_dashManutCrit > 0) out.push({ g: 2, i: '🔧', t: _dashManutCrit + ' manutenç' + (_dashManutCrit > 1 ? 'ões paradas' : 'ão parada') + ' há mais de 5 dias',
       d: 'No total, ' + (Object.values(_dashManut || {}).reduce(function (s, n) { return s + n; }, 0)) + ' pendentes na rede.', ir: { aba: 'att' } });
-    if (N.chkN !== null && N.chkN < LOJAS_LISTA.length) {
-      var falta = LOJAS_LISTA.filter(function (l) { return !_dashChk.has(l); });
+    if (N.chkFalta && N.chkFalta.length) {
+      var falta = N.chkFalta;
+      // Lista própria no toque: a do KPI "CHK Hoje" (dashChk) ainda conta a Maglia.
+      window._chipDetail = window._chipDetail || {};
+      window._chipDetail.vgChk = { title: '📋 Lojas sem checklist hoje', lines: falta.map(function (l) { return { nome: nomeLoja(l) }; }) };
       out.push({ g: 3, i: '✅', t: falta.length + ' loja' + (falta.length > 1 ? 's' : '') + ' sem checklist hoje',
-        d: falta.map(nomeLoja).join(', '), ir: { chip: 'dashChk' } });
+        d: falta.map(nomeLoja).join(', '), ir: { chip: 'vgChk' } });
     }
     return out.sort(function (a, b) { return a.g - b.g; });
   }
