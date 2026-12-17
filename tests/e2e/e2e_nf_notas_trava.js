@@ -2,6 +2,8 @@
 //   • TRAVA a partir de 21/12 (gnNfSemana.NOTAS_COMECA): nota digitada na Entrega e sem lançar
 //     há mais de 7 dias fecha os outros apps pra gerente/sub e, no Lojas, deixa só Entradas.
 //     Antes de 21/12 é só aviso (a lista mostra a data em que vira trava).
+//   • 17/12/2026 (Tiago: "Só notas novas"): só trava nota RECEBIDA a partir de 21/12. As de
+//     antes ficam só no aviso — eram 270 em 10 lojas, várias impossíveis de a loja resolver.
 //   • Aviso de nota lançada com VALOR muito diferente do que a Entrega registrou.
 //   • Mestre libera nota a nota (Painel › Atenção › Ver notas / liberar, e no Lojas), com
 //     motivo, nome e senha (rpc gn_nf_nota_liberar).
@@ -11,9 +13,10 @@ const pub = f => CAMINHOS.pub(f);
 let ok = 0, falhou = 0;
 const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c || extra === undefined ? '' : ' → ' + JSON.stringify(extra).slice(0, 600))); c ? ok++ : falhou++; };
 
-// Caxias: duas notas faltando (recebidas 25/11 e 18/12) e uma lançada com valor 3× o da Entrega.
+// Caxias: duas notas faltando (recebidas 21/12 — nova — e 18/12 — de antes da regra) e uma
+// lançada com valor 3× o da Entrega.
 const LINHAS = [
-  { loja: 'CAXIAS', loja_slug: 'caxias', fornecedor: 'NOGMIX - JBS', numero: '3686000', nota_digitada: '3686000', nota_valor: 7402.46, recebido: 7402.46, itens: 1, recebido_em: '2026-11-25', situacao: 'falta', lancado: null },
+  { loja: 'CAXIAS', loja_slug: 'caxias', fornecedor: 'NOGMIX - JBS', numero: '3686000', nota_digitada: '3686000', nota_valor: 7402.46, recebido: 7402.46, itens: 1, recebido_em: '2026-12-21', situacao: 'falta', lancado: null },
   { loja: 'CAXIAS', loja_slug: 'caxias', fornecedor: 'VITOR', numero: '25500', nota_digitada: '0025500', nota_valor: 508, recebido: 508, itens: 2, recebido_em: '2026-12-18', situacao: 'falta', lancado: null },
   { loja: 'CAXIAS', loja_slug: 'caxias', fornecedor: 'NOGMIX - JBS', numero: '3692727', nota_digitada: '3692727', nota_valor: 3375.22, recebido: 3375.22, itens: 3, recebido_em: '2026-12-02', situacao: 'valor', lancado: 10126.67 },
 ];
@@ -66,9 +69,13 @@ const cenario = () => ({ linhas: JSON.parse(JSON.stringify(LINHAS)), pedidos: []
   await r.x.close();
 
   r = await abrir('gn-caixa.html', 'gerente', '2026-12-21T10:00:00');
-  check('segunda 21/12: gerente da Caxias é travado pela nota de 25/11 (há 26 dias)',
-    /Notas fiscais recebidas e não lançadas/.test(r.t) && /1 nota recebida há mais de 7 dias e não lançada/.test(r.t) && /NOGMIX - JBS · NF 3686000 · R\$ 7\.402,46 · recebida 25\/11/.test(r.t), r.t.slice(0, 500));
-  check('…a nota de 18/12 (3 dias) ainda está no prazo e não aparece', !/25500/.test(r.t), r.t);
+  check('segunda 21/12: nota recebida ANTES de 21/12 não trava (só notas novas)', r.t === '', r.t.slice(0, 300));
+  await r.x.close();
+
+  r = await abrir('gn-caixa.html', 'gerente', '2026-12-29T10:00:00');
+  check('terça 29/12: gerente da Caxias é travado pela nota NOVA de 21/12 (há 8 dias)',
+    /Notas fiscais recebidas e não lançadas/.test(r.t) && /1 nota recebida há mais de 7 dias e não lançada/.test(r.t) && /NOGMIX - JBS · NF 3686000 · R\$ 7\.402,46 · recebida 21\/12/.test(r.t), r.t.slice(0, 500));
+  check('…a nota de 18/12 (11 dias, mas de antes da regra) não trava', !/25500/.test(r.t), r.t);
   check('…a de valor diferente não trava (é só aviso)', !/3692727/.test(r.t), r.t);
   check('…a tela explica que cada nota libera quando o número aparecer nas Entradas', /quando o número dela aparecer nas Entradas/.test(r.t), r.t);
   check('…e entra no ranking de bloqueios', r.cen.sync.some(s => s.p_app === 'nf_acesso' && s.p_ativas.length === 1 && /1 nota\(s\) sem lançar há mais de 7 dias/.test(s.p_ativas[0].detalhe)), r.cen.sync);
@@ -79,12 +86,12 @@ const cenario = () => ({ linhas: JSON.parse(JSON.stringify(LINHAS)), pedidos: []
   check('liberada (ou lançada) e "Já lancei": a tela some', await r.p.evaluate(() => !document.getElementById('gn-nf-bloqueio')));
   await r.x.close();
 
-  r = await abrir('gn-caixa.html', 'mestre', '2026-12-21T10:00:00');
+  r = await abrir('gn-caixa.html', 'mestre', '2026-12-29T10:00:00');
   check('mestre não é travado', r.t === '', r.t.slice(0, 80));
   await r.x.close();
 
   // ── Lojas: trava leve, aviso de valor, liberar ─────────────────────────────────────
-  r = await abrir('gn-lojas.html', 'gerente', '2026-12-21T10:00:00', null, 1500);
+  r = await abrir('gn-lojas.html', 'gerente', '2026-12-29T10:00:00', null, 1500);
   await r.p.waitForFunction(() => { try { return typeof _calcularNotasFiscaisPendentes === 'function' && typeof goTab === 'function'; } catch (e) { return false; } }, null, { timeout: 25000 });
   const lj = await r.p.evaluate(async () => {
     loja = 'CAXIAS'; usuarioAtual = { nome: 'Renata', cargo: 'gerente', loja }; abasPermitidas = null;
@@ -103,15 +110,15 @@ const cenario = () => ({ linhas: JSON.parse(JSON.stringify(LINHAS)), pedidos: []
     const out = { pend, foiPedido, texto, valor: valorEl ? valorEl.innerText.replace(/\s+/g, ' ') : '', falta: faltaEl ? faltaEl.innerText.replace(/\s+/g, ' ') : '',
       botoesLiberar: document.querySelectorAll('.nf-liberar').length };
     // Lança a nota atrasada neste aparelho: a trava cai na hora.
-    addEntrada('PICANHA', '2026-11-25', '3.686.000', 'JBS S/A', 10, 60);
+    addEntrada('PICANHA', '2026-12-21', '3.686.000', 'JBS S/A', 10, 60);
     await new Promise(r => setTimeout(r, 300));
     out.depois = _notaFiscalPendenciasAtivas.length;
     goTab('pedido'); out.foiPedidoDepois = tab === 'pedido';
     return out;
   });
-  check('Lojas 21/12: a nota atrasada vira item da trava (leve)', lj.pend.length === 1 && lj.pend[0].nota && lj.pend[0].numero === '3686000' && lj.pend[0].dias === 26, lj.pend);
-  check('…barra o Pedido e mostra a nota com valor e data', !lj.foiPedido && /NOGMIX - JBS · NF 3686000/.test(lj.texto) && /R\$ 7\.402,46 · recebida 25\/11 \(há 26 dias\) e não lançada/.test(lj.texto) && /quando o número de cada nota aparecer nas Entradas/.test(lj.texto), lj.texto);
-  check('Entradas avisa que já é trava', /Nota sem lançar há mais de 7 dias trava os apps da gerência/.test(lj.falta), lj.falta);
+  check('Lojas 29/12: só a nota NOVA atrasada vira item da trava (leve); a de 18/12 não', lj.pend.length === 1 && lj.pend[0].nota && lj.pend[0].numero === '3686000' && lj.pend[0].dias === 8, lj.pend);
+  check('…barra o Pedido e mostra a nota com valor e data', !lj.foiPedido && /NOGMIX - JBS · NF 3686000/.test(lj.texto) && /R\$ 7\.402,46 · recebida 21\/12 \(há 8 dias\) e não lançada/.test(lj.texto) && /quando o número de cada nota aparecer nas Entradas/.test(lj.texto), lj.texto);
+  check('Entradas avisa que já é trava, só para nota recebida a partir de 21/12', /Nota recebida a partir de 21\/12 e sem lançar há mais de 7 dias trava os apps da gerência/.test(lj.falta), lj.falta);
   check('aviso de valor: Entrega R$ 3.375,22 × lançado R$ 10.126,67', /1 nota lançada com valor diferente da Entrega/.test(lj.valor) && /NF 3692727/.test(lj.valor) && /Entrega: R\$ 3\.375,22 · lançado aqui: R\$ 10\.126,67/.test(lj.valor), lj.valor);
   check('gerente NÃO vê botão de liberar', lj.botoesLiberar === 0, lj.botoesLiberar);
   check('lançou a nota (mesmo com pontos no número) → trava cai e o Pedido abre', lj.depois === 0 && lj.foiPedidoDepois, lj);
@@ -157,7 +164,8 @@ const cenario = () => ({ linhas: JSON.parse(JSON.stringify(LINHAS)), pedidos: []
   await r.x.close();
 
   // ── Painel › Atenção ───────────────────────────────────────────────────────────────
-  r = await abrir('gn-home.html', 'mestre', '2026-12-21T10:00:00', null, 1500);
+  // 29/12: o aviso do Painel só mostra nota recebida há 2 dias ou mais, e a nota nova é de 21/12.
+  r = await abrir('gn-home.html', 'mestre', '2026-12-29T10:00:00', null, 1500);
   await r.p.waitForFunction(() => { try { return typeof _computeAlertas === 'function' && typeof _nfNotasAbrir === 'function'; } catch (e) { return false; } }, null, { timeout: 25000 });
   const h = await r.p.evaluate(async () => {
     LOJAS_LISTA = ['CAXIAS', 'BANGU'];
@@ -174,7 +182,7 @@ const cenario = () => ({ linhas: JSON.parse(JSON.stringify(LINHAS)), pedidos: []
   check('Painel pede com p_incluir_valor', corpo.p_incluir_valor === true, corpo);
   check('Painel: linha de notas faltando e linha de valor diferente, as duas com "Ver notas / liberar"',
     h.nf.length === 2 && h.nf.some(a => a.ico === '🧾' && /2 notas recebidas e não lançadas/.test(a.msg)) && h.nf.some(a => a.ico === '⚖️' && /1 nota lançada com valor diferente da Entrega/.test(a.msg) && /Entrega R\$ 3,4k × lançado R\$ 10,1k/.test(a.sub)) && h.botoes >= 2, h);
-  check('modal lista as 3 notas da loja (faltando, mais antiga primeiro, depois valor)', h.linhas.join(',') === '3686000,25500,3692727' && /Valor diferente da Entrega \(1\)/i.test(h.modal), { linhas: h.linhas, modal: h.modal.slice(150) });
+  check('modal lista as 3 notas da loja (faltando, mais antiga primeiro, depois valor)', h.linhas.join(',') === '25500,3686000,3692727' && /Valor diferente da Entrega \(1\)/i.test(h.modal), { linhas: h.linhas, modal: h.modal.slice(150) });
   await r.p.evaluate(() => document.querySelector('#nf-notas-modal .nf-nota-linha[data-numero="3692727"] .nf-liberar').click());
   await r.p.waitForSelector('#gn-nf-liberar');
   await r.p.fill('#gn-nf-lib-motivo', 'Valor conferido com a nota física');
@@ -183,7 +191,7 @@ const cenario = () => ({ linhas: JSON.parse(JSON.stringify(LINHAS)), pedidos: []
   await r.p.waitForFunction(() => !document.getElementById('gn-nf-liberar'), null, { timeout: 5000 }).catch(() => {});
   const hDepois = await r.p.evaluate(() => ({ linhas: [...document.querySelectorAll('#nf-notas-modal .nf-nota-linha')].map(x => x.dataset.numero),
     valor: _computeAlertas().filter(a => a.loja === 'CAXIAS' && a.ico === '⚖️').length }));
-  check('liberou pelo Painel: some do modal e o alerta de valor sai', hDepois.linhas.join(',') === '3686000,25500' && hDepois.valor === 0 && (r.cen.liberar[0] || {}).p_numero === '3692727', hDepois);
+  check('liberou pelo Painel: some do modal e o alerta de valor sai', hDepois.linhas.join(',') === '25500,3686000' && hDepois.valor === 0 && (r.cen.liberar[0] || {}).p_numero === '3692727', hDepois);
   await r.x.close();
 
   check('nenhum erro de JavaScript', erros.length === 0, erros);

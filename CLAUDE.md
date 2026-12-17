@@ -133,6 +133,10 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   outros apps pra gerente/sub (`gn-nf-acesso.js`, `notasAtrasadas`) e, no Lojas, entra na
   trava leve (`_calcularNotasFiscaisPendentes` embrulha a de semana). Antes de 21/12 é só aviso.
   Cada nota libera sozinha quando o número aparece nas Entradas.
+  **Só nota nova trava** (17/12/2026, decisão do dono: "Só notas novas"): a trava só conta nota
+  **recebida** a partir de `NOTAS_RECEBIDAS_DESDE` (= 21/12; `gnNfSemana.notaCobravel`, nos dois
+  lugares: `gn-nf-acesso.js` e `_calcularNotasFiscaisPendentes` do Lojas). As de antes (270 em 10
+  lojas, com "1234", CNPJ e dígito trocado no meio) continuam só no aviso e no Painel › Atenção.
 - **Valor diferente** (só aviso, nunca trava): `gn_nf_notas_faltando(..., p_incluir_valor
   true)` devolve também `situacao='valor'` — nota lançada (número único no campo) cujo total
   fica fora de 70–130% e a mais de R$ 50 tanto da soma quanto do maior valor da Entrega (a
@@ -210,6 +214,16 @@ entrou com o login do gerente pra ver a trava e não tinha como sair. Teste: `e2
 abas que resolvem cada trava ativa (Entradas, Entrega, Empréstimos, Pedido/barris); o `goTab` deixa
 ir pra qualquer uma delas e o aviso de uma trava não cobre a aba-porta de outra. Na NF em tela cheia
 (hard) dá pra sair só pra Entrega, se houver entrega vencida. Teste: `e2e_lojas_travas_portas.js`.
+
+## Trava da folga: nome da escala mudou (desde 17/12/2026)
+
+`gn-escala-acesso.js` acha a pessoa pelo vínculo (`permissoes.escala_nome`). Vale a **semana
+mais nova que tem escala** (herança só quando a semana atual não tem registro); dentro dela:
+nome exato → `_nomesAnteriores` → chave folgada (sem pontuação/espaço, depois sem o
+"- cargo"), sempre **única** na semana. Não achou: libera. Antes procurava a pessoa semana a
+semana e, com o nome mudado, usava a folga de uma semana velha (Kelvin, Caxias, domingo
+20/12). O `id` da vaga não serve (não é estável entre semanas). Teste:
+`e2e_escala_nome_mudou.js`.
 
 ## Relatórios PDF no celular (desde 11/12/2026)
 
@@ -601,6 +615,17 @@ a visão geral só esconde ele com `.vg-geral` no `.dash-wrap`. A escolha fica n
 a aba. Venda da rede e % da meta usam `_lojasFatConsolidado()` (sem Maglia); a Maglia aparece
 só na lista de lojas. As suítes começam em "aba a aba" (ver `tests/_env.js`); a da visão
 geral é `e2e_painel_visao_geral.js`.
+
+## Meta no ritmo do período (desde 17/12/2026)
+
+Período em andamento: o "esperado até aqui" é `_dashRitmoDe(k)` / `_dashRitmoRede()`
+(`gn-home.html`) — a fatia que os MESMOS dias fechados deram no período anterior
+(`_dashFatPrev` ÷ `_dashFatPrevCheio`). Segunda a quarta é ~20% da venda da semana, então
+dias corridos ÷ dias do período deixava a rede vermelha até domingo. Período fechado = 1;
+loja sem venda no anterior usa o ritmo da rede; sem comparação, dias corridos. Usam isso:
+Visão geral ("Da meta" e Lojas × meta, cada loja contra o próprio ritmo), Atenção "🎯 em N%
+da meta" (meta do PERÍODO, `_dashMetaDe`; avisa abaixo de 60% do esperado) e o "x/N no ritmo
+da meta" do Aba a aba. Teste: `e2e_meta_ritmo.js`.
 
 ## Topo da Home (Todas as lojas): "lojas ok" e "💵 cx" (desde 17/12/2026)
 
