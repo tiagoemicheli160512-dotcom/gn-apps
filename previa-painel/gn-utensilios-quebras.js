@@ -86,18 +86,21 @@
           var ja = itens[ident];
           if (!ja) {
             itens[ident] = { dia: r.data_operacao, nome: String(m.descricao || '').trim(), qtd: q,
-                             chave: m.saldo_chave || ck, desc: !!m.saldo_aplicado };
+                             chave: m.saldo_chave || ck, desc: !!m.saldo_aplicado, motivo: String(m.motivo || '').trim() };
           } else {
             // A mesma quebra num dia seguinte: vale a última quantidade e a última descrição; a
             // data continua a do primeiro dia; descontada se foi descontada em qualquer dia.
             if (q) ja.qtd = q;
             if (m.saldo_aplicado) { ja.desc = true; if (m.saldo_chave) ja.chave = m.saldo_chave; }
             if (String(m.descricao || '').trim()) { ja.nome = String(m.descricao).trim(); if (!ja.desc) ja.chave = ck; }
+            if (String(m.motivo || '').trim()) ja.motivo = String(m.motivo).trim();   // o motivo dado em qualquer dia vale
           }
         });
         prev = cur;
       });
-    var res = { porPeca: {}, total: 0, lancs: 0, naoDesc: 0, naoDescLancs: 0 };
+    // porMotivo: peças e lançamentos por motivo da quebra (desde 12/12/2026 o Check-list pede o
+    // motivo). Chave '' = sem motivo: quebra lançada antes disso.
+    var res = { porPeca: {}, porMotivo: {}, total: 0, lancs: 0, naoDesc: 0, naoDescLancs: 0 };
     Object.keys(itens).forEach(function (id) {
       var it = itens[id];
       if (desde && it.dia < desde) return;
@@ -107,6 +110,8 @@
       p.qtd += it.qtd; p.lancs++;
       if (it.dia > p.ultima) { p.ultima = it.dia; if (it.nome) p.nome = it.nome; }
       res.total += it.qtd; res.lancs++;
+      var pm = res.porMotivo[it.motivo || ''] || (res.porMotivo[it.motivo || ''] = { qtd: 0, lancs: 0 });
+      pm.qtd += it.qtd; pm.lancs++;
       if (!it.desc) { p.naoDesc += it.qtd; p.naoDescLancs++; res.naoDesc += it.qtd; res.naoDescLancs++; }
     });
     return res;

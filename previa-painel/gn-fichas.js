@@ -88,7 +88,7 @@
       }
       if (val == null) { if (cc) { val = cc; antigo += cc; fonte = 'abril'; } else fonte = 'sem'; }
       total += val || 0;
-      linhas.push({ insumo: i.insumo, qtd: q, und: i.und, valor: val, fonte: fonte, det: det, vinculo: v || null, custo_caderno: cc });
+      linhas.push({ insumo: i.insumo, qtd: q, und: i.und, valor: val, fonte: fonte, det: det, vinculo: v || null, custo_caderno: cc, ref: i.custo_ref || null });
     });
     var r = { total: total, antigo: antigo, linhas: linhas };
     if (!pilha.length) d._memo[numF] = r;
@@ -100,6 +100,15 @@
   function cmvDe(d, f) {
     var c = custoFicha(d, f.num).total, lote = f.tipo === 'producao';
     return (f.cardapio || []).map(function (it) { return { item: it.item, preco: it.preco, cmv: !lote && it.preco ? c / it.preco * 100 : null, semPorcao: lote }; });
+  }
+
+  // Preço do item do Vendidos NAQUELE dia (17/12/2026, cardápio novo): preco_hist guarda
+  // [{ate, preco}] — o preço que valeu até aquela data. Sem histórico, o preço de hoje.
+  function precoEm(c, iso) {
+    if (!c) return null;
+    var h = (c.preco_hist || []).filter(function (x) { return x && x.ate; }).slice().sort(function (a, z) { return a.ate < z.ate ? -1 : 1; });
+    for (var k = 0; k < h.length; k++) if (iso && String(iso).slice(0, 10) <= h[k].ate) return num(h[k].preco);
+    return num(c.preco);
   }
 
   function carregar() {
@@ -242,7 +251,7 @@
           (mestre ? '<button class="fe-vinc" data-ins="' + esc(i.insumo) + '" style="border:none;background:none;padding:0;color:#4f46e5;font-size:10px;font-weight:700;cursor:pointer">' + (v && v.tipo !== 'nenhum' ? 'trocar vínculo' : 'vincular ao catálogo') + '</button>' : '') +
           (st.vinc === up(i.insumo) ? vincForm(st, i) : '') + '</td>' +
         '<td style="' + td + ';text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">' + (i.qtd == null ? '—' : String(i.qtd).replace('.', ',')) + ' ' + esc(i.und || '') + '</td>' +
-        '<td style="' + td + ';text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:800">' + brl(l.valor) + '<div style="font-size:9.5px;font-weight:700;color:' + corF[l.fonte] + '">' + nomeF[l.fonte] + '</div></td>' +
+        '<td style="' + td + ';text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:800">' + brl(l.valor) + '<div style="font-size:9.5px;font-weight:700;color:' + corF[l.fonte] + '">' + (l.fonte === 'abril' && l.ref ? 'custo do PDF ' + esc(l.ref) : nomeF[l.fonte]) + '</div></td>' +
         '<td style="' + td + ';text-align:right;white-space:nowrap;color:' + C.mut + ';font-variant-numeric:tabular-nums">' + brl(i.custo_caderno) + '</td></tr>';
     }).join('');
     var cm = cmvDe(st.d, f);
@@ -341,5 +350,5 @@
       .catch(function (e) { st.erro = 'Não salvou o vínculo: ' + e.message; desenhar(el); });
   }
 
-  window.gnFichas = { relatorio: relatorio, carregar: carregar, custoFicha: custoFicha, precoUnit: precoUnit, cmvDe: cmvDe, render: render, CMV_IDEAL: CMV_IDEAL };
+  window.gnFichas = { relatorio: relatorio, carregar: carregar, custoFicha: custoFicha, precoUnit: precoUnit, cmvDe: cmvDe, render: render, precoEm: precoEm, CMV_IDEAL: CMV_IDEAL };
 })();

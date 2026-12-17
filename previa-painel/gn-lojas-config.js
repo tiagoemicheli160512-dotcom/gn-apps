@@ -880,6 +880,25 @@ window.GN_GARCOM_LISTA_FORA = ['MAGLIA'];
 window.gnSem10Liberado = function (loja) {
   return !window.gnLojaForaDe(window.GN_SEM10_FORA, loja);
 };
+// "Dia sem delivery" no fechamento de caixa (13/12/2026). O Norte Shopping fechou três
+// noites seguidas (10 a 12/12) sem lançar o "Pagamento online" do sistema — R$ 219,81 e
+// R$ 999,14 — e o relatório saiu com delivery zerado sem ninguém perceber: zero lançado e
+// "não teve" eram a mesma linha em branco. Maglia fora pelo mesmo motivo das de cima.
+window.GN_SEM_DELIVERY_FORA = ['MAGLIA'];
+// Lojas que lançam o delivery do dia inteiro no caixa da NOITE: no caixa do DIA a pergunta
+// não é feita (no Norte, 25 caixas do DIA desde 01/11 e nenhum com delivery — tudo vai na
+// noite). Nas outras lojas o caixa do dia é o único do dia e pergunta normal.
+window.GN_DELIVERY_SO_NOITE = ['NORTE SHOPPING'];
+// Só cobra caixa a partir desta data: fechamento antigo reimpresso não ganha a linha de
+// "sem declaração", porque a declaração não existia quando ele fechou.
+window.GN_SEM_DELIVERY_DESDE = '2026-12-13';
+window.gnSemDeliveryExigido = function (loja, turno, data) {
+  if (data && String(data).slice(0, 10) < window.GN_SEM_DELIVERY_DESDE) return false;
+  if (window.gnLojaForaDe(window.GN_SEM_DELIVERY_FORA, loja)) return false;
+  if (String(turno || '').trim().toUpperCase() === 'DIA'
+      && window.gnLojaForaDe(window.GN_DELIVERY_SO_NOITE, loja)) return false;
+  return true;
+};
 
 // ── PRESENÇA NA LOJA ────────────────────────────────────────────────────────────────
 // Quem confirma, ao entrar no app, que está na loja. Até aqui o plantão da Home apenas

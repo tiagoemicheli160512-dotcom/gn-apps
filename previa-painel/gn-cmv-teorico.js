@@ -64,7 +64,7 @@
       Object.keys(r.itens || {}).forEach(function (id) {
         var it = r.itens[id] || {}, q = Number(it.q) || 0; if (!q) return;
         var c = cadPor[id] || { id: id, nome: it.nome, grupo: it.grupo }, u = unit(id);
-        var P = pratos[id] = pratos[id] || { id: id, nome: c.nome || it.nome, grupo: c.grupo, categoria: c.categoria, qtd: 0, custo: 0, unit: u ? u.unit : null, preco: num(c.preco), abril: !!(u && u.abril), porLoja: {} };
+        var P = pratos[id] = pratos[id] || { id: id, nome: c.nome || it.nome, grupo: c.grupo, categoria: c.categoria, qtd: 0, custo: 0, unit: u ? u.unit : null, preco: window.gnFichas.precoEm ? window.gnFichas.precoEm(c, fim) : num(c.preco), abril: !!(u && u.abril), porLoja: {} };
         P.qtd += q; P.porLoja[r.loja] = (P.porLoja[r.loja] || 0) + q;
         if (!u) { L.semCustoQtd += q; semCusto[id] = c; return; }
         var v = u.unit * q; P.custo += v; L.custo += v; if (u.abril) L.abril += v;

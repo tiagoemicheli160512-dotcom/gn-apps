@@ -1,0 +1,171 @@
+/* Cardápio novo (17/12/2026) — Painel › 📒 Fichas.
+
+   O cardápio novo fica guardado como RASCUNHO em gn_cardapio_versoes (itens: preco / novo /
+   sai). Nada muda nas lojas até o mestre apertar "✅ Começar cardápio novo" no dia em que ele
+   começa: o rpc gn_cardapio_ativar troca o preço no Vendidos (o antigo vai pro preco_hist
+   com a data em que valeu até), cria os pratos novos e tira os que saíram (ativo=false e
+   `ate` = véspera — os dias de antes continuam com eles). "↩ Desfazer" volta tudo.
+
+   O custo é sempre o de HOJE (catálogo do Pedido, semana a semana, via gnFichas) — o custo
+   do PDF só vale pro ingrediente que ainda não tem vínculo no catálogo. */
+(function () {
+  'use strict';
+  var SB_URL = 'https://previa-sem-banco.invalid';
+  var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jeHR0d3ZwYWZham5pbHBqYm9sIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE4NDcyMDEsImV4cCI6MjA5NzQyMzIwMX0.MGDZNGY8GfSzBKAgdR7OhvOeR71i4fj9YseJRhoh5sE';
+  var H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
+  var C = { ok: 'var(--txt-green,#15803d)', warn: 'var(--txt-amber,#b45309)', bad: 'var(--txt-red,#b91c1c)', mut: 'var(--t3,#64748b)', t1: 'var(--t1,#111)', t2: 'var(--t2,#334155)', s2: 'var(--s2,#fff)', b1: 'var(--b1,rgba(0,0,0,.1))', fill: 'var(--fill-sutil,rgba(0,0,0,.04))' };
+  var ALTO = 30;
+
+  function get(url, ctx) { return window.gnFetchJson(SB_URL + '/rest/v1/' + url, H, 'cardapio:' + ctx, null); }
+  function rpc(nome, corpo) {
+    return fetch(SB_URL + '/rest/v1/rpc/' + nome, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify(corpo) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error((j && j.message) || ('HTTP ' + r.status)); return j; }); });
+  }
+  function num(v) { var n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : null; }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function brl(v) { return v == null ? '—' : 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function pct(v) { return v == null ? '—' : v.toFixed(1).replace('.', ',') + '%'; }
+  function br(iso) { return iso ? String(iso).slice(8, 10) + '/' + String(iso).slice(5, 7) + '/' + String(iso).slice(0, 4) : ''; }
+  function hojeBR() { var d = new Date(Date.now() - 3 * 3600e3); return d.toISOString().slice(0, 10); }
+  function somaDias(iso, n) { var d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+
+  // Custo de 1 unidade: o mesmo do CMV teórico (ficha × fator ou item do catálogo).
+  function custoDe(c, d) {
+    if (window.gnCmvTeorico && window.gnCmvTeorico.custoItem) return window.gnCmvTeorico.custoItem(c, d);
+    if (c && c.ficha_num && d.fichas[c.ficha_num]) { var r = window.gnFichas.custoFicha(d, c.ficha_num); return r.total > 0 ? { unit: r.total * (num(c.custo_fator) || 1), linhas: r.linhas, abril: r.antigo > 0 } : null; }
+    return null;
+  }
+
+  // A conta inteira, sem tela (o teste chama direto).
+  // v = versão (gn_cardapio_versoes), cad = gn_vendidos_itens, d = gnFichas.carregar()
+  function conferir(v, cad, d) {
+    var porId = {}; (cad || []).forEach(function (c) { porId[c.id] = c; });
+    var R = { sobem: [], descem: [], novos: [], saem: [], semCusto: 0, foraCatalogo: 0 };
+    if (d) d._memo = {};
+    (v.itens || []).forEach(function (it) {
+      var c = porId[it.id] || null;
+      var base = it.acao === 'novo' ? { ficha_num: it.ficha_num, custo_fator: 1 } : (c || { ficha_num: it.ficha_num, custo_fator: 1 });
+      var u = d ? custoDe(base, d) : null;
+      var x = { id: it.id, nome: it.nome, acao: it.acao, de: num(it.de), para: num(it.para), atual: c ? num(c.preco) : null, unit: u ? u.unit : null, ficha: it.ficha_num || (c && c.ficha_num) || null };
+      if (u && it.acao !== 'sai') {
+        x.foraCat = (u.linhas || []).filter(function (l) { return l.fonte === 'abril' || l.fonte === 'sem'; }).map(function (l) { return l.insumo; });
+        if (x.foraCat.length) R.foraCatalogo++;
+      }
+      if (!u && it.acao !== 'sai') R.semCusto++;
+      var f = d && x.ficha ? d.fichas[x.ficha] : null;
+      x.motivos = f && f.status !== 'confirmada' ? (f.motivos || []).length : 0;
+      if (it.acao === 'sai') { R.saem.push(x); return; }
+      if (x.unit != null && x.para) x.cmvDepois = x.unit / x.para * 100;
+      if (it.acao === 'novo') { R.novos.push(x); return; }
+      var antes = x.de != null ? x.de : x.atual;
+      if (x.unit != null && antes) x.cmvAntes = x.unit / antes * 100;
+      x.var = antes ? (x.para - antes) / antes * 100 : null;
+      (x.para >= (antes || 0) ? R.sobem : R.descem).push(x);
+    });
+    var cmvOrd = function (a, z) { return (z.cmvDepois || 0) - (a.cmvDepois || 0); };
+    R.sobem.sort(cmvOrd); R.descem.sort(cmvOrd); R.novos.sort(cmvOrd);
+    var precos = R.sobem.concat(R.descem).filter(function (x) { return x.cmvAntes != null && x.cmvDepois != null; });
+    R.cmvAntes = precos.length ? precos.reduce(function (s, x) { return s + x.cmvAntes; }, 0) / precos.length : null;
+    R.cmvDepois = precos.length ? precos.reduce(function (s, x) { return s + x.cmvDepois; }, 0) / precos.length : null;
+    R.altosDepois = R.sobem.concat(R.descem, R.novos).filter(function (x) { return x.cmvDepois > ALTO; }).length;
+    R.mudou = (v.itens || []).filter(function (it) { var c = porId[it.id]; return it.acao === 'preco' && c && v.status !== 'ativa' && num(c.preco) !== num(it.de); }).map(function (it) { return it.nome; });
+    return R;
+  }
+
+  var _est = new WeakMap();
+  function render(el, opts) {
+    var st = _est.get(el) || { aberto: false, modal: null };
+    st.opts = opts || st.opts || {}; _est.set(el, st);
+    return Promise.all([
+      get('gn_cardapio_versoes?select=id,nome,status,inicio,itens,obs,criado_em,ativado_por,ativado_em,desfeito_por,desfeito_em&order=id.desc&limit=1', 'versao'),
+      get('gn_vendidos_itens?select=id,nome,grupo,preco,preco_hist,ficha_num,custo_fator,custo_item_id,ativo,ate', 'cadastro'),
+      st.opts.dados ? Promise.resolve(st.opts.dados()) : window.gnFichas.carregar(),
+    ]).then(function (r) {
+      st.v = (r[0] || [])[0] || null; st.cad = r[1] || []; st.d = r[2] && !r[2].erro ? r[2] : null;
+      desenhar(el);
+    }).catch(function () { el.innerHTML = ''; });
+  }
+
+  function linhaItem(x) {
+    var cor = function (v) { return v > ALTO ? C.bad : C.t1; };
+    var det = x.acao === 'sai' ? '<span style="color:' + C.mut + '">sai do cardápio · ficha ' + String(x.ficha || '').padStart(3, '0') + ' fica no histórico</span>'
+      : (x.acao === 'novo' ? brl(x.para) : brl(x.de) + ' → <b>' + brl(x.para) + '</b>' + (x.var != null ? ' <span style="color:' + (x.var >= 0 ? C.ok : C.warn) + '">(' + (x.var >= 0 ? '+' : '') + x.var.toFixed(1).replace('.', ',') + '%)</span>' : '')) +
+        ' · custo ' + brl(x.unit) + ' · CMV ' + (x.acao === 'novo' ? '' : '<span style="color:' + cor(x.cmvAntes) + '">' + pct(x.cmvAntes) + '</span> → ') + '<b style="color:' + cor(x.cmvDepois) + '">' + pct(x.cmvDepois) + '</b>';
+    var av = [];
+    if (x.motivos) av.push('⚠️ ficha com ' + x.motivos + ' ponto' + (x.motivos > 1 ? 's' : '') + ' a ver');
+    if (x.foraCat && x.foraCat.length) av.push('fora do catálogo: ' + x.foraCat.slice(0, 3).map(esc).join(', ') + (x.foraCat.length > 3 ? '…' : ''));
+    if (x.acao !== 'sai' && x.unit == null) av.push('sem custo');
+    return '<div class="cn-item" style="padding:6px 0;border-top:1px solid ' + C.b1 + '"><div style="font-size:11.5px;font-weight:800;color:' + C.t1 + '">' + esc(x.nome) + '</div>' +
+      '<div style="font-size:10.5px;color:' + C.t2 + ';font-variant-numeric:tabular-nums">' + det + '</div>' +
+      (av.length ? '<div style="font-size:10px;color:' + C.warn + '">' + av.join(' · ') + '</div>' : '') + '</div>';
+  }
+
+  function desenhar(el) {
+    var st = _est.get(el), v = st.v;
+    if (!v) { el.innerHTML = ''; return; }
+    var R = conferir(v, st.cad, st.d), mestre = !!(st.opts.podeEditar && st.opts.podeEditar());
+    var ativa = v.status === 'ativa';
+    var chip = function (n, lbl, cor) { return '<div style="background:' + C.fill + ';border-radius:10px;padding:7px 9px;min-width:0"><div style="font-size:16px;font-weight:900;color:' + (cor || C.t1) + ';font-variant-numeric:tabular-nums">' + n + '</div><div style="font-size:9px;color:' + C.mut + ';text-transform:uppercase;letter-spacing:.3px">' + lbl + '</div></div>'; };
+    var estado = ativa ? '<span style="color:' + C.ok + ';font-weight:800">✅ em vigor desde ' + br(v.inicio) + '</span>' + (v.ativado_por ? ' <span style="color:' + C.mut + '">· ' + esc(v.ativado_por) + '</span>' : '')
+      : '<span style="color:' + C.warn + ';font-weight:800">⏳ aguardando início</span>' + (v.status === 'desfeita' ? ' <span style="color:' + C.mut + '">· desfeito em ' + br(String(v.desfeito_em || '').slice(0, 10)) + (v.desfeito_por ? ' por ' + esc(v.desfeito_por) : '') + '</span>' : '');
+    var texto = ativa
+      ? 'Os preços novos valem a partir de ' + br(v.inicio) + ' no Check-list › Vendidos e no CMV; os dias de antes seguem com o preço antigo. Os pratos que saíram continuam nos dias em que foram vendidos.'
+      : 'Nada mudou ainda nas lojas. No dia em que o cardápio começar, o mestre aperta <b>✅ Começar</b>: troca os preços no Check-list › Vendidos e nas fichas, cria os pratos novos e tira os que saíram. A venda dos dias de antes continua com o preço antigo.';
+    var sec = function (titulo, arr) { return arr.length ? '<div style="font-size:10.5px;font-weight:800;color:' + C.mut + ';text-transform:uppercase;letter-spacing:.3px;margin:10px 0 2px">' + titulo + ' (' + arr.length + ')</div>' + arr.map(linhaItem).join('') : ''; };
+    var lista = st.aberto ? '<div class="cn-lista">' + sec('🆕 Pratos novos', R.novos) + sec('⬆️ Sobem', R.sobem) + sec('⬇️ Descem', R.descem) + sec('🚫 Saem', R.saem) +
+      (v.obs ? '<div style="font-size:10px;color:' + C.mut + ';margin-top:8px;line-height:1.45">' + esc(v.obs) + '</div>' : '') + '</div>' : '';
+    var hoje = hojeBR();
+    var modal = st.modal ? '<div class="cn-modal" style="margin-top:10px;background:' + C.fill + ';border-radius:10px;padding:10px">' +
+      '<div style="font-size:12px;font-weight:800;color:' + C.t1 + ';margin-bottom:6px">' + (st.modal === 'ativar' ? '✅ Começar o cardápio novo' : '↩ Desfazer o cardápio novo') + '</div>' +
+      (st.modal === 'ativar' ? '<label style="font-size:11px;color:' + C.t2 + '">Começou em <input id="cn-inicio" type="date" value="' + hoje + '" min="' + somaDias(hoje, -7) + '" max="' + hoje + '" style="font-size:12px;margin:0 0 6px 4px"></label>' +
+        '<div style="font-size:10.5px;color:' + C.t2 + ';margin-bottom:6px">Troca ' + (R.sobem.length + R.descem.length) + ' preços, cria ' + R.novos.length + ' pratos e tira ' + R.saem.length + ' do Check-list › Vendidos a partir desse dia.</div>'
+        : '<div style="font-size:10.5px;color:' + C.t2 + ';margin-bottom:6px">Volta os preços, os pratos e as fichas como estavam antes de ' + br(v.inicio) + '. Os pratos novos ficam desativados (o que já foi vendido deles fica).</div>') +
+      '<input id="cn-nome" placeholder="Nome (mestre)" autocomplete="username" value="' + esc(st.nomeDig || '') + '" style="width:100%;box-sizing:border-box;font-size:12px;padding:7px;border:1px solid ' + C.b1 + ';border-radius:8px;margin-bottom:5px;font-family:inherit;background:transparent;color:' + C.t1 + '">' +
+      '<input id="cn-senha" type="password" placeholder="Senha" autocomplete="current-password" style="width:100%;box-sizing:border-box;font-size:12px;padding:7px;border:1px solid ' + C.b1 + ';border-radius:8px;margin-bottom:6px;font-family:inherit;background:transparent;color:' + C.t1 + '">' +
+      (st.erro ? '<div class="cn-erro" style="font-size:11px;color:' + C.bad + ';margin-bottom:6px">' + esc(st.erro) + '</div>' : '') +
+      '<div style="display:flex;gap:6px"><button class="cn-ok" style="' + bt(st.modal === 'ativar' ? '#15803d' : '#b91c1c') + '"' + (st.salvando ? ' disabled' : '') + '>' + (st.salvando ? 'Salvando…' : st.modal === 'ativar' ? 'Começar' : 'Desfazer') + '</button><button class="cn-cancelar" style="' + bt() + '">Cancelar</button></div></div>' : '';
+    el.innerHTML = '<div class="cardapio-novo" style="background:' + C.s2 + ';border:1px solid ' + C.b1 + ';border-radius:14px;padding:12px 14px;margin-bottom:10px">' +
+      '<div style="font-size:14px;font-weight:800;color:' + C.t1 + '">📖 Cardápio novo <span style="font-size:11px;font-weight:600;color:' + C.mut + '">' + esc(v.nome) + '</span></div>' +
+      '<div class="cn-estado" style="font-size:11px;margin:2px 0 4px">' + estado + '</div>' +
+      '<div style="font-size:10.5px;color:' + C.t2 + ';line-height:1.5;margin-bottom:8px">' + texto + ' Custo de hoje pelo catálogo do Pedido.</div>' +
+      (st.ok ? '<div class="cn-ok-msg" style="font-size:11px;color:' + C.ok + ';font-weight:700;margin-bottom:6px">' + esc(st.ok) + '</div>' : '') +
+      (R.mudou.length ? '<div style="font-size:10.5px;color:' + C.warn + ';margin-bottom:6px">⚠️ Preço mudou no Vendidos desde o rascunho: ' + R.mudou.map(esc).join(', ') + ' (vale o preço novo do cardápio).</div>' : '') +
+      '<div class="cn-resumo" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-bottom:8px">' +
+        chip(R.sobem.length, 'sobem', C.ok) + chip(R.descem.length, 'descem', R.descem.length ? C.warn : C.t1) + chip(R.novos.length, 'novos') + chip(R.saem.length, 'saem') +
+        chip(R.cmvDepois == null ? '—' : pct(R.cmvDepois), 'CMV médio' + (R.cmvAntes != null ? ' (era ' + pct(R.cmvAntes) + ')' : ''), R.cmvDepois > ALTO ? C.bad : C.ok) + '</div>' +
+      (R.altosDepois || R.foraCatalogo ? '<div style="font-size:10.5px;color:' + C.t2 + ';margin-bottom:6px">' + (R.altosDepois ? '<b style="color:' + C.bad + '">' + R.altosDepois + '</b> com CMV acima de ' + ALTO + '% no preço novo. ' : '') + (R.foraCatalogo ? R.foraCatalogo + ' com ingrediente fora do catálogo (usa o custo do PDF/caderno).' : '') + '</div>' : '') +
+      '<div style="display:flex;flex-wrap:wrap;gap:6px"><button class="cn-ver" style="' + bt() + '">' + (st.aberto ? 'Esconder itens' : 'Ver item a item') + '</button>' +
+      (mestre && !st.modal ? (ativa ? '<button class="cn-desfazer" style="' + bt() + '">↩ Desfazer</button>' : '<button class="cn-ativar" style="' + bt('#15803d') + '">✅ Começar cardápio novo</button>') : '') +
+      (!mestre && !ativa ? '<span style="font-size:10.5px;color:' + C.mut + ';align-self:center">Só o mestre começa o cardápio.</span>' : '') + '</div>' +
+      modal + lista + '</div>';
+    ligar(el);
+  }
+  function bt(cor) { return 'border:' + (cor ? 'none' : '1px solid ' + C.b1) + ';background:' + (cor || 'transparent') + ';color:' + (cor ? '#fff' : C.t2) + ';border-radius:8px;padding:7px 12px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit'; }
+
+  function ligar(el) {
+    var st = _est.get(el);
+    var q = function (s, fn) { var b = el.querySelector(s); if (b) b.onclick = fn; };
+    q('.cn-ver', function () { st.aberto = !st.aberto; desenhar(el); });
+    q('.cn-ativar', function () { st.modal = 'ativar'; st.erro = ''; st.ok = ''; desenhar(el); });
+    q('.cn-desfazer', function () { st.modal = 'desfazer'; st.erro = ''; st.ok = ''; desenhar(el); });
+    q('.cn-cancelar', function () { st.modal = null; st.erro = ''; desenhar(el); });
+    q('.cn-ok', function () {
+      var nome = (el.querySelector('#cn-nome') || {}).value || '', senha = (el.querySelector('#cn-senha') || {}).value || '';
+      var ini = st.modal === 'ativar' ? ((el.querySelector('#cn-inicio') || {}).value || '') : null;
+      st.nomeDig = nome;
+      if (!nome.trim() || !senha) { st.erro = 'Preencha nome e senha do mestre.'; desenhar(el); return; }
+      if (st.modal === 'ativar' && !ini) { st.erro = 'Escolha o dia em que o cardápio começou.'; desenhar(el); return; }
+      var modo = st.modal; st.salvando = true; st.erro = ''; desenhar(el);
+      var p = modo === 'ativar' ? rpc('gn_cardapio_ativar', { p_id: st.v.id, p_nome: nome.trim(), p_senha: senha, p_inicio: ini })
+        : rpc('gn_cardapio_desfazer', { p_id: st.v.id, p_nome: nome.trim(), p_senha: senha });
+      p.then(function (r) {
+        st.salvando = false; st.modal = null;
+        st.ok = modo === 'ativar' ? 'Cardápio em vigor desde ' + br(r.inicio) + ': ' + r.precos + ' preços, ' + r.novos + ' pratos novos, ' + r.saem + ' saíram.' : 'Cardápio desfeito: tudo voltou como estava.';
+        if (st.opts.depois) try { st.opts.depois(modo, r); } catch (_) {}
+        return render(el, st.opts);
+      }).catch(function (e) { st.salvando = false; st.erro = 'Não deu: ' + e.message; desenhar(el); });
+    });
+  }
+
+  window.gnCardapioNovo = { conferir: conferir, render: render };
+})();
