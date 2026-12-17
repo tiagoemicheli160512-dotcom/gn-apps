@@ -106,8 +106,17 @@
     var metodo = ((init && init.method) || 'GET').toUpperCase();
     if (metodo !== 'GET' && metodo !== 'HEAD') return json([], 201);   // gravação: finge que gravou, nada sai
     if (tabela === 'checklist_diario' && sel.indexOf('venda_salao') >= 0) return json(vendas(u.searchParams));
-    if (tabela === 'checklist_diario' && sel === 'loja') {
-      return json(['Bangu', 'Caxias', 'Norte Shopping', 'Boulevard', 'Pedreira', 'Nova América', 'Itaquera', 'Guarulhos'].map(function (l) { return { loja: l }; }));
+    // Chips do topo (17/12): como nos últimos 15 dias de verdade — as 10 lojas que operam
+    // abrem o checklist de manhã e fecham o caixa à noite. A Maglia não usa nenhum dos dois.
+    var OPERAM_CHK = ['Bangu', 'Caxias', 'São Gonçalo', 'Norte Shopping', 'Boulevard', 'Rancho', 'Pedreira', 'Nova América', 'Itaquera', 'Guarulhos'];
+    var OPERAM_CX = ['BANGU', 'CAXIAS', 'SÃO GONÇALO', 'NORTE SHOPPING', 'BOULEVARD', 'RANCHO', 'PEDREIRA', 'NOVA AMERICA', 'ITAQUERA', 'GUARULHOS'];
+    if (tabela === 'checklist_diario' && (sel === 'loja' || sel === 'loja,manutencao')) {
+      return json(OPERAM_CHK.map(function (l) { return { loja: l, manutencao: [] }; }));
+    }
+    if (tabela === 'gn_caixa_fechamento' && sel === 'loja,status') {
+      var dC = (u.searchParams.get('data') || '').replace('eq.', '');
+      var fechou = dC < hojeIso() || new Date().getHours() >= 23;   // o de hoje só fecha à noite
+      return json(fechou ? OPERAM_CX.map(function (l) { return { loja: l, status: 'FECHADO' }; }) : []);
     }
     // 10%: notas sem 10% moram no fechamento de caixa (gn_caixa_gorjeta).
     if (tabela === 'gn_caixa_fechamento' && sel.indexOf('gn_caixa_gorjeta') >= 0) return json(fechamentos10(u.searchParams));
