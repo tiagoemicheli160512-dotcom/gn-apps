@@ -602,6 +602,17 @@ a aba. Venda da rede e % da meta usam `_lojasFatConsolidado()` (sem Maglia); a M
 só na lista de lojas. As suítes começam em "aba a aba" (ver `tests/_env.js`); a da visão
 geral é `e2e_painel_visao_geral.js`.
 
+## Meta no ritmo do período (desde 17/12/2026)
+
+Período em andamento: o "esperado até aqui" é `_dashRitmoDe(k)` / `_dashRitmoRede()`
+(`gn-home.html`) — a fatia que os MESMOS dias fechados deram no período anterior
+(`_dashFatPrev` ÷ `_dashFatPrevCheio`). Segunda a quarta é ~20% da venda da semana, então
+dias corridos ÷ dias do período deixava a rede vermelha até domingo. Período fechado = 1;
+loja sem venda no anterior usa o ritmo da rede; sem comparação, dias corridos. Usam isso:
+Visão geral ("Da meta" e Lojas × meta, cada loja contra o próprio ritmo), Atenção "🎯 em N%
+da meta" (meta do PERÍODO, `_dashMetaDe`; avisa abaixo de 60% do esperado) e o "x/N no ritmo
+da meta" do Aba a aba. Teste: `e2e_meta_ritmo.js`.
+
 ## Topo da Home (Todas as lojas): "lojas ok" e "💵 cx" (desde 17/12/2026)
 
 Pedido do dono ("Corrigir os chips"): os dois chips ficavam "⛔ 0/N" o dia todo, porque

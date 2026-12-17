@@ -1195,6 +1195,35 @@ let _dashUltimaAba = null;   // aba do último redesenho do Painel (pra saber se
 let _dashFatPrevFeriados = []; // feriados nacionais nos dias comparados do período anterior (e não no atual)
 let _dashFatComp = null; // {lojaKey: total} do período ATUAL só com os dias já fechados (sem hoje) — é o que se compara com _dashFatPrev
 let _dashFatPrevParcial = false; // true quando _dashFatPrev foi cortado nos mesmos dias já decorridos do período atual
+let _dashFatPrevCheio = null; // {lojaKey: total} do período anterior INTEIRO (o ritmo da meta usa os dois)
+// Ritmo da meta (17/12/2026): quanto do período já "deveria" ter vendido. A venda da rede é
+// do fim de semana (segunda a quarta = ~20% da semana), então dividir pelos dias corridos
+// deixava todas as lojas abaixo da meta até domingo. Usa a fatia que os MESMOS dias deram
+// no período anterior (dias fechados, como a comparação ▲▼). Período fechado = 1.
+function _dashRitmoLinear(r) {
+  const h = new Date(), iso = h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0')+'-'+String(h.getDate()).padStart(2,'0');
+  return (r.dates || []).length ? r.dates.filter(d => d < iso).length / r.dates.length : 1;
+}
+function _dashRitmoFatia(lojas) {   // null = o anterior não tem venda dessas lojas
+  let parte = 0, cheio = 0;
+  lojas.forEach(k => { parte += (_dashFatPrev && _dashFatPrev[k]) || 0; cheio += (_dashFatPrevCheio && _dashFatPrevCheio[k]) || 0; });
+  return cheio > 0 ? Math.max(0, Math.min(1, parte / cheio)) : null;
+}
+function _dashRitmo(lojas) {
+  try {
+    const r = _dashRangeOf(_dashOff());
+    if (!r || !r.isCurrent) return 1;
+    // Comparação desligada (nenhum dia fechado ainda, ou período sem anterior): dias corridos.
+    if (!_dashFatPrevParcial || !_dashFatPrevCheio) return _dashRitmoLinear(r);
+    const f = _dashRitmoFatia(lojas || []);
+    if (f !== null) return f;
+    // Loja sem venda no período anterior (nova, reaberta): usa o ritmo da rede.
+    const fr = _dashRitmoFatia(_lojasFatConsolidado());
+    return fr !== null ? fr : _dashRitmoLinear(r);
+  } catch (e) { return 1; }
+}
+function _dashRitmoDe(k) { return _dashRitmo([k]); }
+function _dashRitmoRede() { return _dashRitmo(_lojasFatConsolidado()); }
 let _dashManut   = null; // {lojaKey: pendingCount}
 let _dashChk     = null; // Set of lojas that sent checklist today
 let _dashLoading = false;
@@ -14391,6 +14420,7 @@ async function _loadDashAll() {
     // contra R$ 133 mil de uma sexta comum) — vai junto da comparação, em vez de parecer queda.
     _dashFatPrevFeriados = _dashFeriadosSoNoAnterior(curCompDates, prevRangeCompDates);
     _dashFatPrevParcial = precisaCompSeparada;
+    _dashFatPrevCheio = fatPrv;
     _dashFatDia = fatDia.byDay || {}; _dashFatDiaLoja = fatDia.byLojaDay || {};
     _dashComDia = comDia.totals || Array(7).fill(0); _dashComDiaLoja = comDia.byLoja || {};
     // Manutenção: mesma lógica de deduplicação/carry-over do app gn-manutencao.html —
@@ -15974,7 +16004,10 @@ function _buildKPIRow() {
   LOJAS_LISTA.forEach(k=>{if(_dashMetaDe(k)>0){mSum+=Math.min(100,Math.round((fat[k]||0)/_dashMetaDe(k)*100));mN++;}});
   const avgM=mN>0?Math.round(mSum/mN):null;
   const mClr=avgM===null?'var(--t4)':avgM>=100?'#4ade80':avgM>=75?'#fbbf24':'#f87171';
-  const stAbove=LOJAS_LISTA.filter(k=>_dashMetaDe(k)>0&&(fat[k]||0)>=_dashMetaDe(k)).length;
+  // Período em andamento: "no ritmo" (meta × ritmo esperado até aqui), não a meta cheia —
+  // numa quinta nenhuma loja está "acima da meta" da semana (17/12/2026).
+  const _emAndamento=((_dashRangeOf(_dashOff())||{}).isCurrent)===true;
+  const stAbove=LOJAS_LISTA.filter(k=>_dashMetaDe(k)>0&&(fat[k]||0)>=_dashMetaDe(k)*(_emAndamento?_dashRitmoDe(k):1)).length;
   const stMN=LOJAS_LISTA.filter(k=>_dashMetaDe(k)>0).length;
   const chkN=_dashChk?LOJAS_LISTA.filter(l=>_dashChk.has(l)).length:null;
   const chkClr=chkN===null?'var(--t4)':chkN===LOJAS_LISTA.length?'#4ade80':chkN>0?'#fbbf24':'#f87171';
@@ -15996,7 +16029,7 @@ function _buildKPIRow() {
   // "— configure em Metas"; vira uma linha com o atalho.
   const varCor=delta===null?'var(--t3)':delta>=0?'#15803d':'#dc2626';
   const varHtml=delta!==null?`<b style="color:${varCor}">${delta>=0?'▲':'▼'} ${Math.abs(delta)}%</b> vs ${totalPStr||'—'} (${anteriorLbl})${_dashFatPrevFeriados.length?`<br><span class="kpi-feriado" style="color:var(--txt-amber);font-weight:700">⚠ ${_dashFeriadoTxt().replace(/^ · /,'')}</span>`:''}`:(_dashFat&&_dashFatComp===null&&_dashFatPrev===null?'<span style="color:var(--t3)">comparação a partir do 1º dia fechado</span>':'');
-  const metaTile=avgM!==null?`<div style="grid-column:1/-1">${t('% Média Meta',avgM+'%',`${stAbove}/${stMN} acima da meta`,mClr)}</div>`:'';
+  const metaTile=avgM!==null?`<div style="grid-column:1/-1">${t('% Média Meta',avgM+'%',`${stAbove}/${stMN} ${_emAndamento?'no ritmo da meta':'acima da meta'}`,mClr)}</div>`:'';
   const metaAviso=avgM===null&&(_dashPer==='sem'||_dashPer==='mes')?`<div class="kpi-meta-aviso" onclick="_setDashTab('metas')" style="grid-column:1/-1;cursor:pointer;font-size:10.5px;color:var(--t3);padding:2px 2px 0">🎯 Nenhuma meta cadastrada — <b style="color:var(--t2)">configurar ›</b></div>`:'';
   return `<div class="kpi-row">
     ${t('Faturamento',`<span title="${_fmtBRL(total)}">${_fmtBRLs(total)||'—'}</span>`,varHtml+avisoSemDados)}
@@ -22507,7 +22540,11 @@ function _computeAlertas() {
     const d=vP>0?Math.round((vC-vP)/vP*100):null;
     // Com feriado só no anterior a queda é esperada: continua aparecendo, mas não como urgente.
     if(d!==null&&d<=-15) alerts.push({sev:_dashFatPrevFeriados.length?2:0,cor:'#f87171',ico:'📉',msg:`${nome} caiu ${Math.abs(d)}% vs período anterior`,sub:`${_fmtBRLs(vC)} vs ${_fmtBRLs(vP)} ant.${_dashFatPrevParcial?' (até ontem, mesmos dias)':''}${_dashFeriadoTxt()}`,loja:k});
-    if(meta>0&&v>0){const mp=Math.round(v/meta*100);if(mp<60)alerts.push({sev:1,cor:'#fbbf24',ico:'🎯',msg:`${nome} em ${mp}% da meta`,sub:`${_fmtBRLs(v)} de ${_fmtBRLs(meta)}`,loja:k});}
+    // Meta do PERÍODO (a mensal proporcional, _dashMetaDe) contra o ritmo esperado até
+    // agora (17/12/2026). Antes comparava a semana com a meta do MÊS inteiro e com 60% fixo:
+    // as 10 lojas viravam urgentes toda semana e inflavam o sino.
+    const metaP=_dashMetaDe(k), ritmoK=_dashRitmoDe(k), esperado=metaP*ritmoK;
+    if(metaP>0&&v>0&&esperado>0&&v<esperado*0.6){const mp=Math.round(v/metaP*100);alerts.push({sev:1,cor:'#fbbf24',ico:'🎯',msg:`${nome} em ${mp}% da meta`,sub:`${_fmtBRLs(v)} de ${_fmtBRLs(metaP)}${ritmoK<1?` · esperado até aqui: ${Math.round(ritmoK*100)}%`:''}`,loja:k});}
     // Manutenção numa linha só (28/11/2026): "28 pendentes" e "22 paradas há mais de 5 dias"
     // eram dois alertas da mesma fila. Parada há mais de 5 dias deixa a linha urgente.
     const mPend=_dashManut?(_dashManut[k]||0):0, mPar=_dashManutParada?(_dashManutParada[k]||0):0, mTot=Math.max(mPend,mPar);
