@@ -304,11 +304,17 @@
       return _fetchJson(url).then(function (rows) {
         if (!rows || !rows.length) return vazio;
         var linha = rows[0] || {};
+        // A semana mais nova que TEM escala é a que vale (herança só quando a semana atual
+        // ainda não tem registro). Antes procurava a pessoa semana a semana: se o nome mudou
+        // na semana atual ("Kelven SOUZA- garçom" → "Kelven SOUZA", Caxias, sem. 49), caía
+        // na semana passada e usava a folga velha — o Kelvin ia ser trancado no domingo
+        // 20/12 com a escala dizendo PRESENTE. Não achou na semana que vale: libera.
         var func = null;
         for (var k = 0; k < 3; k++) {
           var sem = linha[String(idx - k)];
-          var achado = _acharFunc(sem, vinculo);
-          if (achado) { func = achado; break; }
+          if (!_temEscala(sem)) continue;
+          func = _acharFunc(sem, vinculo);
+          break;
         }
         if (!func) return vazio;
 
@@ -325,14 +331,39 @@
     }
   }
 
+  function _temEscala(semana) {
+    return !!(semana && Array.isArray(semana.funcs) && semana.funcs.some(function (f) { return f && f.nome; }));
+  }
+  // Chave folgada do nome: sem acento, pontuação e espaços ("A.CAROLINA OLIVEIRA" =
+  // "ACAROLINA OLIVEIRA"). `semCargo` corta o que vem depois do hífen — a escala cola o
+  // setor no nome ("Kelven SOUZA- garçom") e a loja às vezes tira ou troca esse pedaço.
+  function _chaveNome(s, semCargo) {
+    var t = String(s || '');
+    if (semCargo) t = t.split('-')[0];
+    return _norm(t).replace(/[^A-Z0-9]/g, '');
+  }
+  // Nome exato primeiro, depois os nomes anteriores. Não achando, a chave folgada — e só se casar com UMA pessoa da
+  // semana (duas Patrícias continuam duas): na dúvida, ninguém, e a trava libera.
+  // O id da vaga não serve aqui: ele não é estável entre semanas (ver gnSim5x2Casar).
   function _acharFunc(semana, vinculo) {
     if (!semana || !Array.isArray(semana.funcs)) return null;
+    var vivos = semana.funcs.filter(function (f) { return f && f.nome && !f.arquivado; });   // arquivado = desligado
     var alvo = _norm(vinculo);
-    for (var i = 0; i < semana.funcs.length; i++) {
-      var f = semana.funcs[i];
-      if (!f || !f.nome) continue;
-      if (f.arquivado) continue;          // desligado por fim de contrato
-      if (_norm(f.nome) === alvo) return f;
+    for (var i = 0; i < vivos.length; i++) if (_norm(vivos[i].nome) === alvo) return vivos[i];
+    // Depois, o histórico de nomes que o próprio Check-list grava ao renomear
+    // (_nomesAnteriores — o mesmo que gnEscalaCasaNome usa na presença).
+    var pelaHistoria = vivos.filter(function (f) {
+      return (f._nomesAnteriores || []).some(function (n) { return _norm(n) === alvo; });
+    });
+    if (pelaHistoria.length === 1) return pelaHistoria[0];
+    if (pelaHistoria.length > 1) return null;
+    var passos = [false, true];
+    for (var p = 0; p < passos.length; p++) {
+      var chave = _chaveNome(vinculo, passos[p]);
+      if (!chave) continue;
+      var achados = vivos.filter(function (f) { return _chaveNome(f.nome, passos[p]) === chave; });
+      if (achados.length === 1) return achados[0];
+      if (achados.length > 1) return null;
     }
     return null;
   }
@@ -802,6 +833,7 @@
     EXCECOES_FIXAS: EXCECOES_FIXAS,
     CARGOS_LIBERAM: CARGOS_LIBERAM,
     _semIdx: _semIdx,
+    _acharFunc: _acharFunc,
     _diaIdx: _diaIdx,
     _avaliar: _avaliar,
     _semFolga: _semFolga,
