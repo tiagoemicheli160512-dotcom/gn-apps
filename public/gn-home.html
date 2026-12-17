@@ -4266,6 +4266,17 @@ async function _renderPraHojeHome(mostrar, sess, isMasterAtivo) {
   const ontemD = new Date(); ontemD.setDate(ontemD.getDate()-1);
   const ontem = iso(ontemD);
   const old5 = new Date(); old5.setDate(old5.getDate()-5);
+  // Dia de operação do Check-list (17/12/2026): vira às 4h, como os chips do topo
+  // (CHIPS_VIRADA_H) — o dia é fechado à noite, muitas vezes depois da meia-noite. O de hoje
+  // só é cobrado a partir das 12h (CHIPS_CHK_DESDE_H) e só se nem começou; o que se cobra é
+  // o dia ANTERIOR que ficou sem fechar. Antes: "Fechar o Check-list de hoje" vermelho desde
+  // a abertura, e o dia que ficou aberto nunca mais aparecia (131 de 300 dias-loja em 30 dias).
+  const agoraPH = new Date();
+  const opD = new Date(agoraPH.getTime() - 4 * 3600e3);
+  const chkDia = iso(opD);
+  const chkDiaAnt = iso(new Date(opD.getFullYear(), opD.getMonth(), opD.getDate() - 1));
+  const cobraChkHoje = agoraPH.getHours() >= 12;
+  const usaChk = String(loja).toUpperCase() !== 'MAGLIA';   // a Maglia não usa o Check-list
   const from30 = iso(new Date(Date.now() - 30*86400000));
   const comKey = LOJA_COM_KEY[loja] || loja;
   const chkKey = LOJA_DB_KEY[loja] || loja;
@@ -4275,7 +4286,7 @@ async function _renderPraHojeHome(mostrar, sess, isMasterAtivo) {
     const [cxOntem, lojaRows, chkHoje, chkManut] = await Promise.all([
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_caixa_fechamento?loja=eq.${encodeURIComponent(loja)}&status=eq.FECHADO&data=eq.${ontem}&select=id,turno`, H, 'praHoje:caixa', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'praHoje:lojas', []),
-      window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?loja=eq.${encodeURIComponent(chkKey)}&data_operacao=eq.${hoje}&select=checklist_pct,dia_fechado_em,dia_fechado_por`, H, 'praHoje:chk', []),
+      window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?loja=eq.${encodeURIComponent(chkKey)}&data_operacao=in.(${chkDiaAnt},${chkDia})&select=data_operacao,checklist_pct,dia_fechado_em,dia_fechado_por`, H, 'praHoje:chk', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?loja=eq.${encodeURIComponent(chkKey)}&data_operacao=gte.${from30}&select=data_operacao,manutencao&order=data_operacao.desc`, H, 'praHoje:manut', []),
     ]);
     const allData = (lojaRows[0] && lojaRows[0].all_data) || {};
@@ -4306,17 +4317,27 @@ async function _renderPraHojeHome(mostrar, sess, isMasterAtivo) {
       });
     }
 
-    // 2. Check-list do dia.
-    const pct = chkHoje[0] && chkHoje[0].checklist_pct;
-    const fechado = chkHoje[0] && chkHoje[0].dia_fechado_em;
-    itens.push({
-      feito: !!fechado,
-      titulo: fechado ? 'Check-list do dia fechado' : 'Fechar o Check-list de hoje',
-      detalhe: fechado
-        ? (chkHoje[0].dia_fechado_por ? `por ${chkHoje[0].dia_fechado_por}` : '')
-        : (pct != null ? `${Math.round(pct)}% preenchido` : 'ainda não começou'),
-      url: 'gn-checklist.html',
-    });
+    // 2. Check-list: o dia anterior que ficou sem fechar (cobra) e o de hoje (só cobra depois
+    //    das 12h e só se nem começou; em andamento não é pendência — fecha à noite).
+    const chkAnt = (chkHoje || []).find(r => r.data_operacao === chkDiaAnt);
+    const chkAtual = (chkHoje || []).find(r => r.data_operacao === chkDia);
+    const ddmm = d => d.slice(8, 10) + '/' + d.slice(5, 7);
+    if (usaChk && chkAnt && !chkAnt.dia_fechado_em) {
+      itens.push({ feito: false, titulo: `Fechar o Check-list de ${ddmm(chkDiaAnt)}`,
+        detalhe: `ficou sem fechar${chkAnt.checklist_pct != null ? ' · ' + Math.round(chkAnt.checklist_pct) + '% preenchido' : ''}`, url: 'gn-checklist.html' });
+    }
+    if (usaChk && (chkAtual || cobraChkHoje)) {
+      const pct = chkAtual && chkAtual.checklist_pct;
+      const fechado = chkAtual && chkAtual.dia_fechado_em;
+      itens.push({
+        feito: !!chkAtual,
+        titulo: fechado ? 'Check-list do dia fechado' : chkAtual ? 'Check-list de hoje em andamento' : 'Começar o Check-list de hoje',
+        detalhe: fechado
+          ? (chkAtual.dia_fechado_por ? `por ${chkAtual.dia_fechado_por}` : '')
+          : (chkAtual ? (pct != null ? `${Math.round(pct)}% preenchido · fechar à noite` : 'fechar à noite') : 'ainda não começou'),
+        url: 'gn-checklist.html',
+      });
+    }
 
     // 3. Manutenção parada — a MESMA função do card de Pendências (aberta há mais de 5 dias).
     const paradas = _manutParadasDaLoja(chkManut, allData, hoje, old5);

@@ -22,6 +22,8 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
 (async () => {
   const browser = await chromium.launch({ executablePath: CAMINHOS.CHROMIUM });
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+  // Quinta 17/12/2026, 15h: dia de operação 17/12 (vira às 4h), o de ontem é 16/12.
+  await CAMINHOS.fixarRelogio(ctx, '2026-12-17T15:00:00');
   await ctx.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   const page = await ctx.newPage();
   const erros = [];
@@ -47,9 +49,15 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
         cenario === 'metade' ? { 101: divVista, 102: comDiv } :
         cenario === 'sem_divergencia' ? { 101: base, 102: base } :
         { 101: comDiv, 102: comDiv } } }],
-      'praHoje:chk': [cenario === 'tudo'
-        ? { checklist_pct: 100, dia_fechado_em: new Date().toISOString(), dia_fechado_por: 'CAROL' }
-        : { checklist_pct: 40, dia_fechado_em: null, dia_fechado_por: null }],
+      // 17/12/2026: o card lê o dia de operação e o anterior. Cobra o ANTERIOR sem fechar; o
+      // de hoje em andamento não é pendência (fecha à noite).
+      'praHoje:chk': cenario === 'tudo'
+        ? [{ data_operacao: '2026-12-16', checklist_pct: 100, dia_fechado_em: '2026-12-17T02:10:00Z', dia_fechado_por: 'TAYNARA' },
+           { data_operacao: '2026-12-17', checklist_pct: 100, dia_fechado_em: new Date().toISOString(), dia_fechado_por: 'CAROL' }]
+        : cenario === 'sem_hoje'
+        ? [{ data_operacao: '2026-12-16', checklist_pct: 100, dia_fechado_em: '2026-12-17T02:10:00Z', dia_fechado_por: 'TAYNARA' }]
+        : [{ data_operacao: '2026-12-16', checklist_pct: 80, dia_fechado_em: null, dia_fechado_por: null },
+           { data_operacao: '2026-12-17', checklist_pct: 40, dia_fechado_em: null, dia_fechado_por: null }],
       'praHoje:manut': cenario === 'tudo' ? [] : [{ data_operacao: '2026-09-01',
         manutencao: [{ descricao: 'Freezer pingando', setor: 'Cozinha', status: 'Pendente' }] }],
     };
@@ -69,13 +77,14 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
   // ── Nada feito: o caso das três lojas que nunca conferiram caixa ───────────────────────
   let r = await montar('nada', 'gerente');
   check('com nada feito, o card aparece', !r.vazio);
-  check('e diz quantos faltam', /3 de 3 ainda não foram feitos/.test(r.txt));
+  check('e diz quantos faltam', /3 de 4 ainda não foram feitos/.test(r.txt));
   check('cobra só a DIVERGÊNCIA do caixa, não a conferência (que é do RH)',
     /Verificar 2 caixas de ontem com divergência/.test(r.txt) && /NOITE · DIA/.test(r.txt)
     && !/Conferir o caixa/.test(r.txt));
-  check('cobra o check-list, dizendo quanto falta', /Fechar o Check-list de hoje/.test(r.txt) && /40% preenchido/.test(r.txt));
+  check('cobra o check-list de ONTEM que ficou sem fechar, dizendo quanto foi preenchido', /Fechar o Check-list de 16\/12/.test(r.txt) && /ficou sem fechar · 80% preenchido/.test(r.txt));
+  check('o de hoje em andamento NÃO é cobrado (fecha à noite) — antes ficava vermelho o dia todo', /Check-list de hoje em andamento/.test(r.txt) && /40% preenchido · fechar à noite/.test(r.txt) && !/Fechar o Check-list de hoje/.test(r.txt));
   check('cobra a manutenção parada', /1 manutenção parada há mais de 5 dias/.test(r.txt));
-  check('nada aparece como feito', r.feitos === 0);
+  check('só o check-list de hoje em andamento aparece como em dia', r.feitos === 1);
 
   // ── Metade: um turno conferido, outro não ─────────────────────────────────────────────
   r = await montar('metade', 'gerente');
@@ -90,6 +99,18 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
   check('e quem fechou o check-list', /por CAROL/.test(r.txt));
   check('"feito" nunca é marcação manual: não existe botão de marcar como lido',
     !/marcar como lido|marcar como visto/i.test(r.txt));
+
+  // ── Check-list de hoje nem começou ───────────────────────────────────────────────────
+  r = await montar('sem_hoje', 'gerente');
+  check('15h sem check-list de hoje: cobra começar', /Começar o Check-list de hoje/.test(r.txt) && /ainda não começou/.test(r.txt));
+  check('o dia anterior fechado não aparece como pendência', !/Fechar o Check-list de 16\/12/.test(r.txt));
+  await ctx.clock.setFixedTime(new Date('2026-12-17T09:00:00'));
+  r = await montar('sem_hoje', 'gerente');
+  check('9h sem check-list de hoje: ainda não cobra (só a partir das 12h)', !/Check-list de hoje/.test(r.txt));
+  await ctx.clock.setFixedTime(new Date('2026-12-18T01:30:00'));
+  r = await montar('nada', 'gerente');
+  check('1h30 da madrugada ainda é o dia 17 (vira às 4h): cobra o 16/12, não pede o 18/12', /Fechar o Check-list de 16\/12/.test(r.txt) && /Check-list de hoje em andamento/.test(r.txt));
+  await ctx.clock.setFixedTime(new Date('2026-12-17T15:00:00'));
 
   // ── Caixa sem divergência: a loja não é cobrada de nada ───────────────────────────────
   r = await montar('sem_divergencia', 'gerente');
