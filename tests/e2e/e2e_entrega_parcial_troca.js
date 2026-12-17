@@ -294,7 +294,10 @@ const HOJE = '2026-11-05';
   // que aponta pro 187 por origem_item_id). Os dois vendem gim, batata, açúcar, feijão —
   // nada disso pode ganhar a troca.
   const opMarg = await page.evaluate(() => { provisoesEntrega = [Object.assign({}, provisoesEntrega[0], { id: 'm', fornecedor: 'TOP ALTO', fornecedor_entregue: null, gn_catalogo: { produto: 'Margarina Balde 15 L', und: 'BB', item_id: 187, origem_item_id: null } })]; abrirTrocaFornecedorEntrega('m'); const m = document.getElementById('modalTrocaForn'); const o = Array.from(m.querySelectorAll('button[data-forn]')).map(b => b.dataset.forn); m.remove(); return o; });
-  check('Margarina Balde 15 L da Top Alto pode virar Nutrimax', JSON.stringify(opMarg) === JSON.stringify(['NUTRIMAX']), JSON.stringify(opMarg));
+  check('Margarina Balde 15 L da Top Alto pode virar Nutrimax ou GRF (17/12)', JSON.stringify(opMarg) === JSON.stringify(['NUTRIMAX', 'GRF']), JSON.stringify(opMarg));
+  check('GRF só troca a margarina: outro item do GRF não ganha o botão; pedido no GRF volta pra Top Alto/Nutrimax',
+    await page.evaluate(() => !_epGrupoSubst('GRF', { gn_catalogo: { item_id: 164 } }) && !_epGrupoSubst('GRF') &&
+      JSON.stringify(_epGrupoSubst('GRF', { gn_catalogo: { item_id: 187 } }).fornecedores) === JSON.stringify(['TOP ALTO', 'NUTRIMAX', 'GRF'])));
   await page.evaluate(async () => { await _epAplicarTrocaForn('m', 'NUTRIMAX'); });
   g = await gravado();
   check('a troca grava "entregue por NUTRIMAX" mantendo o pedido na TOP ALTO',
