@@ -315,6 +315,14 @@ criadas com o ok do dono. Para dois aparelhos não se apagarem (o parado regrava
 foi mexida (`_chkObsAntesDaCarga` / `_chkObsDepoisDaCarga`). Sem retrato, nunca sobe o vazio.
 Continuam fora de `CHK_COLS_REBASE` e do SELECT de `saveAll`. Teste: `e2e_chk_obs_dois_aparelhos.js`.
 
+## Fotos de despesa apagadas na conferência (desde 17/12/2026)
+
+Confirmar a conferência no RH (`_limparFotosCaixaConferido`) apaga a foto da despesa e, desde
+17/12, tira o link em `gn_caixa_despesa.foto` antes (só apaga o arquivo se o link saiu). Em RH ›
+Despesas a despesa de caixa **conferido** sem foto é "foto apagada na conferência"
+(`fotoApagada`, `_despConferidos` lê `gn_lojas.all_data.caixa_conferencias`) e não conta como
+"sem foto". Falha ao ler as conferências: volta ao "sem foto". Teste: `e2e_rh_desp_foto_conferida.js`.
+
 ## Workflow de PR
 
 Commits vão pra branch `claude/repository-migrations-7xps6s`, PR em draft até o usuário

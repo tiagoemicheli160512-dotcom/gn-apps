@@ -3144,8 +3144,11 @@ async function carregarDespesas() {
   // !inner: só volta fechamento que TEM despesa, e dele só as despesas. Sem isso viriam
   // todos os fechamentos do período (≈500 no mês) pra usar os que têm lançamento.
   const res = await db.from('gn_caixa_fechamento')
-    .select('loja,data,turno,gn_caixa_despesa!inner(categoria,nome,valor,foto,justificativa,paga_dinheiro,criado_em)')
+    .select('id,loja,data,turno,gn_caixa_despesa!inner(categoria,nome,valor,foto,justificativa,paga_dinheiro,criado_em)')
     .gte('data', ini).lte('data', fim).order('data');
+  // Caixa já conferido: a foto da despesa foi apagada de propósito na conferência
+  // (_limparFotosCaixaConferido — desde 17/12/2026 o link sai junto). Não é "sem foto".
+  const confs = await _despConferidos((res.data || []).map(f => f.loja));
   const lista = [];
   (res.data || []).forEach(f => {
     const ds = Array.isArray(f.gn_caixa_despesa) ? f.gn_caixa_despesa
@@ -3161,6 +3164,7 @@ async function carregarDespesas() {
         // não aparecer duas vezes na mesma linha.
         oque: nome || just, deJust: !nome && !!just,
         valor: parseFloat(d.valor) || 0, foto: d.foto || null,
+        fotoApagada: !d.foto && !!confs[String(f.id)],
         justificativa: just,
         dinheiro: d.paga_dinheiro !== false,
       });
@@ -3170,6 +3174,18 @@ async function carregarDespesas() {
   // quer ver a saída grande de ontem, não a de R$ 4 da semana passada.
   lista.sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : b.valor - a.valor));
   S.despLista = lista;
+}
+// Ids dos fechamentos já conferidos pelo RH (gn_lojas.all_data.caixa_conferencias), só das
+// lojas da lista. Falhou a leitura: {} — a despesa sem foto volta a aparecer como "sem foto".
+async function _despConferidos(lojasUser) {
+  const out = {};
+  try {
+    const comKeys = [...new Set((lojasUser || []).map(u => (LOJAS.find(l => l.userKey === u) || {}).comKey).filter(Boolean))];
+    if (!comKeys.length) return out;
+    const { data } = await db.from('gn_lojas').select('loja,confs:all_data->caixa_conferencias').in('loja', comKeys);
+    (data || []).forEach(r => { Object.keys(r.confs || {}).forEach(fid => { out[fid] = true; }); });
+  } catch (_) {}
+  return out;
 }
 
 function setDespMode(mode) {
@@ -3212,7 +3228,7 @@ function _despAgrupado() {
     l.total += d.valor; l.n++; l.itens.push(d);
     l.cats[d.categoria] = (l.cats[d.categoria] || 0) + d.valor;
     if (!d.oque) { l.semNome++; semNome++; }
-    if (!d.foto) { l.semFoto++; semFoto++; }
+    if (!d.foto && !d.fotoApagada) { l.semFoto++; semFoto++; }
     porCat[d.categoria] = (porCat[d.categoria] || 0) + d.valor;
     total += d.valor;
   });
@@ -3307,6 +3323,8 @@ function renderDespesas() {
         ${d.foto
           ? `<img src="${esc(d.foto)}" alt="Comprovante" loading="lazy" onclick="despVerFoto('${esc(d.foto)}')"
                style="width:42px;height:42px;border-radius:7px;object-fit:cover;flex-shrink:0;cursor:pointer;background:rgba(0,0,0,.06)">`
+          : d.fotoApagada
+          ? `<div title="A foto foi apagada depois que o RH conferiu este caixa" style="width:42px;height:42px;border-radius:7px;flex-shrink:0;background:rgba(0,0,0,.04);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:7.5px;font-weight:700;color:var(--muted);text-align:center;line-height:1.2">foto<br>apagada<br>conferido</div>`
           : `<div title="Lançado antes da foto do comprovante passar a ser exigida" style="width:42px;height:42px;border-radius:7px;flex-shrink:0;background:rgba(0,0,0,.05);border:1px dashed var(--border);display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:700;color:var(--muted);text-align:center;line-height:1.2">sem<br>foto</div>`}
         <div style="flex:1;min-width:0">
           <div style="display:flex;gap:8px;align-items:baseline">
@@ -3365,7 +3383,7 @@ function _despRelatorioTexto(wpp) {
       if (l.semNome) msg += `  ⚠ ${l.semNome} sem descrição\n`;
     } else {
       l.itens.forEach(d => {
-        msg += `  ${String(d.data).slice(8,10)}/${String(d.data).slice(5,7)} · ${_despCatLabel(d.categoria)} · ${d.oque || 'sem descrição'} · R$ ${num(d.valor)}${d.foto ? '' : ' · sem foto'}\n`;
+        msg += `  ${String(d.data).slice(8,10)}/${String(d.data).slice(5,7)} · ${_despCatLabel(d.categoria)} · ${d.oque || 'sem descrição'} · R$ ${num(d.valor)}${d.foto ? '' : d.fotoApagada ? ' · foto apagada na conferência' : ' · sem foto'}\n`;
       });
     }
   });
