@@ -18,6 +18,32 @@
 
 alter table public.gn_usuarios alter column senha drop not null;
 
+-- Senha curta (menos de 6 caracteres), marcada AQUI, enquanto o texto ainda existe:
+-- depois desta fase não dá mais para saber o tamanho de uma senha. O aviso "troque sua
+-- senha até 18/01/2027" (pedido do Tiago em 17/12) lê esta marca. A chave pública não lê
+-- esta coluna. O gatilho próprio roda antes do gatilho do hash (ordem alfabética), então
+-- vê a senha nova antes de ela ser apagada.
+alter table public.gn_usuarios add column if not exists senha_curta boolean not null default false;
+update public.gn_usuarios set senha_curta = (length(senha) < 6) where senha is not null;
+
+create or replace function public._gn_usuarios_senha_curta()
+ returns trigger
+ language plpgsql
+ security definer
+ set search_path to 'public'
+as $function$
+begin
+  if new.senha is not null then
+    new.senha_curta := length(new.senha) < 6;
+  end if;
+  return new;
+end $function$;
+revoke execute on function public._gn_usuarios_senha_curta() from public, anon, authenticated;
+drop trigger if exists gn_usuarios_senha_curta on public.gn_usuarios;
+create trigger gn_usuarios_senha_curta
+  before insert or update on public.gn_usuarios
+  for each row execute function public._gn_usuarios_senha_curta();
+
 create or replace function public._gn_usuarios_senha_hash()
  returns trigger
  language plpgsql
