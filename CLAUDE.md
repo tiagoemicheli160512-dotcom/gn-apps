@@ -128,6 +128,10 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   Painel › Atenção (recebida há 2 dias ou mais). Motivo: a regra por valor deixava passar
   nota lançada com valor errado cobrindo as que faltavam (Nova Iguaçu: 3 de 41 lançadas, sem
   trava). A Entrega recusa "000001"/"1" — sem nota é "Chegou sem nota".
+  **Nota de conferência / nota manual** (desde 17/12/2026, dono: "só pra não travar"): não é NF e
+  nunca casa com as Entradas, então vai como "Chegou sem nota fiscal" com motivo próprio
+  (`EP_DOC_NAO_FISCAL`): `nota_numero` vazio, número do documento só na observação (`DOC: …`).
+  Fica fora da cobrança e da trava nota a nota. Teste: `e2e_entrega_nota_nao_fiscal.js`.
 - **Nota por nota vira trava a partir de 21/12/2026** (`gnNfSemana.NOTAS_COMECA`, decisão do
   dono): nota digitada na Entrega e sem lançar há **mais de 7 dias** (`NOTAS_DIAS`) fecha os
   outros apps pra gerente/sub (`gn-nf-acesso.js`, `notasAtrasadas`) e, no Lojas, entra na
