@@ -588,9 +588,12 @@ exemplo e não vão pro banco.
 
 ## Painel de Gestão — Visão geral × Aba a aba (12/12/2026)
 
-O Painel (Todas as lojas) abre na **📊 Visão geral** (`public/gn-painel-geral.js`): 6 números
-(venda, meta, checklist, trava, 10% não cobrado, carnes), até 5 avisos "Precisa de você hoje",
-venda dia a dia e lojas × meta. É **só leitura** e usa as mesmas funções das abas
+O Painel (Todas as lojas) abre na **📊 Visão geral** (`public/gn-painel-geral.js`). Desde
+17/12/2026 (pedido do dono: "está com muitas informações") **cada assunto aparece uma vez**:
+"Precisa de você hoje" primeiro (só o que é de hoje — alerta, trava, venda faltando, manutenção
+parada, checklist —, no máximo 3, o resto abre no lugar), depois 4 números (venda, meta, 10% não
+cobrado com a loja que mais perdeu, carnes com quem ficou fora do ranking), lojas × meta e a
+venda dia a dia recolhida numa linha. Não volte a pôr um assunto como número E como aviso. É **só leitura** e usa as mesmas funções das abas
 (`_sem10MacroDados`, `_carnesRanking`); a única busca própria é a semana passada das carnes
 (`_carnesBuscarSemana(0)`, 1× por dia), porque a aba Carnes só carrega quando é aberta. **🗂 Aba a aba** é o Painel de sempre, o mesmo HTML —
 a visão geral só esconde ele com `.vg-geral` no `.dash-wrap`. A escolha fica no aparelho

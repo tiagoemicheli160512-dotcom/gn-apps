@@ -5,8 +5,10 @@
 
    O Painel (Todas as lojas, mestre/supervisão) ganha uma chave no topo:
      📊 Visão geral | 🗂 Aba a aba
-   - Visão geral: 6 números grandes (venda, meta, checklist, trava, 10% não cobrado,
-     carnes), até 5 avisos "Precisa de você hoje", a venda dia a dia e as lojas contra a meta.
+   - Visão geral (desde 17/12/2026, "está com muitas informações" → cada assunto UMA vez):
+     "Precisa de você hoje" primeiro (só o que é de hoje, no máximo 3; o resto abre no
+     lugar), 4 números grandes (venda, meta, 10% não cobrado com a loja que mais perdeu,
+     carnes com quem ficou fora), as lojas contra a meta e a venda dia a dia recolhida.
      SÓ LEITURA. Tudo sai do que o Painel já carregou (_dashFat, metas, _dashChk, pendências,
      alertas, manutenção, _dashSem10Per), menos as carnes: a aba Carnes só carrega quando é
      aberta, então a visão geral busca a semana passada uma vez por dia com a mesma
@@ -74,6 +76,11 @@
   .vg-loja .tr .m{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--t1);border-radius:1px}
   .vg-loja .pc{font-size:12px;font-weight:800;color:var(--t1);text-align:right;white-space:nowrap}
   .vg-loja .pc small{display:block;font-size:10px;font-weight:600;color:var(--t3)}
+  .vg-rec{display:flex;align-items:center;gap:8px;background:var(--s2);border:1px solid var(--b1);border-radius:14px;padding:11px 12px;font-size:12.5px;font-weight:800;color:var(--t1);cursor:pointer;margin-top:18px}
+  .vg-rec .seta{margin-left:auto;color:var(--t3);transition:transform .15s}
+  .vg-rec.aberto .seta{transform:rotate(90deg)}
+  .vg-rec + .vg-card{margin-top:8px}
+  .vg-kpi .s b{color:var(--t1)}
   .vg-ir{display:block;width:100%;margin:16px 0 4px;padding:12px;border-radius:12px;border:1px solid var(--b2);background:var(--s2);font:800 12.5px inherit;font-family:inherit;color:var(--t1);cursor:pointer}
   `;
   function injetarCss() {
@@ -134,26 +141,9 @@
     var vf = typeof _vendaFaltaDados !== 'undefined' ? _vendaFaltaDados : null;
     if (vf && vf.casos && vf.casos.length) out.push({ g: 1, i: '⚠️', t: 'Venda faltando no Check-list em ' + vf.casos.length + ' dia' + (vf.casos.length > 1 ? 's' : ''),
       d: 'O caixa fechou e a venda do Check-list ficou zerada ou baixa. O faturamento da rede fica menor do que foi.', ir: { topo: '⚠️' } });
-    // Loja mais atrasada contra a meta (abaixo de 85% do que já devia ter feito no período)
-    var fat = _dashFat || {};
-    var piores = N.lojas.map(function (k) { var m = _dashMetaDe(k) || 0; return { k: k, m: m, v: fat[k] || 0, p: m > 0 ? (fat[k] || 0) / m : null }; })
-      .filter(function (x) { return x.p !== null; }).sort(function (a, b) { return a.p - b.p; });
-    var ritmo = ritmoPeriodo();
-    piores.filter(function (x) { return x.p < ritmo * 0.9; }).slice(0, 2).forEach(function (x) {
-      out.push({ g: 2, i: '📉', t: nomeLoja(x.k) + ': ' + Math.round(x.p * 100) + '% da meta do período',
-        d: 'Faltam ' + brl(Math.max(0, x.m - x.v)) + '. A rede está em ' + Math.round(ritmo * 100) + '% do período, então ela está abaixo do ritmo.', ir: { loja: x.k } });
-    });
-    var s10 = sem10Resumo();
-    if (s10 && s10.lojas.length && s10.lojas[0].dez > 0) {
-      var l10 = s10.lojas[0];
-      out.push({ g: 2, i: '🧾', t: l10.nome + ': ' + brl(l10.dez) + ' de 10% não cobrado',
-        d: l10.itens.length + ' nota' + (l10.itens.length === 1 ? '' : 's') + ' sem 10% no período' + (s10.lojas.length > 1 ? ', a loja com mais na rede' : '') + '. É o que a rede deixou de receber.', ir: { aba: 'sem10' } });
-    }
-    var cr = carnesResumo();
-    if (cr.rk && cr.rk.fora.length) {
-      out.push({ g: 2, i: '🥩', t: cr.rk.fora.length + ' loja' + (cr.rk.fora.length > 1 ? 's' : '') + ' fora do ranking de carnes',
-        d: 'Semana ' + cr.semana + ': ' + cr.rk.fora.slice(0, 2).map(function (x) { return x.nome + ', ' + x.motivo; }).join(' · ') + (cr.rk.fora.length > 2 ? ' · e mais ' + (cr.rk.fora.length - 2) : '') + '.', ir: { aba: 'carnes' } });
-    }
+    // 17/12/2026 (Tiago: "está com muitas informações"): meta, 10% e carnes saíram daqui.
+    // Já estão nos números de cima (com a loja que puxa pra baixo) e na lista de lojas × meta;
+    // aqui fica só o que é pra resolver HOJE, cada assunto uma vez.
     if (_dashManutCrit > 0) out.push({ g: 2, i: '🔧', t: _dashManutCrit + ' manutenç' + (_dashManutCrit > 1 ? 'ões paradas' : 'ão parada') + ' há mais de 5 dias',
       d: 'No total, ' + (Object.values(_dashManut || {}).reduce(function (s, n) { return s + n; }, 0)) + ' pendentes na rede.', ir: { aba: 'att' } });
     if (N.chkN !== null && N.chkN < LOJAS_LISTA.length) {
@@ -218,8 +208,11 @@
     var d = sem10Resumo();
     var v = d ? brl(d.dez) : '—';
     var cls = d ? (d.dez > 0 ? 'ruim' : 'bom') : '';
-    var sub = !d ? 'carregando…' : d.qtd ? d.qtd + ' nota' + (d.qtd === 1 ? '' : 's') + ' · ' + d.lojas.length + ' loja' + (d.lojas.length === 1 ? '' : 's') + (d.suspeitas ? ' · ' + d.suspeitas + ' pra conferir' : '')
-      : 'nenhuma nota sem 10% no período';
+    // A loja que mais deixou de cobrar vai no próprio número (antes era um aviso à parte).
+    var top = d && d.lojas && d.lojas.length && d.lojas[0].dez > 0 ? d.lojas[0] : null;
+    var sub = !d ? 'carregando…' : !d.qtd ? 'nenhuma nota sem 10% no período'
+      : top ? 'mais em <b>' + esc(top.nome) + '</b> (' + brl(top.dez) + ') · ' + d.lojas.length + ' loja' + (d.lojas.length === 1 ? '' : 's')
+      : d.qtd + ' nota' + (d.qtd === 1 ? '' : 's') + ' · ' + d.lojas.length + ' loja' + (d.lojas.length === 1 ? '' : 's');
     return '<div class="vg-kpi toca" onclick="_vgIr({aba:\'sem10\'})"><div class="l">10% não cobrado</div><div class="v ' + cls + '" title="' + (d ? esc(brlCheio(d.dez)) : '') + '">' + v + '</div><div class="s">' + sub + '</div></div>';
   }
   function kpiCarnes() {
@@ -232,15 +225,20 @@
       else if (rk.modo === 'vendidos') {
         l = 'Carnes fora do previsto'; v = Math.round(rk.rede) + '%';
         cls = rk.rede <= (typeof CARNES_RANK_FAIXA !== 'undefined' ? CARNES_RANK_FAIXA : 5) ? 'bom' : 'ruim';
-        sub = 'semana ' + c.semana + ' · pelos pratos vendidos';
+        sub = 'semana ' + c.semana;
       } else {
         l = 'Carne por R$ mil vendido'; v = rk.rede.toFixed(2).replace('.', ',') + ' kg';
         sub = 'semana ' + c.semana;
       }
-      if (fora) sub += ' · ' + fora + ' fora do ranking';
+      // Quem ficou fora do ranking vai no próprio número (antes era um aviso à parte).
+      if (fora) sub += ' · fora: <b>' + rk.fora.slice(0, 2).map(function (x) { return esc(x.nome); }).join(', ') + '</b>' + (fora > 2 ? ' e mais ' + (fora - 2) : '');
     }
     return '<div class="vg-kpi toca" onclick="_vgIr({aba:\'carnes\'})"><div class="l">' + l + '</div><div class="v ' + cls + '">' + v + '</div><div class="s">' + sub + '</div></div>';
   }
+
+  // Abre/fecha na própria visão geral (não muda de tela): "ver os outros avisos" e o dia a dia.
+  var abertos = { avisos: false, dias: false };
+  window._vgAbrir = function (q) { abertos[q] = !abertos[q]; try { renderDashboard(); } catch (e) {} };
 
   function htmlGeral() {
     if (!_dashFat) return '<div class="vg"><div class="vg-card" style="text-align:center;color:var(--t3);font-size:12px;padding:24px">⟳ Carregando…</div></div>';
@@ -252,6 +250,9 @@
       return '<button type="button" class="' + (_dashPer === p[0] ? 'on' : '') + '" onclick="_setPer(\'' + p[0] + '\')">' + p[1] + '</button>'; }).join('') +
       '</div><div class="vg-per-l">' + esc(lbl) + (r.isCurrent ? ' · em andamento' : '') + '</div></div>';
 
+    // 17/12/2026 (Tiago: "está com muitas informações"): 4 números, como na demonstração que
+    // ele aprovou. Checklist e trava saíram dos números: são coisas de HOJE, e já aparecem em
+    // "Precisa de você hoje" quando há problema (antes apareciam nos dois lugares).
     var dTxt = N.delta === null ? 'sem comparação ainda' : '<span class="' + (N.delta >= 0 ? 'sobe' : 'desce') + '">' + (N.delta >= 0 ? '▲' : '▼') + ' ' + Math.abs(N.delta) + '%</span> vs período anterior';
     var ritmo = ritmoPeriodo();
     var metaCls = N.pctMeta === null ? '' : (N.pctMeta >= Math.round(ritmo * 100) ? 'bom' : 'ruim');
@@ -259,31 +260,16 @@
       '<div class="vg-kpi toca" onclick="_vgIr({aba:\'fat\'})"><div class="l">Venda da rede</div><div class="v" title="' + esc(brlCheio(N.total)) + '">' + brl(N.total) + '</div><div class="s">' + dTxt + '</div></div>' +
       '<div class="vg-kpi toca" onclick="_vgIr({aba:\'metas\'})"><div class="l">Da meta</div><div class="v ' + metaCls + '">' + (N.pctMeta === null ? '—' : N.pctMeta + '%') + '</div><div class="s">' +
         (N.pctMeta === null ? 'nenhuma meta cadastrada' : (N.faltaMeta > 0 ? 'faltam ' + brl(N.faltaMeta) : 'meta batida') + (r.isCurrent ? ' · ' + Math.round(ritmo * 100) + '% do período passou' : '')) + '</div></div>' +
-      '<div class="vg-kpi toca" onclick="_vgIr({chip:\'dashChk\'})"><div class="l">Checklist hoje</div><div class="v ' + (N.chkN === LOJAS_LISTA.length ? 'bom' : '') + '">' + (N.chkN === null ? '—' : N.chkN + '/' + LOJAS_LISTA.length) + '</div><div class="s">' +
-        (N.chkN === null ? '' : N.chkN === LOJAS_LISTA.length ? 'todas enviaram' : (LOJAS_LISTA.length - N.chkN) + ' ainda não enviaram') + '</div></div>' +
-      '<div class="vg-kpi toca" onclick="_vgIr({topo:\'🔒\'})"><div class="l">Lojas com trava</div><div class="v ' + (N.travadas.length ? 'ruim' : 'bom') + '">' + N.travadas.length + '</div><div class="s">' +
-        (N.travadas.length ? 'de ' + N.lojas.length + ' · toque para ver quais' : 'nenhuma travada agora') + '</div></div>' +
       kpi10() + kpiCarnes() +
       '</div>';
 
-    var av = avisos(N), mostra = av.slice(0, 5), resto = av.length - mostra.length;
+    // Precisa de você hoje: vem PRIMEIRO, no máximo 3; o resto abre aqui mesmo.
+    var av = avisos(N), MAX = 3, mostra = abertos.avisos ? av : av.slice(0, MAX), resto = av.length - MAX;
     window._vgAvisos = mostra;
     var avHtml = mostra.length ? mostra.map(function (a, i) {
       return '<div class="vg-av' + (a.g > 1 ? ' medio' : '') + '" onclick="_vgIr(window._vgAvisos[' + i + '].ir)"><span class="i">' + a.i + '</span><div><div class="t">' + esc(a.t) + '</div><div class="d">' + esc(a.d) + '</div></div><span class="seta">›</span></div>';
-    }).join('') + (resto > 0 ? '<div class="vg-mais" onclick="_vgModo(\'abas\')">E mais ' + resto + ' aviso' + (resto > 1 ? 's' : '') + ' menor' + (resto > 1 ? 'es' : '') + ' no detalhado.</div>' : '')
+    }).join('') + (resto > 0 ? '<div class="vg-mais" onclick="_vgAbrir(\'avisos\')">' + (abertos.avisos ? 'Mostrar só os 3 principais' : 'Ver mais ' + resto + ' aviso' + (resto > 1 ? 's' : '')) + '</div>' : '')
       : '<div class="vg-ok">✅ Nada pedindo você agora.</div>';
-
-    // Venda dia a dia da semana (o Painel carrega a semana do período ou a atual)
-    var dias = (_dashPer === 'sem' ? r.dates : (_weekRange(_dashSemanaOff()) || {}).dates) || [];
-    var byDay = _dashFatDia || {};
-    var hojeIso = (function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(new Date());
-    var max = Math.max.apply(null, dias.map(function (d) { return byDay[d] || 0; }).concat([1]));
-    var nomesDia = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
-    var barras = '<div class="vg-card"><div class="vg-barras">' + dias.map(function (d) {
-      var v = byDay[d] || 0, dow = new Date(d + 'T12:00:00').getDay(), fds = dow === 0 || dow === 6 || dow === 5;
-      var h = v ? Math.max(4, Math.round(v / max * 92)) : 2;
-      return '<div class="vg-barra' + (fds ? ' fds' : '') + (v ? '' : ' vazio') + '"><div class="n">' + (v ? brl(v).replace('R$ ', '').replace('R$', '') : (d >= hojeIso ? '' : '—')) + '</div><div class="b" style="height:' + h + '%"></div><div class="x">' + nomesDia[dow] + ' ' + d.slice(8, 10) + '</div></div>';
-    }).join('') + '</div><div class="vg-nota">Soma das ' + N.lojas.length + ' lojas do consolidado. Sexta a domingo em laranja; o dia de hoje entra no fechamento.</div></div>';
 
     // Lojas contra a meta
     var fat = _dashFat || {};
@@ -296,13 +282,28 @@
       return '<div class="vg-loja" onclick="_vgIr({loja:\'' + x.k + '\'})"><div class="nm"><i style="background:' + corLoja(x.k) + '"></i>' + esc(nomeLoja(x.k)) + '</div>' +
         '<div class="tr">' + (x.p !== null ? '<div class="f" style="width:' + w + '%;background:' + cor + '"></div><div class="m" style="left:calc(' + Math.min(100, ritmo / escala * 100) + '% - 1px)"></div>' : '') + '</div>' +
         '<div class="pc">' + (x.p !== null ? Math.round(x.p * 100) + '%' : 'sem meta') + '<small>' + brl(x.v) + '</small></div></div>';
-    }).join('') + '<div class="vg-nota">O traço preto é onde a loja deveria estar hoje (' + Math.round(ritmo * 100) + '% do período). Toque numa loja para abrir só ela.</div></div>';
+    }).join('') + '<div class="vg-nota">O traço preto é onde a loja deveria estar hoje (' + Math.round(ritmo * 100) + '% do período). Vermelho = abaixo do ritmo. Toque numa loja para abrir só ela.</div></div>';
 
-    return '<div class="vg">' + per +
-      '<div class="vg-sec">A rede · ' + perNome.toLowerCase() + '</div>' + kpis +
+    // Venda dia a dia: recolhida numa linha no fim (abre aqui mesmo).
+    var diasHtml = '<div class="vg-rec' + (abertos.dias ? ' aberto' : '') + '" onclick="_vgAbrir(\'dias\')">📊 Venda dia a dia da semana<span class="seta">›</span></div>';
+    if (abertos.dias) {
+      var dias = (_dashPer === 'sem' ? r.dates : (_weekRange(_dashSemanaOff()) || {}).dates) || [];
+      var byDay = _dashFatDia || {};
+      var hojeIso = (function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(new Date());
+      var max = Math.max.apply(null, dias.map(function (d) { return byDay[d] || 0; }).concat([1]));
+      var nomesDia = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+      diasHtml += '<div class="vg-card"><div class="vg-barras">' + dias.map(function (d) {
+        var v = byDay[d] || 0, dow = new Date(d + 'T12:00:00').getDay(), fds = dow === 0 || dow === 6 || dow === 5;
+        var h = v ? Math.max(4, Math.round(v / max * 92)) : 2;
+        return '<div class="vg-barra' + (fds ? ' fds' : '') + (v ? '' : ' vazio') + '"><div class="n">' + (v ? brl(v).replace('R$ ', '').replace('R$', '') : (d >= hojeIso ? '' : '—')) + '</div><div class="b" style="height:' + h + '%"></div><div class="x">' + nomesDia[dow] + ' ' + d.slice(8, 10) + '</div></div>';
+      }).join('') + '</div><div class="vg-nota">Soma das ' + N.lojas.length + ' lojas do consolidado. Sexta a domingo em laranja; o dia de hoje entra no fechamento.</div></div>';
+    }
+
+    return '<div class="vg">' +
       '<div class="vg-sec">Precisa de você hoje</div>' + avHtml +
-      '<div class="vg-sec">Venda dia a dia · semana</div>' + barras +
+      '<div class="vg-sec">A rede · ' + perNome.toLowerCase() + '</div>' + per + kpis +
       '<div class="vg-sec">Lojas · venda contra a meta</div>' + lojasHtml +
+      diasHtml +
       '<button type="button" class="vg-ir" onclick="_vgModo(\'abas\')">🗂 Ver o detalhado, aba a aba ›</button></div>';
   }
 
