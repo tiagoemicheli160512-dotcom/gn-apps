@@ -4535,14 +4535,26 @@ async function compartilharPDFConferenciaAtualWpp() {
 }
 
 // Ao confirmar a conferência, a foto do sistema e as fotos das despesas desse fechamento
-// já cumpriram seu papel de auditoria — apaga pra otimizar espaço. gn_caixa_despesa não
-// tem coluna própria de foto — a foto da despesa vive só em checklist_diario.despesas[]
-// (é de lá que verConferencia() lê pra exibir), então basta limpar ali. Best-effort: erro
+// já cumpriram seu papel de auditoria — apaga pra otimizar espaço. A foto da despesa mora
+// em gn_caixa_despesa.foto (fonte da verdade desde set/2026) e tem espelho em
+// checklist_diario.despesas[]: os DOIS são limpos. 17/12/2026: só o espelho era limpo — o
+// comentário daqui ainda dizia que gn_caixa_despesa não tinha coluna de foto — e 1.351
+// despesas ficaram apontando pra arquivo apagado (link quebrado no Caixa). Best-effort: erro
 // aqui não deve travar a confirmação da conferência em si (já foi salva antes desta chamada).
 async function _limparFotosCaixaConferido(fechId, lojaObj, data, fotoSistemaAntiga) {
   try {
     await db.from('gn_caixa_fechamento').update({ foto_sistema: null }).eq('id', fechId);
     if (fotoSistemaAntiga) window.gnDeleteFotoStorage(SUPA_URL, SUPA_KEY, fotoSistemaAntiga);
+    // Despesas do fechamento: apaga o arquivo e tira o link no MESMO passo. Só apaga o
+    // arquivo se o link saiu da despesa — nunca deixa link pra arquivo que não existe.
+    try {
+      var despRes = await db.from('gn_caixa_despesa').select('id,foto').eq('fechamento_id', fechId).not('foto', 'is', null);
+      var comFoto = (despRes.data || []).filter(function(d) { return d.foto; });
+      if (comFoto.length) {
+        var upd = await db.from('gn_caixa_despesa').update({ foto: null }).eq('fechamento_id', fechId).not('foto', 'is', null);
+        if (!upd.error) comFoto.forEach(function(d) { window.gnDeleteFotoStorage(SUPA_URL, SUPA_KEY, d.foto); });
+      }
+    } catch(_) {}
     if (lojaObj && data) {
       var chkRes = await db.from('checklist_diario').select('despesas')
         .eq('loja', lojaObj.chkKey).eq('data_operacao', data).limit(1);
