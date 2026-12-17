@@ -100,8 +100,11 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
     };
     window.gnFetchJson = async (url, h, contexto, fallback) =>
       (contexto in fixtures) ? fixtures[contexto] : fallback;
-    const sess = { id: 1, nome: 'T', cargo: 'gerente', loja: LOJAS_LISTA[0] };
-    await _renderPendenciasLojaHome(true, sess, false);
+    // Quem é da rede (GERAL) abrindo a loja: é quem vê "sem conferência" (17/12/2026 — a
+    // conferência é do RH, a gerência da loja não recebe esse item; ver e2e_pendencias_conferencia).
+    const sess = { id: 1, nome: 'T', cargo: 'supervisor', loja: 'GERAL', permissoes: {} };
+    masterLoja = LOJAS_LISTA[0];
+    await _renderPendenciasLojaHome(true, sess, true);
     const card = document.getElementById('pendencias-loja-home-card');
     const linha = [...card.querySelectorAll('[onclick^="abrirListaCard"]')][0];
     const resumo = card.textContent.replace(/\s+/g, ' ');
