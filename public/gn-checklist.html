@@ -24,7 +24,7 @@
 // Subir o V so alcanca a PROXIMA carga da pagina — aba que fica aberta o dia inteiro nao
 // recarrega sozinha. Pra correcao chegar hoje, o aparelho precisa ser reaberto.
 (function(){
-  var V=123;
+  var V=124;
   try{
     var s=parseInt(localStorage.getItem('gn_chk_page_ver')||'0');
     if(s<V){
@@ -6112,7 +6112,9 @@ async function loadSupabaseDay(data){
     // os próprios arrays de `rows` (state.despesas = rows.despesas), e a preservação abaixo
     // empurra itens neles — tirado depois, o retrato já incluiria o que o servidor não tem.
     _chkBaseTirar(rows);
+    const _obsFica = _chkObsAntesDaCarga(rows);
     mergeState(rows);
+    _chkObsDepoisDaCarga(rows, _obsFica);
     if(_pend) _chkPreservarPendentes(_pend, rows);
     restoreUI();
     return true;
@@ -6387,6 +6389,48 @@ function _chkBaseTirar(servRow){
     cols[k] = servRow ? (Object.prototype.hasOwnProperty.call(servRow, col) ? _chkClone(servRow[col]) : undefined) : _chkClone(state[k]);
   });
   _chkBase = { chave: _chkBaseChave(), cols };
+}
+// ── OBSERVAÇÕES DAS ABAS (17/12/2026) ────────────────────────────────────────────────
+// obs_abertura / obs_checklist / obs_fechamento não existiam em checklist_diario: o update
+// delas falhava calado e a observação nunca ficava no banco (Tiago: "Criar" as colunas).
+// Com a coluna existindo, mandar sempre as três faria o aparelho que só está com a tela
+// aberta apagar, a cada 30 s, a observação escrita no outro. Regra igual à do resto do dia:
+//   - só sobe a observação que ESTE aparelho mudou desde o último retrato do servidor;
+//   - na carga, a do servidor só troca a daqui quando a daqui não foi mexida.
+// Sem o retrato (dia nunca carregado aqui), sobe só observação com texto — nunca o vazio.
+const CHK_OBS_COLS = ['obs_abertura', 'obs_checklist', 'obs_fechamento'];
+let _chkObsBase = null;   // { chave:'data|loja', vals:{ coluna: texto do servidor } }
+function _chkObsBaseAtual(){ return _chkObsBase && _chkObsBase.chave === _chkBaseChave() ? _chkObsBase.vals : null; }
+// Antes do mergeState: o que este aparelho escreveu e ainda não subiu.
+function _chkObsAntesDaCarga(rows){
+  const base = _chkObsBaseAtual(), fica = {};
+  CHK_OBS_COLS.forEach(c => {
+    const local = state[c] || '', serv = rows && rows[c] != null ? String(rows[c]) : '';
+    const mexida = base ? local !== (base[c] || '') : local !== '';
+    if (mexida && local !== serv) fica[c] = local;
+  });
+  return fica;
+}
+// Depois do mergeState: o retrato passa a ser o servidor, e o que era daqui volta pro state
+// (diferente do retrato, o próximo saveAll sobe).
+function _chkObsDepoisDaCarga(rows, fica){
+  const vals = {};
+  CHK_OBS_COLS.forEach(c => { vals[c] = rows && rows[c] != null ? String(rows[c]) : ''; });
+  _chkObsBase = { chave: _chkBaseChave(), vals };
+  Object.keys(fica || {}).forEach(c => { state[c] = fica[c]; });
+}
+function _chkObsMudancas(){
+  const base = _chkObsBaseAtual(), out = {};
+  CHK_OBS_COLS.forEach(c => {
+    const v = state[c] || '';
+    if (base ? v !== (base[c] || '') : v !== '') out[c] = v;
+  });
+  return out;
+}
+function _chkObsSalvo(enviado){
+  const chave = _chkBaseChave();
+  if (!_chkObsBase || _chkObsBase.chave !== chave) _chkObsBase = { chave, vals: {} };
+  Object.assign(_chkObsBase.vals, enviado);
 }
 // ── O QUE FICOU SÓ NO APARELHO NÃO PODE SER APAGADO NA ABERTURA ──────────────────────
 // De 08:11 a 12:44 de 12/11/2026 o salvamento ficou parado em todas as lojas (coluna
@@ -6686,11 +6730,14 @@ async function saveAll(opts){
     const {error:e1}=await sb.from('checklist_diario').upsert(_upsert,{onConflict:'data_operacao,loja'});
     if(e1) throw e1;
 
-    // Salvar observações das abas (colunas adicionadas via migration — falha silenciosa se não existirem)
+    // Observações das abas: só a que este aparelho mudou (ver _chkObsMudancas). Falha aqui
+    // não derruba o salvamento do dia — a observação tenta de novo no próximo.
     try{
-      await sb.from('checklist_diario').update({
-        obs_abertura: state.obs_abertura||'', obs_checklist: state.obs_checklist||'', obs_fechamento: state.obs_fechamento||''
-      }).eq('data_operacao',state.data).eq('loja',LOJA);
+      const _obsMud = _chkObsMudancas();
+      if(Object.keys(_obsMud).length){
+        const {error:eObs} = await sb.from('checklist_diario').update(_obsMud).eq('data_operacao',state.data).eq('loja',LOJA);
+        if(!eObs) _chkObsSalvo(_obsMud);
+      }
     }catch(_){}
 
     // Salvar carnes da SEMANA — só salva se houver ao menos um valor preenchido, e sempre
