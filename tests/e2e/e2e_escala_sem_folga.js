@@ -96,8 +96,10 @@ const ver = (page, s) => page.evaluate(([s, h]) => gnEscalaAcesso.verificar(s, {
   await c.page.waitForFunction(() => { try { return typeof switchTab === 'function' && !!document.getElementById('gn-escala-bloqueio'); } catch (e) { return false; } }, null, { timeout: 30000 }).catch(() => {});
   await c.page.click('#gn-eb-marcar').catch(() => {});
   await c.page.waitForTimeout(400);
-  const naEscala = await c.page.evaluate(() => ({ aba: typeof _activeTab !== 'undefined' ? _activeTab : null, tela: !!document.getElementById('gn-escala-bloqueio') }));
+  const naEscala = await c.page.evaluate(() => ({ aba: typeof _activeTab !== 'undefined' ? _activeTab : null, tela: !!document.getElementById('gn-escala-bloqueio'), pend: (typeof _pendenciasEssenciaisAtivas !== 'undefined' ? _pendenciasEssenciaisAtivas : []).map(p => p.chave), travaPend: !!document.getElementById('pendencias-essenciais-lock') }));
   check('Check-list: "Marcar a folga agora" fecha a tela e abre a aba Escala', naEscala.aba === 'escala' && !naEscala.tela, naEscala);
+  // "Folga primeiro" (17/12/2026): com pendências de carnes/salário abertas, a Escala abre igual.
+  check('…mesmo com pendências abertas, nenhuma trava cobre a Escala (folga primeiro)', !naEscala.travaPend, naEscala);
   await c.page.evaluate(() => switchTab('dados', document.querySelector('[onclick*="switchTab(\'dados\'"]')));
   await c.page.waitForTimeout(5000);
   const voltou = await c.page.evaluate(() => !!document.getElementById('gn-escala-bloqueio'));
@@ -109,6 +111,15 @@ const ver = (page, s) => page.evaluate(([s, h]) => gnEscalaAcesso.verificar(s, {
   await c.page.waitForTimeout(5000);
   const liberou = await c.page.evaluate(() => !!document.getElementById('gn-escala-bloqueio'));
   check('…marcou a folga: sai da Escala e usa o app normalmente', !liberou);
+  // Depois da folga, as pendências (se houver) voltam a valer: a Escala não fica mais liberada.
+  await c.page.waitForFunction(() => !gnEscalaAcesso.marcandoFolga || !gnEscalaAcesso.marcandoFolga(), null, { timeout: 10000 }).catch(() => {});
+  const depois = await c.page.evaluate(() => {
+    const pend = (typeof _pendenciasEssenciaisAtivas !== 'undefined' ? _pendenciasEssenciaisAtivas : []).filter(p => p.tabAlvo !== 'escala');
+    if (!pend.length) return { pend: 0 };
+    switchTab('escala', document.getElementById('tab-btn-escala'));
+    return { pend: pend.length, aba: _activeTab, trava: !!document.getElementById('pendencias-essenciais-lock') };
+  });
+  check('…com a folga marcada, as pendências voltam a cobrar fora das abas delas', depois.pend === 0 || (depois.aba !== 'escala' && depois.trava), depois);
   todos.push(...c.erros.filter(e => !/supabase|fetch|Failed to fetch|NetworkError/i.test(e))); await c.ctx.close();
 
   check('nenhum erro de JavaScript', todos.length === 0, todos);

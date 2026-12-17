@@ -594,16 +594,20 @@
       return;
     }
     fechar();
+    // O modo liga ANTES de trocar de aba: o Check-list pergunta marcandoFolga() na troca
+    // pra deixar a Escala passar na frente das pendências (carnes, salário...). Decisão do
+    // Tiago em 17/12/2026: "Folga primeiro".
+    if (!_modoMarcar) {
+      _modoMarcar = setInterval(function () {
+        if (_overlay) return;
+        if (_abaAtual() === 'escala') return;
+        verificar(sess, { semCache: true }).then(function (r) {
+          if (r.bloqueado) mostrar(sess, r);
+          else { clearInterval(_modoMarcar); _modoMarcar = null; }
+        });
+      }, 4000);
+    }
     try { switchTab('escala', document.getElementById('tab-btn-escala')); } catch (e) { _log('escalaAcesso:marcar', e); }
-    if (_modoMarcar) return;
-    _modoMarcar = setInterval(function () {
-      if (_overlay) return;
-      if (_abaAtual() === 'escala') return;
-      verificar(sess, { semCache: true }).then(function (r) {
-        if (r.bloqueado) mostrar(sess, r);
-        else { clearInterval(_modoMarcar); _modoMarcar = null; }
-      });
-    }, 4000);
   }
 
   function mostrar(sess, res) {
@@ -774,6 +778,8 @@
   else _iniciar();
 
   window.gnEscalaAcesso = {
+    // true enquanto a loja está no caminho "Marcar a folga agora" (só no Check-list).
+    marcandoFolga: function () { return !!_modoMarcar; },
     verificar: verificar,
     liberar: liberar,
     mostrar: mostrar,
