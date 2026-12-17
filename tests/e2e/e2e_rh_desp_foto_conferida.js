@@ -43,8 +43,11 @@ const FECH = [
     await carregarDespesas(); renderDespesas();
     const g = _despAgrupado();
     return { lista: S.despLista.map(d => ({ nome: d.nome, foto: !!d.foto, apagada: !!d.fotoApagada })),
-      semFoto: g.semFoto, html: document.getElementById('content').innerText.replace(/\s+/g, ' '),
-      wpp: _despRelatorioTexto(true).msg };
+      // innerHTML (não innerText): com a tela atrás do login, o innerText junta "foto<br>apagada".
+      semFoto: g.semFoto, html: document.getElementById('content').innerHTML
+        .replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '),
+      // O WhatsApp leva só o resumo por loja; é o PDF que vai lançamento a lançamento.
+      pdf: _despRelatorioTexto(false).msg };
   });
 
   let r = await abrir();
@@ -55,8 +58,9 @@ const FECH = [
   check('a contagem de "sem foto" só conta a não conferida', r.semFoto === 1, r.semFoto);
   check('a tela diz que a foto foi apagada na conferência', /foto apagada conferido/i.test(r.html), r.html.slice(0, 400));
   check('o cartão da loja diz 1 sem foto', /1 sem foto/.test(r.html), r.html.slice(0, 400));
-  check('o WhatsApp diz "foto apagada na conferência" na conferida', /Van da carne · R\$ [\d.,]+ · foto apagada na conferência/.test(r.wpp), r.wpp);
-  check('…e "sem foto" na não conferida', /Bobina · R\$ [\d.,]+ · sem foto/.test(r.wpp), r.wpp);
+  check('o PDF diz "foto apagada na conferência" na conferida', /Van da carne · R\$ [\d.,]+ · foto apagada na conferência/.test(r.pdf), r.pdf);
+  check('…e "sem foto" na não conferida', /Bobina · R\$ [\d.,]+ · sem foto/.test(r.pdf), r.pdf);
+  check('…e nada na que tem foto', /Galão · R\$ [\d.,]+\n/.test(r.pdf), r.pdf);
 
   confFalha = true;
   r = await abrir();
