@@ -181,7 +181,9 @@
     Object.keys(CARNE_ITEM).forEach(function (k) { t[k] = 0; dlv[k] = 0; });
     Object.keys(itens).forEach(function (id) {
       var it = itens[id] || {}, q = Number(it.q) || 0, qd = Math.min(q, Number(it.qd) || 0), c = cadPor[id];
-      if (!q || !c || c.ativo === false) return;
+      // Prato que saiu no cardápio novo (ativo=false com `ate`, 17/12/2026) só pôde ser lançado até
+      // o `ate`: a venda dele conta. Desativado sem `ate` (troca antiga) continua fora.
+      if (!q || !c || (c.ativo === false && !c.ate)) return;
       if (['prato', 'cardapio'].indexOf(c.grupo) < 0) return;
       var u = kgPorUnidade(c, fd), algum = false;
       Object.keys(CARNE_ITEM).forEach(function (k) { if (u.kg[k]) { algum = true; t[k] += q * u.kg[k]; dlv[k] += qd * u.kg[k]; } });
@@ -199,7 +201,7 @@
     var H = { apikey: window.GN_SB_KEY, Authorization: 'Bearer ' + window.GN_SB_KEY };
     _baseEm = Date.now();
     _base = Promise.all([
-      fetch(window.GN_SB_URL + '/rest/v1/gn_vendidos_itens?select=id,grupo,nome,ativo,ficha_num,custo_fator,custo_item_id,gramas', { headers: H })
+      fetch(window.GN_SB_URL + '/rest/v1/gn_vendidos_itens?select=id,grupo,nome,ativo,ate,ficha_num,custo_fator,custo_item_id,gramas', { headers: H })
         .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
       window.gnFichas.carregar().catch(function () { return null; }),
     ]).then(function (r) { if (!Array.isArray(r[0]) || !r[1] || r[1].erro) { _base = null; return null; } return { cad: r[0], fd: r[1] }; });
