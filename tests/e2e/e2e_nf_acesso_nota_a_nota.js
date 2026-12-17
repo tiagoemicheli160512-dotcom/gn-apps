@@ -118,6 +118,6 @@ const cenario = extra => Object.assign({
 
   check('sem erro de JS', erros.length === 0, erros);
   await browser.close();
-  console.log(`\n${ok} OK, ${falhou} falharam`);
+  console.log(`\n${ok} OK, ${falhou} falhou`);
   process.exit(falhou ? 1 : 0);
 })();

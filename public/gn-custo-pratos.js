@@ -37,23 +37,33 @@
   // A conta inteira, sem tela (o teste chama direto).
   // e = { cad (gn_vendidos_itens), rows (gn_vendidos_diario), d (gnFichas.carregar), lojas, ini, fim }
   function calcular(e) {
-    var IDEAL = ideal(), lojas = {}, q = {};
+    var IDEAL = ideal(), lojas = {}, q = {}, venda = {}, cadPor = {};
     (e.lojas || []).forEach(function (l) { lojas[l] = 1; });
+    (e.cad || []).forEach(function (c) { cadPor[c.id] = c; });
     var ini = e.ini < INICIO ? INICIO : e.ini;
+    // Venda de cada dia com o preço DAQUELE dia (cardápio novo, 17/12/2026: preco_hist).
+    var precoEm = function (c, iso) { return window.gnFichas && window.gnFichas.precoEm ? window.gnFichas.precoEm(c, iso) : num(c.preco); };
     (e.rows || []).forEach(function (r) {
       if (!lojas[r.loja] || r.data < ini || r.data > e.fim) return;
-      Object.keys(r.itens || {}).forEach(function (id) { var n = Number((r.itens[id] || {}).q) || 0; if (n) q[id] = (q[id] || 0) + n; });
+      Object.keys(r.itens || {}).forEach(function (id) {
+        var n = Number((r.itens[id] || {}).q) || 0; if (!n) return;
+        q[id] = (q[id] || 0) + n;
+        var p = cadPor[id] ? precoEm(cadPor[id], String(r.data).slice(0, 10)) : null;
+        if (p != null) venda[id] = (venda[id] || 0) + p * n;
+      });
     });
     var R = { itens: [], semPreco: [], semCusto: [], cortesia: [], grupos: {}, comVenda: e.fim >= INICIO };
     (e.cad || []).forEach(function (c) {
-      if (c.ativo === false) return;
-      var u = window.gnCmvTeorico.custoItem(c, e.d), preco = num(c.preco), x = { id: c.id, nome: c.nome, g: grupoDe(c, u), q: q[c.id] || 0, preco: preco };
+      // Item que saiu do cardápio (ativo=false com `ate`) continua no período em que vendia.
+      if (c.ativo === false && !(c.ate && String(c.ate).slice(0, 10) >= ini)) return;
+      var u = window.gnCmvTeorico.custoItem(c, e.d), preco = precoEm(c, e.fim), x = { id: c.id, nome: c.nome, g: grupoDe(c, u), q: q[c.id] || 0, preco: preco };
       if (!u) { R.semCusto.push(x); return; }
       x.unit = u.unit;
       if (preco == null) { R.semPreco.push(x); return; }
       if (preco < 1) { R.cortesia.push(x); return; }      // cortesia lançada a R$ 0,01
       x.cmv = u.unit / preco * 100;
-      x.acima = (u.unit - IDEAL / 100 * preco) * x.q;      // R$ além do ideal no período
+      x.venda = venda[c.id] != null ? venda[c.id] : preco * x.q;
+      x.acima = u.unit * x.q - IDEAL / 100 * x.venda;      // R$ além do ideal no período
       // Custo parcial: parte ainda é preço de abril ou tem ingrediente sem preço nenhum.
       x.parcial = !!u.abril || (u.linhas || []).some(function (l) { return l.fonte === 'sem'; });
       x.top = (u.linhas || []).filter(function (l) { return l.valor > 0; }).sort(function (a, z) { return z.valor - a.valor; }).slice(0, 3)
@@ -63,7 +73,7 @@
     });
     GRUPOS.concat([['geral', 'Geral']]).forEach(function (gr) {
       var L = R.itens.filter(function (x) { return gr[0] === 'geral' || x.g === gr[0]; });
-      var custo = L.reduce(function (s, x) { return s + x.unit * x.q; }, 0), venda = L.reduce(function (s, x) { return s + x.preco * x.q; }, 0);
+      var custo = L.reduce(function (s, x) { return s + x.unit * x.q; }, 0), venda = L.reduce(function (s, x) { return s + x.venda; }, 0);
       R.grupos[gr[0]] = { n: L.length, altos: L.filter(function (x) { return x.cmv > ALTO; }).length, venda: venda, cmv: venda > 0 ? custo / venda * 100 : null };
     });
     var porQ = function (a, z) { return (z.q - a.q) || String(a.nome).localeCompare(z.nome); };

@@ -266,6 +266,31 @@ do DIA, porque lá o delivery do dia inteiro vai no caixa da noite; caixa com da
 (R$ 219,81 e R$ 999,14) e nada lançado — corrigidos no banco em 13/12 com cópia em
 `gn_backup.viagem_norte_20261213`. Teste: `e2e_caixa_sem_delivery.js`.
 
+## 📖 Cardápio novo — rascunho e botão Começar (desde 17/12/2026)
+
+Cardápio novo (PDF interno v11: 47 preços, 11 pratos novos, 3 saem — Acarajé do Gigante, Deu
+Cupim P/2, Pastel de Cupim) fica como **rascunho** em `gn_cardapio_versoes` (`itens`: `preco
+{de, para}` / `novo {grupo, categoria, ficha_num, gramas, ordem}` / `sai`). Nada muda nas lojas
+até o mestre apertar **✅ Começar cardápio novo** em Painel › 📒 Fichas (`gn-cardapio-novo.js`,
+card em cima da lista), no dia em que começa (início = hoje ou até 7 dias pra trás, nunca futuro).
+
+- `rpc gn_cardapio_ativar(p_id, nome, senha, p_inicio)` (só mestre): backup em `gn_backup_ajustes`,
+  o preço antigo vai pro `gn_vendidos_itens.preco_hist [{ate, preco}]` (`ate` = véspera), cria os
+  novos com `desde` = início, os que saem ficam `ativo=false` + `ate` = véspera (nunca apagados);
+  fichas: preço do `cardapio`, novas ligadas, as que saem ficam com `cardapio` vazio e motivo.
+  Auditoria `CARDAPIO_NOVO_ATIVAR`. **↩ Desfazer** (`gn_cardapio_desfazer`, `CARDAPIO_NOVO_DESFAZER`)
+  volta do backup; prato novo vira inativo (o que vendeu fica).
+- **Preço por data**: `gnFichas.precoEm(c, iso)`. 🏷️ Custo e CMV soma a venda de cada dia com o
+  preço daquele dia (e mantém o prato que saiu no período em que vendia); CMV teórico usa o preço do
+  fim do período. Vendidos (`itensDoDia`) mostra o prato que saiu até o `ate` e carrega
+  `ativo or ate` — editar um dia antigo não perde o item.
+- **Custo é sempre o de hoje** (catálogo do Pedido, semana a semana — decisão do dono). O custo do
+  PDF (`custo_caderno` + `custo_ref:'08/12'`) só vale pro ingrediente sem vínculo no catálogo e
+  aparece como "custo do PDF 08/12". Fichas novas 196–208 (aba `CARDAPIO DEZ/2026`) começam
+  **a confirmar**: as de 4 queijos parecem copiadas do Mandacaru, JILÓ sem preço, categoria
+  provisória NOVIDADES, gramas da Carnes provisórias nos 4 queijos.
+- Teste: `e2e_cardapio_novo.js`.
+
 ## Workflow de PR
 
 Commits vão pra branch `claude/repository-migrations-7xps6s`, PR em draft até o usuário
