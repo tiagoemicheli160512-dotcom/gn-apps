@@ -17,6 +17,8 @@
       permissoes: { master: true }, ts: Date.now()
     }));
     localStorage.removeItem('gn_home_loja');
+    // Como no app de verdade: Campo Grande inativa desde 10/12.
+    localStorage.setItem('gn_lojas_status_v1', JSON.stringify([{ loja_slug: 'campo_grande', ativa: false, desde: '2026-12-10', motivo: 'encerrou' }]));
     // Guia de novidades e avisos de primeira vez não atrapalham a comparação.
     localStorage.setItem('gn_aviso_guia_v1', '1');
   } catch (e) {}
@@ -132,6 +134,7 @@
       });
       return json(vis);
     }
+    if (tabela === 'gn_lojas_status') return json([{ loja_slug: 'campo_grande', ativa: false, desde: '2026-12-10', motivo: 'encerrou' }]);
     if (tabela === 'gn_metas_lojas') return json(Object.keys(META_MES).map(function (k) { return { loja: k, meta_mensal: META_MES[k], atualizado_por: 'Tiago', atualizado_em: '2026-12-01T12:00:00Z' }; }));
     return json([]);
   }
