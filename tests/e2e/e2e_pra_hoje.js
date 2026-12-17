@@ -89,7 +89,8 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
   // ── Metade: um turno conferido, outro não ─────────────────────────────────────────────
   r = await montar('metade', 'gerente');
   check('verificar uma divergência e deixar outra em aberto não dá o item por feito',
-    /Verificar o caixa de ontem com divergência/.test(r.txt) && r.feitos === 0);
+    // (o único riscado é o Check-list de hoje em andamento, que só fecha à noite)
+    /Verificar o caixa de ontem com divergência/.test(r.txt) && r.feitos === 1);
 
   // ── Tudo feito: o card vira confirmação, com o nome de quem fez ───────────────────────
   r = await montar('tudo', 'gerente');
