@@ -159,9 +159,11 @@
     }
     return out.sort(function (a, b) { return a.g - b.g; });
   }
-  // Quanto do período já passou (dias fechados ÷ dias do período): a meta do período inteiro
-  // contra uma semana pela metade sempre parece ruim — o aviso compara com o ritmo.
+  // Quanto da meta do período já "deveria" ter saído: a fatia que os mesmos dias deram no
+  // período anterior (_dashRitmoRede, gn-home.html — 17/12/2026). Dividir pelos dias
+  // corridos deixava a rede vermelha até domingo: segunda a quarta é ~20% da semana.
   function ritmoPeriodo() {
+    if (typeof _dashRitmoRede === 'function') return _dashRitmoRede();
     try {
       var r = _dashRangeOf(_dashOff()); if (!r || !r.dates || !r.dates.length) return 1;
       if (!r.isCurrent) return 1;
@@ -265,7 +267,7 @@
     var kpis = '<div class="vg-kpis">' +
       '<div class="vg-kpi toca" onclick="_vgIr({aba:\'fat\'})"><div class="l">Venda da rede</div><div class="v" title="' + esc(brlCheio(N.total)) + '">' + brl(N.total) + '</div><div class="s">' + dTxt + '</div></div>' +
       '<div class="vg-kpi toca" onclick="_vgIr({aba:\'metas\'})"><div class="l">Da meta</div><div class="v ' + metaCls + '">' + (N.pctMeta === null ? '—' : N.pctMeta + '%') + '</div><div class="s">' +
-        (N.pctMeta === null ? 'nenhuma meta cadastrada' : (N.faltaMeta > 0 ? 'faltam ' + brl(N.faltaMeta) : 'meta batida') + (r.isCurrent ? ' · ' + Math.round(ritmo * 100) + '% do período passou' : '')) + '</div></div>' +
+        (N.pctMeta === null ? 'nenhuma meta cadastrada' : (N.faltaMeta > 0 ? 'faltam ' + brl(N.faltaMeta) : 'meta batida') + (r.isCurrent ? ' · esperado até aqui: ' + Math.round(ritmo * 100) + '%' : '')) + '</div></div>' +
       kpi10() + kpiCarnes() +
       '</div>';
 
@@ -284,11 +286,15 @@
     var escala = Math.max.apply(null, linhas.map(function (x) { return x.p || 0; }).concat([1]));
     var lojasHtml = '<div class="vg-card">' + linhas.map(function (x) {
       var w = x.p !== null ? Math.min(100, x.p / escala * 100) : 0;
-      var cor = x.p === null ? 'var(--t4)' : x.p >= ritmo ? '#16a34a' : x.p >= ritmo * 0.9 ? '#f59e0b' : '#dc2626';
+      // Cada loja contra o PRÓPRIO ritmo (a fatia que ela fez nos mesmos dias do período
+      // anterior): a Rancho vende mais no fim de semana que a média, e no ritmo da rede ficava
+      // vermelha estando em dia.
+      var rk = typeof _dashRitmoDe === 'function' ? _dashRitmoDe(x.k) : ritmo;
+      var cor = x.p === null ? 'var(--t4)' : x.p >= rk ? '#16a34a' : x.p >= rk * 0.9 ? '#f59e0b' : '#dc2626';
       return '<div class="vg-loja" onclick="_vgIr({loja:\'' + x.k + '\'})"><div class="nm"><i style="background:' + corLoja(x.k) + '"></i>' + esc(nomeLoja(x.k)) + '</div>' +
-        '<div class="tr">' + (x.p !== null ? '<div class="f" style="width:' + w + '%;background:' + cor + '"></div><div class="m" style="left:calc(' + Math.min(100, ritmo / escala * 100) + '% - 1px)"></div>' : '') + '</div>' +
+        '<div class="tr">' + (x.p !== null ? '<div class="f" style="width:' + w + '%;background:' + cor + '"></div><div class="m" style="left:calc(' + Math.min(100, rk / escala * 100) + '% - 1px)"></div>' : '') + '</div>' +
         '<div class="pc">' + (x.p !== null ? Math.round(x.p * 100) + '%' : 'sem meta') + '<small>' + brl(x.v) + '</small></div></div>';
-    }).join('') + '<div class="vg-nota">O traço preto é onde a loja deveria estar hoje (' + Math.round(ritmo * 100) + '% do período). Vermelho = abaixo do ritmo. Toque numa loja para abrir só ela.</div></div>';
+    }).join('') + '<div class="vg-nota">O traço preto é onde a loja deveria estar hoje: a parte da meta que os mesmos dias venderam no período anterior (na rede, ' + Math.round(ritmo * 100) + '%). Vermelho = abaixo do ritmo. Toque numa loja para abrir só ela.</div></div>';
 
     // Venda dia a dia: recolhida numa linha no fim (abre aqui mesmo).
     var diasHtml = '<div class="vg-rec' + (abertos.dias ? ' aberto' : '') + '" onclick="_vgAbrir(\'dias\')">📊 Venda dia a dia da semana<span class="seta">›</span></div>';
