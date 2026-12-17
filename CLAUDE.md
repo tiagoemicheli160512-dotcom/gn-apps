@@ -615,3 +615,6 @@ cobravam o caixa de **hoje**, que só fecha à noite (mediana 19h, a maioria 20h
 - **Maglia fora** desses dois chips (`CHIPS_FORA`): não usa Caixa nem Check-list no app, e com
   ela o chip nunca ficava verde.
 Teste: `e2e_chips_lojas_ok.js`.
+- **Visão geral, "N lojas sem checklist hoje"**: também sem a Maglia (mesmo `CHIPS_FORA`, decisão
+  do dono em 17/12/2026). O toque abre a lista própria (`_chipDetail.vgChk`); o KPI "CHK Hoje" do
+  Aba a aba e a lista `dashChk` continuam como eram. Teste: `e2e_painel_visao_geral.js`.
