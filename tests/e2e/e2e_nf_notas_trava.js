@@ -164,7 +164,8 @@ const cenario = () => ({ linhas: JSON.parse(JSON.stringify(LINHAS)), pedidos: []
   await r.x.close();
 
   // ── Painel › Atenção ───────────────────────────────────────────────────────────────
-  r = await abrir('gn-home.html', 'mestre', '2026-12-21T10:00:00', null, 1500);
+  // 29/12: o aviso do Painel só mostra nota recebida há 2 dias ou mais, e a nota nova é de 21/12.
+  r = await abrir('gn-home.html', 'mestre', '2026-12-29T10:00:00', null, 1500);
   await r.p.waitForFunction(() => { try { return typeof _computeAlertas === 'function' && typeof _nfNotasAbrir === 'function'; } catch (e) { return false; } }, null, { timeout: 25000 });
   const h = await r.p.evaluate(async () => {
     LOJAS_LISTA = ['CAXIAS', 'BANGU'];
@@ -181,7 +182,7 @@ const cenario = () => ({ linhas: JSON.parse(JSON.stringify(LINHAS)), pedidos: []
   check('Painel pede com p_incluir_valor', corpo.p_incluir_valor === true, corpo);
   check('Painel: linha de notas faltando e linha de valor diferente, as duas com "Ver notas / liberar"',
     h.nf.length === 2 && h.nf.some(a => a.ico === '🧾' && /2 notas recebidas e não lançadas/.test(a.msg)) && h.nf.some(a => a.ico === '⚖️' && /1 nota lançada com valor diferente da Entrega/.test(a.msg) && /Entrega R\$ 3,4k × lançado R\$ 10,1k/.test(a.sub)) && h.botoes >= 2, h);
-  check('modal lista as 3 notas da loja (faltando, mais antiga primeiro, depois valor)', h.linhas.join(',') === '3686000,25500,3692727' && /Valor diferente da Entrega \(1\)/i.test(h.modal), { linhas: h.linhas, modal: h.modal.slice(150) });
+  check('modal lista as 3 notas da loja (faltando, mais antiga primeiro, depois valor)', h.linhas.join(',') === '25500,3686000,3692727' && /Valor diferente da Entrega \(1\)/i.test(h.modal), { linhas: h.linhas, modal: h.modal.slice(150) });
   await r.p.evaluate(() => document.querySelector('#nf-notas-modal .nf-nota-linha[data-numero="3692727"] .nf-liberar').click());
   await r.p.waitForSelector('#gn-nf-liberar');
   await r.p.fill('#gn-nf-lib-motivo', 'Valor conferido com a nota física');
@@ -190,7 +191,7 @@ const cenario = () => ({ linhas: JSON.parse(JSON.stringify(LINHAS)), pedidos: []
   await r.p.waitForFunction(() => !document.getElementById('gn-nf-liberar'), null, { timeout: 5000 }).catch(() => {});
   const hDepois = await r.p.evaluate(() => ({ linhas: [...document.querySelectorAll('#nf-notas-modal .nf-nota-linha')].map(x => x.dataset.numero),
     valor: _computeAlertas().filter(a => a.loja === 'CAXIAS' && a.ico === '⚖️').length }));
-  check('liberou pelo Painel: some do modal e o alerta de valor sai', hDepois.linhas.join(',') === '3686000,25500' && hDepois.valor === 0 && (r.cen.liberar[0] || {}).p_numero === '3692727', hDepois);
+  check('liberou pelo Painel: some do modal e o alerta de valor sai', hDepois.linhas.join(',') === '25500,3686000' && hDepois.valor === 0 && (r.cen.liberar[0] || {}).p_numero === '3692727', hDepois);
   await r.x.close();
 
   check('nenhum erro de JavaScript', erros.length === 0, erros);
