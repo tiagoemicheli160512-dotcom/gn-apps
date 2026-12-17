@@ -73,7 +73,18 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
     return antes;
   });
   check('a contagem tem a seção "🧯 Cilindros de CO2" e, sem ela, o botão diz "Falta informar os cilindros de CO2"', b.co2 && b.off === true && /Falta informar os cilindros de CO2/.test(b.txt), b);
-  await page.fill('#bsem-co2-cheio', '3'); await page.fill('#bsem-co2-vazio', '0');
+  // O app abriu sem sessão, então a tela de login está por baixo da trava e, ao subir, põe
+  // o foco no campo de nome (setTimeout). Se isso cai no meio do fill, o texto vai pro login
+  // e não pro CO2 — medido no CI em 14/12/2026: o "0" do vazio foi parar em #loginNome.
+  // Quem usa de verdade só vê a trava depois do login, então é coisa do teste: confere o
+  // que ficou no campo e digita de novo se o foco foi roubado.
+  const preencher = async (sel, v) => {
+    for (let t = 0; t < 3; t++) {
+      await page.fill(sel, v);
+      if (await page.inputValue(sel) === v) return;
+    }
+  };
+  await preencher('#bsem-co2-cheio', '3'); await preencher('#bsem-co2-vazio', '0');
   const b2 = await page.evaluate(() => { const x = [...document.querySelectorAll('#barris-semanal-trava-overlay button')].find(x => /Confirmar contagem|Falta|Adicione/.test(x.textContent)); return { txt: x.textContent.trim(), off: x.disabled }; });
   check('…com 3 cheios e 0 vazios (0 vale), libera', b2.off === false && /Confirmar contagem \(2\)/.test(b2.txt), b2);
   const g = await page.evaluate(async () => {
