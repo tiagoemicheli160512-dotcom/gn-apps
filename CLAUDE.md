@@ -133,6 +133,10 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   outros apps pra gerente/sub (`gn-nf-acesso.js`, `notasAtrasadas`) e, no Lojas, entra na
   trava leve (`_calcularNotasFiscaisPendentes` embrulha a de semana). Antes de 21/12 é só aviso.
   Cada nota libera sozinha quando o número aparece nas Entradas.
+  **Só nota nova trava** (17/12/2026, decisão do dono: "Só notas novas"): a trava só conta nota
+  **recebida** a partir de `NOTAS_RECEBIDAS_DESDE` (= 21/12; `gnNfSemana.notaCobravel`, nos dois
+  lugares: `gn-nf-acesso.js` e `_calcularNotasFiscaisPendentes` do Lojas). As de antes (270 em 10
+  lojas, com "1234", CNPJ e dígito trocado no meio) continuam só no aviso e no Painel › Atenção.
 - **Valor diferente** (só aviso, nunca trava): `gn_nf_notas_faltando(..., p_incluir_valor
   true)` devolve também `situacao='valor'` — nota lançada (número único no campo) cujo total
   fica fora de 70–130% e a mais de R$ 50 tanto da soma quanto do maior valor da Entrega (a

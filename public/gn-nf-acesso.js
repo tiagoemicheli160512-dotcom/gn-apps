@@ -131,6 +131,11 @@
   // fora da RPC.
   var NOTAS_COMECA = '2026-12-21';
   var NOTAS_DIAS = 7;
+  // Só nota NOVA trava (17/12/2026, Tiago: "Só notas novas"): a recebida a partir de
+  // NOTAS_COMECA. As de antes (270 notas em 10 lojas, várias com número inventado ou
+  // digitado errado que a loja não consegue resolver) continuam só no AVISO.
+  var NOTAS_RECEBIDAS_DESDE = NOTAS_COMECA;
+  function notaCobravel(r) { return !!r && String(r.recebido_em || '').slice(0, 10) >= NOTAS_RECEBIDAS_DESDE; }
   function tokens(txt) {
     return String(txt || '').replace(/[.,\s]/g, '').split(/\D+/).map(function (t) { return t.replace(/^0+/, ''); })
       .filter(function (t) { return t.length >= 3; });
@@ -155,7 +160,7 @@
         if (!Array.isArray(rows)) return null;
         return rows.filter(function (r) { return (r.situacao || 'falta') === 'falta'; })
           .map(function (r) { var o = {}; for (var k in r) o[k] = r[k]; o.dias = _diasEntre(String(r.recebido_em), hoje); return o; })
-          .filter(function (r) { return r.dias > NOTAS_DIAS; });
+          .filter(function (r) { return r.dias > NOTAS_DIAS && notaCobravel(r); });
       }).catch(function (e) { _log('nfAcesso:notas', e); return null; });
     } catch (e) { _log('nfAcesso:notas', e); return Promise.resolve(null); }
   }
@@ -211,7 +216,7 @@
   }
 
   window.gnNfSemana = { DESDE: DESDE, COMECA: COMECA, MINIMO: MINIMO, CARGOS: CARGOS, calcular: calcular, pendentes: pendentes, _semanas: _semanas,
-    NOTAS_COMECA: NOTAS_COMECA, NOTAS_DIAS: NOTAS_DIAS, tokens: tokens, detalheSemana: detalheSemana, notasAtrasadas: notasAtrasadas, notasValendo: notasValendo, liberarNota: liberarNota };
+    NOTAS_COMECA: NOTAS_COMECA, NOTAS_DIAS: NOTAS_DIAS, tokens: tokens, detalheSemana: detalheSemana, notasAtrasadas: notasAtrasadas, notasValendo: notasValendo, NOTAS_RECEBIDAS_DESDE: NOTAS_RECEBIDAS_DESDE, notaCobravel: notaCobravel, liberarNota: liberarNota };
 
   // ── A trava dos apps (menos o Lojas, que tem a dele) ─────────────────────────────────
   var _ss = document.currentScript && document.currentScript.getAttribute('data-sessao');
