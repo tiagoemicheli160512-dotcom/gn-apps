@@ -121,6 +121,12 @@ function rotas(ctx, cen) {
   // Na Home outras travas (2027, rotas vazias) fazem dela a porta delas — o card é o que importa aqui.
   r = await abrir(HOME, 'sub_gerente', '2027-01-17T10:00:00', cenario([AV('Ana Souza - garçonete', '2026-11-20')]), 'CAXIAS', 5000);
   check('Card da Home diz "loja travada" e quanto falta', /loja travada/.test(r.t.card) && /faltam 1 avalia/.test(r.t.card), r.t.card);
+  // Prazo passou mas com 50% em dia: liberado — o card não pode dizer "se não fizer, trava" de um prazo vencido.
+  const cardMeio = await r.p.evaluate(([equipe]) => { const A = window.gnAvalAcesso; const d = '2027-01-17';
+    const x = A.calcular(equipe, [{ colaborador: 'Ana Souza - garçonete', data: d, finalizada: true }, { colaborador: 'Beto Lima', data: d, finalizada: true }], d);
+    const t = document.createElement('div'); t.innerHTML = A.cardHtml(x, d); return { trava: x.trava, txt: t.textContent }; }, [EQUIPE]);
+  check('Prazo vencido com 50%: card diz que o prazo passou e que está liberado, sem "se não fizer"',
+    !cardMeio.trava && /já passou/.test(cardMeio.txt) && /liberados/.test(cardMeio.txt) && /50%/.test(cardMeio.txt) && !/Se não fizer/.test(cardMeio.txt) && !/loja travada/.test(cardMeio.txt), cardMeio);
   await r.x.close();
 
   r = await abrir(AVAL, 'gerente', '2027-01-17T10:00:00', cenario());

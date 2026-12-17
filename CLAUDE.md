@@ -281,6 +281,7 @@ semana ainda não tem nomes, usa até 2 anteriores) contra as avaliações **fin
   "prazo a partir de hoje de 1 mês").
 - **Home** (`_renderAvaliacoesAvisoHome` → `gnAvalAcesso.cardHtml`): alguém vencido → card com X/N em
   dia, prazo e quem falta. Tudo em dia → nada. (Substituiu o "Começar as avaliações"/progresso da rede.)
+  Prazo vencido com 50%+ em dia: o card diz que o prazo passou e que está liberado (não "se não fizer, trava").
 - **Trava** (gerente e sub, todos os apps): alguém passou do prazo **e** menos de 50% da equipe em
   dia. Libera sozinha com 50%. Porta = app Avaliações (`gnTravasPortas.avaliacoes`). Ranking de
   bloqueios `aval_acesso` / tipo `avaliacoes`. Falha aberto (sem rede, sem Escala); Maglia, GERAL,

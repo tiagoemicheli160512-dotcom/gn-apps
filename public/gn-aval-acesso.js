@@ -156,6 +156,10 @@
     var titulo = r.trava ? '🔒 Avaliações atrasadas — loja travada' : '⭐ Hora de avaliar a equipe de novo';
     var texto = r.trava
       ? 'O prazo passou e só <b>' + r.pct + '%</b> da equipe está com avaliação em dia. Os apps estão fechados pra gerente e sub até chegar a <b>' + PCT_LIBERA + '%</b> — faltam <b>' + r.faltaPraLiberar + '</b> avaliação(ões).'
+      : r.atrasado
+      // Prazo vencido, mas com 50%+ em dia: liberado. Não dizer "se não fizer, trava" de um prazo que já passou.
+      ? 'O prazo de <b>' + r.vencidos.filter(function (p) { return p.prazo < h; }).length + '</b> avaliação(ões) já passou. Os apps estão liberados porque <b>' + r.pct + '%</b> da equipe está em dia — ' +
+        'se cair abaixo de <b>' + PCT_LIBERA + '%</b>, travam pra gerente e sub. Avalie quem falta.'
       : 'A avaliação de <b>' + r.vencidos.length + '</b> funcionário(s) passou de 90 dias. Prazo pra refazer: <b>' + _dmA(r.prazo) + '</b>' +
         (dias != null ? (dias > 0 ? ' (faltam ' + dias + ' dia' + (dias > 1 ? 's' : '') + ')' : dias === 0 ? ' (é hoje)' : '') : '') +
         '. Se não fizer, os apps travam pra gerente e sub até pelo menos <b>' + PCT_LIBERA + '%</b> da equipe estar em dia.';
