@@ -13,6 +13,11 @@
 //    abas (_sem10MacroDados, _carnesRanking); a carne chega depois (busca da semana passada)
 //    e a visão geral se redesenha sozinha; tocar leva pra aba Sem 10% / Carnes;
 //  - nada passa da largura do celular (390 px).
+//  - 17/12/2026 (Tiago: "está com muitas informações", aprovou a prévia com "Seguir assim"):
+//    cada assunto UMA vez. "Precisa de você hoje" vem primeiro, no máximo 3 (o resto abre no
+//    lugar); 4 números (venda, meta, 10%, carnes) — checklist e trava só nos avisos; a loja do
+//    10% e quem ficou fora das carnes vão no próprio número (sem aviso repetido); a venda dia
+//    a dia fica recolhida numa linha e abre no lugar.
 // Contraprova: contra o origin/main (ARQ_HOME=public/_base_home.html) falha logo na espera,
 // porque lá não existe _painelGeralBloco.
 const CAMINHOS = require('../_env');
@@ -93,10 +98,14 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
     const avisos = [...ds.querySelectorAll('.vg .vg-av .t')].map(x => x.innerText.trim());
     const lojas = [...ds.querySelectorAll('.vg .vg-loja')].map(r => ({ nm: r.querySelector('.nm').innerText.trim(), pc: r.querySelector('.pc').innerText.replace(/\s+/g, ' ').trim() }));
     const barras = ds.querySelectorAll('.vg .vg-barra').length;
+    const diasLinha = !!ds.querySelector('.vg .vg-rec');
+    const av1 = ds.querySelector('.vg .vg-av'), kp1 = ds.querySelector('.vg .vg-kpi');
+    const avisoAntes = !!(av1 && kp1 && (av1.compareDocumentPosition(kp1) & Node.DOCUMENT_POSITION_FOLLOWING));
+    const mais = (ds.querySelector('.vg .vg-mais') || {}).innerText || '';
     const topo = document.getElementById('painel-topo');
     const pend = [...document.querySelectorAll('#painel-topo > div')].find(d => !d.classList.contains('pt-lista') && /Pendências essenciais/.test(d.textContent));
     return {
-      geralClasse: !!wrap && wrap.classList.contains('vg-geral'), chave, kpis, avisos, lojas, barras,
+      geralClasse: !!wrap && wrap.classList.contains('vg-geral'), chave, kpis, avisos, lojas, barras, diasLinha, avisoAntes, mais,
       vgVisivel: vis(ds.querySelector('.vg')), topoVisivel: vis(topo), gruposVisiveis: vis(ds.querySelector('.dash-grupos')),
       pendAberto: vis(pend), tab: _dashTab, modo: localStorage.getItem('gn_painel_modo'),
       aviso: (ds.querySelector('.vg-card') || {}).innerText || '',
@@ -108,25 +117,27 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   check('abre na visão geral (sem escolha guardada no aparelho)', e.geralClasse && e.vgVisivel, JSON.stringify({ g: e.geralClasse, v: e.vgVisivel }));
   check('a chave mostra 📊 Visão geral (ligada) e 🗂 Aba a aba', e.chave.length === 2 && /Visão geral/.test(e.chave[0].t) && e.chave[0].on && /Aba a aba/.test(e.chave[1].t) && !e.chave[1].on, JSON.stringify(e.chave));
   check('o detalhado fica escondido atrás da chave (topo e grupos)', !e.topoVisivel && !e.gruposVisiveis, JSON.stringify({ topo: e.topoVisivel, grupos: e.gruposVisiveis }));
-  check('6 números grandes: venda, meta, checklist, trava, 10% e carnes', e.kpis.length === 6 && /Venda/.test(e.kpis[0].l) && /meta/.test(e.kpis[1].l) && /Checklist/.test(e.kpis[2].l) && /trava/.test(e.kpis[3].l) && /10%/.test(e.kpis[4].l) && /Carne/.test(e.kpis[5].l), JSON.stringify(e.kpis));
-  check('10% não cobrado = o mesmo número da aba Sem 10% (R$ 30)', e.kpis[4] && e.kpis[4].v === montar.dez && /R\$\s?30/.test(e.kpis[4].v), JSON.stringify({ v: e.kpis[4] && e.kpis[4].v, aba: montar.dez }));
-  check('aviso da loja com mais 10% não cobrado', e.avisos.some(a => a.indexOf(montar.loja10) === 0 && /10% não cobrado/.test(a)), JSON.stringify(e.avisos));
+  check('4 números grandes: venda, meta, 10% e carnes (checklist e trava só nos avisos)', e.kpis.length === 4 && /Venda/.test(e.kpis[0].l) && /meta/.test(e.kpis[1].l) && /10%/.test(e.kpis[2].l) && /Carne/.test(e.kpis[3].l), JSON.stringify(e.kpis));
+  check('10% não cobrado = o mesmo número da aba Sem 10% (R$ 30)', e.kpis[2] && e.kpis[2].v === montar.dez && /R\$\s?30/.test(e.kpis[2].v), JSON.stringify({ v: e.kpis[2] && e.kpis[2].v, aba: montar.dez }));
+  check('o número do 10% diz a loja que mais deixou de cobrar, e não há aviso repetido de 10%', e.kpis[2] && e.kpis[2].s.indexOf(montar.loja10) >= 0 && !e.avisos.some(a => /10%/.test(a)), JSON.stringify({ s: e.kpis[2] && e.kpis[2].s, avisos: e.avisos }));
+  check('"Precisa de você hoje" vem antes dos números', e.avisoAntes === true, e.avisoAntes);
   const busca1 = await page.evaluate(() => ({ n: window.__buscasCarnes, off: window.__offCarnes }));
-  check('carnes: busca a semana PASSADA (off 0, igual à aba) uma vez só, e mostra que está carregando', busca1.n === 1 && busca1.off === 0 && e.kpis[5] && e.kpis[5].v === '…', JSON.stringify({ busca1, kpi: e.kpis[5] }));
+  check('carnes: busca a semana PASSADA (off 0, igual à aba) uma vez só, e mostra que está carregando', busca1.n === 1 && busca1.off === 0 && e.kpis[3] && e.kpis[3].v === '…', JSON.stringify({ busca1, kpi: e.kpis[3] }));
   await page.evaluate(() => window.__soltarCarnes()); await espera(150);
   e = await estado();
-  const esperadoCarne = await page.evaluate(() => { const rk = _carnesRanking(window.__porLojaCarnes); return { modo: rk.modo, v: rk.rede === null ? null : rk.rede.toFixed(2).replace('.', ',') + ' kg', fora: rk.fora.length }; });
-  check('quando a carne chega, a visão geral se redesenha sozinha com o número da aba Carnes', e.kpis[5] && esperadoCarne.v && e.kpis[5].v === esperadoCarne.v && /30\/11 a 06\/12/.test(e.kpis[5].s), JSON.stringify({ kpi: e.kpis[5], esperadoCarne }));
-  check('aviso de loja fora do ranking de carnes (a que não lançou a contagem)', esperadoCarne.fora === 1 && e.avisos.some(a => /1 loja fora do ranking de carnes/.test(a)), JSON.stringify(e.avisos));
+  const esperadoCarne = await page.evaluate(() => { const rk = _carnesRanking(window.__porLojaCarnes); return { modo: rk.modo, v: rk.rede === null ? null : rk.rede.toFixed(2).replace('.', ',') + ' kg', fora: rk.fora.length, foraNome: rk.fora[0] && rk.fora[0].nome }; });
+  check('quando a carne chega, a visão geral se redesenha sozinha com o número da aba Carnes', e.kpis[3] && esperadoCarne.v && e.kpis[3].v === esperadoCarne.v && /30\/11 a 06\/12/.test(e.kpis[3].s), JSON.stringify({ kpi: e.kpis[3], esperadoCarne }));
+  check('o número das carnes diz quem ficou fora do ranking, e não há aviso repetido de carnes', esperadoCarne.fora === 1 && e.kpis[3].s.indexOf('fora: ' + esperadoCarne.foraNome) >= 0 && !e.avisos.some(a => /carne/i.test(a)), JSON.stringify({ s: e.kpis[3].s, esperadoCarne, avisos: e.avisos }));
   await page.evaluate(() => renderDashboard()); await espera();
   check('redesenhar não busca a carne de novo (1× por dia)', await page.evaluate(() => window.__buscasCarnes) === 1);
   check('venda da rede = consolidado sem a Maglia', e.kpis[0] && e.kpis[0].v === montar.esperado && e.kpis[0].v !== montar.comMaglia, JSON.stringify({ v: e.kpis[0] && e.kpis[0].v, esperado: montar.esperado, comMaglia: montar.comMaglia }));
-  check('checklist de hoje conta as lojas que enviaram', e.kpis[2] && e.kpis[2].v === (montar.nLojas - 2) + '/' + montar.nLojas, e.kpis[2] && e.kpis[2].v);
-  check('lojas com trava = 1', e.kpis[3] && e.kpis[3].v === '1', e.kpis[3] && e.kpis[3].v);
   check('aviso da trava e das lojas sem checklist aparecem', e.avisos.some(a => /1 loja com trava/.test(a)) && e.avisos.some(a => /2 lojas sem checklist/.test(a)), JSON.stringify(e.avisos));
-  check('no máximo 5 avisos', e.avisos.length <= 5, e.avisos.length);
+  check('no máximo 3 avisos', e.avisos.length <= 3, e.avisos.length);
   check('uma linha por loja, com a Maglia individual e "sem meta"', e.lojas.length === montar.nLojas && e.lojas.some(l => l.nm === montar.maglia && /sem meta/.test(l.pc)), JSON.stringify(e.lojas.slice(-2)));
-  check('venda dia a dia com os 7 dias da semana', e.barras === 7, e.barras);
+  check('venda dia a dia começa recolhida numa linha', e.barras === 0 && e.diasLinha, JSON.stringify({ barras: e.barras, linha: e.diasLinha }));
+  await page.evaluate(() => { const r = document.querySelector('.vg .vg-rec'); r && r.click(); }); await espera();
+  e = await estado();
+  check('tocar na linha abre a venda dia a dia com os 7 dias da semana, sem sair da visão geral', e.barras === 7 && e.geralClasse, JSON.stringify({ barras: e.barras, g: e.geralClasse }));
   check('nada passa da largura do celular (390 px)', e.larg.doc <= e.larg.vp + 1 && e.larg.vg <= e.larg.vgCli + 1, JSON.stringify(e.larg));
 
   // Aba a aba
@@ -157,7 +168,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   check('tocar em "Venda da rede" abre a aba Faturamento', !e.geralClasse && e.tab === 'fat', JSON.stringify({ g: e.geralClasse, tab: e.tab }));
 
   // 10% e carnes levam pras abas deles
-  for (const [i, aba, nome] of [[4, 'sem10', '10% não cobrado'], [5, 'carnes', 'Carnes']]) {
+  for (const [i, aba, nome] of [[2, 'sem10', '10% não cobrado'], [3, 'carnes', 'Carnes']]) {
     await page.evaluate(() => { localStorage.setItem('gn_painel_modo', 'geral'); _dashTab = 'fat'; renderDashboard(); }); await espera();
     await page.click('.vg .vg-kpi >> nth=' + i); await espera(200);
     e = await estado();
@@ -173,6 +184,16 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   await espera();
   e = await estado();
   check('e volta sozinha quando o dado normaliza', e.geralClasse && e.vgVisivel, JSON.stringify({ g: e.geralClasse }));
+
+  // Mais de 3 avisos: mostra 3 e o resto abre ali mesmo
+  await page.evaluate(() => { localStorage.setItem('gn_painel_modo', 'geral');
+    _dashAlertasUrgentes = [{ loja: LOJAS_LISTA[1], motivo: 'teste', resolvido: false }]; _dashManut = { [LOJAS_LISTA[2]]: 3 }; _dashManutCrit = 2; renderDashboard(); });
+  await espera();
+  e = await estado();
+  check('com 4 avisos mostra 3 e oferece "Ver mais 1 aviso"', e.avisos.length === 3 && /Ver mais 1 aviso/.test(e.mais), JSON.stringify({ avisos: e.avisos, mais: e.mais }));
+  await page.evaluate(() => document.querySelector('.vg .vg-mais').click()); await espera();
+  e = await estado();
+  check('"Ver mais" abre os 4 sem sair da visão geral', e.avisos.length === 4 && e.geralClasse && /só os 3/.test(e.mais), JSON.stringify({ avisos: e.avisos, mais: e.mais }));
 
   check('nenhum erro de JavaScript', erros.length === 0, erros.join(' | '));
   await browser.close();

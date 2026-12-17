@@ -5,8 +5,10 @@
 
    O Painel (Todas as lojas, mestre/supervisão) ganha uma chave no topo:
      📊 Visão geral | 🗂 Aba a aba
-   - Visão geral: 6 números grandes (venda, meta, checklist, trava, 10% não cobrado,
-     carnes), até 5 avisos "Precisa de você hoje", a venda dia a dia e as lojas contra a meta.
+   - Visão geral (desde 17/12/2026, "está com muitas informações" → cada assunto UMA vez):
+     "Precisa de você hoje" primeiro (só o que é de hoje, no máximo 3; o resto abre no
+     lugar), 4 números grandes (venda, meta, 10% não cobrado com a loja que mais perdeu,
+     carnes com quem ficou fora), as lojas contra a meta e a venda dia a dia recolhida.
      SÓ LEITURA. Tudo sai do que o Painel já carregou (_dashFat, metas, _dashChk, pendências,
      alertas, manutenção, _dashSem10Per), menos as carnes: a aba Carnes só carrega quando é
      aberta, então a visão geral busca a semana passada uma vez por dia com a mesma
