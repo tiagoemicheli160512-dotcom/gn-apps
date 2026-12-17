@@ -211,6 +211,16 @@ abas que resolvem cada trava ativa (Entradas, Entrega, Empréstimos, Pedido/barr
 ir pra qualquer uma delas e o aviso de uma trava não cobre a aba-porta de outra. Na NF em tela cheia
 (hard) dá pra sair só pra Entrega, se houver entrega vencida. Teste: `e2e_lojas_travas_portas.js`.
 
+## Trava da folga: nome da escala mudou (desde 17/12/2026)
+
+`gn-escala-acesso.js` acha a pessoa pelo vínculo (`permissoes.escala_nome`). Vale a **semana
+mais nova que tem escala** (herança só quando a semana atual não tem registro); dentro dela:
+nome exato → `_nomesAnteriores` → chave folgada (sem pontuação/espaço, depois sem o
+"- cargo"), sempre **única** na semana. Não achou: libera. Antes procurava a pessoa semana a
+semana e, com o nome mudado, usava a folga de uma semana velha (Kelvin, Caxias, domingo
+20/12). O `id` da vaga não serve (não é estável entre semanas). Teste:
+`e2e_escala_nome_mudou.js`.
+
 ## Relatórios PDF no celular (desde 11/12/2026)
 
 `gnRelatorioHtml` (gn-lojas-config.js) põe `<meta viewport width=620>` (`GN_PDF_CEL_LARGURA`) em
