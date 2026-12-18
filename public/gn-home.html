@@ -4334,11 +4334,12 @@ async function _renderPraHojeHome(mostrar, sess, isMasterAtivo) {
   const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
 
   try {
-    const [cxOntem, lojaRows, chkHoje, chkManut] = await Promise.all([
+    const [cxOntem, lojaRows, chkHoje, chkManut, manutExcl] = await Promise.all([
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_caixa_fechamento?loja=eq.${encodeURIComponent(loja)}&status=eq.FECHADO&data=eq.${ontem}&select=id,turno`, H, 'praHoje:caixa', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'praHoje:lojas', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?loja=eq.${encodeURIComponent(chkKey)}&data_operacao=in.(${chkDiaAnt},${chkDia})&select=data_operacao,checklist_pct,dia_fechado_em,dia_fechado_por`, H, 'praHoje:chk', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?loja=eq.${encodeURIComponent(chkKey)}&data_operacao=gte.${from30}&select=data_operacao,manutencao&order=data_operacao.desc`, H, 'praHoje:manut', []),
+      _manutExclusoesBuscar(chkKey, from30),
     ]);
     const allData = (lojaRows[0] && lojaRows[0].all_data) || {};
     const conf = allData.caixa_conferencias || {};
@@ -4391,7 +4392,7 @@ async function _renderPraHojeHome(mostrar, sess, isMasterAtivo) {
     }
 
     // 3. Manutenção parada — a MESMA função do card de Pendências (aberta há mais de 5 dias).
-    const paradas = _manutParadasDaLoja(chkManut, allData, hoje, old5);
+    const paradas = _manutParadasDaLoja(chkManut, allData, hoje, old5, manutExcl);
     if (paradas.length) {
       itens.push({ feito: false, titulo: `${paradas.length} ${paradas.length>1?'manutenções':'manutenção'} parada${paradas.length>1?'s':''} há mais de 5 dias`,
         detalhe: paradas.slice(0,2).map(m => m.descricao || m.setor || '—').join(' · '), url: 'gn-checklist.html' });
@@ -7270,25 +7271,47 @@ async function _enviarAlertaUrgente(loja, confirmMsg, motivo) {
 // 06/11/2026: o "Pra fazer hoje" contava por conta própria e dava 7 no Bangu contra 9 das
 // Pendências — contava item já resolvido (o resolvido era pulado e a ocorrência pendente
 // de antes entrava no lugar) e media o tempo pela ocorrência mais recente (= hoje).
-function _manutPendentesDaLoja(chkRows, lojaAllData, hojeISO) {
-  const newest = new Map(), oldest = new Map();
-  (chkRows || []).forEach(row => {   // chkRows em ordem decrescente de data
+// SAIU DA LISTA (18/12/2026 — São Gonçalo: "só tem 5 abertas", a Home dizia 11). Item
+// excluído (✕) ou com o texto editado some do Check-list sem nunca virar "Resolvido": o último
+// status gravado dele é "Pendente" e ele seguia contado por 30 dias (e "parado há mais de 5
+// dias"). Regra (a mesma do app Manutenção, `_manutItensAtuais` — mudar nos dois juntos):
+//  1. vale a lista do Check-list MAIS NOVO QUE TEM ITENS — lista vazia não prova nada (o dia
+//     às vezes fica [] e volta com tudo no seguinte: Norte 22 → 0 → 22, 06/12). Cada item dela
+//     conta sozinho: "copo refrigerante" 5 vezes = 5 itens (Nova América, 18/12: 31, não 18);
+//  2. dessa lista sai o que foi excluído (auditoria EXCLUIR_MANUTENCAO, mesmo setor + descrição)
+//     DEPOIS do dia dela e não foi lançado de novo depois da exclusão (criado_em) — cobre a loja
+//     que exclui tudo e fica com a lista vazia. Exclusão no mesmo dia não conta: o que ainda
+//     está na lista daquele dia é outro item com o mesmo texto.
+// _data = 1ª vez que o texto apareceu nos 30 dias (o `id` não serve: muda entre os dias).
+// excluidos: [{ setor, descricao, em (ISO) }] da loja; ausente = só a regra 1.
+function _manutChaveExcl(setor, descricao) { return `${setor || ''}|${String(descricao || '').trim().toLowerCase()}`; }
+function _manutIsoLocal(t) { const d = new Date(t); return isNaN(d) ? '' : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function _manutPendentesDaLoja(chkRows, lojaAllData, hojeISO, excluidos) {
+  const oldest = new Map();
+  let ult = null;
+  (chkRows || []).forEach(row => {
     if (!Array.isArray(row.manutencao)) return;
+    if (row.manutencao.some(Boolean) && (!ult || row.data_operacao > ult.data_operacao)) ult = row;
     row.manutencao.forEach(m => {
       if (!m) return;
       const k = `${m.setor}|${m.tipo}|${(m.descricao || '').trim().toLowerCase()}`;
-      const withMeta = { ...m, _data: row.data_operacao };
-      if (!newest.has(k)) newest.set(k, withMeta);
-      oldest.set(k, withMeta);
+      if (!oldest.has(k) || row.data_operacao < oldest.get(k)) oldest.set(k, row.data_operacao);
     });
   });
-  const chk = [...newest.entries()].map(([k, n]) => ({ ...n, _data: oldest.get(k)._data }));
+  const excl = {};
+  (excluidos || []).forEach(x => { if (!x || !x.em) return; const k = _manutChaveExcl(x.setor, x.descricao); if (!excl[k] || x.em > excl[k]) excl[k] = x.em; });
+  const chk = !ult ? [] : ult.manutencao.filter(m => {
+    if (!m) return false;
+    const em = excl[_manutChaveExcl(m.setor, m.descricao)];
+    if (!em || _manutIsoLocal(em) <= ult.data_operacao) return true;
+    return !!(m.criado_em && new Date(m.criado_em) > new Date(em));
+  }).map(m => ({ ...m, _data: oldest.get(`${m.setor}|${m.tipo}|${(m.descricao || '').trim().toLowerCase()}`), _dataUltima: ult.data_operacao }));
   const oficiais = (Array.isArray((lojaAllData || {}).manut_oficial_items) ? lojaAllData.manut_oficial_items : [])
     .map(m => ({ ...m, _data: m.created_at ? m.created_at.split('T')[0] : hojeISO }));
   return [...chk, ...oficiais].filter(m => m.status !== 'Resolvido');
 }
-function _manutParadasDaLoja(chkRows, lojaAllData, hojeISO, old5) {
-  return _manutPendentesDaLoja(chkRows, lojaAllData, hojeISO)
+function _manutParadasDaLoja(chkRows, lojaAllData, hojeISO, old5, excluidos) {
+  return _manutPendentesDaLoja(chkRows, lojaAllData, hojeISO, excluidos)
     .filter(m => m._data && new Date(m._data + 'T00:00:00') < old5)
     .sort((a, b) => String(a._data).localeCompare(String(b._data)));   // a mais antiga primeiro
 }
@@ -7309,22 +7332,33 @@ function _tendTxt(agora, antes) {
   const d = agora - antes;
   return d < 0 ? ` · ▼ ${-d} em ${TEND_DIAS} dias` : d > 0 ? ` · ▲ ${d} em ${TEND_DIAS} dias` : ` · = igual há ${TEND_DIAS} dias`;
 }
-function _manutRedeResumo(manutRows, lojasOfRows, hojeISO) {
+// Exclusões de manutenção do Check-list (auditoria) desde `desde`. loja = chave do Check-list
+// (a mesma de checklist_diario.loja); sem loja, a rede toda. Falhou: [] (só a regra 1).
+function _manutExclusoesBuscar(chkKey, desde) {
+  const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
+  const f = chkKey ? `&loja=eq.${encodeURIComponent(chkKey)}` : '';
+  return window.gnFetchJson(`${SB_URL}/rest/v1/gn_chk_auditoria?acao=eq.EXCLUIR_MANUTENCAO&criado_em=gte.${desde}${f}&select=loja,detalhes,criado_em`, H, 'manut:excl', [])
+    .then(rs => (rs || []).map(r => ({ loja: r.loja, setor: (r.detalhes || {}).setor, descricao: (r.detalhes || {}).descricao, em: r.criado_em })))
+    .catch(() => []);
+}
+function _manutRedeResumo(manutRows, lojasOfRows, hojeISO, exclRows) {
   const old5 = new Date(); old5.setDate(old5.getDate() - 5);
   const chkPor = {}, allPor = {};
   (manutRows || []).forEach(r => { const k = _normLoja(r.loja); (chkPor[k] = chkPor[k] || []).push(r); });
   (lojasOfRows || []).forEach(lr => { const k = _COM_KEY_TO_LOJA[lr.loja]; if (k) allPor[k] = lr.all_data || {}; });
+  const exclPor = {};
+  (exclRows || []).forEach(x => { const k = _normLoja(x.loja); (exclPor[k] = exclPor[k] || []).push(x); });
   const porLoja = {}, paradaPorLoja = {}, porLoja7 = {};
   const d7 = _isoMenosDias(hojeISO, TEND_DIAS);
   let total = 0, paradas = 0;
   LOJAS_LISTA.forEach(k => {
-    const pend = _manutPendentesDaLoja(chkPor[k], allPor[k], hojeISO);
+    const pend = _manutPendentesDaLoja(chkPor[k], allPor[k], hojeISO, exclPor[k]);
     const par = pend.filter(m => m._data && new Date(m._data + 'T00:00:00') < old5).length;
     porLoja[k] = pend.length; total += pend.length;
     // Há 7 dias: o check-list até aquele dia; item do RH só se já existia (o RH não guarda
     // QUANDO resolveu — resolvido depois conta como resolvido nos dois lados).
     const ofic = (allPor[k] && Array.isArray(allPor[k].manut_oficial_items)) ? { manut_oficial_items: allPor[k].manut_oficial_items.filter(m => !m.created_at || m.created_at.slice(0, 10) <= d7) } : {};
-    porLoja7[k] = _manutPendentesDaLoja((chkPor[k] || []).filter(r => r.data_operacao <= d7), ofic, d7).length;
+    porLoja7[k] = _manutPendentesDaLoja((chkPor[k] || []).filter(r => r.data_operacao <= d7), ofic, d7, (exclPor[k] || []).filter(x => _manutIsoLocal(x.em) <= d7)).length;
     if (par) paradaPorLoja[k] = par;
     paradas += par;
   });
@@ -7341,9 +7375,10 @@ function _manutRedeCarregar() {
     window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?select=data_operacao,loja,manutencao&data_operacao=gte.${from30}&order=data_operacao.desc`, H, 'manutRede:chk', null),
     // Só a lista de manutenção oficial, não o all_data inteiro.
     window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?select=loja,manut:all_data->manut_oficial_items`, H, 'manutRede:lojas', null),
-  ]).then(([chk, lojas]) => {
+    _manutExclusoesBuscar(null, from30),
+  ]).then(([chk, lojas, excl]) => {
     if (!chk || !lojas) { _manutRedeCache = null; return null; }
-    return _manutRedeResumo(chk, lojas.map(l => ({ loja: l.loja, all_data: { manut_oficial_items: l.manut } })), iso(d));
+    return _manutRedeResumo(chk, lojas.map(l => ({ loja: l.loja, all_data: { manut_oficial_items: l.manut } })), iso(d), excl);
   });
   _manutRedeCache = { ts: Date.now(), p };
   return p;
@@ -7371,7 +7406,7 @@ async function _renderPendenciasLojaHome(mostrar, sess, isMasterAtivo) {
   const esc = s => window.escapeHtml ? window.escapeHtml(s) : s;
 
   try {
-    const [comRows, bhRows, lojaRows, chkManutRows, caixaRows, nfSemana] = await Promise.all([
+    const [comRows, bhRows, lojaRows, chkManutRows, caixaRows, nfSemana, manutExcl] = await Promise.all([
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'pendLoja:com', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_banco_horas?loja=eq.${encodeURIComponent(chkKey)}&mes=eq.CONFIG&select=registros`, H, 'pendLoja:bh', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'pendLoja:lojas', []),
@@ -7380,6 +7415,7 @@ async function _renderPendenciasLojaHome(mostrar, sess, isMasterAtivo) {
       // Nota fiscal da semana fechada — a MESMA conta do Painel › Atenção e da trava do app
       // Lojas (rpc gn_nf_semana: recebido na Entrega × NF lançada, por loja). Falhou: null.
       _loadNfSemana().catch(() => null),
+      _manutExclusoesBuscar(chkKey, from30),
     ]);
 
     const escalaIncompleta = [], contratosVencendo = [];
@@ -7426,7 +7462,7 @@ async function _renderPendenciasLojaHome(mostrar, sess, isMasterAtivo) {
     }
 
     const lojaAllData = (lojaRows[0] && lojaRows[0].all_data) || {};
-    const manutParada = _manutParadasDaLoja(chkManutRows, lojaAllData, hoje, old5).length;
+    const manutParada = _manutParadasDaLoja(chkManutRows, lojaAllData, hoje, old5, manutExcl).length;
 
     const confMap = lojaAllData.caixa_conferencias || {};
     const caixaSemConferencia = (caixaRows||[])
@@ -14623,6 +14659,7 @@ async function _loadDashAll() {
     const trinta = new Date(); trinta.setDate(trinta.getDate()-30);
     const from30 = trinta.toISOString().slice(0,10);
     const _errCb = label => e => { window.gnLogError('dash:'+label, e); _dashLoadHadError = true; };
+    const pManutExcl = _manutExclusoesBuscar(null, from30);   // item excluído no Check-list sai da conta
     const comKeysAll = Object.values(LOJA_COM_KEY).join(',');
     const catorze = new Date(); catorze.setDate(catorze.getDate()-14);
     const from14 = catorze.toISOString().slice(0,10);
@@ -14693,7 +14730,7 @@ async function _loadDashAll() {
     // que o card antigo não incluía.
     // A conta inteira mora em _manutRedeResumo — a MESMA que o chip do topo e o atalho do
     // app Manutenção usam (07/11/2026: o chip e o atalho diziam 37, este card 72).
-    const _manutRede = _manutRedeResumo(manutRows, lojasOfRows, hoje);
+    const _manutRede = _manutRedeResumo(manutRows, lojasOfRows, hoje, await pManutExcl);
     // Férias de gerência/sub-gerência das lojas (gn_lojas.all_data.ferias_gerencia)
     // e da Equipe central — Supervisor/Administrador/Mestre (linha sentinela
     // EQUIPE_CONFIG) — reaproveita o mesmo lojasOfRows já buscado acima, sem

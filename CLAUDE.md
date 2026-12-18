@@ -180,6 +180,23 @@ tela compara o total do caixa que absorveu com a média dos dias fechados das 2 
 (`_cxjAvaliar`: 1,5×+ "bate com dois dias", menos é só atenção). Casos: Nova América 16+17/09,
 Boulevard 16+17/12. Maglia fora. Teste: `e2e_caixa_dias_juntos.js`.
 
+## Manutenção que saiu da lista não conta (desde 18/12/2026)
+
+São Gonçalo "tem 5 em aberto, o app marca 11": a Home contava o último status gravado de cada
+item em 30 dias, e o item **excluído** (✕) ou com o texto reescrito continuava "Pendente" — e
+"parado há mais de 5 dias". Regra única, na Home (`_manutPendentesDaLoja`, cards "Pra fazer
+hoje"/"Pendências" e Painel `_manutRedeResumo`) e no app Manutenção (`_manutItensAtuais`) —
+mudar nos dois juntos:
+1. vale o Check-list **mais novo que tem itens** (lista vazia não prova nada: Norte 22→0→22,
+   5 dias vazios em 45 na rede; antes o app Manutenção zerava a loja nesses dias);
+2. cada item dele conta sozinho (5× "copo refrigerante" = 5; a Home juntava pelo texto e dava
+   Nova América 18 em vez de 31);
+3. sai o que foi excluído (auditoria `EXCLUIR_MANUTENCAO`, setor + descrição) **depois** do dia
+   dessa lista e não foi relançado depois (`criado_em`) — loja que exclui tudo e fica vazia.
+A data de abertura vem da 1ª vez que o **texto** apareceu (o `id` do item muda entre os dias:
+95 de 126 em 18/12). Em 18/12 Home e app batem em todas as lojas (São Gonçalo 4, Nova América
+31). Testes: `e2e_manut_saiu_da_lista.js` (Home), `e2e_manut_app_lista_atual.js` (app).
+
 ## Horário do funcionário — base e diário divergem de propósito
 
 Cada funcionário tem dois campos de horário no cadastro da escala, e eles **não** são a
