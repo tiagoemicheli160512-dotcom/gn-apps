@@ -7268,38 +7268,38 @@ async function _enviarAlertaUrgente(loja, confirmMsg, motivo) {
 // SAIU DA LISTA (18/12/2026 — São Gonçalo: "só tem 5 abertas", a Home dizia 11). Item
 // excluído (✕) ou com o texto editado some do Check-list sem nunca virar "Resolvido": o último
 // status gravado dele é "Pendente" e ele seguia contado por 30 dias (e "parado há mais de 5
-// dias"). Agora o item sai da conta quando:
-//  1. um Check-list POSTERIOR com itens não tem mais ele — lista vazia não prova nada (o dia
-//     às vezes fica [] e volta com tudo no seguinte: Norte 22 → 0 → 22, 06/12);
-//  2. ou foi excluído (auditoria EXCLUIR_MANUTENCAO, mesmo setor + descrição) no dia em que
-//     apareceu pela última vez ou depois, e não foi lançado de novo depois da exclusão
-//     (criado_em) — cobre a loja que exclui tudo e fica com a lista vazia.
+// dias"). Regra (a mesma do app Manutenção, `_manutItensAtuais` — mudar nos dois juntos):
+//  1. vale a lista do Check-list MAIS NOVO QUE TEM ITENS — lista vazia não prova nada (o dia
+//     às vezes fica [] e volta com tudo no seguinte: Norte 22 → 0 → 22, 06/12). Cada item dela
+//     conta sozinho: "copo refrigerante" 5 vezes = 5 itens (Nova América, 18/12: 31, não 18);
+//  2. dessa lista sai o que foi excluído (auditoria EXCLUIR_MANUTENCAO, mesmo setor + descrição)
+//     DEPOIS do dia dela e não foi lançado de novo depois da exclusão (criado_em) — cobre a loja
+//     que exclui tudo e fica com a lista vazia. Exclusão no mesmo dia não conta: o que ainda
+//     está na lista daquele dia é outro item com o mesmo texto.
+// _data = 1ª vez que o texto apareceu nos 30 dias (o `id` não serve: muda entre os dias).
 // excluidos: [{ setor, descricao, em (ISO) }] da loja; ausente = só a regra 1.
 function _manutChaveExcl(setor, descricao) { return `${setor || ''}|${String(descricao || '').trim().toLowerCase()}`; }
 function _manutIsoLocal(t) { const d = new Date(t); return isNaN(d) ? '' : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function _manutPendentesDaLoja(chkRows, lojaAllData, hojeISO, excluidos) {
-  const newest = new Map(), oldest = new Map();
-  let dataUltimaComItens = '';
-  (chkRows || []).forEach(row => {   // chkRows em ordem decrescente de data
+  const oldest = new Map();
+  let ult = null;
+  (chkRows || []).forEach(row => {
     if (!Array.isArray(row.manutencao)) return;
-    if (row.manutencao.some(Boolean) && row.data_operacao > dataUltimaComItens) dataUltimaComItens = row.data_operacao;
+    if (row.manutencao.some(Boolean) && (!ult || row.data_operacao > ult.data_operacao)) ult = row;
     row.manutencao.forEach(m => {
       if (!m) return;
       const k = `${m.setor}|${m.tipo}|${(m.descricao || '').trim().toLowerCase()}`;
-      const withMeta = { ...m, _data: row.data_operacao };
-      if (!newest.has(k) || row.data_operacao > newest.get(k)._data) newest.set(k, withMeta);
-      if (!oldest.has(k) || row.data_operacao < oldest.get(k)._data) oldest.set(k, withMeta);
+      if (!oldest.has(k) || row.data_operacao < oldest.get(k)) oldest.set(k, row.data_operacao);
     });
   });
   const excl = {};
   (excluidos || []).forEach(x => { if (!x || !x.em) return; const k = _manutChaveExcl(x.setor, x.descricao); if (!excl[k] || x.em > excl[k]) excl[k] = x.em; });
-  const saiu = n => {
-    if (dataUltimaComItens && n._data < dataUltimaComItens) return true;
-    const em = excl[_manutChaveExcl(n.setor, n.descricao)];
-    if (!em || _manutIsoLocal(em) < n._data) return false;
-    return !(n.criado_em && new Date(n.criado_em) > new Date(em));
-  };
-  const chk = [...newest.entries()].filter(([, n]) => !saiu(n)).map(([k, n]) => ({ ...n, _data: oldest.get(k)._data, _dataUltima: n._data }));
+  const chk = !ult ? [] : ult.manutencao.filter(m => {
+    if (!m) return false;
+    const em = excl[_manutChaveExcl(m.setor, m.descricao)];
+    if (!em || _manutIsoLocal(em) <= ult.data_operacao) return true;
+    return !!(m.criado_em && new Date(m.criado_em) > new Date(em));
+  }).map(m => ({ ...m, _data: oldest.get(`${m.setor}|${m.tipo}|${(m.descricao || '').trim().toLowerCase()}`), _dataUltima: ult.data_operacao }));
   const oficiais = (Array.isArray((lojaAllData || {}).manut_oficial_items) ? lojaAllData.manut_oficial_items : [])
     .map(m => ({ ...m, _data: m.created_at ? m.created_at.split('T')[0] : hojeISO }));
   return [...chk, ...oficiais].filter(m => m.status !== 'Resolvido');

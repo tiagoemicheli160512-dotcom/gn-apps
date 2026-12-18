@@ -740,40 +740,8 @@ async function carregarDados(){
     // Não-master só busca dados da sua própria loja no servidor
     let url=`checklist_diario?select=data_operacao,loja,manutencao&data_operacao=gte.${from}&order=data_operacao.desc`;
     if(!isMaster() && S.usuario?.loja) url+=`&loja=eq.${encodeURIComponent(S.usuario.loja)}`;
-    const [rows, ofItems] = await Promise.all([sb(url), _carregarOfItems()]);
-
-    // Retrato "de hoje" de cada loja — rows vem em desc, então a primeira ocorrência de
-    // cada loja já é a mais recente. É exatamente a mesma lista que o Check-list mostra
-    // (a lista do dia já reflete o carry-over: item resolvido some, item novo aparece).
-    const _ultimaDataPorLoja={};
-    for(const row of rows){ if(!_ultimaDataPorLoja[row.loja]) _ultimaDataPorLoja[row.loja]=row.data_operacao; }
-
-    const itensRaw=[];
-    for(const row of rows){
-      if(!Array.isArray(row.manutencao)||!row.manutencao.length) continue;
-      for(const m of row.manutencao){
-        itensRaw.push({...m, _loja:row.loja, _data:row.data_operacao});
-      }
-    }
-    // A lista de pendentes/resolvidos vem só do retrato mais recente de cada loja — igual
-    // ao Check-list. O histórico (até 90 dias) só serve pra achar a data de registro
-    // original de quem ainda está na lista de hoje — sem essa restrição, um item que sumiu
-    // da lista de hoje sem nunca ter sido marcado "Resolvido" (ex.: reescrito com um texto
-    // um pouco diferente no dia seguinte) ficava "ressuscitado" pra sempre aqui como
-    // pendente, mesmo já não aparecendo mais no Check-list da loja — causando divergência
-    // entre os dois apps.
-    const _oldest=new Map(); // key → item mais antigo (data original de registro), no histórico todo
-    for(const m of itensRaw){
-      const k=`${m._loja}|${m.setor}|${m.tipo}|${(m.descricao||'').trim().toLowerCase()}`;
-      _oldest.set(k,m); // desc → sobrescrito continuamente → ao fim fica o mais antigo
-    }
-    const itens=itensRaw
-      .filter(m=>m._data===_ultimaDataPorLoja[m._loja])
-      .map(m=>{
-        const k=`${m._loja}|${m.setor}|${m.tipo}|${(m.descricao||'').trim().toLowerCase()}`;
-        const oldest=_oldest.get(k);
-        return {...m, _data:oldest?oldest._data:m._data, _dataUltima:m._data};
-      });
+    const [rows, ofItems, excl] = await Promise.all([sb(url), _carregarOfItems(), _manutExclusoesBuscar(from)]);
+    const itens=_manutItensAtuais(rows, excl);
     verificarNovos(itens);
     S.itens=[...itens, ...ofItems];
     const tot=S.itens.length, pend=S.itens.filter(m=>m.status!=='Resolvido').length;
@@ -788,6 +756,54 @@ async function carregarDados(){
     if(!(window.gnAdiarSeDigitando && window.gnAdiarSeDigitando($('lista'), renderLista))) renderLista();
   }catch(e){ toast('Erro ao carregar'); }
   $('btnRef').textContent='🔄';
+}
+
+/* Quais itens do Check-list estão na lista da loja hoje (18/12/2026 — mesma regra da Home,
+   `_manutPendentesDaLoja` em gn-home.html; mudar nos dois juntos).
+   Antes valia só o Check-list mais novo de cada loja: num dia em que a lista foi gravada vazia
+   (5 vezes em 45 dias na rede — Norte 22→0→22) a loja aparecia sem nenhuma manutenção.
+   Agora, por loja:
+     1. vale o Check-list MAIS NOVO QUE TEM ITENS (lista vazia não prova nada), cada item dele
+        separado (5× "copo refrigerante" = 5 itens);
+     2. dele sai o que foi excluído (auditoria EXCLUIR_MANUTENCAO, setor + descrição) DEPOIS do
+        dia dele e não foi lançado de novo depois (criado_em) — a loja que exclui tudo e fica
+        com a lista vazia. Exclusão no mesmo dia não conta (o que sobrou é outro item igual).
+   _data = 1ª vez que o texto apareceu (o `id` muda entre os dias), _dataUltima = linha onde
+   ele mora (é onde salvarStatus grava). */
+function _manutChaveExcl(loja, setor, descricao){ return `${loja||''}|${setor||''}|${String(descricao||'').trim().toLowerCase()}`; }
+function _manutIsoLocal(t){ const d=new Date(t); return isNaN(d)?'':d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function _manutItensAtuais(rows, excluidos){
+  const oldest=new Map(), ult={};
+  const chave=(loja,m)=>`${loja}|${m.setor}|${m.tipo}|${(m.descricao||'').trim().toLowerCase()}`;
+  for(const row of (rows||[])){
+    if(!Array.isArray(row.manutencao)) continue;
+    if(row.manutencao.some(Boolean) && (!ult[row.loja] || row.data_operacao>ult[row.loja].data_operacao)) ult[row.loja]=row;
+    for(const m of row.manutencao){
+      if(!m) continue;
+      const k=chave(row.loja,m);
+      if(!oldest.has(k) || row.data_operacao<oldest.get(k)) oldest.set(k,row.data_operacao);
+    }
+  }
+  const excl={};
+  for(const x of (excluidos||[])){ if(!x||!x.em) continue; const k=_manutChaveExcl(x.loja,x.setor,x.descricao); if(!excl[k]||x.em>excl[k]) excl[k]=x.em; }
+  const itens=[];
+  for(const row of Object.values(ult)){
+    for(const m of row.manutencao){
+      if(!m) continue;
+      const em=excl[_manutChaveExcl(row.loja,m.setor,m.descricao)];
+      if(em && _manutIsoLocal(em)>row.data_operacao && !(m.criado_em && new Date(m.criado_em)>new Date(em))) continue;
+      itens.push({...m, _loja:row.loja, _data:oldest.get(chave(row.loja,m))||row.data_operacao, _dataUltima:row.data_operacao});
+    }
+  }
+  return itens;
+}
+async function _manutExclusoesBuscar(desde){
+  try{
+    let url=`gn_chk_auditoria?acao=eq.EXCLUIR_MANUTENCAO&criado_em=gte.${desde}&select=loja,detalhes,criado_em`;
+    if(!isMaster() && S.usuario?.loja) url+=`&loja=eq.${encodeURIComponent(S.usuario.loja)}`;
+    const rs=await sb(url);
+    return (rs||[]).map(r=>({loja:r.loja, setor:(r.detalhes||{}).setor, descricao:(r.detalhes||{}).descricao, em:r.criado_em}));
+  }catch(e){ return []; }
 }
 
 async function _carregarOfItems(){

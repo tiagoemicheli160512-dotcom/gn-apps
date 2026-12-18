@@ -44,6 +44,14 @@ const CHK_BURACO = [
 // Excluído e relançado DEPOIS da exclusão, mesmo texto: continua contando.
 const CHK_RELANC = dias('2026-11-20', '2026-12-18').map(d => ({ data_operacao: d, manutencao: [M('Vazamento na pia', 'Cozinha', { criado_em: d >= '2026-12-12' ? '2026-12-12T15:00:00Z' : '2026-11-20T12:00:00Z' })] }));
 const EXCL_RELANC = [{ setor: 'Cozinha', descricao: 'Vazamento na pia', em: '2026-12-12T14:00:00Z' }];
+// Nova América 18/12: 5× "Copo refrigerante" (quebras diferentes) são 5 itens, não 1; e excluir
+// um deles hoje não tira os outros que seguem na lista de hoje.
+const copo = d => M('Copo refrigerante', 'Copa/Bar', { tipo: 'Utensílio / Louça' });
+const CHK_DUP = [
+  { data_operacao: '2026-12-18', manutencao: [copo(), copo(), copo(), copo(), copo()] },
+  { data_operacao: '2026-12-10', manutencao: [copo(), copo(), copo(), copo(), copo(), copo()] },
+];
+const EXCL_DUP = [{ setor: 'Copa/Bar', descricao: 'Copo refrigerante', em: '2026-12-18T13:00:00Z' }];
 
 (async () => {
   const browser = await chromium.launch(CAMINHOS.CHROMIUM ? { executablePath: CAMINHOS.CHROMIUM } : {});
@@ -81,19 +89,23 @@ const EXCL_RELANC = [{ setor: 'Cozinha', descricao: 'Vazamento na pia', em: '202
   check('a Home busca as exclusões da loja (chave do Check-list) na auditoria',
     r.excl.length >= 2 && r.excl.every(u => /acao=eq\.EXCLUIR_MANUTENCAO/.test(u) && /loja=eq\.S%C3%A3o%20Gon%C3%A7alo/.test(u)), r.excl);
 
-  const puro = await page.evaluate(({ CHK_TUDO, EXCL_TUDO, CHK_BURACO, CHK_RELANC, EXCL_RELANC }) => {
+  const puro = await page.evaluate(({ CHK_TUDO, EXCL_TUDO, CHK_BURACO, CHK_RELANC, EXCL_RELANC, CHK_DUP, EXCL_DUP }) => {
     const nomes = l => l.map(m => m.descricao).sort();
     return {
       tudoSemAud: nomes(_manutPendentesDaLoja(CHK_TUDO, {}, '2026-12-18')),
       tudoComAud: nomes(_manutPendentesDaLoja(CHK_TUDO, {}, '2026-12-18', EXCL_TUDO)),
       buraco: _manutPendentesDaLoja(CHK_BURACO, {}, '2026-12-18').map(m => m.descricao + '@' + m._data),
       relanc: nomes(_manutPendentesDaLoja(CHK_RELANC, {}, '2026-12-18', EXCL_RELANC)),
+      dup: _manutPendentesDaLoja(CHK_DUP, {}, '2026-12-18', EXCL_DUP).map(m => m._data),
     };
-  }, { CHK_TUDO, EXCL_TUDO, CHK_BURACO, CHK_RELANC, EXCL_RELANC });
+  }, { CHK_TUDO, EXCL_TUDO, CHK_BURACO, CHK_RELANC, EXCL_RELANC, CHK_DUP, EXCL_DUP });
   check('lista vazia sem exclusão registrada não zera nada (os 2 itens continuam)', puro.tudoSemAud.length === 2, puro.tudoSemAud);
   check('lista vazia + exclusão na auditoria: o excluído sai, o outro fica', JSON.stringify(puro.tudoComAud) === '["Porta do freezer"]', puro.tudoComAud);
   check('dia com lista vazia no meio (Norte 22→0→22): o item segue, com a data de abertura original', JSON.stringify(puro.buraco) === '["Cadeira quebrada@2026-11-20"]', puro.buraco);
   check('excluído e lançado de novo depois (criado_em depois da exclusão): continua contando', JSON.stringify(puro.relanc) === '["Vazamento na pia"]', puro.relanc);
+
+  check('5 copos iguais na lista de hoje = 5 itens (abertos desde 10/12), mesmo com um excluído hoje',
+    puro.dup.length === 5 && puro.dup.every(d => d === '2026-12-10'), puro.dup);
 
   // Painel (rede): a mesma régua, com as exclusões por loja.
   const rede = await page.evaluate(({ CHK, EXCL }) => {
