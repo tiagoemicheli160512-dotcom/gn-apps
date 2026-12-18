@@ -730,6 +730,24 @@ a aba. Venda da rede e % da meta usam `_lojasFatConsolidado()` (sem Maglia); a M
 só na lista de lojas. As suítes começam em "aba a aba" (ver `tests/_env.js`); a da visão
 geral é `e2e_painel_visao_geral.js`.
 
+## Painel de Gestão — menu de baixo (Painel A, layout 2027, desde 18/12/2026)
+
+O dono escolheu o "Painel A · menu embaixo" entre 3 prévias, com as cores de hoje e botões
+"com cara de botão" (redondos, em relevo, afundam ao tocar). Regra dele: **só layout** —
+relatórios por WhatsApp, PDF e o resto continuam iguais. Código em `public/gn-painel-menu.js`.
+- No celular (<768 px), com o Painel aberto (Todas as lojas), um menu fixo no pé: 🏠 Hoje
+  (topo, Foco nas lojas, "Precisa de você hoje", linhas do acompanhamento), 📊 Rede (período,
+  4 números, dia a dia), 🏪 Lojas (lojas × meta + "Vendas por loja em Cards / Tabela /
+  Gráfico", que abre Vendas › Faturamento na vista escolhida), 🗂 Abas (o aba a aba de
+  sempre) e ▦ Apps (grade e suporte). É **só CSS** em cima do mesmo HTML
+  (`#home-screen[data-pa]`): nada some, nada é copiado. As partes da visão geral têm classe
+  própria (`.vg-p-hoje`, `.vg-p-rede`, `.vg-p-lojas` em `gn-painel-geral.js`).
+- Escolha no aparelho: `localStorage gn_painel_aba`. Abas = `gn_painel_modo` 'abas'; as outras
+  = 'geral'. O modo manda: quem chega no aba a aba por um aviso (`_vgIr`) vê "Abas" acesa.
+- Sem menu: computador (barra lateral), loja específica, e `gn_painel_aba = 'todas'` — que é
+  o padrão das suítes (`tests/_env.js`), pra medirem a tela inteira sem o menu na frente.
+- Teste: `e2e_painel_menu.js` (inclui: botões de relatório iguais com e sem o menu).
+
 ## Meta no ritmo do período (desde 17/12/2026)
 
 Período em andamento: o "esperado até aqui" é `_dashRitmoDe(k)` / `_dashRitmoRede()`

@@ -36,7 +36,7 @@
   .dash-wrap.vg-geral > :not(.dash-titulo):not(.vg-chave):not(.vg){display:none!important}
 
   .vg-sec{font-size:11px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--t2);margin:18px 2px 8px}
-  .vg-sec:first-child{margin-top:0}
+  .vg > .vg-p:first-child > .vg-sec:first-child{margin-top:0}
   .vg-per{display:flex;gap:6px;align-items:center;justify-content:space-between;margin-bottom:10px}
   .vg-per .vg-per-t{display:flex;background:var(--fill-sutil);border:1px solid var(--b1);border-radius:10px;overflow:hidden}
   .vg-per .vg-per-t button{border:none;background:none;padding:6px 12px;font:700 11px inherit;font-family:inherit;color:var(--t3);cursor:pointer}
@@ -81,6 +81,9 @@
   .vg-rec.aberto .seta{transform:rotate(90deg)}
   .vg-rec + .vg-card{margin-top:8px}
   .vg-kpi .s b{color:var(--t1)}
+  .vg-vendas-em{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;font-size:11.5px;color:var(--t3);font-weight:700}
+  .vg-vendas-em span{flex:1 1 100%}
+  .vg-vendas-em button{flex:1;border:1px solid var(--b2);background:var(--s2);color:var(--t1);border-radius:999px;padding:9px 6px;font:800 12px inherit;font-family:inherit;cursor:pointer}
   .vg-ir{display:block;width:100%;margin:16px 0 4px;padding:12px;border-radius:12px;border:1px solid var(--b2);background:var(--s2);font:800 12.5px inherit;font-family:inherit;color:var(--t1);cursor:pointer}
   `;
   function injetarCss() {
@@ -311,11 +314,17 @@
       }).join('') + '</div><div class="vg-nota">Soma das ' + N.lojas.length + ' lojas do consolidado. Sexta a domingo em laranja; o dia de hoje entra no fechamento.</div></div>';
     }
 
+    // Partes com classe própria (2027): o menu de baixo do Painel (gn-painel-menu.js) mostra
+    // uma de cada vez — Hoje (avisos), Rede (período, números, dia a dia), Lojas. Sem o menu,
+    // aparecem todas, na mesma ordem de antes.
+    window._vgNumAvisos = av.length;
+    var vendasEm = '<div class="vg-vendas-em"><span>Vendas por loja em</span>' + [['cards', '📋 Cards'], ['table', '⊞ Tabela'], ['chart', '📊 Gráfico']].map(function (m) {
+      return '<button type="button" onclick="_vgVendasEm(\'' + m[0] + '\')">' + m[1] + '</button>'; }).join('') + '</div>';
     return '<div class="vg">' +
-      '<div class="vg-sec">Precisa de você hoje</div>' + avHtml +
-      '<div class="vg-sec">A rede · ' + perNome.toLowerCase() + '</div>' + per + kpis +
-      '<div class="vg-sec">Lojas · venda contra a meta</div>' + lojasHtml +
-      diasHtml +
+      '<div class="vg-p vg-p-hoje"><div class="vg-sec">Precisa de você hoje</div>' + avHtml + '</div>' +
+      '<div class="vg-p vg-p-rede"><div class="vg-sec">A rede · ' + perNome.toLowerCase() + '</div>' + per + kpis + '</div>' +
+      '<div class="vg-p vg-p-lojas"><div class="vg-sec">Lojas · venda contra a meta</div>' + lojasHtml + vendasEm + '</div>' +
+      '<div class="vg-p vg-p-rede">' + diasHtml + '</div>' +
       '<button type="button" class="vg-ir" onclick="_vgModo(\'abas\')">🗂 Ver o detalhado, aba a aba ›</button></div>';
   }
 
@@ -338,6 +347,12 @@
     gravar(CHAVE_MODO, m === 'abas' ? 'abas' : 'geral');
     try { renderDashboard(); } catch (e) {}
     rolarAte(document.getElementById('dash-section'));
+  };
+  // "Vendas por loja em Cards / Tabela / Gráfico" (pedido do Tiago, 18/12/2026): é a mesma
+  // escolha que já existe em Vendas › Faturamento; o botão só abre a aba já na vista certa.
+  window._vgVendasEm = function (m) {
+    try { _dashViewMode = m; } catch (e) {}
+    window._vgIr({ aba: 'fat' });
   };
   window._vgIr = function (ir) {
     if (!ir) return;
