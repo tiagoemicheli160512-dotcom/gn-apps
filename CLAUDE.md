@@ -123,8 +123,10 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
 - **Nota por nota** (desde 07/12/2026, **só aviso**, não trava): `gn_nf_notas_faltando(p_lojas
   {userKey: slug})` lista cada número digitado na Entrega (`gn_recebimentos.nota_numero`) que
   não existe no `nf` de nenhuma nota das Entradas da loja. Só dígitos, sem zero à esquerda;
-  ponto, vírgula e espaço são do número, traço e barra separam duas notas; menos de 3 dígitos
-  não é nota. Aparece em Lojas › Entradas (some na hora o que já foi lançado no aparelho) e no
+  ponto, vírgula e espaço são do número quando agrupam de 3 em 3, mas separam notas entre
+  números de 4+ dígitos ("058263,058264", desde 18/12/2026); traço e barra separam duas notas;
+  menos de 3 dígitos não é nota. A regra mora em `gn_nf_tokens` (banco), `_nfNumTokens` (Lojas)
+  e `gnNfSemana.tokens` — mudar nos três juntos. Teste: `e2e_nf_tokens_virgula.js`. Aparece em Lojas › Entradas (some na hora o que já foi lançado no aparelho) e no
   Painel › Atenção (recebida há 2 dias ou mais). Motivo: a regra por valor deixava passar
   nota lançada com valor errado cobrindo as que faltavam (Nova Iguaçu: 3 de 41 lançadas, sem
   trava). A Entrega recusa "000001"/"1" — sem nota é "Chegou sem nota".

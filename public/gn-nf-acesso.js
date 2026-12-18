@@ -136,9 +136,17 @@
   // digitado errado que a loja não consegue resolver) continuam só no AVISO.
   var NOTAS_RECEBIDAS_DESDE = NOTAS_COMECA;
   function notaCobravel(r) { return !!r && String(r.recebido_em || '').slice(0, 10) >= NOTAS_RECEBIDAS_DESDE; }
+  // Números de nota de um campo. Ponto/vírgula/espaço agrupando de 3 em 3 são do número;
+  // entre números de 4+ dígitos (18/12/2026), separam notas. Traço, barra e letra separam.
+  // Mesma regra do _nfNumTokens (gn-lojas.html) e do gn_nf_tokens (banco).
   function tokens(txt) {
-    return String(txt || '').replace(/[.,\s]/g, '').split(/\D+/).map(function (t) { return t.replace(/^0+/, ''); })
-      .filter(function (t) { return t.length >= 3; });
+    var out = [];
+    String(txt || '').split(/[^0-9.,\s]+/).forEach(function (seg) {
+      var partes = seg.split(/[.,\s]+/).filter(Boolean);
+      var nums = partes.length > 1 && partes.every(function (x) { return x.length >= 4; }) ? partes : [partes.join('')];
+      nums.forEach(function (n) { var t = n.replace(/^0+/, ''); if (t.length >= 3) out.push(t); });
+    });
+    return out;
   }
   function _diasEntre(a, b) { return Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000); }
   // Notas que faltam há mais de NOTAS_DIAS dias. [] = nenhuma; null = não deu pra ler.
