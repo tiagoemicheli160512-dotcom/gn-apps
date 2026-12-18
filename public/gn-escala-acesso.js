@@ -547,9 +547,9 @@
                (res.equipe.length === 1 ? 'Falta pra esta pessoa:' : 'Faltam pra ' + res.equipe.length + ' pessoas:') +
                '<ul style="margin:8px 0 8px 18px;padding:0">' + lista + resto + '</ul>' +
                (res.herdada ? 'A semana atual ainda não foi salva, então vale a última escala salva. ' : '') +
-               'O acesso ao app fica fechado pra gerente e sub até corrigir no Check-list, aba Escala ' +
-               '(horista, férias, afastamento, atestado e "não trabalhado" ficam fora da conta). ' +
-               'Corrigiu? Toque em verificar de novo.'
+               'O acesso ao app fica fechado pra gerente e sub até corrigir no Check-list, aba <b>Dados › 👥 Equipe</b>: ' +
+               'abra o cartão de cada um e troque um dia pra <b>FG</b>. Horista, férias, afastamento, atestado e ' +
+               '"não trabalhado" ficam fora da conta. Corrigiu? Toque em verificar de novo.'
       };
     }
     if (res.motivo === 'sem_folga') {
@@ -557,7 +557,7 @@
         icone: '📅', titulo: 'Sua escala está sem folga nesta semana',
         corpo: 'A escala desta semana não tem <b>nenhum dia de folga</b> marcado pra você — e toda ' +
                'escala precisa de <b>pelo menos 1 folga</b> na semana. O acesso ao app fica fechado ' +
-               'até a folga ser marcada no Check-list, aba Escala. Marcou? Toque em verificar de novo.'
+               'até a folga ser marcada no Check-list, aba <b>Dados › 👥 Equipe</b>: abra o seu cartão e troque um dia pra <b>FG</b>. Marcou? Toque em verificar de novo.'
       };
     }
     if (res.motivo === 'folga') {
@@ -565,7 +565,7 @@
         icone: '🌴', titulo: 'Hoje é seu dia de folga',
         corpo: 'A escala da sua loja marca <b>folga</b> pra você hoje, então o acesso ao app ' +
                'fica fechado até amanhã. Se a escala estiver errada, quem resolve é a sua ' +
-               'gerência — é só corrigir no Check-list, aba Escala, que a tela libera sozinha.'
+               'gerência — é só corrigir no Check-list, aba Dados, que a tela libera sozinha.'
       };
     }
     if (res.origem === 'cadastro') {
@@ -579,7 +579,7 @@
     return {
       icone: '🏖', titulo: 'Você está de férias',
       corpo: 'A escala da sua loja marca <b>férias</b> pra você hoje, então o acesso ao app ' +
-             'fica fechado. Se estiver errado, a gerência corrige no Check-list, aba Escala.'
+             'fica fechado. Se estiver errado, a gerência corrige no Check-list, aba Dados.'
     };
   }
 
@@ -605,7 +605,7 @@
           (res.motivo === 'sem_folga'
             ? '<button id="gn-eb-marcar" style="width:100%;background:#22c55e;border:none;border-radius:11px;' +
                 'padding:12px;font-size:13px;font-weight:800;color:#06240f;cursor:pointer;font-family:inherit">' +
-                (res.equipe ? '📅 Corrigir a escala agora (aba Escala)' : '📅 Marcar a folga agora (aba Escala)') + '</button>'
+                (res.equipe ? '📅 Corrigir a escala agora (aba Dados)' : '📅 Marcar a folga agora (aba Dados)') + '</button>'
             : '') +
           '<button id="gn-eb-abrir" style="width:100%;background:#facc15;border:none;border-radius:11px;' +
             'padding:12px;font-size:13px;font-weight:800;color:#1a1d23;cursor:pointer;font-family:inherit">' +
@@ -691,10 +691,14 @@
 
   // ── Marcar a folga sem ficar trancado fora da própria escala ───────────────
   // Quem conserta a escala é a própria gerência, no Check-list. Trancar o Check-list
-  // inteiro seria um beco sem saída. Então: no Check-list, o botão abre a aba Escala e
+  // inteiro seria um beco sem saída. Então: no Check-list, o botão abre a aba Dados (onde se marca) e
   // só ela — sair dela sem marcar a folga traz a tela de volta (checagem a cada 4s). Nos
-  // outros apps, o botão leva pro Check-list já pedindo a aba Escala.
+  // outros apps, o botão leva pro Check-list já pedindo a aba Dados.
   var _modoMarcar = null;
+  // 18/12/2026: a folga se MARCA na aba Dados (cartão do funcionário, seletor do dia); a aba
+  // Escala só mostra. Antes o botão abria a Escala e quem ia pra Dados via a trava voltar em
+  // 4 s — não dava pra corrigir. Dados, Escala e Simular 5x2 (Efetivar) ficam abertas.
+  var ABAS_FOLGA = ['dados', 'escala', 'sim5x2'];
   function _ehChecklist() {
     return typeof switchTab === 'function' && !!document.getElementById('tab-btn-escala');
   }
@@ -714,14 +718,21 @@
     if (!_modoMarcar) {
       _modoMarcar = setInterval(function () {
         if (_overlay) return;
-        if (_abaAtual() === 'escala') return;
+        if (ABAS_FOLGA.indexOf(_abaAtual()) >= 0) return;
         verificar(sess, { semCache: true }).then(function (r) {
           if (r.bloqueado) mostrar(sess, r);
           else { clearInterval(_modoMarcar); _modoMarcar = null; }
         });
       }, 4000);
     }
-    try { switchTab('escala', document.getElementById('tab-btn-escala')); } catch (e) { _log('escalaAcesso:marcar', e); }
+    try { switchTab('dados', document.querySelector('[onclick*="switchTab(\'dados\'"]')); } catch (e) { _log('escalaAcesso:marcar', e); }
+    // A lista de funcionários mora no grupo recolhido "👥 Equipe" da aba Dados: já abre ele.
+    setTimeout(function () {
+      try {
+        var g = document.getElementById('dados-grupo-equipe');
+        if (g) { g.open = true; g.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      } catch (e) { _log('escalaAcesso:marcar', e); }
+    }, 300);
   }
 
   // Confere agora se ainda falta a folga (chamado pelo Check-list quando a loja tenta sair
@@ -881,7 +892,7 @@
       if (res.bloqueado && res.motivo === 'sem_folga' && _ehChecklist() && /marcar-folga/.test(location.hash)) {
         _irMarcarFolga(sess); return;
       }
-      if (res.bloqueado) { if (!_modoMarcar || _abaAtual() !== 'escala') mostrar(sess, res); }
+      if (res.bloqueado) { if (!_modoMarcar || ABAS_FOLGA.indexOf(_abaAtual()) < 0) mostrar(sess, res); }
       else fechar();
     });
   }
@@ -906,6 +917,7 @@
   window.gnEscalaAcesso = {
     // true enquanto a loja está no caminho "Marcar a folga agora" (só no Check-list).
     marcandoFolga: function () { return !!_modoMarcar; },
+    ABAS_FOLGA: ABAS_FOLGA,
     conferirFolga: conferirFolga,
     verificar: verificar,
     liberar: liberar,

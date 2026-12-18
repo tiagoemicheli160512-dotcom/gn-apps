@@ -199,6 +199,13 @@ Antes de 21/12 vale a regra antiga (a própria escala, 1 folga). Maglia, GERAL e
 Em 18/12 travariam Itaquera (31/31), Nova Iguaçu (23/23) e Pedreira (5). Teste:
 `e2e_escala_duas_folgas.js`. Índice: 21/12/2026 é a semana **50** (âncora 05/01/2026).
 
+**A folga se marca na aba Dados** (18/12/2026): o seletor do dia fica no cartão de cada funcionário
+em Check-list › 📊 Dados › 👥 Equipe; a aba Escala **só mostra**. O "Marcar a folga / Corrigir a
+escala agora" abria a Escala e quem ia pra Dados via a trava voltar em 4 s (não dava pra corrigir).
+Agora abre Dados com a Equipe aberta, e Dados, Escala e Simular 5x2 ficam livres no caminho da
+folga (`ABAS_FOLGA` em `gn-escala-acesso.js`, `_folgaPrimeiro` no Check-list). Teste:
+`e2e_escala_sem_folga.js`.
+
 ## Permissão de abas (app Usuários)
 
 `permissoes.<app>_abas` = lista (só essas abas) ou ausente (todas). O bloco de cada app no
