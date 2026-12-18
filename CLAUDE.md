@@ -176,6 +176,29 @@ Quem mostra horário usa o do **dia**; quando aquele dia não foi preenchido e s
 base, a tela tem que dizer que é base (ver `_sim5x2HorarioDoDia` em `gn-checklist.html`).
 Mostrar a base como se fosse o dia é o erro que o banco de horas torna provável.
 
+## Horário do estoque: seg–sex 08h–17h24 (desde 18/12/2026)
+
+Decisão do dono: o estoquista folga **sábado e domingo** (não entra no app) e de segunda a sexta
+o acesso é das 08h às **17h24** (antes: até 17h, e sábado 08h–12h). Mora em dois lugares que têm
+que andar juntos: `_horarioEstoque`/`ESTOQUE_JANELA` em `gn-escala-acesso.js` (todos os apps,
+motivo `estoque_fim_de_semana`) e `_podeAcessarHorarioParaCargo`/`LOJAS_HORARIO_FIM_MIN` no login
+do `gn-lojas.html`. Feriado continua folga (com o "feriado trabalhado" por cima). Testes:
+`e2e_estoque_horario.js`, `e2e_lojas_horario_estoque.js`.
+
+## 2 folgas por semana pra equipe toda (desde 21/12/2026)
+
+Pedido do dono (18/12): "tem que ter duas folgas por semana agora pra todos". A partir da semana
+de **21/12/2026** (`DUAS_FOLGAS_DESDE`, `gn-escala-acesso.js`) gerente e sub (com ou sem vínculo)
+travam em todos os apps se **qualquer pessoa** da escala da semana da loja tem menos de 2 FOLGA
+(`_equipeSemDuasFolgas`; motivo continua `sem_folga`, com `equipe: [{nome, folgas}]` — porta,
+"Corrigir a escala agora" e "folga primeiro" do Check-list seguem iguais). Banco de horas não é
+folga. Fora da conta: tipo HORISTA, dia HORISTA/férias/afastamento/atestado/suspensão/"não
+trabalhado", férias da aba Dados dentro da semana, encerramento, arquivado, escala incompleta.
+Semana atual sem escala salva: vale a mais nova das últimas 6 (Itaquera parou de salvar na 47/48).
+Antes de 21/12 vale a regra antiga (a própria escala, 1 folga). Maglia, GERAL e inativa fora.
+Em 18/12 travariam Itaquera (31/31), Nova Iguaçu (23/23) e Pedreira (5). Teste:
+`e2e_escala_duas_folgas.js`. Índice: 21/12/2026 é a semana **50** (âncora 05/01/2026).
+
 ## Permissão de abas (app Usuários)
 
 `permissoes.<app>_abas` = lista (só essas abas) ou ausente (todas). O bloco de cada app no
