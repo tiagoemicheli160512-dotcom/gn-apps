@@ -209,6 +209,7 @@ async function lerGravadoAoSair(page) {
 const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_painel_modo')) localStorage.setItem('gn_painel_modo', 'abas');
   if (!localStorage.getItem('gn_painel_aba')) localStorage.setItem('gn_painel_aba', 'todas');
+  if (!localStorage.getItem('gn_home_aba')) localStorage.setItem('gn_home_aba', 'todas');   // idem, menu da Home da loja (gn-home-menu.js)
 } catch (e) {} };
 try {
   const pw = require('playwright');
