@@ -842,6 +842,18 @@
   </div>
 </div>
 
+<!-- CAIXA: DIAS JUNTOS (mestre, senha mestra) -->
+<div class="picker-overlay" id="cx-juntos-overlay" onclick="if(event.target===this)fecharCaixaDiasJuntos()">
+  <div class="picker-sheet" style="max-width:560px;max-height:90vh;overflow-y:auto">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+      <div class="picker-title" style="margin:0">📎 Caixa: dois dias num caixa só</div>
+      <button onclick="fecharCaixaDiasJuntos()" aria-label="Fechar" style="background:none;border:none;color:var(--t3);font-size:26px;cursor:pointer;line-height:1;padding:0 4px">×</button>
+    </div>
+    <div style="font-size:12px;color:var(--t3);line-height:1.45;margin-bottom:12px">Quando a loja lança o movimento de <b>dois dias num caixa só</b> (ex.: erro no fechamento do período no sistema), o dia que ficou sem caixa trava o Caixa e a Home pra sempre. Marque aqui esse dia e o caixa que ficou com o movimento dele. Só vale se esse caixa estiver <b>fechado</b>. Exige a senha mestra e fica registrado.</div>
+    <div id="cx-juntos-content"></div>
+  </div>
+</div>
+
 <!-- VISITAS POR SUPERVISOR (mestre) -->
 <div class="picker-overlay" id="visitas-sup-overlay" style="align-items:stretch" onclick="if(event.target===this)fecharVisitasSupervisor()">
   <div class="picker-sheet" style="max-width:none;width:100%;height:100dvh;max-height:100dvh;border-radius:0;border-top:none;padding:0 0 28px;display:flex;flex-direction:column">
@@ -10283,6 +10295,9 @@ function renderLojaPickerGrid() {
     </button>
     <button class="pick-btn pick-fer-trab-btn" onclick="abrirFeriadoTrabalhado()" style="grid-column:1/-1;--gi-cor:#64748b;justify-content:center">
       <span class="pick-name">🎌 Feriado trabalhado (estoque)</span>
+    </button>
+    <button class="pick-btn pick-cx-juntos-btn" onclick="abrirCaixaDiasJuntos()" style="grid-column:1/-1;--gi-cor:#64748b;justify-content:center">
+      <span class="pick-name">📎 Caixa: dois dias num caixa só</span>
     </button>` : '');
 }
 
@@ -10479,6 +10494,169 @@ async function _ftEnviar(el, remover) {
   _ftRender();
   const ok = el.querySelector('.ft-erro');
   if (ok) { ok.style.color = '#15803d'; ok.textContent = remover ? 'Removido.' : '✅ Marcado. O estoquista dessas lojas entra normalmente nesse dia (recarregando o app).'; }
+}
+
+// ── CAIXA: DIAS JUNTOS (18/12/2026) ──────────────────────────────────────────
+// Boulevard 16+17/12 (erro no fechamento do período no sistema): a loja lançou dois dias
+// num caixa só e o dia sem caixa travaria o Caixa e a Home pra sempre. A exceção
+// (gn_lojas.all_data.caixa_dias_juntos, lida por _caixaDiasJuntos no gn-caixa.html e pelo
+// bloqueio de caixa de ontem aqui na Home) só entrava por SQL. Agora o mestre marca aqui;
+// quem confere senha, datas e se o caixa que absorveu está fechado é o banco
+// (gn_caixa_dias_juntos_definir). Maglia fora (não é cobrada pela trava do caixa).
+function _cxjLojas() { return (window.gnLojasOperando ? window.gnLojasOperando() : (window.GN_LOJAS || [])).filter(l => l.userKey !== 'MAGLIA'); }
+function _cxjAddDias(iso, n) { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function _cxjBRL(v) { return 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+// Conferência na tela (pura): o caixa que absorveu tem cara de dois dias? Compara com a média
+// dos dias fechados das 2 semanas antes. Só orienta — quem decide é o mestre.
+function _cxjAvaliar(info) {
+  const dd = iso => _ftDataBR(iso).slice(0, 5);
+  const avisos = [];
+  if (info.diaFechado) avisos.push({ nivel: 'erro', txt: `${dd(info.dia)} já tem caixa fechado — não precisa de exceção.` });
+  if (!info.comFechado) avisos.push({ nivel: 'erro', txt: `O caixa de ${dd(info.com)} não está fechado. Feche ele primeiro.` });
+  if (info.comAberto) avisos.push({ nivel: 'erro', txt: `O caixa de ${dd(info.com)} tem turno aberto. Feche antes.` });
+  if (info.diaAberto && !info.diaFechado) avisos.push({ nivel: 'info', txt: `${dd(info.dia)} tem um caixa aberto (provavelmente vazio). Com a exceção ele deixa de travar; se quiser, exclua no app Caixa.` });
+  if (info.comFechado && info.media > 0) {
+    const x = info.totCom / info.media;
+    avisos.push(x >= 1.5
+      ? { nivel: 'ok', txt: `O caixa de ${dd(info.com)} tem ${_cxjBRL(info.totCom)} — ${x.toFixed(1).replace('.', ',')}× a média dos últimos dias (${_cxjBRL(info.media)}). Bate com dois dias.` }
+      : { nivel: 'atencao', txt: `O caixa de ${dd(info.com)} tem ${_cxjBRL(info.totCom)} — só ${x.toFixed(1).replace('.', ',')}× a média (${_cxjBRL(info.media)}). Confira se o movimento de ${dd(info.dia)} está mesmo nele.` });
+  }
+  return avisos;
+}
+let _cxj = { loja: null, dia: null, com: null, info: null, lista: null };
+function abrirCaixaDiasJuntos() {
+  closeLojaPicker();
+  const ls = _cxjLojas();
+  if (!_cxj.loja) _cxj.loja = (masterLoja && ls.some(l => l.userKey === masterLoja)) ? masterLoja : (ls[0] || {}).userKey;
+  if (!_cxj.dia) _cxj.dia = _cxjAddDias(_ftHojeISO(), -1);
+  if (!_cxj.com) _cxj.com = _cxjAddDias(_cxj.dia, -1);
+  _cxjRender();
+  document.getElementById('cx-juntos-overlay').classList.add('open');
+  _cxjCarregar();
+  _cxjCarregarLista();
+}
+function fecharCaixaDiasJuntos() { document.getElementById('cx-juntos-overlay').classList.remove('open'); }
+async function _cxjGet(path) {
+  const r = await fetch(SB_URL + '/rest/v1/' + path, { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+async function _cxjCarregar() {
+  const { loja, dia, com } = _cxj;
+  _cxj.info = null; _cxjRender();
+  if (!loja || !/^\d{4}-\d{2}-\d{2}$/.test(dia || '') || !/^\d{4}-\d{2}-\d{2}$/.test(com || '')) return;
+  try {
+    const de = _cxjAddDias(dia < com ? dia : com, -14), ate = dia > com ? dia : com;
+    const fech = await _cxjGet(`gn_caixa_fechamento?loja=eq.${encodeURIComponent(loja)}&data=gte.${de}&data=lte.${ate}&select=id,data,status`);
+    const ids = fech.filter(f => f.status === 'FECHADO').map(f => f.id);
+    const comps = ids.length ? await _cxjGet(`gn_caixa_comprovante?fechamento_id=in.(${ids.join(',')})&select=fechamento_id,valor`) : [];
+    const porId = {}; comps.forEach(c => { porId[c.fechamento_id] = (porId[c.fechamento_id] || 0) + Number(c.valor || 0); });
+    const porDia = {}; fech.filter(f => f.status === 'FECHADO').forEach(f => { porDia[f.data] = (porDia[f.data] || 0) + (porId[f.id] || 0); });
+    const base = Object.keys(porDia).filter(d => d !== dia && d !== com && d < (dia < com ? dia : com)).map(d => porDia[d]);
+    if (_cxj.loja !== loja || _cxj.dia !== dia || _cxj.com !== com) return; // trocou no meio
+    _cxj.info = {
+      dia, com, totCom: porDia[com] || 0,
+      media: base.length ? base.reduce((a, b) => a + b, 0) / base.length : 0,
+      diaFechado: fech.some(f => f.data === dia && f.status === 'FECHADO'),
+      diaAberto: fech.some(f => f.data === dia && f.status !== 'FECHADO'),
+      comFechado: fech.some(f => f.data === com && f.status === 'FECHADO'),
+      comAberto: fech.some(f => f.data === com && f.status !== 'FECHADO'),
+    };
+  } catch (e) { _cxj.info = { erro: true }; }
+  _cxjRender();
+}
+async function _cxjCarregarLista() {
+  try {
+    const ls = _cxjLojas();
+    const rows = await _cxjGet(`gn_lojas?loja=in.(${ls.map(l => encodeURIComponent(l.comKey)).join(',')})&select=loja,juntos:all_data->caixa_dias_juntos`);
+    const lim = _cxjAddDias(_ftHojeISO(), -60);
+    const lista = [];
+    rows.forEach(r => {
+      const l = ls.find(x => x.comKey === r.loja); if (!l) return;
+      Object.entries(r.juntos || {}).forEach(([d, v]) => { if (d >= lim) lista.push({ l, dia: d, ...v }); });
+    });
+    _cxj.lista = lista.sort((a, b) => b.dia.localeCompare(a.dia));
+  } catch (e) { _cxj.lista = 'erro'; }
+  _cxjRender();
+}
+function _cxjRender() {
+  const el = document.getElementById('cx-juntos-content');
+  if (!el) return;
+  const inp = 'border:1px solid var(--bd,#cbd5e1);border-radius:8px;padding:9px 10px;font-size:14px;background:var(--s1,#fff);color:var(--t1);min-width:0;box-sizing:border-box';
+  const keep = {};
+  ['.cxj-motivo', '.cxj-nome'].forEach(s => { const x = el.querySelector(s); if (x) keep[s] = x.value; });
+  const ontem = _cxjAddDias(_ftHojeISO(), -1);
+  const cor = { erro: ['#b91c1c', '#fef2f2', '#fecaca'], atencao: ['#92400e', '#fffbeb', '#fde68a'], ok: ['#166534', '#f0fdf4', '#bbf7d0'], info: ['#334155', '#f8fafc', '#e2e8f0'] };
+  const inf = _cxj.info;
+  const avisos = !inf ? '<div class="cxj-conf" style="font-size:12px;color:var(--t3)">Conferindo os caixas…</div>'
+    : inf.erro ? '<div class="cxj-conf" style="font-size:12px;color:var(--t3)">Não deu pra conferir os caixas agora (conexão). O banco confere de novo ao gravar.</div>'
+    : '<div class="cxj-conf" style="display:flex;flex-direction:column;gap:6px">' + _cxjAvaliar(inf).map(a => `<div class="cxj-aviso cxj-${a.nivel}" style="font-size:12px;color:${cor[a.nivel][0]};background:${cor[a.nivel][1]};border:1px solid ${cor[a.nivel][2]};border-radius:8px;padding:8px 10px">${_escH(a.txt)}</div>`).join('') + '</div>';
+  const bloqueia = inf && !inf.erro && _cxjAvaliar(inf).some(a => a.nivel === 'erro');
+  const lista = _cxj.lista === null ? '<div style="font-size:12px;color:var(--t3)">Carregando…</div>'
+    : _cxj.lista === 'erro' ? '<div style="font-size:12px;color:var(--t3)">Não deu pra carregar.</div>'
+    : !_cxj.lista.length ? '<div style="font-size:12px;color:var(--t3)">Nenhuma nos últimos 60 dias.</div>'
+    : _cxj.lista.map(r => `<div class="cxj-item" data-loja="${_escH(r.l.userKey)}" data-dia="${_escH(r.dia)}" style="display:flex;align-items:center;gap:8px;border:1px solid var(--bd,#e2e8f0);border-radius:10px;padding:8px 10px;margin-bottom:6px">
+        <div style="flex:1;min-width:0;font-size:12.5px;color:var(--t1)"><b>${_escH(r.l.display)}</b> · ${_ftDataBR(r.dia)} no caixa de ${_ftDataBR(r.com)}<div style="font-size:11px;color:var(--t3)">${_escH(r.motivo || '')}${r.por ? ' · por ' + _escH(r.por) : ''}</div></div>
+        <button type="button" class="cxj-remover" style="border:1px solid #dc2626;color:#b91c1c;background:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer">Remover</button>
+      </div>`).join('');
+  el.innerHTML = `<div style="display:flex;flex-direction:column;gap:9px">
+    <label style="font-size:12px;font-weight:700;color:var(--t2)">Loja
+      <select class="cxj-loja" style="${inp};width:100%;margin-top:4px">${_cxjLojas().map(l => `<option value="${_escH(l.userKey)}"${l.userKey === _cxj.loja ? ' selected' : ''}>${_escH(l.display)}</option>`).join('')}</select>
+    </label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <label style="flex:1 1 150px;font-size:12px;font-weight:700;color:var(--t2)">Dia que ficou sem caixa
+        <input type="date" class="cxj-dia" value="${_escH(_cxj.dia)}" max="${ontem}" min="2026-09-01" style="${inp};width:100%;margin-top:4px">
+      </label>
+      <label style="flex:1 1 150px;font-size:12px;font-weight:700;color:var(--t2)">Lançado no caixa de
+        <input type="date" class="cxj-com" value="${_escH(_cxj.com)}" style="${inp};width:100%;margin-top:4px">
+      </label>
+    </div>
+    ${avisos}
+    <textarea class="cxj-motivo" rows="2" placeholder="Motivo (ex.: erro no fechamento do período no sistema, operou 2 dias num caixa)" style="${inp};resize:vertical;font-family:inherit">${_escH(keep['.cxj-motivo'] || '')}</textarea>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <input class="cxj-nome" placeholder="Nome do mestre" autocomplete="username" value="${_escH(keep['.cxj-nome'] || '')}" style="${inp};flex:1 1 140px">
+      <input class="cxj-senha" type="password" placeholder="Senha mestra" autocomplete="current-password" style="${inp};flex:1 1 120px">
+    </div>
+    <div class="cxj-erro" style="font-size:12px;color:#b91c1c"></div>
+    <button type="button" class="cxj-marcar"${bloqueia ? ' disabled' : ''} style="border:0;border-radius:9px;padding:11px;font-weight:800;font-size:13px;cursor:${bloqueia ? 'not-allowed' : 'pointer'};color:#fff;background:${bloqueia ? '#94a3b8' : '#16a34a'}">✅ Liberar o dia (lançado junto)</button>
+    <div style="font-size:12px;font-weight:800;color:var(--t2);margin-top:8px">Já liberados (60 dias)</div>
+    <div class="cxj-lista">${lista}</div>
+  </div>`;
+  el.querySelector('.cxj-loja').onchange = e => { _cxj.loja = e.target.value; _cxjCarregar(); };
+  el.querySelector('.cxj-dia').onchange = e => { const v = e.target.value; if (v) { _cxj.dia = v; _cxj.com = _cxjAddDias(v, -1); } _cxjCarregar(); };
+  el.querySelector('.cxj-com').onchange = e => { if (e.target.value) _cxj.com = e.target.value; _cxjCarregar(); };
+  el.querySelector('.cxj-marcar').onclick = () => _cxjEnviar(el, null);
+  el.querySelectorAll('.cxj-remover').forEach(b => { b.onclick = () => { const it = b.closest('.cxj-item'); _cxjEnviar(el, { loja: it.dataset.loja, dia: it.dataset.dia }); }; });
+}
+async function _cxjEnviar(el, remover) {
+  const erro = el.querySelector('.cxj-erro');
+  const nome = (el.querySelector('.cxj-nome').value || '').trim(), senha = el.querySelector('.cxj-senha').value || '';
+  const motivo = (el.querySelector('.cxj-motivo').value || '').trim();
+  erro.style.color = '#b91c1c'; erro.textContent = '';
+  const lojaK = remover ? remover.loja : _cxj.loja;
+  const l = _cxjLojas().find(x => x.userKey === lojaK);
+  if (!l) { erro.textContent = 'Escolha a loja.'; return; }
+  if (!remover && motivo.length < 5) { erro.textContent = 'Escreva o motivo (pelo menos 5 letras).'; return; }
+  if (!nome || !senha) { erro.textContent = remover ? 'Para remover, preencha nome e senha mestra acima.' : 'Nome e senha mestra.'; return; }
+  const btn = el.querySelector('.cxj-marcar');
+  if (!remover) { btn.disabled = true; btn.textContent = 'Gravando…'; }
+  try {
+    const r = await fetch(SB_URL + '/rest/v1/rpc/gn_caixa_dias_juntos_definir', {
+      method: 'POST', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_nome: nome, p_senha: senha, p_loja: l.userKey, p_com_key: l.comKey,
+        p_dia: remover ? remover.dia : _cxj.dia, p_com: remover ? null : _cxj.com, p_motivo: remover ? null : motivo, p_remover: !!remover })
+    });
+    const b = await r.json().catch(() => null);
+    if (!r.ok) throw new Error((b && (b.message || b.hint)) || ('HTTP ' + r.status));
+  } catch (e) {
+    if (!remover) { btn.disabled = false; btn.textContent = '✅ Liberar o dia (lançado junto)'; }
+    erro.textContent = 'Não gravou: ' + ((e && e.message) || 'conexão');
+    return;
+  }
+  const dd = remover ? remover.dia : _cxj.dia, cc = _cxj.com;
+  await _cxjCarregarLista();
+  const ok = el.querySelector('.cxj-erro');
+  if (ok) { ok.style.color = '#15803d'; ok.textContent = remover ? `Removido. ${_ftDataBR(dd)} volta a ser cobrado.` : `✅ ${l.display}: ${_ftDataBR(dd)} liberado (lançado no caixa de ${_ftDataBR(cc)}). O Caixa e a Home destravam ao recarregar.`; }
 }
 
 // O status mudou (aqui ou noutro aparelho): as listas de loja são refeitas e a Home redesenha.
