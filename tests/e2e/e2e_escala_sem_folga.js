@@ -8,7 +8,9 @@
 //  · NÃO bloqueia: quem tem folga, estoquista/caixa (fora do pedido), semana com férias /
 //    afastamento / atestado, escala incompleta, Maglia (regra do projeto), sem vínculo;
 //  · a tela explica e tem "Marcar a folga agora": nos outros apps leva pro Check-list; no
-//    Check-list abre SÓ a aba Escala — saiu dela sem marcar, a tela volta; marcou, não volta.
+//    Check-list abre a aba Dados (onde se marca — 18/12/2026; antes abria a Escala, que só
+//    mostra, e ir pra Dados trazia a tela de volta em 4 s); Dados/Escala ficam abertas; outra
+//    aba sem marcar, a tela volta; marcou, não volta.
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
 const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
@@ -88,7 +90,7 @@ const ver = (page, s) => page.evaluate(([s, h]) => gnEscalaAcesso.verificar(s, {
     h.page.click('#gn-eb-marcar'),
   ]);
   await h.page.waitForTimeout(500);
-  check('…que leva pro Check-list pedindo a aba Escala', /gn-checklist\.html#marcar-folga$/.test(h.page.url()) || (nav && /gn-checklist\.html/.test(nav.url())), h.page.url());
+  check('…que leva pro Check-list pedindo a aba da folga', /gn-checklist\.html#marcar-folga$/.test(h.page.url()) || (nav && /gn-checklist\.html/.test(nav.url())), h.page.url());
   todos.push(...h.erros); await h.ctx.close();
 
   // No Check-list: abre só a Escala; sair sem marcar traz a tela de volta; marcar resolve.
@@ -96,18 +98,25 @@ const ver = (page, s) => page.evaluate(([s, h]) => gnEscalaAcesso.verificar(s, {
   await c.page.waitForFunction(() => { try { return typeof switchTab === 'function' && !!document.getElementById('gn-escala-bloqueio'); } catch (e) { return false; } }, null, { timeout: 30000 }).catch(() => {});
   await c.page.click('#gn-eb-marcar').catch(() => {});
   await c.page.waitForTimeout(400);
-  const naEscala = await c.page.evaluate(() => ({ aba: typeof _activeTab !== 'undefined' ? _activeTab : null, tela: !!document.getElementById('gn-escala-bloqueio'), pend: (typeof _pendenciasEssenciaisAtivas !== 'undefined' ? _pendenciasEssenciaisAtivas : []).map(p => p.chave), travaPend: !!document.getElementById('pendencias-essenciais-lock') }));
-  check('Check-list: "Marcar a folga agora" fecha a tela e abre a aba Escala', naEscala.aba === 'escala' && !naEscala.tela, naEscala);
+  await c.page.waitForTimeout(500);
+  const naEscala = await c.page.evaluate(() => ({ equipe: !!(document.getElementById('dados-grupo-equipe') || {}).open, aba: typeof _activeTab !== 'undefined' ? _activeTab : null, tela: !!document.getElementById('gn-escala-bloqueio'), pend: (typeof _pendenciasEssenciaisAtivas !== 'undefined' ? _pendenciasEssenciaisAtivas : []).map(p => p.chave), travaPend: !!document.getElementById('pendencias-essenciais-lock') }));
+  check('Check-list: "Marcar a folga agora" fecha a tela e abre a aba Dados (onde a folga se marca)', naEscala.aba === 'dados' && !naEscala.tela, naEscala);
+  check('…com a seção 👥 Equipe (os cartões dos funcionários) já aberta', naEscala.equipe, naEscala);
+  await c.page.waitForTimeout(5000);
+  check('…na aba Dados, corrigindo, a tela NÃO volta sozinha (antes voltava em 4 s)', !(await c.page.evaluate(() => !!document.getElementById('gn-escala-bloqueio'))));
+  await c.page.evaluate(() => switchTab('escala', document.getElementById('tab-btn-escala')));
+  await c.page.waitForTimeout(5000);
+  check('…a aba Escala (ver a semana) também fica aberta', !(await c.page.evaluate(() => !!document.getElementById('gn-escala-bloqueio'))));
   // "Folga primeiro" (17/12/2026): com pendências de carnes/salário abertas, a Escala abre igual.
-  check('…mesmo com pendências abertas, nenhuma trava cobre a Escala (folga primeiro)', !naEscala.travaPend, naEscala);
-  await c.page.evaluate(() => switchTab('dados', document.querySelector('[onclick*="switchTab(\'dados\'"]')));
+  check('…mesmo com pendências abertas, nenhuma trava cobre a aba da folga (folga primeiro)', !naEscala.travaPend, naEscala);
+  await c.page.evaluate(() => switchTab('historico', document.querySelector('[onclick*="switchTab(\'historico\'"]')));
   await c.page.waitForTimeout(5000);
   const voltou = await c.page.evaluate(() => !!document.getElementById('gn-escala-bloqueio'));
-  check('…saiu da Escala sem marcar a folga: a tela volta', voltou);
+  check('…foi pra outra aba sem marcar a folga: a tela volta', voltou);
   await c.page.click('#gn-eb-marcar').catch(() => {});
   await c.page.waitForTimeout(300);
   c.estado.semana.funcs[0].dias = [P, P, P, P, P, P, 'FOLGA'];   // marcou a folga no domingo
-  await c.page.evaluate(() => switchTab('dados', document.querySelector('[onclick*="switchTab(\'dados\'"]')));
+  await c.page.evaluate(() => switchTab('historico', document.querySelector('[onclick*="switchTab(\'historico\'"]')));
   await c.page.waitForTimeout(5000);
   const liberou = await c.page.evaluate(() => !!document.getElementById('gn-escala-bloqueio'));
   check('…marcou a folga: sai da Escala e usa o app normalmente', !liberou);

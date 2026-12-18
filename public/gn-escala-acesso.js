@@ -65,15 +65,63 @@
     return true;
   }
 
+  // ── Duas folgas por semana pra equipe toda (18/12/2026) ───────────────────
+  // "Tem que ter duas folgas por semana agora pra todos." Decisão do dono: cobra a ESCALA DA
+  // LOJA INTEIRA — se alguém da semana tem menos de 2 FOLGA, gerente e sub ficam travados até
+  // corrigir no Check-list › Escala (vale com ou sem vínculo). Começa na semana de 21/12/2026;
+  // antes disso vale a regra antiga (só a própria escala, 1 folga). Fica fora da conta quem
+  // não tem como ter as 2 folgas na semana: horista, quem tem dia de férias, afastamento,
+  // atestado, suspensão ou "não trabalhado" (entrou/saiu no meio da semana), período de
+  // férias da aba Dados dentro da semana, encerramento, desligado e escala incompleta. Só
+  // FOLGA conta como folga (banco de horas não, pelo mesmo motivo da regra de 1 folga).
+  var DUAS_FOLGAS_DESDE = '2026-12-21';
+  var DUAS_FOLGAS_SEMANAS = 6;   // herança: a semana mais nova com escala, até 6 pra trás
+  var DUAS_FOLGAS_FORA_DA_CONTA = ['FÉRIAS', 'FERIAS', 'AFASTAMENTO', 'ATESTADO', 'SUSPENSÃO', 'SUSPENSAO',
+                                   'NÃO TRABALHADO', 'NAO TRABALHADO', 'HORISTA'];
+  function _segundaISO(dt) {
+    var d = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() - ((dt.getDay() + 6) % 7), 12);
+    return _hojeISO(d);
+  }
+  function _cobraDuasFolgas(sess, comKey, agora) {
+    if (SEM_FOLGA_CARGOS.indexOf(String(sess.cargo || '').toLowerCase()) < 0) return false;
+    if (!comKey || SEM_FOLGA_LOJAS_FORA.indexOf(comKey) >= 0) return false;
+    try { var lj = window.gnLojaPorChave && window.gnLojaPorChave(sess.loja); if (lj && lj.inativa) return false; } catch (_) {}
+    return _segundaISO(agora) >= DUAS_FOLGAS_DESDE;
+  }
+  // Devolve [{nome, folgas}] de quem conta e tem menos de 2 FOLGA na semana.
+  function _equipeSemDuasFolgas(semana, segISO) {
+    if (!semana || !Array.isArray(semana.funcs)) return [];
+    var domISO = null;
+    if (segISO) { var d = new Date(segISO + 'T12:00:00'); d.setDate(d.getDate() + 6); domISO = _hojeISO(d); }
+    var out = [];
+    semana.funcs.forEach(function (f) {
+      if (!f || !f.nome || !String(f.nome).trim() || f.arquivado) return;
+      if (f.encerramento_solicitado || f.encerramento_data) return;
+      if (_norm(f.tipo) === 'HORISTA') return;
+      var dias = Array.isArray(f.dias) ? f.dias : null;
+      if (!dias || dias.length !== 7) return;
+      var st = dias.map(function (x) { return _norm(x || 'PRESENTE'); });
+      if (st.some(function (x) { return DUAS_FOLGAS_FORA_DA_CONTA.map(_norm).indexOf(x) >= 0; })) return;
+      var ini = String(f.ferias_ini || '').slice(0, 10), fim = String(f.ferias_fim || '').slice(0, 10);
+      if (ini && fim && segISO && domISO && ini <= domISO && fim >= segISO) return;
+      var n = st.filter(function (x) { return x === 'FOLGA'; }).length;
+      if (n < 2) out.push({ nome: String(f.nome).trim(), folgas: n });
+    });
+    return out;
+  }
+
   // ── Horário do estoque (18/11/2026) ────────────────────────────────────────
   // "Estoquista: acesso só de 08h às 17h na semana, sábado de 08h às 12h; domingo e feriado
   // são folga automática — podendo acrescentar folga normalmente em qualquer dia."
   // Vale pelo CARGO, sem depender de vínculo com a escala (a folga da escala continua
   // valendo por cima, pra quem tem vínculo). 11 lojas; Maglia fora (regra do projeto).
   // Usa o relógio real — a tolerância de 2h da virada é pra quem fecha a loja, não pro estoque.
+  // 18/12/2026 (dono): "agora eles folgam sábado e domingo ... e o horário de seg a sex é até
+  // 17h24". Sábado deixou de ter janela (era 08h–12h) e a saída passou de 17h00 pra 17h24.
   var ESTOQUE_CARGOS = ['estoquista'];
   var ESTOQUE_LOJAS_FORA = ['MAGLIA'];
-  var ESTOQUE_JANELA = { 1: [8, 17], 2: [8, 17], 3: [8, 17], 4: [8, 17], 5: [8, 17], 6: [8, 12] };   // getDay(): Seg=1 … Sáb=6; Dom fora
+  var ESTOQUE_FIM = 17 + 24 / 60;   // 17h24
+  var ESTOQUE_JANELA = { 1: [8, ESTOQUE_FIM], 2: [8, ESTOQUE_FIM], 3: [8, ESTOQUE_FIM], 4: [8, ESTOQUE_FIM], 5: [8, ESTOQUE_FIM] };   // getDay(): Seg=1 … Sex=5; Sáb e Dom fora
   function _pascoa(ano) {
     var a = ano % 19, b = Math.floor(ano / 100), c = ano % 100, d = Math.floor(b / 4), e = b % 4,
         f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30,
@@ -107,7 +155,7 @@
     if (ESTOQUE_CARGOS.indexOf(String(sess.cargo || '').toLowerCase()) < 0) return null;
     if (!comKey || ESTOQUE_LOJAS_FORA.indexOf(comKey) >= 0) return null;
     var dow = agora.getDay();
-    if (dow === 0) return { bloqueado: true, motivo: 'estoque_domingo', origem: 'horario' };
+    if (dow === 0 || dow === 6) return { bloqueado: true, motivo: 'estoque_fim_de_semana', origem: 'horario' };
     var fer = _feriadoDoDia(agora, sess.loja);
     if (fer) return { bloqueado: true, motivo: 'estoque_feriado', feriado: fer, origem: 'horario' };
     var jan = ESTOQUE_JANELA[dow], h = agora.getHours() + agora.getMinutes() / 60;
@@ -279,14 +327,18 @@
       if (hEst) return Promise.resolve(hEst);
 
       var vinculo = (sess.permissoes || {}).escala_nome;
-      if (!vinculo || !String(vinculo).trim()) return Promise.resolve(vazio);
+      var temVinculo = !!(vinculo && String(vinculo).trim());
       if (!comKey) return Promise.resolve(vazio);
+      // Desde 21/12/2026 a gerência é cobrada pela escala da LOJA (2 folgas pra todos), com ou
+      // sem vínculo. Sem vínculo e fora dessa regra, nada a olhar.
+      var cobraEquipe = _cobraDuasFolgas(sess, comKey, agora);
+      if (!temVinculo && !cobraEquipe) return Promise.resolve(vazio);
 
       var idx = _semIdx(agora);
       if (idx === null || idx === undefined) return Promise.resolve(vazio);
       var dia = _diaIdx(agora);
 
-      var chave = [sess.id, comKey, hojeISO, _norm(vinculo)].join('|');
+      var chave = [sess.id, comKey, hojeISO, temVinculo ? _norm(vinculo) : ''].join('|');
       if (!opts.semCache) {
         var doCache = _cacheLer(chave);
         if (doCache) return Promise.resolve(doCache);
@@ -296,8 +348,12 @@
       // tem registro próprio (a loja só gera o registro ao abrir e salvar a aba Escala), e
       // é assim que o Check-list e a Home já leem. Puxar all_data inteiro seria meio mega
       // em São Gonçalo; por chave dá ~30 KB por semana.
-      var sel = ['"' + idx + '"', '"' + (idx - 1) + '"', '"' + (idx - 2) + '"']
-        .map(function (k) { return 'all_data->' + k; }).join(',');
+      // Com a regra das 2 folgas, até 6 semanas: loja que parou de salvar a Escala (Itaquera
+      // tinha a última na semana 48) continua valendo pela herança, como no Check-list.
+      var nSem = cobraEquipe ? DUAS_FOLGAS_SEMANAS : 3;
+      var ks = [];
+      for (var q = 0; q < nSem; q++) if (idx - q >= 0) ks.push('"' + (idx - q) + '"');
+      var sel = ks.map(function (k) { return 'all_data->' + k; }).join(',');
       var url = SB_URL + '/rest/v1/gn_comissoes?loja=eq.' + encodeURIComponent(comKey) +
                 '&select=' + encodeURIComponent(sel);
 
@@ -309,18 +365,29 @@
         // na semana atual ("Kelven SOUZA- garçom" → "Kelven SOUZA", Caxias, sem. 49), caía
         // na semana passada e usava a folga velha — o Kelvin ia ser trancado no domingo
         // 20/12 com a escala dizendo PRESENTE. Não achou na semana que vale: libera.
-        var func = null;
-        for (var k = 0; k < 3; k++) {
+        var func = null, semVale = null, kVale = -1;
+        for (var k = 0; k < nSem; k++) {
           var sem = linha[String(idx - k)];
           if (!_temEscala(sem)) continue;
-          func = _acharFunc(sem, vinculo);
+          semVale = sem; kVale = k;
           break;
         }
-        if (!func) return vazio;
+        // A folga/férias do dia continua olhando só as 3 semanas de sempre.
+        if (temVinculo && semVale && kVale < 3) func = _acharFunc(semVale, vinculo);
 
-        var res = _avaliar(func, dia, hojeISO, vinculo);
-        if (!res.bloqueado && _semFolga(func, sess, comKey)) {
-          res = { bloqueado: true, motivo: 'sem_folga', vinculo: vinculo, origem: 'escala' };
+        var res = { bloqueado: false };
+        if (func) {
+          res = _avaliar(func, dia, hojeISO, vinculo);
+          if (!res.bloqueado && !cobraEquipe && _semFolga(func, sess, comKey)) {
+            res = { bloqueado: true, motivo: 'sem_folga', vinculo: vinculo, origem: 'escala' };
+          }
+        }
+        if (!res.bloqueado && cobraEquipe && semVale) {
+          var falta = _equipeSemDuasFolgas(semVale, _segundaISO(agora));
+          if (falta.length) {
+            res = { bloqueado: true, motivo: 'sem_folga', equipe: falta, vinculo: vinculo || '',
+                    herdada: kVale > 0, origem: 'escala' };
+          }
         }
         _cacheGravar(chave, res);
         return res;
@@ -455,10 +522,10 @@
   var _overlay = null;
 
   function _texto(res) {
-    var regraEstoque = 'O acesso do estoque é de <b>segunda a sexta, das 08h às 17h</b>, e ' +
-      '<b>sábado das 08h às 12h</b>. Domingo e feriado são folga.';
-    if (res.motivo === 'estoque_domingo') {
-      return { icone: '🌴', titulo: 'Domingo é folga do estoque', corpo: regraEstoque };
+    var regraEstoque = 'O acesso do estoque é de <b>segunda a sexta, das 08h às 17h24</b>. ' +
+      '<b>Sábado, domingo e feriado</b> são folga.';
+    if (res.motivo === 'estoque_fim_de_semana' || res.motivo === 'estoque_domingo') {
+      return { icone: '🌴', titulo: 'Fim de semana é folga do estoque', corpo: regraEstoque };
     }
     if (res.motivo === 'estoque_feriado') {
       return { icone: '🎉', titulo: 'Feriado — folga do estoque',
@@ -469,12 +536,28 @@
                corpo: 'Agora são <b>' + _esc(res.hora || '') + '</b>. ' + regraEstoque +
                       ' Precisa entrar agora? Peça a liberação a um supervisor.' };
     }
+    if (res.motivo === 'sem_folga' && Array.isArray(res.equipe) && res.equipe.length) {
+      var MAX = 12, lista = res.equipe.slice(0, MAX).map(function (p) {
+        return '<li><b>' + _esc(p.nome) + '</b> — ' + (p.folgas === 0 ? 'nenhuma folga' : p.folgas + ' folga') + '</li>';
+      }).join('');
+      var resto = res.equipe.length > MAX ? '<li>… e mais ' + (res.equipe.length - MAX) + '</li>' : '';
+      return {
+        icone: '📅', titulo: 'Escala da semana sem as 2 folgas',
+        corpo: 'Desde 21/12, <b>todo funcionário</b> precisa de <b>2 folgas na semana</b> na escala. ' +
+               (res.equipe.length === 1 ? 'Falta pra esta pessoa:' : 'Faltam pra ' + res.equipe.length + ' pessoas:') +
+               '<ul style="margin:8px 0 8px 18px;padding:0">' + lista + resto + '</ul>' +
+               (res.herdada ? 'A semana atual ainda não foi salva, então vale a última escala salva. ' : '') +
+               'O acesso ao app fica fechado pra gerente e sub até corrigir no Check-list, aba <b>Dados › 👥 Equipe</b>: ' +
+               'abra o cartão de cada um e troque um dia pra <b>FG</b>. Horista, férias, afastamento, atestado e ' +
+               '"não trabalhado" ficam fora da conta. Corrigiu? Toque em verificar de novo.'
+      };
+    }
     if (res.motivo === 'sem_folga') {
       return {
         icone: '📅', titulo: 'Sua escala está sem folga nesta semana',
         corpo: 'A escala desta semana não tem <b>nenhum dia de folga</b> marcado pra você — e toda ' +
                'escala precisa de <b>pelo menos 1 folga</b> na semana. O acesso ao app fica fechado ' +
-               'até a folga ser marcada no Check-list, aba Escala. Marcou? Toque em verificar de novo.'
+               'até a folga ser marcada no Check-list, aba <b>Dados › 👥 Equipe</b>: abra o seu cartão e troque um dia pra <b>FG</b>. Marcou? Toque em verificar de novo.'
       };
     }
     if (res.motivo === 'folga') {
@@ -482,7 +565,7 @@
         icone: '🌴', titulo: 'Hoje é seu dia de folga',
         corpo: 'A escala da sua loja marca <b>folga</b> pra você hoje, então o acesso ao app ' +
                'fica fechado até amanhã. Se a escala estiver errada, quem resolve é a sua ' +
-               'gerência — é só corrigir no Check-list, aba Escala, que a tela libera sozinha.'
+               'gerência — é só corrigir no Check-list, aba Dados, que a tela libera sozinha.'
       };
     }
     if (res.origem === 'cadastro') {
@@ -496,7 +579,7 @@
     return {
       icone: '🏖', titulo: 'Você está de férias',
       corpo: 'A escala da sua loja marca <b>férias</b> pra você hoje, então o acesso ao app ' +
-             'fica fechado. Se estiver errado, a gerência corrige no Check-list, aba Escala.'
+             'fica fechado. Se estiver errado, a gerência corrige no Check-list, aba Dados.'
     };
   }
 
@@ -522,7 +605,7 @@
           (res.motivo === 'sem_folga'
             ? '<button id="gn-eb-marcar" style="width:100%;background:#22c55e;border:none;border-radius:11px;' +
                 'padding:12px;font-size:13px;font-weight:800;color:#06240f;cursor:pointer;font-family:inherit">' +
-                '📅 Marcar a folga agora (aba Escala)</button>'
+                (res.equipe ? '📅 Corrigir a escala agora (aba Dados)' : '📅 Marcar a folga agora (aba Dados)') + '</button>'
             : '') +
           '<button id="gn-eb-abrir" style="width:100%;background:#facc15;border:none;border-radius:11px;' +
             'padding:12px;font-size:13px;font-weight:800;color:#1a1d23;cursor:pointer;font-family:inherit">' +
@@ -608,10 +691,14 @@
 
   // ── Marcar a folga sem ficar trancado fora da própria escala ───────────────
   // Quem conserta a escala é a própria gerência, no Check-list. Trancar o Check-list
-  // inteiro seria um beco sem saída. Então: no Check-list, o botão abre a aba Escala e
+  // inteiro seria um beco sem saída. Então: no Check-list, o botão abre a aba Dados (onde se marca) e
   // só ela — sair dela sem marcar a folga traz a tela de volta (checagem a cada 4s). Nos
-  // outros apps, o botão leva pro Check-list já pedindo a aba Escala.
+  // outros apps, o botão leva pro Check-list já pedindo a aba Dados.
   var _modoMarcar = null;
+  // 18/12/2026: a folga se MARCA na aba Dados (cartão do funcionário, seletor do dia); a aba
+  // Escala só mostra. Antes o botão abria a Escala e quem ia pra Dados via a trava voltar em
+  // 4 s — não dava pra corrigir. Dados, Escala e Simular 5x2 (Efetivar) ficam abertas.
+  var ABAS_FOLGA = ['dados', 'escala', 'sim5x2'];
   function _ehChecklist() {
     return typeof switchTab === 'function' && !!document.getElementById('tab-btn-escala');
   }
@@ -631,14 +718,21 @@
     if (!_modoMarcar) {
       _modoMarcar = setInterval(function () {
         if (_overlay) return;
-        if (_abaAtual() === 'escala') return;
+        if (ABAS_FOLGA.indexOf(_abaAtual()) >= 0) return;
         verificar(sess, { semCache: true }).then(function (r) {
           if (r.bloqueado) mostrar(sess, r);
           else { clearInterval(_modoMarcar); _modoMarcar = null; }
         });
       }, 4000);
     }
-    try { switchTab('escala', document.getElementById('tab-btn-escala')); } catch (e) { _log('escalaAcesso:marcar', e); }
+    try { switchTab('dados', document.querySelector('[onclick*="switchTab(\'dados\'"]')); } catch (e) { _log('escalaAcesso:marcar', e); }
+    // A lista de funcionários mora no grupo recolhido "👥 Equipe" da aba Dados: já abre ele.
+    setTimeout(function () {
+      try {
+        var g = document.getElementById('dados-grupo-equipe');
+        if (g) { g.open = true; g.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      } catch (e) { _log('escalaAcesso:marcar', e); }
+    }, 300);
   }
 
   // Confere agora se ainda falta a folga (chamado pelo Check-list quando a loja tenta sair
@@ -798,7 +892,7 @@
       if (res.bloqueado && res.motivo === 'sem_folga' && _ehChecklist() && /marcar-folga/.test(location.hash)) {
         _irMarcarFolga(sess); return;
       }
-      if (res.bloqueado) { if (!_modoMarcar || _abaAtual() !== 'escala') mostrar(sess, res); }
+      if (res.bloqueado) { if (!_modoMarcar || ABAS_FOLGA.indexOf(_abaAtual()) < 0) mostrar(sess, res); }
       else fechar();
     });
   }
@@ -823,6 +917,7 @@
   window.gnEscalaAcesso = {
     // true enquanto a loja está no caminho "Marcar a folga agora" (só no Check-list).
     marcandoFolga: function () { return !!_modoMarcar; },
+    ABAS_FOLGA: ABAS_FOLGA,
     conferirFolga: conferirFolga,
     verificar: verificar,
     liberar: liberar,
@@ -837,6 +932,8 @@
     _diaIdx: _diaIdx,
     _avaliar: _avaliar,
     _semFolga: _semFolga,
+    _equipeSemDuasFolgas: _equipeSemDuasFolgas,
+    DUAS_FOLGAS_DESDE: DUAS_FOLGAS_DESDE,
     _horarioEstoque: _horarioEstoque,
     _feriadoDoDia: _feriadoDoDia,
     _primeiroNome: _primeiroNome
