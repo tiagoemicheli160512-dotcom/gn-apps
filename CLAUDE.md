@@ -204,6 +204,18 @@ avisa que o resolvido sai sozinho, motivo obrigatório (`MANUT_EXCLUIR_MOTIVOS` 
 "Manter na lista" desiste; o motivo e o status vão na auditoria `EXCLUIR_MANUTENCAO` e no histórico.
 Com `motivo` já passado não pergunta. Teste: `e2e_manut_excluir_motivo.js`.
 
+## Visita: chegada longe da loja (desde 18/12/2026)
+
+Anderson abriu a visita em Bangu estando na Nova América (GPS em Del Castilho, 20 km) e a foto
+ficou na loja errada — corrigido à mão no banco. Agora a chegada presencial confere o GPS contra
+o ponto da loja (`GN_LOJAS_GPS` + `gnVisitaLocalConferir` em `gn-lojas-config.js`; ponto = mediana
+das chegadas já registradas, 186 de 197 a menos de 1 km). Mais de **1 km** (`GN_VISITA_LONGE_M`)
+pergunta **antes da foto**: na Home (`_visLocalLongeConfirmar`) oferece a loja onde o GPS está
+(só quando há uma; Pedreira e Maglia dividem o endereço, aí só "manter ou não") e depois "manter
+mesmo assim"; no Check-list (loja fixa) avisa e deixa desistir. Mantida, a obs ganha "chegada a X
+da loja (confirmado)". Não pergunta: GPS com precisão pior que 1 km, sem GPS, remoto, Viagem SP.
+Loja nova precisa do ponto em `GN_LOJAS_GPS` (sem ponto, não confere). Teste: `e2e_visita_gps_longe.js`.
+
 ## Horário do funcionário — base e diário divergem de propósito
 
 Cada funcionário tem dois campos de horário no cadastro da escala, e eles **não** são a

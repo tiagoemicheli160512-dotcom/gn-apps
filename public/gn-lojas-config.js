@@ -3073,3 +3073,59 @@ window.gnTrocaSenhaObrigatoria = function (opts) {
     } catch (e) { if (window.gnLogError) window.gnLogError('senha:obrigatoria', e); resolve(false); }
   });
 };
+
+// ── Visita: chegada longe da loja escolhida (desde 18/12/2026) ─────────────────────────
+// Anderson abriu a visita em BANGU estando na Nova América (GPS em Del Castilho, 25 km
+// de Bangu) e a foto da chegada ficou na loja errada — corrigido à mão no banco. Não havia
+// coordenada de loja no sistema: o ponto de cada uma é a MEDIANA das chegadas presenciais
+// já registradas nela (gn_chk_visitas, 197 até 18/12; 186 a menos de 1 km do ponto).
+// Pedreira e Maglia ficam no mesmo endereço. Chave = chkKey (o que a visita grava em `loja`).
+window.GN_LOJAS_GPS = {
+  'Bangu':          [-22.87754, -43.46862],
+  'Caxias':         [-22.78777, -43.28593],
+  'São Gonçalo':    [-22.81437, -43.07036],
+  'Norte Shopping': [-22.88725, -43.28353],
+  'Boulevard':      [-22.91982, -43.25012],
+  'Rancho':         [-22.74811, -43.43998],
+  'Pedreira':       [-22.76443, -43.46549],
+  'Nova América':   [-22.87837, -43.27199],
+  'Campo Grande':   [-22.91220, -43.56090],
+  'Itaquera':       [-23.53985, -46.46991],
+  'Guarulhos':      [-23.48739, -46.54879],
+  'Maglia':         [-22.76454, -43.46551],
+};
+window.GN_VISITA_LONGE_M = 1000;      // mais que isso da loja escolhida = pergunta
+window.GN_VISITA_GPS_PRECISAO_M = 1000; // GPS pior que isso não prova nada — não pergunta
+
+window.gnDistMetros = function (lat1, lon1, lat2, lon2) {
+  var R = 6371000, r = function (d) { return d * Math.PI / 180; };
+  var dLat = r(lat2 - lat1), dLon = r(lon2 - lon1);
+  var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
+// null = está na loja (ou não dá pra saber: sem GPS, GPS impreciso, loja sem ponto, Viagem SP).
+// Senão { loja, distM, perto: [chkKey das lojas que operam a até GN_VISITA_LONGE_M daqui,
+// da mais perto pra mais longe] }.
+window.gnVisitaLocalConferir = function (loja, lat, lon, precisao) {
+  if (lat == null || lon == null || isNaN(+lat) || isNaN(+lon)) return null;
+  if (precisao != null && +precisao > window.GN_VISITA_GPS_PRECISAO_M) return null;
+  var ref = window.GN_LOJAS_GPS[loja];
+  if (!ref) return null;
+  var distM = window.gnDistMetros(+lat, +lon, ref[0], ref[1]);
+  if (distM <= window.GN_VISITA_LONGE_M) return null;
+  var ativas = {};
+  (window.GN_LOJAS || []).forEach(function (l) { if (!l.inativa) ativas[l.chkKey] = true; });
+  var perto = Object.keys(window.GN_LOJAS_GPS)
+    .filter(function (k) { return k !== loja && ativas[k]; })
+    .map(function (k) { var p = window.GN_LOJAS_GPS[k]; return { k: k, d: window.gnDistMetros(+lat, +lon, p[0], p[1]) }; })
+    .filter(function (x) { return x.d <= window.GN_VISITA_LONGE_M; })
+    .sort(function (a, b) { return a.d - b.d; })
+    .map(function (x) { return x.k; });
+  return { loja: loja, distM: distM, perto: perto };
+};
+
+window.gnVisitaDistTexto = function (m) {
+  return m >= 1000 ? (Math.round(m / 100) / 10).toString().replace('.', ',') + ' km' : Math.round(m) + ' m';
+};
