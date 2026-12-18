@@ -67,12 +67,15 @@ const est = (loja, vinc) => ({ id: 3, nome: 'Jandy', loja: loja || 'CAXIAS', car
   // Rio e de Guarulhos, mas o estoque trabalha — entra no horário normal; fora dele, não.
   const trab = {
     bangu: await v(est('BANGU'), '2026-12-08T10:00:00'), guarulhos: await v(est('GUARULHOS'), '2026-12-08T10:00:00'),
-    bangu18h: await v(est('BANGU'), '2026-12-08T17:30:00'), rio2027: await v(est('BANGU'), '2027-12-08T10:00:00'),
+    bangu18h: await v(est('BANGU'), '2026-12-08T17:30:00'), gru2027: await v(est('GUARULHOS'), '2027-12-08T10:00:00'),
+    rio2027: await v(est('BANGU'), '2027-12-08T10:00:00'),
     fn: await page.evaluate(() => typeof window.gnFeriadoTrabalhado === 'function' && window.gnFeriadoTrabalhado('2026-12-08', 'BANGU') && !window.gnFeriadoTrabalhado('2026-12-09', 'BANGU')),
   };
   check('08/12/2026 é feriado trabalhado: estoquista do Rio e de Guarulhos entra no horário normal',
     !trab.bangu.bloqueado && !trab.guarulhos.bloqueado && trab.bangu18h.motivo === 'estoque_horario' && trab.fn, { bangu: bl(trab.bangu), guarulhos: bl(trab.guarulhos), bangu18h: bl(trab.bangu18h), fn: trab.fn });
-  check('…a exceção é só daquele dia: 08/12/2027 volta a ser folga', trab.rio2027.motivo === 'estoque_feriado', bl(trab.rio2027));
+  check('…a exceção é só daquele dia: 08/12/2027 volta a ser folga em Guarulhos', trab.gru2027.motivo === 'estoque_feriado', bl(trab.gru2027));
+  // 18/12/2026: 08/12 não é feriado na cidade do Rio (saiu de GN_FERIADOS_MUNICIPAIS.RIO).
+  check('08/12/2027 no Rio é dia normal (não é feriado na cidade)', !trab.rio2027.bloqueado, bl(trab.rio2027));
 
   const folgaEscala = await v(est('CAXIAS', 'Jandy NEVES - estoque'), '2026-11-17T10:00:00');
   const trabalhaEscala = await v(est('CAXIAS', 'Jandy NEVES - estoque'), '2026-11-18T10:00:00');
