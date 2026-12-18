@@ -748,6 +748,22 @@ relatórios por WhatsApp, PDF e o resto continuam iguais. Código em `public/gn-
   o padrão das suítes (`tests/_env.js`), pra medirem a tela inteira sem o menu na frente.
 - Teste: `e2e_painel_menu.js` (inclui: botões de relatório iguais com e sem o menu).
 
+## Home da loja — menu de baixo (Home B, layout 2027)
+
+Mesma escolha do dono do Painel A, pra Home da loja: "Home B · menu embaixo", cores de hoje
+(a cor de cada loja no topo), botões redondos em relevo, **só layout**. Código em
+`public/gn-home-menu.js`.
+- No celular (<768 px), na Home de uma loja (gerente, sub-gerente, ou mestre/supervisão olhando
+  uma loja), um menu fixo no pé: ☀️ Hoje (tudo o que não é das outras partes: Precisa de você,
+  Foco, recados, Em dia — card novo cai aqui por padrão), 📈 Números (`#home-sec-resultado`,
+  `#home-sec-fech` e os cards de `HOME_TILE_IDS` que não viraram quadradinho), 👥 Equipe
+  (`#home-sec-equipe`) e ▦ Apps (grade e suporte). Só CSS em `#home-screen[data-hb]`.
+- O botão Hoje mostra `#home-sec-acao.dataset.n`; o topo troca a fachada por um círculo "N/M
+  pra hoje" (`window._praHojeResumo`, gravado em `_renderPraHojeHome`).
+- Travas em tela cheia ficam no `<body>`, fora do filtro. Sem menu: computador, Todas as
+  lojas (lá é o menu do Painel), outros cargos e `gn_home_aba = 'todas'` (padrão das suítes).
+- Teste: `e2e_home_menu.js`.
+
 ## Meta no ritmo do período (desde 17/12/2026)
 
 Período em andamento: o "esperado até aqui" é `_dashRitmoDe(k)` / `_dashRitmoRede()`
