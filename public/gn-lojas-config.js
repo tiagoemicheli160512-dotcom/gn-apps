@@ -45,7 +45,10 @@ window.GN_FERIADOS_ESTADUAIS = {
 };
 
 window.GN_FERIADOS_MUNICIPAIS = {
-  RIO:             [{ dm: '01-20', nome: 'São Sebastião' }, { dm: '12-08', nome: 'N. Sra. da Conceição' }],
+  // 08/12 (N. Sra. da Conceição) saiu do Rio em 18/12/2026: não é feriado na cidade do Rio
+  // (calendários de 2027 do Diário do Rio e do DCI); o dono: "Se não tá no calendário, não
+  // coloca." Em Guarulhos continua (padroeira).
+  RIO:             [{ dm: '01-20', nome: 'São Sebastião' }],
   DUQUE_DE_CAXIAS: [{ dm: '12-31', nome: 'Aniversário de Duque de Caxias' }],
   SAO_GONCALO:     [{ dm: '09-22', nome: 'Aniversário de São Gonçalo' }],
   NOVA_IGUACU:     [{ dm: '01-15', nome: 'Aniversário de Nova Iguaçu' }],
