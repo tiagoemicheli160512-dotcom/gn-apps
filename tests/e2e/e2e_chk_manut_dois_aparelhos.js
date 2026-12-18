@@ -90,7 +90,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   check('a tela da loja passa a mostrar as quebras do Emanoel', (await page.evaluate(() => state.manutencao.map(m => m.descricao))).includes('Copo americano'));
 
   // ══ 2. Excluir aqui continua excluindo ══════════════════════════════════════════════
-  await page.evaluate(() => { window.confirm = () => true; removeManutencao(1); });
+  await page.evaluate(() => { removeManutencao(1, 'Lançado por engano'); });
   await lojaSalva();
   b = await banco();
   check('a loja exclui a caneca: some do banco e NÃO volta na próxima mesclagem', !b.some(x => x.startsWith('Caneca de chopp:')) && b.length === 4, b);

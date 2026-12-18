@@ -197,6 +197,13 @@ A data de abertura vem da 1ª vez que o **texto** apareceu (o `id` do item muda 
 95 de 126 em 18/12). Em 18/12 Home e app batem em todas as lojas (São Gonçalo 4, Nova América
 31). Testes: `e2e_manut_saiu_da_lista.js` (Home), `e2e_manut_app_lista_atual.js` (app).
 
+**✕ pede motivo** (18/12/2026, pedido do dono): no Check-list o ✕ só aparece no item **já
+resolvido** — que sai sozinho da lista no dia seguinte —, e excluir apagava o registro da resolução
+(São Gonçalo: resolvia e excluía). `removeManutencao(id, motivo)` abre `_manutExcluirPerguntar`:
+avisa que o resolvido sai sozinho, motivo obrigatório (`MANUT_EXCLUIR_MOTIVOS` ou "Outro" escrito),
+"Manter na lista" desiste; o motivo e o status vão na auditoria `EXCLUIR_MANUTENCAO` e no histórico.
+Com `motivo` já passado não pergunta. Teste: `e2e_manut_excluir_motivo.js`.
+
 ## Horário do funcionário — base e diário divergem de propósito
 
 Cada funcionário tem dois campos de horário no cadastro da escala, e eles **não** são a
