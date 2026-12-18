@@ -11863,14 +11863,23 @@ function _buildTextoVisitasSup(paraWpp) {
   const b = paraWpp ? '*' : '';
   const fmtBR = s => s ? s.split('-').reverse().join('/') : '';
   const reaisAll = _visSupData.filter(v => !_ehAusenciaVisitaLoja(v.loja) && v.hora_chegada!=='PLAN');
+  // 18/12/2026: mesmas regras da tela e do 📄 PDF — acompanhamento remoto entra nas horas,
+  // mas não conta como visita, nem como loja visitada, nem cumpre plano (o plano era ir à
+  // loja). Antes o texto do WhatsApp contava tudo junto: 01–18/12 dava 165 visitas, 11
+  // lojas e 13/13 planos, enquanto a tela mostrava 10 presenciais, 5 lojas e 4/13.
+  const presenciais = reaisAll.filter(v => !_visEhRemoto(v));
+  const remotos = reaisAll.filter(_visEhRemoto);
   const planosAll = _visSupData.filter(v => v.hora_chegada==='PLAN');
-  const lojasVisitadas = [...new Set(reaisAll.map(v=>v.loja))].sort();
+  const lojasVisitadas = [...new Set(presenciais.map(v=>v.loja))].sort();
   const totalMins = gnVisitasMinutos(reaisAll);   // ver gnVisitasMinutos em gn-lojas-config.js
-  const planosConf = planosAll.filter(p => _visSupData.some(r=>r.data===p.data&&r.loja===p.loja&&r.hora_chegada!=='PLAN'));
+  const cumprePlano = p => _visSupData.some(r=>r.data===p.data&&r.loja===p.loja&&r.hora_chegada!=='PLAN'&&!_ehAusenciaVisitaLoja(r.loja)&&!_visEhRemoto(r));
+  const planosConf = planosAll.filter(cumprePlano);
   const taxaPct = planosAll.length > 0 ? Math.round(planosConf.length/planosAll.length*100) : null;
   const nPorAusencia = {};
   Object.keys(VIS_AUSENCIA_TIPOS).forEach(t => { nPorAusencia[t] = _visSupData.filter(v => v.loja===t).length; });
-  const todasLojas = [...new Set(_visSupData.filter(v=>!_ehAusenciaVisitaLoja(v.loja)).map(v=>v.loja))].sort();
+  // Plano × Realizado: só loja que teve plano ou visita presencial (loja só com remoto não
+  // tem plano a cumprir — viraria uma linha "0/?" por loja da rede).
+  const todasLojas = [...new Set(_visSupData.filter(v=>!_ehAusenciaVisitaLoja(v.loja) && (v.hora_chegada==='PLAN' || !_visEhRemoto(v))).map(v=>v.loja))].sort();
 
   // 17/11/2026: saudação compartilhada (madrugada é "boa noite", não "bom dia").
   const saudacao = window.gnSaudacao();
@@ -11885,8 +11894,9 @@ function _buildTextoVisitasSup(paraWpp) {
   txt += `${DIV}\n`;
   txt += `📊 ${b}RESUMO DO PERÍODO${b}\n`;
   txt += `${DIV}\n`;
-  txt += `✅ Visitas realizadas: ${b}${reaisAll.length}${b}\n`;
+  txt += `✅ Visitas presenciais: ${b}${presenciais.length}${b}\n`;
   txt += `🏪 Lojas visitadas: ${b}${lojasVisitadas.length}${b}\n`;
+  if (remotos.length) txt += `💻 Acompanhamentos remotos: ${b}${remotos.length}${b} (entram nas horas, não nas visitas)\n`;
   if (totalMins > 0) txt += `⏱ Horas de acompanhamento: ${b}${_fmtDuracao(totalMins)}${b}\n`;
   if (totalMins > 0) txt += `   (do primeiro ao último acesso de cada dia)\n`;
   if (taxaPct !== null) txt += `📋 Planos cumpridos: ${b}${taxaPct}%${b} (${planosConf.length}/${planosAll.length})\n`;
@@ -11900,8 +11910,12 @@ function _buildTextoVisitasSup(paraWpp) {
     txt += `📈 ${b}PLANO × REALIZADO${b}\n`;
     txt += `${DIV}\n`;
     todasLojas.forEach(l => {
-      const pl = _visSupData.filter(v=>v.loja===l&&v.hora_chegada==='PLAN').length;
-      const re = _visSupData.filter(v=>v.loja===l&&v.hora_chegada!=='PLAN').length;
+      // Igual à tela: cada plano casa com uma visita presencial na MESMA data+loja; loja
+      // sem plano mostra quantas presenciais teve ("2/?").
+      const planosLoja = _visSupData.filter(v=>v.loja===l&&v.hora_chegada==='PLAN');
+      const pl = planosLoja.length;
+      const re = pl>0 ? planosLoja.filter(cumprePlano).length
+        : presenciais.filter(v=>v.loja===l).length;
       const pct = pl>0 ? ` (${Math.round(re/pl*100)}%)` : '';
       txt += `• ${LOJA_DISPLAY[_normLoja(l)]||l}: ${re}/${pl>0?pl:'?'}${pct}\n`;
     });
@@ -11920,15 +11934,17 @@ function _buildTextoVisitasSup(paraWpp) {
         txt += `\n${b}${dsem} ${d}/${m}${b}\n`;
       }
       if (v.hora_chegada === 'PLAN') {
-        const conf = _visSupData.some(r=>r.data===v.data&&r.loja===v.loja&&r.hora_chegada!=='PLAN'&&!_ehAusenciaVisitaLoja(r.loja));
-        txt += `  📅 ${LOJA_DISPLAY[_normLoja(v.loja)]||v.loja} ${conf?'✓ Confirmada':'⏳ Prevista'}\n`;
+        const conf = cumprePlano(v);
+        // Plano de dia que já passou e ficou sem visita presencial não é "prevista".
+        const hojeBR = _visSupFmtISODate(new Date());
+        txt += `  📅 ${LOJA_DISPLAY[_normLoja(v.loja)]||v.loja} ${conf?'✓ Confirmada':(v.data < hojeBR ? '✕ Não feita' : '⏳ Prevista')}\n`;
       } else if (_ehAusenciaVisitaLoja(v.loja)) {
         const info = VIS_AUSENCIA_TIPOS[v.loja];
         txt += `  ${info.emoji} ${info.label}\n`;
         if (v.obs) txt += `     💬 ${v.obs}\n`;
       } else {
         const dur = _calcDuracaoMin(v.hora_chegada, v.hora_saida);
-        txt += `  📍 ${LOJA_DISPLAY[_normLoja(v.loja)]||v.loja} — ${v.hora_chegada} → ${v.hora_saida||'em andamento'}${dur?' ('+_fmtDuracao(dur)+')':''}\n`;
+        txt += `  ${_visEhRemoto(v)?'💻':'📍'} ${LOJA_DISPLAY[_normLoja(v.loja)]||v.loja} — ${v.hora_chegada} → ${v.hora_saida||'em andamento'}${dur?' ('+_fmtDuracao(dur)+')':''}\n`;
         if (v.endereco) txt += `     📌 ${v.endereco}\n`;
         if (v.foto_chegada) txt += `     📷 chegada: ${v.foto_chegada}\n`;
         if (v.foto_saida) txt += `     📷 saída: ${v.foto_saida}\n`;
