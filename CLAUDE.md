@@ -607,6 +607,28 @@ sem número de 2026 sai com ⚠N. 2027 só é comparado com mês fechado. Próxi
   por loja (% e quanto falta lançar). ⚠ marca 2026 incompleto; o total de 2027 avisa "% inflado"
   quando um mês fechado compara com 2026 que falta loja.
 
+## 📅 Ano × ano passado na Home da loja (desde 18/12/2026)
+
+Quadradinho "Ano × ano passado" em "📈 Como a loja está", logo depois do Google (pedido do dono:
+"ao lado do card das avaliações"). Contas puras em `public/gn-ano-ano.js` (`gnAnoAno.calcular`);
+busca e lugar em `_renderAnualHome` (`gn-home.html`). Mesma plateia do Google (gerente/sub na
+loja, mestre olhando uma loja); Maglia e GERAL fora; loja inativa fora. Só lê, guarda 10 min.
+
+- Mesmos números do Comparativo 2027: venda = salão + delivery do Check-list; antes do 1º dia
+  da loja vale o que ela lançou em `gn_venda_historico` (vence o Check-list parcial do mês).
+- **Mês em andamento**: 1..D (D = último dia com venda lançada) contra os **mesmos dias da
+  semana** do ano anterior (364 dias antes). Domingo vende ~4× uma terça; dia 1–17 × dia 1–17
+  oscilava dezenas de % só pelo domingo a mais. Data de dia fixo dentro de um período e fora do
+  outro (Natal) vira aviso. Ano anterior só com o total do mês → estimado pelo peso do dia da
+  semana da loja nas últimas 12 semanas (sem datas especiais), e o card diz "estimado".
+- Mês fechado compara o mês inteiro. Datas que mudam de mês entre os anos (Páscoa, Corpus
+  Christi) aparecem na linha do mês.
+- Datas especiais do mês e do próximo: `gnVendaHist.datasAno` (não mexer nela por causa deste
+  card: ela define o que a trava de 2026 exige), com quanto vendeu no ano anterior e "N× um dia
+  médio do mês". Notas só de exibição (Carnaval = feriadão; 12/10 = Dia das Crianças) em `NOTA`.
+- Sem ano anterior no sistema (dez/2026: não existe 2025) mostra "jan/27" e a próxima data.
+- Teste: `e2e_ano_ano_home.js`.
+
 ## Vídeo de passo a passo — sempre com narração (decisão do dono, 12/12/2026)
 
 Todo vídeo de passo a passo que vai pros grupos sai **narrado** em português, além das legendas.
