@@ -499,6 +499,7 @@
 <script src="gn-aulas.js"></script>
 <script src="gn-foco-dia.js"></script>
 <script src="gn-google-nota.js"></script>
+<script src="gn-ano-ano.js"></script>
 <script src="gn-rh-loja.js"></script>
 <script src="gn-painel-geral.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
@@ -677,6 +678,9 @@
   <!-- ⭐ Avaliações no Google (17/12/2026): o quadradinho só abre a loja no Google Maps.
        Fica escondido (o quadradinho é o que aparece); código em gn-google-nota.js. -->
   <div id="google-home-card"></div>
+  <!-- 📅 Este ano × ano passado (18/12/2026): o mês contra o mesmo pedaço do ano passado, as
+       datas especiais do mês e do próximo, e os 12 meses. Código em gn-ano-ano.js. -->
+  <div id="anual-home-card"></div>
 
   <!-- Primeiro card da Home, logo abaixo do nome da loja e da gerência de plantão -->
   <div id="venda-mes-home-card"></div>
@@ -4085,9 +4089,10 @@ function _homeOrgOkToggle() { _homeOrgOkAberto = !_homeOrgOkAberto; _homeOrganiz
 // quadradinhos — título, explicação, botões de relatório, legenda, grade e nota de rodapé, quase
 // uma tela inteira de "só consulta" acima de Fechamentos e Equipe. Virou o oitavo quadradinho
 // ("2 com falta", em vermelho): tocar abre a mesma grade, com os mesmos botões.
-const HOME_TILES = ['venda', 'meta', 'cancel', 'sem10', 'couvert', 'banco', 'ocorr', 'acomp', 'google'];
+// 'anual' (18/12/2026): logo depois do Google, a pedido do dono ("ao lado do card das avaliações").
+const HOME_TILES = ['venda', 'meta', 'cancel', 'sem10', 'couvert', 'banco', 'ocorr', 'acomp', 'google', 'anual'];
 const HOME_TILE_IDS = ['vendas-rede-home-card', 'venda-mes-home-card', 'cancel-rede-home-card',
-  'sem10-rede-home-card', 'couver-home-card', 'banco-home-card', 'ocorr-rede-home-card', 'acomp-home-loja', 'google-home-card'];
+  'sem10-rede-home-card', 'couver-home-card', 'banco-home-card', 'ocorr-rede-home-card', 'acomp-home-loja', 'google-home-card', 'anual-home-card'];
 let _homeTileAberto = null;
 function _homeTile(el, info) {
   if (!el) return;
@@ -9076,6 +9081,57 @@ function _renderGoogleHome(mostrar, sess, isMasterAtivo) {
   _homeTile(el, info);
 }
 
+/* ── 📅 ESTE ANO × ANO PASSADO NA HOME DA LOJA (18/12/2026) ───────────────────────────────
+   Pedido do dono: o comparativo anual mês a mês ao lado das avaliações do Google, com as
+   datas especiais do mês "pra que possam preparar a equipe". Contas em gn-ano-ano.js (puras);
+   aqui só a busca e o lugar. Mesma plateia do Google (gerente e sub na própria loja, mestre
+   olhando uma loja). Maglia fora (não foi citada; não tem a venda de 2026 lançada), loja
+   inativa fora (o _mostrarCards já tira). Só lê; guarda 10 min por loja.                    */
+const _anualHome = {};   // loja → { em, R } | { carregando: Promise }
+async function _anualHomeCarregar(loja) {
+  const chk = LOJA_DB_KEY[loja] || loja;
+  const hoje = (d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'))(new Date());
+  const Y = Number(hoje.slice(0, 4));
+  const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' };
+  const HG = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
+  const rpc = (nome, body, ctx) => window.gnFetchJson(`${SB_URL}/rest/v1/rpc/${nome}`, H, ctx, null, { method: 'POST', body: JSON.stringify(body) });
+  const [mens, hist, ini, dias, pct] = await Promise.all([
+    rpc('gn_venda_mensal', { p_de: (Y - 1) + '-01-01', p_ate: Y + '-12-31' }, 'anual:mensal'),
+    window.gnFetchJson(`${SB_URL}/rest/v1/gn_venda_historico?loja=eq.${encodeURIComponent(chk)}&select=loja,tipo,ref,valor,fechada`, HG, 'anual:hist', null),
+    rpc('gn_venda_inicio', {}, 'anual:ini'),
+    rpc('gn_venda_dias', { p_datas: window.gnAnoAno.datasNecessarias({ hoje, loja }) }, 'anual:dias'),
+    window.gnFetchJson(`${SB_URL}/rest/v1/gn_comparativo_pct?loja=eq.${encodeURIComponent(chk)}&ano=eq.${Y}&select=loja,ano,pct`, HG, 'anual:pct', [])]);
+  // Sem a venda (mensal) ou o 1º dia não dá pra saber o que é real e o que falta: não mostra.
+  if (!Array.isArray(mens) || !Array.isArray(ini) || !Array.isArray(hist) || !Array.isArray(dias)) return null;
+  return window.gnAnoAno.calcular({ mens, hist, ini, dias, pct }, { chk, loja, hoje });
+}
+function _renderAnualHome(mostrar, sess, isMasterAtivo) {
+  const el = document.getElementById('anual-home-card');
+  if (!el) return;
+  const cargo = (sess && sess.cargo || '').toLowerCase();
+  const ehMestreNaLoja = isMasterAtivo && masterLoja;
+  const loja = ehMestreNaLoja ? masterLoja : (sess && sess.loja);
+  const pode = !!(window.gnAnoAno && window.gnVendaHist && mostrar && sess && (CANCEL_REDE_CARGOS.includes(cargo) || ehMestreNaLoja)
+    && LOJAS_LISTA.includes(loja) && loja !== 'MAGLIA' && loja !== 'GERAL');
+  if (!pode) { _homeTile(el, null); el.innerHTML = ''; return; }
+  const desenhar = R => {
+    if (el.dataset.anualLoja && el.dataset.anualLoja !== loja) return;   // trocou de loja no meio
+    const info = R ? window.gnAnoAno.tileInfo(R) : null;
+    if (!info) { _homeTile(el, null); el.innerHTML = ''; return; }
+    try { el.innerHTML = window.gnAnoAno.html(R, { lojaNome: LOJA_DISPLAY[loja] || loja }); }
+    catch (e) { window.gnLogError && window.gnLogError('anual:html', e); _homeTile(el, null); el.innerHTML = ''; return; }
+    _homeTile(el, info);
+  };
+  el.dataset.anualLoja = loja;
+  const c = _anualHome[loja];
+  if (c && c.R !== undefined && Date.now() - c.em < 600000) { desenhar(c.R); return; }
+  if (c && c.carregando) return;
+  const p = _anualHomeCarregar(loja).catch(e => { window.gnLogError && window.gnLogError('anual:carregar', e); return null; });
+  _anualHome[loja] = { carregando: p };
+  // Falha (R null) tenta de novo em 1 min, não em 10.
+  p.then(R => { _anualHome[loja] = { em: Date.now() - (R ? 0 : 540000), R }; if (el.dataset.anualLoja === loja) desenhar(R); });
+}
+
 async function _renderBancoHome(mostrar, sess, isMasterAtivo) {
   const el = document.getElementById('banco-home-card');
   if (!el) return;
@@ -9593,6 +9649,7 @@ function _refreshPermUI(sess) {
   _renderBancoHome(_mostrarCards, sess, isMaster);
   _renderOcorrHome(_mostrarCards, sess, isMaster);
   _renderGoogleHome(_mostrarCards, sess, isMaster);
+  _renderAnualHome(_mostrarCards, sess, isMaster);
   _renderAvisoEleicoesHome(_mostrarCards, sess, isMaster);
   _renderVendaMesHome(_mostrarCards, sess, isMaster);
   _renderAcompHome(_mostrarCards, sess, isMaster);
@@ -9892,6 +9949,7 @@ function showHome(sess) {
   _renderBancoHome(_mostrarCards, sess, isMaster);
   _renderOcorrHome(_mostrarCards, sess, isMaster);
   _renderGoogleHome(_mostrarCards, sess, isMaster);
+  _renderAnualHome(_mostrarCards, sess, isMaster);
   _renderAvisoEleicoesHome(_mostrarCards, sess, isMaster);
   _renderVendaMesHome(_mostrarCards, sess, isMaster);
   _renderAcompHome(_mostrarCards, sess, isMaster);

@@ -123,8 +123,10 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
 - **Nota por nota** (desde 07/12/2026, **só aviso**, não trava): `gn_nf_notas_faltando(p_lojas
   {userKey: slug})` lista cada número digitado na Entrega (`gn_recebimentos.nota_numero`) que
   não existe no `nf` de nenhuma nota das Entradas da loja. Só dígitos, sem zero à esquerda;
-  ponto, vírgula e espaço são do número, traço e barra separam duas notas; menos de 3 dígitos
-  não é nota. Aparece em Lojas › Entradas (some na hora o que já foi lançado no aparelho) e no
+  ponto, vírgula e espaço são do número quando agrupam de 3 em 3, mas separam notas entre
+  números de 4+ dígitos ("058263,058264", desde 18/12/2026); traço e barra separam duas notas;
+  menos de 3 dígitos não é nota. A regra mora em `gn_nf_tokens` (banco), `_nfNumTokens` (Lojas)
+  e `gnNfSemana.tokens` — mudar nos três juntos. Teste: `e2e_nf_tokens_virgula.js`. Aparece em Lojas › Entradas (some na hora o que já foi lançado no aparelho) e no
   Painel › Atenção (recebida há 2 dias ou mais). Motivo: a regra por valor deixava passar
   nota lançada com valor errado cobrindo as que faltavam (Nova Iguaçu: 3 de 41 lançadas, sem
   trava). A Entrega recusa "000001"/"1" — sem nota é "Chegou sem nota".
@@ -633,6 +635,28 @@ sem número de 2026 sai com ⚠N. 2027 só é comparado com mês fechado. Próxi
   `_c27RelatorioTexto`, `gerarPDFC27`. Próxima data, mês a mês, datas especiais e, na Rede, cartões
   por loja (% e quanto falta lançar). ⚠ marca 2026 incompleto; o total de 2027 avisa "% inflado"
   quando um mês fechado compara com 2026 que falta loja.
+
+## 📅 Ano × ano passado na Home da loja (desde 18/12/2026)
+
+Quadradinho "Ano × ano passado" em "📈 Como a loja está", logo depois do Google (pedido do dono:
+"ao lado do card das avaliações"). Contas puras em `public/gn-ano-ano.js` (`gnAnoAno.calcular`);
+busca e lugar em `_renderAnualHome` (`gn-home.html`). Mesma plateia do Google (gerente/sub na
+loja, mestre olhando uma loja); Maglia e GERAL fora; loja inativa fora. Só lê, guarda 10 min.
+
+- Mesmos números do Comparativo 2027: venda = salão + delivery do Check-list; antes do 1º dia
+  da loja vale o que ela lançou em `gn_venda_historico` (vence o Check-list parcial do mês).
+- **Mês em andamento**: 1..D (D = último dia com venda lançada) contra os **mesmos dias da
+  semana** do ano anterior (364 dias antes). Domingo vende ~4× uma terça; dia 1–17 × dia 1–17
+  oscilava dezenas de % só pelo domingo a mais. Data de dia fixo dentro de um período e fora do
+  outro (Natal) vira aviso. Ano anterior só com o total do mês → estimado pelo peso do dia da
+  semana da loja nas últimas 12 semanas (sem datas especiais), e o card diz "estimado".
+- Mês fechado compara o mês inteiro. Datas que mudam de mês entre os anos (Páscoa, Corpus
+  Christi) aparecem na linha do mês.
+- Datas especiais do mês e do próximo: `gnVendaHist.datasAno` (não mexer nela por causa deste
+  card: ela define o que a trava de 2026 exige), com quanto vendeu no ano anterior e "N× um dia
+  médio do mês". Notas só de exibição (Carnaval = feriadão; 12/10 = Dia das Crianças) em `NOTA`.
+- Sem ano anterior no sistema (dez/2026: não existe 2025) mostra "jan/27" e a próxima data.
+- Teste: `e2e_ano_ano_home.js`.
 
 ## Vídeo de passo a passo — sempre com narração (decisão do dono, 12/12/2026)
 
