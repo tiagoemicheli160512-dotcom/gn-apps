@@ -202,7 +202,14 @@ async function lerGravadoAoSair(page) {
    (e2e_painel_visao_geral.js) grava 'geral' no próprio script de início e vence, porque os
    scripts de início rodam na ordem em que foram registrados e este é o primeiro.
    Fica aqui porque TODA suíte carrega este arquivo antes de abrir o navegador. */
-const MODO_PAINEL_PADRAO = () => { try { if (!localStorage.getItem('gn_painel_modo')) localStorage.setItem('gn_painel_modo', 'abas'); } catch (e) {} };
+/* Menu de baixo do Painel (2027, gn-painel-menu.js): no celular ele mostra uma parte do Painel
+   por vez e fica fixo por cima do pé da tela. As suítes foram escritas com a tela inteira à
+   vista — então começam com o menu desligado ('todas' = tudo como antes). A suíte do menu
+   (e2e_painel_menu.js) grava a própria escolha no script de início e vence, como acima. */
+const MODO_PAINEL_PADRAO = () => { try {
+  if (!localStorage.getItem('gn_painel_modo')) localStorage.setItem('gn_painel_modo', 'abas');
+  if (!localStorage.getItem('gn_painel_aba')) localStorage.setItem('gn_painel_aba', 'todas');
+} catch (e) {} };
 try {
   const pw = require('playwright');
   const tipos = [pw.chromium, pw.firefox, pw.webkit].filter(Boolean);
