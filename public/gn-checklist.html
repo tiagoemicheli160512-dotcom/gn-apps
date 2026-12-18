@@ -16667,7 +16667,7 @@ async function iniciarVisitaChk(tipoVisita){
   const cargo     = usuarioLogado?.cargo || '';
   const hoje      = state.data || hojeLocal();
 
-  let lat = null, lon = null, endereco = null;
+  let lat = null, lon = null, endereco = null, precisao = null;
 
   try{
     if(navigator.geolocation){
@@ -16676,6 +16676,7 @@ async function iniciarVisitaChk(tipoVisita){
       );
       lat = parseFloat(pos.coords.latitude.toFixed(6));
       lon = parseFloat(pos.coords.longitude.toFixed(6));
+      precisao = pos.coords.accuracy || null;
       if(geoEl) geoEl.textContent = '🔍 Identificando endereço...';
       endereco = await _reverseGeocode(lat, lon);
     } else {
@@ -16685,7 +16686,22 @@ async function iniciarVisitaChk(tipoVisita){
     if(geoEl){ geoEl.textContent='⚠️ Localização não obtida — verifique a permissão no navegador'; setTimeout(()=>{if(geoEl)geoEl.textContent='';},5000); }
   }
 
-  const body = { loja: LOJA, data: hoje, visitante, cargo, hora_chegada: horaChegada, hora_saida: null, lat, lon, endereco, tipo_visita: tipoVisita || null };
+  // GPS longe da loja aberta (Anderson, 18/12/2026: visita em Bangu estando na Nova América).
+  // Aqui a loja é a do app, então não dá pra trocar: avisa e deixa desistir.
+  let obsLonge = null;
+  const longe = window.gnVisitaLocalConferir ? window.gnVisitaLocalConferir(LOJA, lat, lon, precisao) : null;
+  if(longe){
+    const dist = window.gnVisitaDistTexto(longe.distM);
+    const perto = longe.perto.length ? `, perto de ${longe.perto.join(' / ')}` : '';
+    if(!confirm(`⚠️ Confira a loja da visita\n\nO app está em ${String(LOJA).toUpperCase()}, mas o GPS está a ${dist} dela${perto}.\n\nSe você está em outra loja, toque em Cancelar e troque a loja antes.\n\nOK = registrar em ${LOJA} mesmo assim`)){
+      _savingVisitaChk = false;
+      if(geoEl){ geoEl.textContent='Registro cancelado — troque pra loja onde você está.'; setTimeout(()=>{if(geoEl)geoEl.textContent='';},6000); }
+      return;
+    }
+    obsLonge = `⚠️ Chegada a ${dist} da loja (confirmado)`;
+  }
+
+  const body = { loja: LOJA, data: hoje, visitante, cargo, hora_chegada: horaChegada, hora_saida: null, lat, lon, endereco, tipo_visita: tipoVisita || null, ...(obsLonge ? { obs: obsLonge } : {}) };
   const { error } = await sb.from('gn_chk_visitas').insert([body]);
   _savingVisitaChk = false;
   if(error){ showToast('Erro ao salvar chegada','err'); if(geoEl) geoEl.textContent=''; return; }
