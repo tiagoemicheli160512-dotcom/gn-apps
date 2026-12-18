@@ -13708,7 +13708,8 @@ function _renderVisCoberturaTab() {
 // selecionado; só o botão "Planejar" de cada semana em falta precisa de um, pra saber em
 // nome de quem criar o plano).
 let _visProvData = [];
-let _visProvMes = new Date().toISOString().slice(0,7); // 'YYYY-MM'
+// Mês no horário do Brasil (toISOString é UTC: no último dia do mês, depois das 21h, abria o mês seguinte).
+let _visProvMes = (d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'))(new Date()); // 'YYYY-MM'
 
 function _visProvSemanasDoMes(ano, mes) {
   const ultimoDiaMes = new Date(ano, mes, 0);
@@ -13732,7 +13733,7 @@ async function _carregarVisProvisao() {
   const inicio = _visProvFmtData(semanas[0].inicio);
   const fim = _visProvFmtData(semanas[semanas.length-1].fim);
   const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
-  _visProvData = await window.gnFetchJson(`${SB_URL}/rest/v1/gn_chk_visitas?loja=neq.FOLGA&loja=neq.${encodeURIComponent('FÉRIAS')}&loja=neq.VIAGEM_SP&data=gte.${inicio}&data=lte.${fim}&select=loja,data,hora_chegada,visitante`, H, 'visProv:rows', []);
+  _visProvData = await window.gnFetchJson(`${SB_URL}/rest/v1/gn_chk_visitas?loja=neq.FOLGA&loja=neq.${encodeURIComponent('FÉRIAS')}&loja=neq.VIAGEM_SP&data=gte.${inicio}&data=lte.${fim}&select=loja,data,hora_chegada,visitante,tipo_visita`, H, 'visProv:rows', []);
   _renderVisitasSupContent();
 }
 function _visProvNav(delta) {
@@ -13757,13 +13758,19 @@ function _renderVisProvisaoTab() {
     const semIdx = semanas.findIndex(s => v.data >= _visProvFmtData(s.inicio) && v.data <= _visProvFmtData(s.fim));
     if (semIdx < 0) return;
     if (!porLojaSemana[v.loja]) porLojaSemana[v.loja] = {};
-    if (!porLojaSemana[v.loja][semIdx]) porLojaSemana[v.loja][semIdx] = { real:false, plan:false, datasReal:[], datasPlan:[] };
+    if (!porLojaSemana[v.loja][semIdx]) porLojaSemana[v.loja][semIdx] = { real:false, plan:false, remoto:false, datasReal:[], datasPlan:[] };
+    // 18/12/2026: a meta é ir à loja. Acompanhamento remoto não cobre a semana (antes cobria:
+    // com o remoto diário em todas as lojas, a Provisão ficava toda verde — dezembro tinha 9
+    // semanas de loja sem visita presencial aparecendo como "visitada"). Ele só é citado.
     if (v.hora_chegada === 'PLAN') { porLojaSemana[v.loja][semIdx].plan = true; porLojaSemana[v.loja][semIdx].datasPlan.push(v.data); }
+    else if (_visEhRemoto(v)) porLojaSemana[v.loja][semIdx].remoto = true;
     else { porLojaSemana[v.loja][semIdx].real = true; porLojaSemana[v.loja][semIdx].datasReal.push(v.data); }
   });
+  // "N visitas este mês": dias com visita PRESENCIAL dentro do mês (as semanas da grade
+  // começam/terminam fora dele e essas pontas não são deste mês).
   const diasRealPorLoja = {};
   _visProvData.forEach(v => {
-    if (v.hora_chegada === 'PLAN') return;
+    if (v.hora_chegada === 'PLAN' || _visEhRemoto(v) || String(v.data).slice(0, 7) !== _visProvMes) return;
     if (!diasRealPorLoja[v.loja]) diasRealPorLoja[v.loja] = new Set();
     diasRealPorLoja[v.loja].add(v.data);
   });
@@ -13771,9 +13778,11 @@ function _renderVisProvisaoTab() {
   const cardsHtml = lojasProvisao.map(loja => {
     const totalReal = diasRealPorLoja[loja]?.size || 0;
     const semanasHtml = semanas.map((sem, idx) => {
-      const status = (porLojaSemana[loja]||{})[idx] || { real:false, plan:false, datasReal:[], datasPlan:[] };
+      const status = (porLojaSemana[loja]||{})[idx] || { real:false, plan:false, remoto:false, datasReal:[], datasPlan:[] };
       const semanaJaPassou = _visProvFmtData(sem.fim) < hojeStr;
-      const coberta = status.real || status.plan;
+      // Semana que já passou só com plano não foi coberta: o plano não virou visita. Antes
+      // ela ficava amarela "📅 planejada", como se ainda fosse acontecer.
+      const coberta = status.real || (status.plan && !semanaJaPassou);
       const label = `${_visProvFmtBR(sem.inicio)}–${_visProvFmtBR(sem.fim)}`;
       if (coberta) {
         const cor = status.real ? '#22c55e' : '#f59e0b';
@@ -13786,9 +13795,10 @@ function _renderVisProvisaoTab() {
         </div>`;
       }
       if (semanaJaPassou) {
-        return `<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.3);border-radius:8px;margin-bottom:4px">
+        const detalhe = status.plan ? ` · plano ${[...new Set(status.datasPlan)].map(d=>d.slice(8,10)+'/'+d.slice(5,7)).join(', ')} não feito` : status.remoto ? ' · só 💻 remoto' : '';
+        return `<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.3);border-radius:8px;margin-bottom:4px;gap:8px">
           <span style="font-size:10px;color:var(--t2)">${label}</span>
-          <span style="font-size:10px;font-weight:700;color:#ef4444">✕ sem visita</span>
+          <span style="font-size:10px;font-weight:700;color:#ef4444;text-align:right">✕ sem visita${detalhe}</span>
         </div>`;
       }
       const sugestao = hojeStr > _visProvFmtData(sem.inicio) ? hojeStr : _visProvFmtData(sem.inicio);
@@ -13805,8 +13815,8 @@ function _renderVisProvisaoTab() {
     }).join('');
     return `<div style="background:var(--fill-sutil);border:1px solid rgba(0,0,0,.08);border-radius:12px;padding:10px 12px;margin-bottom:10px">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-        <span style="font-size:13px;font-weight:700;color:var(--t1)">${loja}</span>
-        <span style="font-size:11px;color:var(--t3)">${totalReal} visita${totalReal!==1?'s':''} este mês</span>
+        <span style="font-size:13px;font-weight:700;color:var(--t1)">${LOJA_DISPLAY[_normLoja(loja)] || loja}</span>
+        <span style="font-size:11px;color:var(--t3)">${totalReal} visita${totalReal!==1?'s':''} presencia${totalReal!==1?'is':'l'} este mês</span>
       </div>
       ${semanasHtml}
     </div>`;
