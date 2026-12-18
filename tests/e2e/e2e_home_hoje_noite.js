@@ -32,7 +32,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
     return { ths, hojeCol, futuras, docData: _docRH.data, utc: new Date().toISOString() };
   });
   check('o relógio do teste está depois das 21h (UTC já é o dia seguinte)', /^2026-12-18T01:30/.test(r.utc), r.utc);
-  check('Dia a dia: a coluna de hoje é a quinta 17/12', r.hojeCol >= 0 && /Qui 17\/12/.test(r.ths[r.hojeCol]), JSON.stringify(r));
+  check('Dia a dia: a coluna de hoje é a quinta 17/12', r.hojeCol >= 0 && /Qui\s*17\/12/.test(r.ths[r.hojeCol]), JSON.stringify(r));
   check('Dia a dia: só sexta, sábado e domingo ficam como futuro', JSON.stringify(r.futuras) === JSON.stringify([4, 5, 6]), JSON.stringify(r.futuras));
   check('documento do RH abre com a data de hoje (17/12), não de amanhã', r.docData === '2026-12-17', r.docData);
   check('nenhum erro de JavaScript', erros.length === 0, erros.join(' | '));
