@@ -2942,25 +2942,38 @@ window.gnRpcCracha = async function (fn, args, opts) {
 // Pedido do Tiago: senha nova (criada ou trocada) precisa ter 6 ou mais caracteres. As
 // telas avisam antes, e o banco recusa a curta (gn_usuario_salvar, gn_usuario_minha_conta).
 // Quem já tem senha curta continua entrando, e vê um aviso para trocar até o prazo.
-// Depois do prazo nada bloqueia sozinho: isso é decisão do Tiago.
+// Depois do prazo (18/12/2026, decisão do Tiago: "obrigar fazer a senha com 6 dígitos"):
+// quem ainda tem senha curta não pula mais o aviso. A Home e o Lojas mostram um quadro
+// com a senha nova, que só some quando a troca grava, ou "Sair". Ninguém fica sem entrar
+// para sempre: troca na hora e segue. Todos que entram nos outros apps também entram pela
+// Home ou pelo Lojas (gn_login_acessos, 30 dias até 17/12/2026), então os dois bastam.
 window.GN_SENHA_MIN = 6;
 window.GN_SENHA_PRAZO = '2027-01-18';          // dia final para trocar (inclusive)
 window.GN_SENHA_PRAZO_TXT = '18/01/2027';
 window.gnSenhaCurtaMsg = 'A senha precisa ter pelo menos 6 caracteres.';
+// Dia de hoje no aparelho, AAAA-MM-DD (hora local).
+window.gnSenhaHoje = function () {
+  var d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+};
+// true a partir do dia seguinte ao prazo (19/01/2027).
+window.gnSenhaPrazoVenceu = function () { return window.gnSenhaHoje() > window.GN_SENHA_PRAZO; };
 // Pergunta ao banco, com o crachá que já está no aparelho (nunca pede a senha por isto),
 // se a senha de quem está logado é curta. No máximo uma vez por dia e por pessoa. Mostra o
-// aviso e resolve quando a pessoa fecha. opts: { usuarioId, nome, aoTrocar }. Sem
-// aoTrocar, o aviso só explica onde trocar. Nunca lança.
+// aviso e resolve quando a pessoa fecha. opts: { usuarioId, nome, aoTrocar, app }. Sem
+// aoTrocar, o aviso só explica onde trocar. Depois do prazo, em vez do aviso, mostra a
+// troca obrigatória (gnTrocaSenhaObrigatoria), toda vez, sem o limite de uma por dia.
+// Devolve false (nada a fazer), true (aviso visto), 'trocou' ou 'sair'. Nunca lança.
 window.gnAvisoSenhaCurta = async function (opts) {
   try {
     opts = opts || {};
     if (typeof document === 'undefined' || !opts.usuarioId) return false;
     var token = window.gnCrachaDe ? window.gnCrachaDe(opts.usuarioId) : null;
     if (!token) return false;
-    var hoje = new Date();
-    var dia = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-' + String(hoje.getDate()).padStart(2, '0');
+    var dia = window.gnSenhaHoje();
+    var venceu = dia > window.GN_SENHA_PRAZO;
     var chave = 'gn_senha_curta_aviso_' + opts.usuarioId;
-    try { if (localStorage.getItem(chave) === dia) return false; } catch (e) {}
+    if (!venceu) { try { if (localStorage.getItem(chave) === dia) return false; } catch (e) {} }
     var r = await fetch(window.GN_SB_URL + '/rest/v1/rpc/gn_minha_senha_curta', {
       method: 'POST',
       headers: { apikey: window.GN_SB_KEY, Authorization: 'Bearer ' + window.GN_SB_KEY, 'Content-Type': 'application/json' },
@@ -2969,8 +2982,8 @@ window.gnAvisoSenhaCurta = async function (opts) {
     if (!r.ok) return false;
     var curta = await r.json().catch(function () { return null; });
     if (curta !== true) return false;
+    if (venceu) return await window.gnTrocaSenhaObrigatoria(opts);
     try { localStorage.setItem(chave, dia); } catch (e) {}
-    var venceu = dia > window.GN_SENHA_PRAZO;
     var esc = window.escapeHtml || function (x) { return String(x == null ? '' : x); };
     return await new Promise(function (resolve) {
       var ov = document.createElement('div');
@@ -3000,4 +3013,60 @@ window.gnAvisoSenhaCurta = async function (opts) {
       if (bt) bt.onclick = function () { fim(true); };
     });
   } catch (e) { if (window.gnLogError) window.gnLogError('senha:aviso', e); return false; }
+};
+// Troca obrigatória da senha curta, depois do prazo. Quadro por cima de tudo, com a senha
+// nova duas vezes. Grava por gn_usuario_minha_conta com o crachá (mesmo caminho da Home ›
+// Trocar login e senha), mantendo o nome. Só fecha quando grava ('trocou') ou com "Sair"
+// ('sair': quem chamou faz o logout). opts: { usuarioId, nome, app }. Nunca lança.
+window.gnTrocaSenhaObrigatoria = function (opts) {
+  opts = opts || {};
+  var esc = window.escapeHtml || function (x) { return String(x == null ? '' : x); };
+  return new Promise(function (resolve) {
+    try {
+      var velho = document.getElementById('gn-senha-obrigatoria');
+      if (velho && velho.parentNode) velho.parentNode.removeChild(velho);
+      var ov = document.createElement('div');
+      ov.id = 'gn-senha-obrigatoria';
+      // Acima das travas da tela (a troca vem primeiro) e abaixo do pedido de senha do crachá.
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:2147482000;display:flex;align-items:center;justify-content:center;padding:20px';
+      var campo = 'width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #555;background:#1a1a2e;color:#fff;font-size:16px;margin-bottom:10px';
+      ov.innerHTML =
+        '<div style="background:#0D0D1A;color:#fff;border:1px solid #E8580A;border-radius:16px;padding:18px;width:100%;max-width:340px;font-family:inherit">' +
+        '<div style="font-size:15px;font-weight:800;margin-bottom:8px">🔒 Crie uma senha nova</div>' +
+        '<div style="font-size:13px;line-height:1.45;color:#ddd;margin-bottom:12px">' +
+        (opts.nome ? '<b>' + esc(opts.nome) + '</b>, a' : 'A') + ' sua senha tem menos de 6 caracteres e o prazo para trocar terminou em ' +
+        window.GN_SENHA_PRAZO_TXT + '. Crie uma senha com 6 ou mais para continuar.</div>' +
+        '<input id="gn-senha-obrig-nova" type="password" autocomplete="new-password" placeholder="Senha nova (mínimo 6)" style="' + campo + '">' +
+        '<input id="gn-senha-obrig-conf" type="password" autocomplete="new-password" placeholder="Repita a senha nova" style="' + campo + '">' +
+        '<div id="gn-senha-obrig-err" style="font-size:12px;color:#fca5a5;min-height:16px;margin-bottom:8px"></div>' +
+        '<div style="display:flex;gap:8px">' +
+        '<button id="gn-senha-obrig-sair" type="button" style="flex:1;padding:12px;border-radius:10px;border:none;background:#333;color:#ddd;font-weight:700">Sair</button>' +
+        '<button id="gn-senha-obrig-salvar" type="button" style="flex:2;padding:12px;border-radius:10px;border:none;background:#E8580A;color:#fff;font-weight:800">Salvar senha</button>' +
+        '</div></div>';
+      document.body.appendChild(ov);
+      var $ = function (id) { return ov.querySelector('#' + id); };
+      var fim = function (v) { if (ov.parentNode) ov.parentNode.removeChild(ov); resolve(v); };
+      $('gn-senha-obrig-sair').onclick = function () { fim('sair'); };
+      var salvando = false;
+      $('gn-senha-obrig-salvar').onclick = async function () {
+        if (salvando) return;
+        var nova = $('gn-senha-obrig-nova').value || '', conf = $('gn-senha-obrig-conf').value || '';
+        var err = $('gn-senha-obrig-err'), bt = $('gn-senha-obrig-salvar');
+        err.textContent = '';
+        if (nova.length < (window.GN_SENHA_MIN || 6)) { err.textContent = window.gnSenhaCurtaMsg; return; }
+        if (nova !== conf) { err.textContent = 'As duas senhas não conferem.'; return; }
+        salvando = true; bt.disabled = true; bt.textContent = 'Salvando...';
+        var res = await window.gnRpcCracha('gn_usuario_minha_conta', { p_nome: opts.nome, p_senha: nova },
+          { usuarioId: opts.usuarioId, nome: opts.nome, app: opts.app || 'senha-obrigatoria' });
+        if (res && res.ok && Array.isArray(res.data) && res.data.length) {
+          try { localStorage.removeItem('gn_senha_curta_aviso_' + opts.usuarioId); } catch (e) {}
+          fim('trocou');
+          return;
+        }
+        salvando = false; bt.disabled = false; bt.textContent = 'Salvar senha';
+        err.textContent = '⚠️ ' + ((res && res.erro) || 'Não foi possível salvar. Tente de novo.');
+      };
+      try { $('gn-senha-obrig-nova').focus(); } catch (e) {}
+    } catch (e) { if (window.gnLogError) window.gnLogError('senha:obrigatoria', e); resolve(false); }
+  });
 };
