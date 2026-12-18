@@ -100,7 +100,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   await semear([copo(40, 'W'), copo(41, 'W'), copo(42, null, { descricao: 'Prato' })]);
   await abre();
   const fica = (await tela()).find(m => m.descricao === 'Copo').id;
-  await page.evaluate((id) => removeManutencao(id), fica);
+  await page.evaluate((id) => removeManutencao(id, 'Item duplicado'), fica);
   await salva();
   b = await banco();
   check('excluir o copo apaga as duas cópias no banco', !b.some(m => m.descricao === 'Copo') && b.length === 1, b.map(m => m.id + m.descricao));

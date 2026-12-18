@@ -12121,18 +12121,65 @@ function _manutNovoHtml(){
     </div>
   </div>`;
 }
-function removeManutencao(id){
-  if(!confirm('Excluir este item de manutenção?'))return;
+/* ✕ de manutenção pede motivo (18/12/2026 — pedido do dono). O ✕ só aparece no item já
+   resolvido, e ele SAI SOZINHO da lista no dia seguinte: excluir apaga o registro de que foi
+   resolvido (São Gonçalo excluiu 35 itens em 30 dias e a Home seguia contando como parados).
+   Sem motivo não exclui; o motivo vai na auditoria EXCLUIR_MANUTENCAO e aparece no histórico.
+   removeManutencao(id, motivo) com motivo já dado não pergunta (testes / chamadas internas). */
+const MANUT_EXCLUIR_MOTIVOS = ['Lançado por engano', 'Item duplicado'];
+function _manutExcluirPerguntar(m){
+  return new Promise(resolve=>{
+    const ant=document.getElementById('manut-excluir-ov'); if(ant) ant.remove();
+    const ov=document.createElement('div');
+    ov.id='manut-excluir-ov';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;';
+    const resolvido = m && m.status==='Resolvido';
+    const opc = MANUT_EXCLUIR_MOTIVOS.map((t,i)=>`<label style="display:flex;gap:8px;align-items:center;padding:9px 10px;border:1px solid var(--border,#ddd);border-radius:8px;margin-bottom:6px;cursor:pointer;font-size:13px;text-transform:none;letter-spacing:normal;font-weight:600;color:var(--t1,#111);">
+        <input type="radio" name="mxm" value="${escHtml(t)}"> ${escHtml(t)}</label>`).join('')
+      + `<label style="display:flex;gap:8px;align-items:center;padding:9px 10px;border:1px solid var(--border,#ddd);border-radius:8px;margin-bottom:6px;cursor:pointer;font-size:13px;text-transform:none;letter-spacing:normal;font-weight:600;color:var(--t1,#111);">
+        <input type="radio" name="mxm" value="__outro"> Outro motivo</label>
+        <input id="mxm-outro" type="text" maxlength="120" placeholder="Escreva o motivo" style="display:none;width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid var(--border,#ddd);border-radius:8px;font-size:13px;margin-bottom:6px;">`;
+    ov.innerHTML=`<div style="background:var(--bg,#fff);color:var(--t1,#111);border-radius:14px;max-width:420px;width:100%;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.3);">
+      <div style="font-weight:800;font-size:15px;margin-bottom:6px;">🗑️ Excluir manutenção</div>
+      <div style="font-size:12.5px;color:var(--t2,#444);margin-bottom:8px;">${escHtml(m?.descricao||'')}</div>
+      ${resolvido?`<div style="background:#ECFDF5;border:1px solid #A7F3D0;color:#065F46;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.4;margin-bottom:10px;">
+        ✅ Este item já está <b>resolvido</b> e <b>sai sozinho da lista amanhã</b>. Não precisa excluir — excluir apaga o registro de que foi resolvido.</div>`:''}
+      <div style="font-size:12.5px;font-weight:700;margin-bottom:6px;">Por que excluir?</div>
+      ${opc}
+      <div id="mxm-erro" style="display:none;color:#B91C1C;font-size:12px;font-weight:700;margin:2px 0 6px;">Escolha o motivo pra excluir.</div>
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <button type="button" id="mxm-cancelar" style="flex:1;padding:11px;border-radius:9px;border:1px solid var(--border,#ccc);background:var(--bg2,#f3f4f6);color:var(--t1,#111);font-weight:700;cursor:pointer;">Manter na lista</button>
+        <button type="button" id="mxm-ok" style="flex:1;padding:11px;border-radius:9px;border:none;background:#DC2626;color:#fff;font-weight:800;cursor:pointer;">Excluir</button>
+      </div></div>`;
+    document.body.appendChild(ov);
+    const outro=ov.querySelector('#mxm-outro');
+    ov.querySelectorAll('input[name=mxm]').forEach(r=>r.addEventListener('change',()=>{ outro.style.display=r.value==='__outro'&&r.checked?'block':'none'; if(r.value==='__outro'&&r.checked) outro.focus(); }));
+    const fim=v=>{ ov.remove(); resolve(v); };
+    ov.querySelector('#mxm-cancelar').onclick=()=>fim(null);
+    ov.addEventListener('click',e=>{ if(e.target===ov) fim(null); });
+    ov.querySelector('#mxm-ok').onclick=()=>{
+      const sel=ov.querySelector('input[name=mxm]:checked');
+      let v=sel?sel.value:'';
+      if(v==='__outro') v=(outro.value||'').trim();
+      if(!v || v.length<3){ ov.querySelector('#mxm-erro').style.display='block'; return; }
+      fim(v);
+    };
+  });
+}
+async function removeManutencao(id, motivo){
+  const m0=state.manutencao.find(m=>m.id===id);
+  if(!motivo){ motivo=await _manutExcluirPerguntar(m0); if(!motivo) return; }
   const m=state.manutencao.find(m=>m.id===id);
+  if(!m) return;
   // Sai junto qualquer cópia do mesmo item (mesmo orig_id): sem isto a cópia irmã que ainda
   // está no servidor voltava na mesclagem e o item "excluído" reaparecia.
-  const kOrig=m?_chaveOrigChk(m):'';
+  const kOrig=_chaveOrigChk(m);
   state.manutencao.forEach(x=>{ if(x&&(x.id===id||(kOrig&&_chaveOrigChk(x)===kOrig))) _pendingDelChk.manutencao.add(String(x.id)); });
   state.manutencao=state.manutencao.filter(x=>!(x&&(x.id===id||(kOrig&&_chaveOrigChk(x)===kOrig))));
   if(kOrig) _pendingDelOrigChk.manutencao.add(kOrig);
   _pendingDelChk.manutencao.add(String(id));   // sem isto, a mesclagem traria o item de volta do banco
   renderManutencao();autoSave();
-  if(m) _logAuditoriaChk('EXCLUIR_MANUTENCAO',{setor:m.setor,descricao:m.descricao});
+  _logAuditoriaChk('EXCLUIR_MANUTENCAO',{setor:m.setor,descricao:m.descricao,status:m.status||'',motivo:String(motivo).slice(0,120)});
 }
 function updateManut(id,field,val){const m=state.manutencao.find(m=>m.id===id);if(m){m[field]=val;if(field==='status'&&val==='Resolvido'){m.confirmado_loja=true;m.resolvido_loja_direto=true;}if(field==='status')renderManutencao();autoSave();}}
 function marcarResolvidoLoja(id){
@@ -15693,7 +15740,7 @@ function _formatarDetalhesAuditoriaChk(acao, d){
   if(!d) return '';
   try{
     if(acao==='EFETIVAR_ESCALA_5X2')      return `a partir de ${d.semana_ini||''} — ${d.pessoas||0} pessoas, validada por ${d.validado_por||''}`;
-    if(acao==='EXCLUIR_MANUTENCAO')       return `${d.setor||''} — ${d.descricao||''}`;
+    if(acao==='EXCLUIR_MANUTENCAO')       return `${d.setor||''} — ${d.descricao||''}${d.motivo?' · motivo: '+d.motivo:''}`;
     if(acao==='CONFIRMAR_MANUTENCAO')     return `${d.setor||''} — ${d.descricao||''}`;
     if(acao==='RECEBER_INSUMO')           return `${d.nome||''}${d.quantidade?' ('+d.quantidade+')':''}`;
     if(acao==='EXCLUIR_FERIAS')           return `${d.nome||''} — ${d.inicio||''} a ${d.fim||''}`;
