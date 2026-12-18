@@ -165,6 +165,21 @@ data, lojas (ou todas = `'*'`), motivo e senha mestra → `gn_feriado_trabalhado
 feriado, a trava busca o banco de novo. Só tira a folga do estoquista: o feriado continua data
 especial em vendas/provisão. Primeiro caso: 08/12/2026 (N. Sra. da Conceição, Rio e Guarulhos).
 
+## Caixa — dois dias num caixa só (desde 18/12/2026)
+
+Quando a loja lança o movimento de dois dias num caixa só, o dia sem caixa travaria o Caixa
+(`_diaCaixaPendente`) e a Home (bloqueio do caixa de ontem) pra sempre. A exceção mora em
+`gn_lojas.all_data.caixa_dias_juntos` (`{ "AAAA-MM-DD": { com, por, em, motivo } }`, na linha do
+**comKey**) e só vale se o caixa `com` estiver FECHADO. O mestre marca/remove em Painel › Trocar
+loja › **📎 Caixa: dois dias num caixa só** (`abrirCaixaDiasJuntos`, `gn-home.html`) com senha
+mestra → `rpc gn_caixa_dias_juntos_definir(nome, senha, p_loja = chave do caixa/userKey, p_com_key,
+p_dia, p_com, motivo, p_remover)`: dia já passado e desde 01/09/2026, caixa que absorveu a até 3
+dias, fechado e sem turno aberto, dia sem caixa fechado; backup em `gn_backup_ajustes`, auditoria
+`CAIXA_DIAS_JUNTOS` / `_REMOVER`, `jsonb_set` no banco (não reescreve o resto do `all_data`). A
+tela compara o total do caixa que absorveu com a média dos dias fechados das 2 semanas antes
+(`_cxjAvaliar`: 1,5×+ "bate com dois dias", menos é só atenção). Casos: Nova América 16+17/09,
+Boulevard 16+17/12. Maglia fora. Teste: `e2e_caixa_dias_juntos.js`.
+
 ## Horário do funcionário — base e diário divergem de propósito
 
 Cada funcionário tem dois campos de horário no cadastro da escala, e eles **não** são a
