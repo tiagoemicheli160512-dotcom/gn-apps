@@ -1,10 +1,12 @@
 // "Estoquista: não ter acesso, só de 08h às 17h na semana; feriado é folga automática, e
 //  domingo também; sábado de 08h às 12h; podendo acrescentar folga normalmente em qualquer
 //  dia." (18/11/2026)
+// Mudou em 18/12/2026: "agora eles folgam sábado e domingo ... e o horário de seg a sex é
+// até 17h24" — sábado sem janela, saída 17h24.
 //
 // Cobra (gnEscalaAcesso.verificar com o relógio pedido):
-//  · seg–sex 08:00–16:59 entra; 07:59 e 17:00 não; sáb 08:00–11:59 entra, 12:00 não;
-//  · domingo e feriado (nacional, inclusive 20/11; estadual/municipal da loja) = folga;
+//  · seg–sex 08:00–17:23 entra; 07:59 e 17:24 não; sábado não entra (nem às 10h);
+//  · sábado, domingo e feriado (nacional, inclusive 20/11; estadual/municipal da loja) = folga;
 //  · a folga da escala continua valendo em dia útil, dentro do horário;
 //  · NÃO pega: gerente/sub/caixa, quem é GERAL, Maglia; liberação de supervisor libera;
 //  · a tela explica a regra e não oferece "já corrigiram a escala" (não é escala).
@@ -41,14 +43,15 @@ const est = (loja, vinc) => ({ id: 3, nome: 'Jandy', loja: loja || 'CAXIAS', car
   // Dias úteis / sábado / domingo — quarta 18/11, sábado 21/11, domingo 22/11.
   const casos = {
     'qua 07:59': await v(est(), '2026-11-18T07:59:00'), 'qua 08:00': await v(est(), '2026-11-18T08:00:00'),
-    'qua 16:59': await v(est(), '2026-11-18T16:59:00'), 'qua 17:00': await v(est(), '2026-11-18T17:00:00'),
-    'sáb 08:00': await v(est(), '2026-11-21T08:00:00'), 'sáb 11:59': await v(est(), '2026-11-21T11:59:00'),
-    'sáb 12:00': await v(est(), '2026-11-21T12:00:00'), 'dom 10:00': await v(est(), '2026-11-22T10:00:00'),
+    'qua 17:00': await v(est(), '2026-11-18T17:00:00'), 'qua 17:23': await v(est(), '2026-11-18T17:23:00'),
+    'qua 17:24': await v(est(), '2026-11-18T17:24:00'), 'sex 17:23': await v(est(), '2026-11-27T17:23:00'),
+    'sáb 08:00': await v(est(), '2026-11-21T08:00:00'), 'sáb 10:00': await v(est(), '2026-11-21T10:00:00'),
+    'dom 10:00': await v(est(), '2026-11-22T10:00:00'),
   };
   const m = Object.fromEntries(Object.entries(casos).map(([k, r]) => [k, bl(r)]));
-  check('dia útil: entra de 08:00 a 16:59; 07:59 e 17:00 não', m['qua 07:59'] === 'estoque_horario' && m['qua 08:00'] === 'livre' && m['qua 16:59'] === 'livre' && m['qua 17:00'] === 'estoque_horario', m);
-  check('sábado: entra de 08:00 a 11:59; 12:00 não', m['sáb 08:00'] === 'livre' && m['sáb 11:59'] === 'livre' && m['sáb 12:00'] === 'estoque_horario', m);
-  check('domingo: folga automática, mesmo de dia', m['dom 10:00'] === 'estoque_domingo', m);
+  check('dia útil: entra de 08:00 a 17:23 (17:00 entra); 07:59 e 17:24 não', m['qua 07:59'] === 'estoque_horario' && m['qua 08:00'] === 'livre' && m['qua 17:00'] === 'livre' && m['qua 17:23'] === 'livre' && m['qua 17:24'] === 'estoque_horario' && m['sex 17:23'] === 'livre', m);
+  check('sábado: folga automática, mesmo de manhã', m['sáb 08:00'] === 'estoque_fim_de_semana' && m['sáb 10:00'] === 'estoque_fim_de_semana', m);
+  check('domingo: folga automática, mesmo de dia', m['dom 10:00'] === 'estoque_fim_de_semana', m);
 
   const fer = {
     consciencia: await v(est(), '2026-11-20T10:00:00'), natal: await v(est(), '2026-12-25T10:00:00'),
@@ -67,12 +70,15 @@ const est = (loja, vinc) => ({ id: 3, nome: 'Jandy', loja: loja || 'CAXIAS', car
   // Rio e de Guarulhos, mas o estoque trabalha — entra no horário normal; fora dele, não.
   const trab = {
     bangu: await v(est('BANGU'), '2026-12-08T10:00:00'), guarulhos: await v(est('GUARULHOS'), '2026-12-08T10:00:00'),
-    bangu18h: await v(est('BANGU'), '2026-12-08T17:30:00'), rio2027: await v(est('BANGU'), '2027-12-08T10:00:00'),
+    bangu18h: await v(est('BANGU'), '2026-12-08T17:30:00'), gru2027: await v(est('GUARULHOS'), '2027-12-08T10:00:00'),
+    rio2027: await v(est('BANGU'), '2027-12-08T10:00:00'),
     fn: await page.evaluate(() => typeof window.gnFeriadoTrabalhado === 'function' && window.gnFeriadoTrabalhado('2026-12-08', 'BANGU') && !window.gnFeriadoTrabalhado('2026-12-09', 'BANGU')),
   };
   check('08/12/2026 é feriado trabalhado: estoquista do Rio e de Guarulhos entra no horário normal',
     !trab.bangu.bloqueado && !trab.guarulhos.bloqueado && trab.bangu18h.motivo === 'estoque_horario' && trab.fn, { bangu: bl(trab.bangu), guarulhos: bl(trab.guarulhos), bangu18h: bl(trab.bangu18h), fn: trab.fn });
-  check('…a exceção é só daquele dia: 08/12/2027 volta a ser folga', trab.rio2027.motivo === 'estoque_feriado', bl(trab.rio2027));
+  check('…a exceção é só daquele dia: 08/12/2027 volta a ser folga em Guarulhos', trab.gru2027.motivo === 'estoque_feriado', bl(trab.gru2027));
+  // 18/12/2026: 08/12 não é feriado na cidade do Rio (saiu de GN_FERIADOS_MUNICIPAIS.RIO).
+  check('08/12/2027 no Rio é dia normal (não é feriado na cidade)', !trab.rio2027.bloqueado, bl(trab.rio2027));
 
   const folgaEscala = await v(est('CAXIAS', 'Jandy NEVES - estoque'), '2026-11-17T10:00:00');
   const trabalhaEscala = await v(est('CAXIAS', 'Jandy NEVES - estoque'), '2026-11-18T10:00:00');
@@ -92,17 +98,21 @@ const est = (loja, vinc) => ({ id: 3, nome: 'Jandy', loja: loja || 'CAXIAS', car
   check('liberação do supervisor no dia libera o estoquista', !lib.bloqueado, lib);
 
   const tela = await page.evaluate(() => {
-    gnEscalaAcesso.mostrar({ id: 3, nome: 'Jandy', loja: 'CAXIAS' }, { bloqueado: true, motivo: 'estoque_horario', origem: 'horario', hora: '17:05' });
+    gnEscalaAcesso.mostrar({ id: 3, nome: 'Jandy', loja: 'CAXIAS' }, { bloqueado: true, motivo: 'estoque_horario', origem: 'horario', hora: '17:30' });
     const e = document.getElementById('gn-escala-bloqueio');
     const out = { txt: e.innerText.replace(/\s+/g, ' '), retry: getComputedStyle(e.querySelector('#gn-eb-retry')).display, liberar: !!e.querySelector('#gn-eb-abrir') };
     gnEscalaAcesso.fechar(); return out;
   });
-  check('a tela diz o horário de agora e a regra (seg–sex 08h–17h, sáb 08h–12h, dom/feriado folga)',
-    /Fora do horário do estoque/.test(tela.txt) && /17:05/.test(tela.txt) && /segunda a sexta, das 08h às 17h/.test(tela.txt) && /sábado das 08h às 12h/.test(tela.txt) && /Domingo e feriado são folga/.test(tela.txt), tela.txt);
+  check('a tela diz o horário de agora e a regra (seg–sex 08h–17h24, sáb/dom/feriado folga)',
+    /Fora do horário do estoque/.test(tela.txt) && /17:30/.test(tela.txt) && /segunda a sexta, das 08h às 17h24/.test(tela.txt) && /Sábado, domingo e feriado são folga/.test(tela.txt) && !/sábado das 08h/.test(tela.txt), tela.txt);
+  const telaFds = await page.evaluate(() => {
+    gnEscalaAcesso.mostrar({ id: 3, nome: 'Jandy', loja: 'CAXIAS' }, { bloqueado: true, motivo: 'estoque_fim_de_semana', origem: 'horario' });
+    const t = document.getElementById('gn-escala-bloqueio').innerText.replace(/\s+/g, ' '); gnEscalaAcesso.fechar(); return t; });
+  check('tela do fim de semana: "Fim de semana é folga do estoque"', /Fim de semana é folga do estoque/.test(telaFds) && /17h24/.test(telaFds), telaFds);
   check('…com liberação por supervisor, sem o "já corrigiram a escala" (não é escala)', tela.liberar && tela.retry === 'none', tela);
 
   const fonte = require('fs').readFileSync(CAMINHOS.pub('gn-escala-acesso.js'), 'utf8');
-  check('com o app aberto, reavalia a cada minuto (fecha às 17h sozinho)', /ESTOQUE_CARGOS\.indexOf[\s\S]{0,120}_rodada\(\); \}\s*\}, 60000\)/.test(fonte));
+  check('com o app aberto, reavalia a cada minuto (fecha às 17h24 sozinho)', /ESTOQUE_CARGOS\.indexOf[\s\S]{0,120}_rodada\(\); \}\s*\}, 60000\)/.test(fonte));
 
   check('nenhum erro de JavaScript', erros.length === 0, erros);
   console.log(`\n${ok} OK, ${falhou} falhou`);
