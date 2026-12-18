@@ -284,6 +284,29 @@ do DIA, porque lá o delivery do dia inteiro vai no caixa da noite; caixa com da
 (R$ 219,81 e R$ 999,14) e nada lançado — corrigidos no banco em 13/12 com cópia em
 `gn_backup.viagem_norte_20261213`. Teste: `e2e_caixa_sem_delivery.js`.
 
+## ⭐ Avaliações a cada 90 dias — lembrete e trava (desde 17/12/2026)
+
+`gn-aval-acesso.js` (carregado junto do `gn-venda-hist.js` nos 13 apps). Conta **por funcionário
+da equipe atual** (Escala da semana corrente em `gn_comissoes`, índice ancorado em 05/01/2026 — se a
+semana ainda não tem nomes, usa até 2 anteriores) contra as avaliações **finalizadas** de
+`gn_avaliacoes_colab`:
+- em dia = última avaliação há até 90 dias; vencido = passou de 90 dias, ou nunca avaliado com mais
+  de 90 dias de casa (`inicio_contrato`); novato (nunca avaliado, menos de 90 dias) fica fora da conta;
+  afastado/férias a semana toda e quem tem desligamento ficam fora da equipe.
+- Nome casa pelo atual ou por `_nomesAnteriores` (a Escala renomeia: "Débora- garçonete" → "Débora
+  FARIA- garçonete"); sem isso, pelo começo do nome quando só uma pessoa começa assim.
+- **Prazo** = vencimento + 30 dias, nunca antes de `PRAZO_MIN` 16/01/2027 (pedido do dono em 17/12:
+  "prazo a partir de hoje de 1 mês").
+- **Home** (`_renderAvaliacoesAvisoHome` → `gnAvalAcesso.cardHtml`): alguém vencido → card com X/N em
+  dia, prazo e quem falta. Tudo em dia → nada. (Substituiu o "Começar as avaliações"/progresso da rede.)
+  Prazo vencido com 50%+ em dia: o card diz que o prazo passou e que está liberado (não "se não fizer, trava").
+- **Trava** (gerente e sub, todos os apps): alguém passou do prazo **e** menos de 50% da equipe em
+  dia. Libera sozinha com 50%. Porta = app Avaliações (`gnTravasPortas.avaliacoes`). Ranking de
+  bloqueios `aval_acesso` / tipo `avaliacoes`. Falha aberto (sem rede, sem Escala); Maglia, GERAL,
+  inativa e supervisão/mestre fora. Gerente sem `permissoes.avaliacoes` não tem como resolver sozinho.
+- Em 17/12 só São Gonçalo estava em dia (93%); as outras 10 estavam entre 0% e 40%.
+  Teste: `e2e_aval_ciclo.js`.
+
 ## 📖 Cardápio novo — rascunho e botão Começar (desde 17/12/2026)
 
 Cardápio novo (PDF interno v11: 47 preços, 11 pratos novos, 3 saem — Acarajé do Gigante, Deu

@@ -2936,3 +2936,68 @@ window.gnRpcCracha = async function (fn, args, opts) {
   }
   return { ok: false, erro: 'Sessão expirada — entre de novo no app.' };
 };
+
+
+// ── SENHA COM PELO MENOS 6 CARACTERES (17/12/2026) ─────────────────────────────────────
+// Pedido do Tiago: senha nova (criada ou trocada) precisa ter 6 ou mais caracteres. As
+// telas avisam antes, e o banco recusa a curta (gn_usuario_salvar, gn_usuario_minha_conta).
+// Quem já tem senha curta continua entrando, e vê um aviso para trocar até o prazo.
+// Depois do prazo nada bloqueia sozinho: isso é decisão do Tiago.
+window.GN_SENHA_MIN = 6;
+window.GN_SENHA_PRAZO = '2027-01-18';          // dia final para trocar (inclusive)
+window.GN_SENHA_PRAZO_TXT = '18/01/2027';
+window.gnSenhaCurtaMsg = 'A senha precisa ter pelo menos 6 caracteres.';
+// Pergunta ao banco, com o crachá que já está no aparelho (nunca pede a senha por isto),
+// se a senha de quem está logado é curta. No máximo uma vez por dia e por pessoa. Mostra o
+// aviso e resolve quando a pessoa fecha. opts: { usuarioId, nome, aoTrocar }. Sem
+// aoTrocar, o aviso só explica onde trocar. Nunca lança.
+window.gnAvisoSenhaCurta = async function (opts) {
+  try {
+    opts = opts || {};
+    if (typeof document === 'undefined' || !opts.usuarioId) return false;
+    var token = window.gnCrachaDe ? window.gnCrachaDe(opts.usuarioId) : null;
+    if (!token) return false;
+    var hoje = new Date();
+    var dia = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-' + String(hoje.getDate()).padStart(2, '0');
+    var chave = 'gn_senha_curta_aviso_' + opts.usuarioId;
+    try { if (localStorage.getItem(chave) === dia) return false; } catch (e) {}
+    var r = await fetch(window.GN_SB_URL + '/rest/v1/rpc/gn_minha_senha_curta', {
+      method: 'POST',
+      headers: { apikey: window.GN_SB_KEY, Authorization: 'Bearer ' + window.GN_SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_token: token })
+    });
+    if (!r.ok) return false;
+    var curta = await r.json().catch(function () { return null; });
+    if (curta !== true) return false;
+    try { localStorage.setItem(chave, dia); } catch (e) {}
+    var venceu = dia > window.GN_SENHA_PRAZO;
+    var esc = window.escapeHtml || function (x) { return String(x == null ? '' : x); };
+    return await new Promise(function (resolve) {
+      var ov = document.createElement('div');
+      ov.id = 'gn-senha-curta-aviso';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9990;display:flex;align-items:center;justify-content:center;padding:20px';
+      ov.innerHTML =
+        '<div style="background:#0D0D1A;color:#fff;border:1px solid #E8580A;border-radius:16px;padding:18px;width:100%;max-width:340px;font-family:inherit">' +
+        '<div style="font-size:15px;font-weight:800;margin-bottom:8px">🔒 Troque sua senha</div>' +
+        '<div style="font-size:13px;line-height:1.45;color:#ddd;margin-bottom:14px">' +
+        (opts.nome ? '<b>' + esc(opts.nome) + '</b>, a' : 'A') + ' sua senha tem menos de 6 caracteres. ' +
+        (venceu ? 'O prazo para trocar terminou em ' + window.GN_SENHA_PRAZO_TXT + '.'
+                : 'Troque até <b>' + window.GN_SENHA_PRAZO_TXT + '</b> por uma com 6 ou mais.') +
+        (opts.aoTrocar ? '' : ' Troque em Home › Trocar login e senha, ou peça uma nova ao mestre.') +
+        '</div>' +
+        '<div style="display:flex;gap:8px">' +
+        '<button id="gn-senha-curta-depois" type="button" style="flex:1;padding:12px;border-radius:10px;border:none;background:#333;color:#ddd;font-weight:700">' + (opts.aoTrocar ? 'Depois' : 'Entendi') + '</button>' +
+        (opts.aoTrocar ? '<button id="gn-senha-curta-trocar" type="button" style="flex:1;padding:12px;border-radius:10px;border:none;background:#E8580A;color:#fff;font-weight:800">Trocar agora</button>' : '') +
+        '</div></div>';
+    document.body.appendChild(ov);
+      var fim = function (trocar) {
+        if (ov.parentNode) ov.parentNode.removeChild(ov);
+        if (trocar && opts.aoTrocar) { try { opts.aoTrocar(); } catch (e) {} }
+        resolve(true);
+      };
+      ov.querySelector('#gn-senha-curta-depois').onclick = function () { fim(false); };
+      var bt = ov.querySelector('#gn-senha-curta-trocar');
+      if (bt) bt.onclick = function () { fim(true); };
+    });
+  } catch (e) { if (window.gnLogError) window.gnLogError('senha:aviso', e); return false; }
+};
