@@ -77,7 +77,9 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
     const depois = chamadas.slice(antes);
     out.saida = depois.find(c => c.fn === 'gn_manut_visita_atualizar' && c.args.p_campos && 'hora_saida' in c.args.p_campos);
     out.geoSaida = depois.find(c => c.fn === 'gn_manut_visita_atualizar' && c.args.p_campos && 'saida_lat' in c.args.p_campos);
-    S.visitasItems = [{ id: 'v-aberta-9', loja: 'Bangu', data: '2026-12-20', oficial: 'Anderson', hora_chegada: '09:10', hora_saida: null }];
+    // o campo de observação só aparece para a visita aberta de HOJE (data local do aparelho)
+    S.visitasItems = [{ id: 'v-aberta-9', loja: 'Bangu', data: _hojeLocalVisita(), oficial: 'Anderson', hora_chegada: '09:10', hora_saida: null }];
+    S.lojaFiltro = 'Todas'; S._visitaFormOpen = false;
     renderVisitasPanel();
     out.temCampoObs = set('visita-obs-ativa', 'Trocado o filtro');
     await salvarObsVisitaManut('v-aberta-9');
