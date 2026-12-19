@@ -214,6 +214,13 @@
     (e.rec || []).forEach(function (r) { if (!ehDepois(r.ts)) return; var meta = e.catPorId[r.catalogo_id] || {}; if (!convPor[meta.item] || convPor[meta.item].status === 'sem_controle') return; /* utilidade (detergente…) fica fora do motor */ var cb = e.catBase[meta.item] || {}; depois.push({ tipo: 'Entrega conferida', nome: cb.produto || 'item do catálogo', qtd: num(r.qtd), und: meta.und || cb.und || '', ts: r.ts }); });
     var recDentro = (e.rec || []).filter(function (r) { return dentro(r.ts); }), nMov = { ent: recDentro.length, av: 0, tr: 0, aj: (e.ajustes || []).length };
     aplica(recDentro, 'ent', 'ent');
+    // Devolução de item RECEBIDO (Lojas › Entrega › ↩️, desde 19/12/2026): o recebimento fica
+    // como foi confirmado e a parte que voltou sai da entrada, na mesma unidade do recebimento.
+    // Devolução antiga (sem recebida) era de item pendente: nunca entrou, não desconta.
+    (e.dev || []).forEach(function (r) { if (!ehDepois(r.ts)) return; var meta = e.catPorId[r.catalogo_id] || {}; if (!convPor[meta.item] || convPor[meta.item].status === 'sem_controle') return; var cb = e.catBase[meta.item] || {}; depois.push({ tipo: 'Devolução ao fornecedor', nome: cb.produto || 'item do catálogo', qtd: -num(r.qtd), und: meta.und || cb.und || '', ts: r.ts }); });
+    var devDentro = (e.dev || []).filter(function (r) { return dentro(r.ts); });
+    nMov.ent += devDentro.length;
+    aplica(devDentro, 'ent', 'ent', -1);
     // Compra por fora (06/12/2026: o flocão "é comprado por fora mesmo, tem que dar entrada
     // manual"). Item marcado em gn_estoque_conversao.entrada_lojas não vem pelo Pedido/Entrega:
     // a entrada é a nota lançada no Lojas › Entradas (e.entLojas). SÓ esses itens — o resto das
@@ -461,7 +468,7 @@
       get('gn_catalogo?select=id,item_id,origem_item_id,produto,und,und_por_caixa,regiao,custo,ativo', 'semCat'),
       get('gn_vendidos_itens?select=*', 'semCad'),
       get('gn_vendidos_diario?data=gte.' + ini + '&data=lte.' + addDias(W1, 1) + '&select=loja,data,itens', 'semVend'),
-      get('gn_lojas?loja=in.(' + ls.map(function (l) { return '"' + l.userKey + '"'; }).join(',') + ')&select=loja,av:all_data->avariasAll,tr:all_data->transferAll', 'semLojas'),
+      get('gn_lojas?loja=in.(' + ls.map(function (l) { return '"' + l.userKey + '"'; }).join(',') + ')&select=loja,av:all_data->avariasAll,tr:all_data->transferAll,dv:all_data->devolucoesAll', 'semLojas'),
       window.gnFichas.carregar(),
       get('gn_estoque_ajustes?semana_ini=eq.' + ini + '&select=*&order=id.asc', 'semAj'),
       get('gn_estoque_fechamentos?semana_ini=eq.' + ini + '&select=*', 'semFech'),
@@ -491,8 +498,9 @@
         var g = catReg[c.regiao === 'SP' ? 'SP' : 'RJ']; if (!g[b] || (c.ativo !== false && g[b].ativo === false)) g[b] = c;
       });
       var fechPor = {}; r[8].forEach(function (f) { fechPor[f.loja_slug] = f; });
-      var avarias = {}, transf = {}, vistos = {};
+      var avarias = {}, transf = {}, vistos = {}, devol = {};
       r[5].forEach(function (row) {
+        Object.keys(row.dv || {}).forEach(function (k) { (row.dv[k] || []).forEach(function (d) { if (!d || !d.recebida || d.status === 'cancelado' || !d.catalogo_id || vistos['dv' + d.id]) return; vistos['dv' + d.id] = 1; (devol[upN(k)] = devol[upN(k)] || []).push({ catalogo_id: d.catalogo_id, qtd: d.qtd, ts: d.ts }); }); });
         Object.keys(row.av || {}).forEach(function (k) { (row.av[k] || []).forEach(function (a) { (avarias[upN(k)] = avarias[upN(k)] || []).push(a); }); });
         Object.keys(row.tr || {}).forEach(function (k) { (row.tr[k] || []).forEach(function (t) { if (!t || vistos[t.id]) return; vistos[t.id] = 1; [t.origem, t.destino].forEach(function (x) { (transf[upN(x)] = transf[upN(x)] || []).push(t); }); }); });
       });
@@ -526,6 +534,7 @@
             rod: (window.GN_BUFFET_FORA || []).indexOf(l.userKey) >= 0 ? [] : (rodRows || []).filter(function (x) { return normLoja(x.loja) === normLoja(l.userKey); }),
             rodEncerradoDesde: rodEnc, rodEncerrado: !!(rodEnc && rodEnc <= ini), rodFalhou: !rodRows,
             vend: r[4].filter(function (v) { return v.loja === l.userKey; }), avarias: avarias[upN(l.userKey)] || [], transf: transf[upN(l.userKey)] || [],
+            dev: devol[upN(l.userKey)] || [],
             entLojas: x[4] || [], entLojasFalhou: !x[4],
           });
           return { loja: l, A: a, F: f, res: res };

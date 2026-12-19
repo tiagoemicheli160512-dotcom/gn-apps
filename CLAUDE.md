@@ -705,6 +705,14 @@ de bloqueios (`entrega_acesso`, tipo `entrega`). O card de entregas da Home avis
   `_devolAlertas`): 1+ suspeita = aviso forte; sem suspeita, só com 3+ devoluções (`DEVOL_MIN`) em 14
   dias, informativo. Em 19/12: São Gonçalo 14/14, Bangu 6/9, Nova América 6/8 suspeitas; Norte 4 de
   verdade. Teste: `e2e_painel_devolucao.js`. Vídeo pras lojas: devolução só o que chegou e voltou.
+  **Só item recebido pode voltar** (desde 19/12/2026, pedido do dono): o ↩️ lista fornecedor e item de
+  `provisoesHistorico` (RECEBIDO_OK/DIVERGENCIA, janela da aba; mestre/compras ampliam), quantidade até o
+  recebido menos o que já voltou (`_devRecebidos`). Não marca mais a provisão `DEVOLVIDO` (o recebimento e
+  a cobrança de nota ficam); a devolução grava `catalogo_id`, `und`, `valor` proporcional e `recebida: true`,
+  e o 🧮 Estoque (`gn-estoque.js`, `e.dev`) desconta da entrada. Devolução antiga (sem `recebida`) segue
+  como era: não desconta e, cancelada, devolve a provisão pra AGUARDANDO. Por isso o `rpc
+  gn_entrega_devolvidas` só vê as antigas — o mau uso deixou de ser possível. Compra por fora (só nas
+  Entradas, sem Entrega) não tem devolução pelo app. Teste: `e2e_lojas_devolucao_recebido.js`.
 
 ## 📅 Comparativo 2027 e vendas de 2026 (desde 12/12/2026)
 
