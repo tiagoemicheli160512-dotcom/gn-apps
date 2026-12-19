@@ -235,8 +235,15 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
     const scripts = await p.evaluate(() => [...document.scripts].filter(s => /gn-versao-nova\.js/.test(s.src)).length);
     check(`${app}: módulo incluído uma vez`, scripts === 1, scripts);
     if (app === 'gn-lojas.html') {
-      const g = await p.evaluate(() => typeof window.gnVersaoOcupadoExtra === 'function' ? window.gnVersaoOcupadoExtra() : 'sem gancho');
-      check('gn-lojas.html: gancho da fila existe e, sem fila, não segura', g === false, g);
+      // Ao abrir, o Lojas agenda um envio (debounce de 1,5 s): enquanto ele não sai, a fila
+      // segura de propósito. Espera assentar e mede os dois lados.
+      await p.waitForFunction(() => typeof window.gnVersaoOcupadoExtra === 'function' && window.gnVersaoOcupadoExtra() === false, null, { timeout: 20000 }).catch(() => {});
+      const g = await p.evaluate(() => typeof window.gnVersaoOcupadoExtra !== 'function' ? 'sem gancho'
+        : { livre: window.gnVersaoOcupadoExtra(), sb: typeof sbStatus !== 'undefined' ? sbStatus : '?', erro: typeof sbLastError !== 'undefined' ? sbLastError : '' });
+      check('gn-lojas.html: gancho da fila existe e, com tudo enviado, não segura', g && g.livre === false, g);
+      const g2 = await p.evaluate(() => { sbEditVersion++; const r = window.gnVersaoOcupadoExtra(); sbEditVersion--; return r; });
+      check('gn-lojas.html: com edição ainda não enviada, segura', g2 === true, g2);
+      await p.waitForSelector('#loginNome', { timeout: 20000 }).catch(() => {});
     }
     // campo de verdade do app: o primeiro campo de texto visível
     const campo = await p.evaluate(() => {
@@ -246,8 +253,9 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
     if (campo) {
       await p.fill('#' + campo, '7'); await p.locator('#' + campo).blur();
       await novaVersao(p, app, v2x, 10); e = await est(p);
-      check(`${app}: campo visível digitado segura e mostra a faixa`, e.pendente && e.faixa && e.recargas === 0 && e.motivo === 'campo digitado', [campo, e]);
-      await p.fill('#' + campo, ''); await p.locator('#' + campo).blur();
+      // o app pode devolver o foco ao campo de login sozinho: "em foco" também segura
+      check(`${app}: campo visível digitado segura e mostra a faixa`, e.pendente && e.faixa && e.recargas === 0 && /^campo (digitado|em foco)$/.test(e.motivo), [campo, e]);
+      await p.fill('#' + campo, ''); await p.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
       await p.evaluate(() => { window.gnVersaoNova._fingirOcioso(16 * 60e3); window.gnVersaoNova.tentar('relogio'); }); await p.waitForTimeout(80);
       e = await est(p);
       check(`${app}: campo esvaziado e 16 min parado: atualiza`, e.recargas === 1, e);
