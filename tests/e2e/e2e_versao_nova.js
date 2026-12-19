@@ -12,7 +12,8 @@
 //  • não recarrega em laço; a recarga de verdade leva à versão nova e para ali;
 //  • scripts/gn-versao.js: a impressão muda só para o app cujos arquivos mudaram;
 //  • foto escolhida e ainda não salva (input type=file) segura como campo digitado (20/12);
-//  • Home, Lojas e Manutenção carregam o módulo e funcionam servidos por http.
+//  • Home, Lojas, Manutenção e Pedidos carregam o módulo e funcionam servidos por http;
+//  • Pedidos: quantidade ainda no debounce ou fila offline segura; o flush manda as duas.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -22,6 +23,7 @@ let ok = 0, falhou = 0;
 const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c || extra === undefined ? '' : ' → ' + JSON.stringify(extra).slice(0, 400))); c ? ok++ : falhou++; };
 const ORIGEM = 'http://gn.teste';
 const PUB = CAMINHOS.PUBLICO;
+const SB_LIB = fs.readFileSync(CAMINHOS.fix('supabase.min.js'), 'utf8');
 const TIPOS = { '.html': 'text/html', '.js': 'application/javascript', '.json': 'application/json', '.png': 'image/png' };
 
 const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -52,7 +54,7 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
   const v3 = gerar(d).apps;
   check('build: .js que ninguém carrega não muda nada', JSON.stringify(v3) === JSON.stringify(gerar(d).apps));
   const real = gerar().apps;
-  check('build: no public/ de verdade tem Home, Lojas e Manutenção', !!real['gn-home.html'] && !!real['gn-lojas.html'] && !!real['gn-manutencao.html'], Object.keys(real));
+  check('build: no public/ de verdade tem Home, Lojas, Manutenção e Pedidos', ['gn-home.html', 'gn-lojas.html', 'gn-manutencao.html', 'gn-pedidos.html'].every(a => !!real[a]), Object.keys(real));
   const pkg = JSON.parse(fs.readFileSync(path.join(CAMINHOS.RAIZ, 'package.json'), 'utf8'));
   check('build: roda sozinho antes do build (prebuild)', /scripts\/gn-versao\.js/.test(pkg.scripts.prebuild || ''), pkg.scripts);
   const vercel = JSON.parse(fs.readFileSync(path.join(CAMINHOS.RAIZ, 'vercel.json'), 'utf8'));
@@ -62,11 +64,14 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
 
   // ── 2. Navegador ──────────────────────────────────────────────────────────────
   const browser = await chromium.launch(CAMINHOS.CHROMIUM ? { executablePath: CAMINHOS.CHROMIUM } : {});
-  const st = { versao: { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1', 'gn-manutencao.html': 'm1' }, pedidosVersao: 0, segurarPost: null };
+  const st = { versao: { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1', 'gn-manutencao.html': 'm1', 'gn-pedidos.html': 'p1' }, pedidosVersao: 0, segurarPost: null };
 
   async function contexto() {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, timezoneId: 'America/Sao_Paulo' });
-    await ctx.route('https://cdn.jsdelivr.net/**', r => r.abort());
+    // supabase-js de verdade (cópia em fixtures): sem ele, o Pedidos para no createClient e
+    // nem chega a declarar os ganchos. O resto do CDN fica de fora.
+    await ctx.route('https://cdn.jsdelivr.net/**', r => /supabase/.test(r.request().url())
+      ? r.fulfill({ status: 200, contentType: 'application/javascript', body: SB_LIB }) : r.abort());
     await ctx.route('**/*.supabase.co/**', r => {
       const m = r.request().method();
       if (m !== 'GET' && st.segurarPost) { st.segurarPost.push(r); return; }
@@ -101,7 +106,7 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
     await p.evaluate(m => { if (m != null) window.gnVersaoNova._fingirOcioso(m * 60e3); return window.gnVersaoNova.checar('abrir'); }, ociosoMin == null ? null : ociosoMin);
     await p.waitForTimeout(80);
   };
-  const reset = () => { st.versao = { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1', 'gn-manutencao.html': 'm1' }; st.segurarPost = null; };
+  const reset = () => { st.versao = { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1', 'gn-manutencao.html': 'm1', 'gn-pedidos.html': 'p1' }; st.segurarPost = null; };
   const fundo = (p, v) => p.evaluate(v => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v });
                                             Object.defineProperty(document, 'hidden', { configurable: true, get: () => v === 'hidden' });
                                             document.dispatchEvent(new Event('visibilitychange')); }, v);
@@ -242,7 +247,7 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
   await ctx.close();
 
   // ── 3. Apps de verdade servidos por http ─────────────────────────────────────
-  for (const [app, v1x, v2x] of [['gn-home.html', 'h1', 'h2'], ['gn-lojas.html', 'l1', 'l2'], ['gn-manutencao.html', 'm1', 'm2']]) {
+  for (const [app, v1x, v2x] of [['gn-home.html', 'h1', 'h2'], ['gn-lojas.html', 'l1', 'l2'], ['gn-manutencao.html', 'm1', 'm2'], ['gn-pedidos.html', 'p1', 'p2']]) {
     ctx = await contexto(); reset();
     p = await pagina(ctx, app);
     e = await est(p);
@@ -259,6 +264,29 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
       const g2 = await p.evaluate(() => { sbEditVersion++; const r = window.gnVersaoOcupadoExtra(); sbEditVersion--; return r; });
       check('gn-lojas.html: com edição ainda não enviada, segura', g2 === true, g2);
       await p.waitForSelector('#loginNome', { timeout: 20000 }).catch(() => {});
+    }
+    if (app === 'gn-pedidos.html') {
+      const g = await p.evaluate(() => {
+        if (typeof window.gnVersaoOcupadoExtra !== 'function') return 'sem gancho';
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        const r = { livre: window.gnVersaoOcupadoExtra() };
+        // quantidade digitada ainda no debounce de 500 ms
+        _qtdSaveTimers['teste|bangu'] = { timer: 0 };
+        r.debounce = window.gnVersaoOcupadoExtra();
+        delete _qtdSaveTimers['teste|bangu'];
+        // item que não subiu e ficou na fila offline
+        localStorage.setItem(_ppKey(), JSON.stringify({ teste: { bangu: { qtd: 2, custo: 1 } } }));
+        r.fila = window.gnVersaoOcupadoExtra();
+        r.motivo = window.gnVersaoNova.motivoParaEsperar();
+        localStorage.removeItem(_ppKey());
+        r.depois = window.gnVersaoOcupadoExtra();
+        r.flushEhOdoDebounce = String(window.gnDeployFlush).includes('_flushQtdTimersPendentes');
+        return r;
+      });
+      check('gn-pedidos.html: sem nada pendente, o gancho não segura', g && g.livre === false && g.depois === false, g);
+      check('gn-pedidos.html: quantidade no debounce segura', g && g.debounce === true, g);
+      check('gn-pedidos.html: fila offline segura (motivo "fila do app")', g && g.fila === true && g.motivo === 'fila do app', g);
+      check('gn-pedidos.html: o flush antes da recarga manda também o debounce', g && g.flushEhOdoDebounce === true, g);
     }
     // campo de verdade do app: o primeiro campo de texto visível
     const campo = await p.evaluate(() => {
