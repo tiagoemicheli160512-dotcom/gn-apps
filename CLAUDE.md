@@ -720,6 +720,16 @@ de bloqueios (`entrega_acesso`, tipo `entrega`). O card de entregas da Home avis
   pura `_devqAvaliar`): só a partir de 7 dias do corte (**26/12**); 5+ itens, base 20+, taxa ≥ 2× e ≥ +8
   pontos (`DEVQ_*`; com corte falso em 05/12, +5 pontos acusava 3 lojas só pela variação de dezembro, +8
   só a Boulevard 2% → 11%). Não repete loja que já tem o ❌ de 25%. Teste: `e2e_painel_devolucao_queda.js`.
+- **Ajuda pra confirmar, a trava não muda** (desde 19/12/2026, pedido do dono: "criar uma ajuda pras lojas
+  sem deixar de bloquear"). (1) Home, card 🚚 (`_entregaContagem` pura + `_entregaContagemHtml`): contagem
+  regressiva até a trava — seg–qua "⏳ N itens travam o app no sábado", quinta "⚠️ AMANHÃ é o último dia",
+  sexta "⏰ HOJE… à meia-noite" (as duas urgentes), depois "🔒 já passaram do prazo". Usa o `prazoSexta` do
+  `gn-entrega-acesso.js` (mesma regra da trava). (2) Lojas › Entrega, "✅ Chegou tudo certo — N itens da entrega
+  de DD/MM" (`confirmarFornecedorTudo`, por fornecedor × data prevista, 2+ itens): nota pedida uma vez
+  (`_epLotePendente`), uma pergunta de "chegou antes da contagem" pro lote, um "tem certeza", e cada item vai pela
+  mesma fila do Confirmar (`_epEnfileirar`) com a qtd/valor dos campos. Fica de fora (um a um): barril, parcial
+  marcada, qtd zerada, carne ou preço fora do normal. Em 19/12 cobria 197 de 240 itens pendentes (43 toques).
+  Teste: `e2e_entrega_ajuda.js`.
 
 ## 📅 Comparativo 2027 e vendas de 2026 (desde 12/12/2026)
 

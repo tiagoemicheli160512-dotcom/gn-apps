@@ -1527,6 +1527,39 @@ function _entregaTravaAviso(hoje) {
     : ' <b>Item que passa da sexta da semana seguinte fecha os apps de gerente e sub até confirmar.</b>';
 }
 const ENTREGAS_CONF_DESDE = '2026-11-30';   // início do controle semanal de estoque
+// Contagem regressiva da trava (desde 19/12/2026, pedido do dono: a Entrega é a trava que
+// mais fecha os apps e a loja só descobria quando já estava travada). Pura: itens já
+// vencidos (travando agora) e o próximo prazo (sexta) com quantos itens vencem nele.
+// A trava liga na virada pra sábado — sexta ainda é o último dia.
+function _entregaContagem(rows, hoje, E) {
+  E = E || window.gnEntregaAcesso;
+  if (!E || !E.prazoSexta || !Array.isArray(rows)) return null;
+  const desde = E.DESDE || '';
+  let travando = 0; const porPrazo = {};
+  rows.forEach(p => {
+    const ref = String(p.data_entrega_fim || p.data_entrega || '').slice(0, 10);
+    if (!ref || ref < desde || p.exclusao_solicitada_em) return;
+    const pr = E.prazoSexta(p); if (!pr) return;
+    if (hoje > pr) travando++; else porPrazo[pr] = (porPrazo[pr] || 0) + 1;
+  });
+  const prazos = Object.keys(porPrazo).sort();
+  const prox = prazos.length ? prazos[0] : null;
+  const dias = prox ? Math.round((new Date(prox + 'T12:00:00') - new Date(hoje + 'T12:00:00')) / 864e5) : null;
+  return { travando, prazo: prox, n: prox ? porPrazo[prox] : 0, dias };
+}
+function _entregaContagemHtml(c) {
+  if (!c) return '';
+  const dm = i => i.slice(8, 10) + '/' + i.slice(5, 7);
+  const it = n => n === 1 ? '1 item' : n + ' itens';
+  let txt = '', cor = '#B45309';
+  if (c.travando) { txt = `🔒 ${it(c.travando)} já ${c.travando === 1 ? 'passou' : 'passaram'} do prazo — o app de gerente e sub fica fechado até confirmar.`; cor = '#DC2626'; }
+  else if (c.prazo && c.dias === 0) { txt = `⏰ HOJE é o último dia: ${it(c.n)} ${c.n === 1 ? 'trava' : 'travam'} o app à meia-noite se não ${c.n === 1 ? 'for confirmado' : 'forem confirmados'}.`; cor = '#DC2626'; }
+  else if (c.prazo && c.dias === 1) { txt = `⚠️ AMANHÃ (sexta ${dm(c.prazo)}) é o último dia: ${it(c.n)} ${c.n === 1 ? 'trava' : 'travam'} o app na virada pra sábado.`; cor = '#DC2626'; }
+  else if (c.prazo) { txt = `⏳ ${it(c.n)} ${c.n === 1 ? 'trava' : 'travam'} o app no sábado ${dm(_entregaMaisUm(c.prazo))} se não ${c.n === 1 ? 'for confirmado' : 'forem confirmados'} até sexta ${dm(c.prazo)} (faltam ${c.dias} dias).`; }
+  if (!txt) return '';
+  return `<div class="entregas-contagem" style="font-size:12px;font-weight:800;color:${cor};margin-bottom:6px;line-height:1.4">${txt}</div>`;
+}
+function _entregaMaisUm(iso) { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 async function _renderEntregasConfHome(mostrar, sess, isMasterAtivo) {
   const el = document.getElementById('entregas-conf-home-card');
   if (!el) return;
@@ -1539,23 +1572,26 @@ async function _renderEntregasConfHome(mostrar, sess, isMasterAtivo) {
   let rows = null;
   try {
     const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
-    rows = await window.gnFetchJson(`${SB_URL}/rest/v1/gn_provisoes?loja_slug=eq.${info.lojaSlug}&status=eq.AGUARDANDO&exclusao_solicitada_em=is.null&data_entrega=gte.${ENTREGAS_CONF_DESDE}&data_entrega=lt.${hoje}&select=fornecedor,data_entrega,data_entrega_fim`, H, 'entregasConf:home', null);
+    rows = await window.gnFetchJson(`${SB_URL}/rest/v1/gn_provisoes?loja_slug=eq.${info.lojaSlug}&status=eq.AGUARDANDO&exclusao_solicitada_em=is.null&data_entrega=gte.${ENTREGAS_CONF_DESDE}&data_entrega=lt.${hoje}&select=fornecedor,data_entrega,data_entrega_fim,exclusao_solicitada_em`, H, 'entregasConf:home', null);
   } catch (e) { rows = null; }
   if (!rows) { limpa(); return; }   // falha de rede: não acusa sem dado
   const venc = rows.filter(p => (p.data_entrega_fim || p.data_entrega) < hoje);
   if (!venc.length) { limpa(); return; }
   const antigas = venc.filter(p => (p.data_entrega_fim || p.data_entrega) < segISO).length;
-  const urgente = d0.getDay() === 1 || antigas > 0;
+  const cont = _entregaContagem(venc, hoje);
+  const urgente = d0.getDay() === 1 || antigas > 0 || !!(cont && (cont.travando || (cont.prazo && cont.dias <= 1)));
   const porForn = {};
   venc.forEach(p => { const f = String(p.fornecedor || 'Sem fornecedor').trim(); porForn[f] = (porForn[f] || 0) + 1; });
   const forn = Object.entries(porForn).sort((a, b) => b[1] - a[1]);
   const esc = s => window.escapeHtml ? window.escapeHtml(s) : String(s);
   const n = venc.length;   // cada linha é um item de um pedido (vários por fornecedor)
   const titulo = (n === 1 ? '1 item de entrega' : n + ' itens de entrega') + ' sem confirmar';
-  _homeMarcar(el, 'acao', { icone: '🚚', titulo: titulo, urgente: urgente, n: n, resumo: 'confirmar na aba Entrega se chegou' });
+  const resumoCont = !cont ? '' : cont.travando ? ' · já travando' : (cont.prazo && cont.dias === 0) ? ' · trava hoje à meia-noite' : (cont.prazo && cont.dias === 1) ? ' · último dia amanhã (sexta)' : '';
+  _homeMarcar(el, 'acao', { icone: '🚚', titulo: titulo, urgente: urgente, n: n, resumo: 'confirmar na aba Entrega se chegou' + resumoCont });
   const cor = urgente ? '220,38,38' : '245,158,11';
   el.innerHTML = `<div class="entregas-conf-card" onclick="navTo('gn-lojas.html?tab=entrega')" style="background:rgba(${cor},.06);border:1px solid rgba(${cor},.2);border-left:3px solid rgb(${cor});border-radius:18px;padding:14px 16px;margin:0 14px 14px;box-shadow:0 1px 10px rgba(0,0,0,.05);cursor:pointer">
     <div style="font-size:12px;font-weight:800;color:var(--t1);margin-bottom:4px">🚚 ${titulo}</div>
+    ${_entregaContagemHtml(cont)}
     <div style="font-size:11px;color:var(--t2);line-height:1.5">Passou o dia da entrega e ninguém disse no app se <b>chegou</b>, <b>chegou em parte</b> ou <b>não chegou</b>.
       O estoque só conta o que foi confirmado: mercadoria que chegou sem confirmação aparece na contagem de segunda como sobra que não existe.${antigas ? ` <b>${antigas === 1 ? '1 já passou' : antigas + ' já passaram'} por uma contagem.</b>` : ''} Toque aqui pra abrir a aba Entrega.${_entregaTravaAviso(hoje)}</div>
     <div style="font-size:10.5px;color:var(--t3);margin-top:6px">${forn.slice(0, 6).map(([f, q]) => esc(f) + ' (' + q + ')').join(' · ')}${forn.length > 6 ? ' · +' + (forn.length - 6) : ''}</div>
