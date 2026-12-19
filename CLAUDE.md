@@ -696,6 +696,15 @@ de bloqueios (`entrega_acesso`, tipo `entrega`). O card de entregas da Home avis
   itens respondidos × "não chegou" (qtd 0 e obs `NÃO CHEGOU…`), valor e quem marcou. Painel ›
   Atenção (❌) acusa 10+ itens e 25%+ em 14 dias, comparando com o resto da rede (que fica entre
   0% e 8%). Em 10/12: só Itaquera, 107 de 107 (R$ 20 mil).
+- **Devolução usada como "não chegou"** (desde 19/12/2026, só aviso): Lojas › Entrega › ↩️ Devoluções
+  marca a provisão `DEVOLVIDO` — não entra no estoque, sai da cobrança de nota e do aviso acima. Das 220
+  devoluções até 19/12, ~5 eram de verdade (chegou e voltou); o resto era "não veio", "não estava na nota",
+  até "item foi recebido" (atalho, porque o ❌ Não chegou só aparece na segunda seguinte). `rpc
+  gn_entrega_devolvidas(p_dias)`: por loja, devolvidos, valor e `suspeitas` (observação de falta/nota/
+  recebido, lida de `gn_lojas.all_data.devolucoesAll` pelo `provisao_id`). Painel › Atenção (↩️,
+  `_devolAlertas`): 1+ suspeita = aviso forte; sem suspeita, só com 3+ devoluções (`DEVOL_MIN`) em 14
+  dias, informativo. Em 19/12: São Gonçalo 14/14, Bangu 6/9, Nova América 6/8 suspeitas; Norte 4 de
+  verdade. Teste: `e2e_painel_devolucao.js`. Vídeo pras lojas: devolução só o que chegou e voltou.
 
 ## 📅 Comparativo 2027 e vendas de 2026 (desde 12/12/2026)
 
