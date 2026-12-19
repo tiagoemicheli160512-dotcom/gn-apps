@@ -2516,7 +2516,7 @@ async function _capturarGeoVisita(id){
     const endereco=await _reverseGeocode(lat,lon);
     // Tenta PATCH — silently fails se colunas lat/lon/endereco ainda não existem
     try{
-      await sb(`gn_manut_visitas?id=eq.${id}`,{method:'PATCH',prefer:'return=minimal',body:{lat,lon,endereco}});
+      await _gastosRpc('gn_manut_visita_atualizar',{ p_id:String(id), p_campos:{lat,lon,endereco} });
       await loadVisitas(); renderVisitasPanel();
     }catch(_){}
     toast('📌 '+(endereco||`${lat}, ${lon}`));
@@ -2533,7 +2533,7 @@ async function _capturarGeoSaida(id, chegLat, chegLon){
     const lon=parseFloat(pos.coords.longitude.toFixed(6));
     const endereco=await _reverseGeocode(lat,lon);
     try{
-      await sb(`gn_manut_visitas?id=eq.${id}`,{method:'PATCH',prefer:'return=minimal',body:{saida_lat:lat,saida_lon:lon,saida_endereco:endereco}});
+      await _gastosRpc('gn_manut_visita_atualizar',{ p_id:String(id), p_campos:{saida_lat:lat,saida_lon:lon,saida_endereco:endereco} });
       await loadVisitas(); renderVisitasPanel();
     }catch(_){}
     // Validar se saída é em local diferente da chegada
@@ -2562,14 +2562,14 @@ async function iniciarVisita(){
   const horaChegada=_horaAtual();
   const hoje=_hojeLocalVisita();
   _savingVisita=true;
-  const body={
-    loja, data:hoje, oficial, hora_chegada:horaChegada, hora_saida:null,
-    obs:(document.getElementById('visita-obs')?.value||'').trim()||null,
-    criado_por:S.usuario.nome, criado_em:new Date().toISOString(),
+  // Grava pela função do banco com crachá (20/12/2026, fechar tabelas abertas). A função
+  // devolve a visita criada (com o id, para a localização em seguida) e registra quem gravou.
+  const args={
+    p_loja:loja, p_data:hoje, p_oficial:oficial, p_hora_chegada:horaChegada,
+    p_obs:(document.getElementById('visita-obs')?.value||'').trim()||null,
   };
   try{
-    // return=representation para obter o id e fazer PATCH de geo em seguida
-    const rows=await sb('gn_manut_visitas',{method:'POST',prefer:'return=representation',body});
+    const rows=await _gastosRpc('gn_manut_visita_iniciar',args);
     const newId=rows?.[0]?.id;
     S._visitaFormOpen=false;
     await loadVisitas(); renderVisitasPanel();
@@ -2577,6 +2577,7 @@ async function iniciarVisita(){
     // GPS em background — não bloqueia o fluxo principal
     _capturarGeoVisita(newId);
   }catch(e){
+    if(e&&e.cancelado){ toast(e.message||'Senha não confirmada — nada foi salvo.'); return; }
     // Trava do banco (índice único "só uma visita aberta por loja+oficial+dia") — o
     // motivo mais comum de bater aqui é uma tentativa anterior que na verdade deu certo,
     // mas o app não recebeu a resposta a tempo (rede instável) e achou que tinha falhado.
@@ -2596,20 +2597,20 @@ async function registrarSaidaVisita(id){
   // ⚠️ captura a hora ANTES de qualquer operação async
   const horaSaida=_horaAtual();
   try{
-    await sb(`gn_manut_visitas?id=eq.${id}`,{method:'PATCH',prefer:'return=minimal',body:{hora_saida:horaSaida}});
+    await _gastosRpc('gn_manut_visita_atualizar',{ p_id:String(id), p_campos:{hora_saida:horaSaida} });
     await loadVisitas(); renderVisitasPanel();
     toast('🚪 Saída registrada: '+horaSaida);
     // GPS de saída em background — compara com chegada para validar local
     const visita=S.visitasItems.find(v=>String(v.id)===String(id));
     _capturarGeoSaida(id, visita?.lat||null, visita?.lon||null);
-  }catch(e){ toast('Erro ao registrar saída'); }
+  }catch(e){ toast(e&&e.cancelado?(e.message||'Senha não confirmada'):'Erro ao registrar saída'); }
 }
 
 async function deletarVisita(id){
   if(!confirm('Excluir este registro de visita?')) return;
   const visitaExcluida=S.visitasItems.find(v=>String(v.id)===String(id));
   try{
-    await sb(`gn_manut_visitas?id=eq.${id}`,{method:'DELETE'});
+    await _gastosRpc('gn_manut_visita_excluir',{ p_id:String(id) });
     _logAuditoriaManut('EXCLUIR_VISITA',{loja:visitaExcluida?.loja||'',data:visitaExcluida?.data||'',hora_chegada:visitaExcluida?.hora_chegada||''});
     await loadVisitas(); renderVisitasPanel();
     toast('Visita excluída');
@@ -2619,7 +2620,7 @@ async function deletarVisita(id){
 async function salvarObsVisitaManut(id){
   const val=(document.getElementById('visita-obs-ativa')?.value||'').trim();
   try{
-    await sb(`gn_manut_visitas?id=eq.${id}`,{method:'PATCH',prefer:'return=minimal',body:{obs:val||null}});
+    await _gastosRpc('gn_manut_visita_atualizar',{ p_id:String(id), p_campos:{obs:val||null} });
     await loadVisitas(); renderVisitasPanel();
     toast('💾 Observação salva');
   }catch(e){ toast('Erro ao salvar observação'); }
