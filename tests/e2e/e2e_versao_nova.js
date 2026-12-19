@@ -12,7 +12,9 @@
 //  • não recarrega em laço; a recarga de verdade leva à versão nova e para ali;
 //  • scripts/gn-versao.js: a impressão muda só para o app cujos arquivos mudaram;
 //  • foto escolhida e ainda não salva (input type=file) segura como campo digitado (20/12);
-//  • Home, Lojas, Manutenção e Pedidos carregam o módulo e funcionam servidos por http;
+//  • Home, Lojas, Manutenção, Pedidos e Check-list carregam o módulo e funcionam servidos por http;
+//  • Check-list: fila de Funcionários/Gorjetas, foto pendente, carnes/vendas no debounce e
+//    "Salvando..." seguram; o flush manda o que está esperando.
 //  • Pedidos: quantidade ainda no debounce ou fila offline segura; o flush manda as duas.
 const fs = require('fs');
 const os = require('os');
@@ -54,7 +56,7 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
   const v3 = gerar(d).apps;
   check('build: .js que ninguém carrega não muda nada', JSON.stringify(v3) === JSON.stringify(gerar(d).apps));
   const real = gerar().apps;
-  check('build: no public/ de verdade tem Home, Lojas, Manutenção e Pedidos', ['gn-home.html', 'gn-lojas.html', 'gn-manutencao.html', 'gn-pedidos.html'].every(a => !!real[a]), Object.keys(real));
+  check('build: no public/ de verdade tem Home, Lojas, Manutenção, Pedidos e Check-list', ['gn-home.html', 'gn-lojas.html', 'gn-manutencao.html', 'gn-pedidos.html', 'gn-checklist.html'].every(a => !!real[a]), Object.keys(real));
   const pkg = JSON.parse(fs.readFileSync(path.join(CAMINHOS.RAIZ, 'package.json'), 'utf8'));
   check('build: roda sozinho antes do build (prebuild)', /scripts\/gn-versao\.js/.test(pkg.scripts.prebuild || ''), pkg.scripts);
   const vercel = JSON.parse(fs.readFileSync(path.join(CAMINHOS.RAIZ, 'vercel.json'), 'utf8'));
@@ -64,7 +66,7 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
 
   // ── 2. Navegador ──────────────────────────────────────────────────────────────
   const browser = await chromium.launch(CAMINHOS.CHROMIUM ? { executablePath: CAMINHOS.CHROMIUM } : {});
-  const st = { versao: { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1', 'gn-manutencao.html': 'm1', 'gn-pedidos.html': 'p1' }, pedidosVersao: 0, segurarPost: null };
+  const st = { versao: { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1', 'gn-manutencao.html': 'm1', 'gn-pedidos.html': 'p1', 'gn-checklist.html': 'c1' }, pedidosVersao: 0, segurarPost: null };
 
   async function contexto() {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, timezoneId: 'America/Sao_Paulo' });
@@ -106,7 +108,7 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
     await p.evaluate(m => { if (m != null) window.gnVersaoNova._fingirOcioso(m * 60e3); return window.gnVersaoNova.checar('abrir'); }, ociosoMin == null ? null : ociosoMin);
     await p.waitForTimeout(80);
   };
-  const reset = () => { st.versao = { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1', 'gn-manutencao.html': 'm1', 'gn-pedidos.html': 'p1' }; st.segurarPost = null; };
+  const reset = () => { st.versao = { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1', 'gn-manutencao.html': 'm1', 'gn-pedidos.html': 'p1', 'gn-checklist.html': 'c1' }; st.segurarPost = null; };
   const fundo = (p, v) => p.evaluate(v => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v });
                                             Object.defineProperty(document, 'hidden', { configurable: true, get: () => v === 'hidden' });
                                             document.dispatchEvent(new Event('visibilitychange')); }, v);
@@ -247,9 +249,10 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
   await ctx.close();
 
   // ── 3. Apps de verdade servidos por http ─────────────────────────────────────
-  for (const [app, v1x, v2x] of [['gn-home.html', 'h1', 'h2'], ['gn-lojas.html', 'l1', 'l2'], ['gn-manutencao.html', 'm1', 'm2'], ['gn-pedidos.html', 'p1', 'p2']]) {
+  for (const [app, v1x, v2x] of [['gn-home.html', 'h1', 'h2'], ['gn-lojas.html', 'l1', 'l2'], ['gn-manutencao.html', 'm1', 'm2'], ['gn-pedidos.html', 'p1', 'p2'], ['gn-checklist.html', 'c1', 'c2']]) {
     ctx = await contexto(); reset();
-    p = await pagina(ctx, app);
+    // Check-list: ?v= acima do V da página, senão ela se recarrega sozinha ao abrir (regra antiga dela).
+    p = await pagina(ctx, app === 'gn-checklist.html' ? app + '?v=99999' : app);
     e = await est(p);
     check(`${app}: carrega o módulo e guarda a impressão`, e.ativo && e.app === app && e.base === v1x, e);
     const scripts = await p.evaluate(() => [...document.scripts].filter(s => /gn-versao-nova\.js/.test(s.src)).length);
@@ -264,6 +267,35 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
       const g2 = await p.evaluate(() => { sbEditVersion++; const r = window.gnVersaoOcupadoExtra(); sbEditVersion--; return r; });
       check('gn-lojas.html: com edição ainda não enviada, segura', g2 === true, g2);
       await p.waitForSelector('#loginNome', { timeout: 20000 }).catch(() => {});
+    }
+    if (app === 'gn-checklist.html') {
+      await p.waitForFunction(() => typeof window.gnVersaoOcupadoExtra === 'function' && window.gnVersaoOcupadoExtra() === false, null, { timeout: 20000 }).catch(() => {});
+      const g = await p.evaluate(async () => {
+        if (typeof window.gnVersaoOcupadoExtra !== 'function') return 'sem gancho';
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        const ocup = () => window.gnVersaoOcupadoExtra();
+        const r = { livre: ocup() };
+        comissoesOpsQueue.push(wd => wd); r.fila = ocup(); r.motivo = window.gnVersaoNova.motivoParaEsperar(); comissoesOpsQueue.pop();
+        _fotoPendente.add('teste#foto'); r.foto = ocup(); _fotoPendente.delete('teste#foto');
+        _carnesSaveTimer = setTimeout(() => {}, 1e6); r.carnes = ocup(); clearTimeout(_carnesSaveTimer); _carnesSaveTimer = null;
+        _vendaSyncTimer = setTimeout(() => {}, 1e6); r.vendas = ocup(); clearTimeout(_vendaSyncTimer); _vendaSyncTimer = null;
+        const dot = document.getElementById('sync-dot'); const cls = dot.className;
+        dot.className = 'syncing'; r.salvando = ocup(); dot.className = cls;
+        r.depois = ocup();
+        // erro de salvar gravado NÃO segura (o dia está no aparelho; a versão nova pode ser o conserto)
+        localStorage.setItem('gn_cl_last_err_' + (typeof LOJA !== 'undefined' ? LOJA : ''), '10:00 · teste'); r.comErro = ocup();
+        localStorage.removeItem('gn_cl_last_err_' + (typeof LOJA !== 'undefined' ? LOJA : ''));
+        // flush: com nada esperando, resolve sem mandar nada
+        const t0 = Date.now(); await window.gnDeployFlush(); r.flushVazioMs = Date.now() - t0;
+        // venda agendada: o flush cancela o timer e manda na hora
+        _vendaScheduleSync(); r.vendaAgendada = !!_vendaSyncTimer; await window.gnDeployFlush(); r.vendaDepoisFlush = _vendaSyncTimer;
+        return r;
+      });
+      check('gn-checklist.html: sem nada pendente, o gancho não segura', g && g.livre === false && g.depois === false, g);
+      check('gn-checklist.html: fila de Funcionários/Gorjetas segura (motivo "fila do app")', g && g.fila === true && g.motivo === 'fila do app', g);
+      check('gn-checklist.html: foto pendente, carnes e vendas no debounce e "Salvando..." seguram', g && g.foto && g.carnes && g.vendas && g.salvando, g);
+      check('gn-checklist.html: erro de salvar antigo não prende a versão velha', g && g.comErro === false, g);
+      check('gn-checklist.html: flush sem pendência é imediato; com venda agendada, manda e zera o timer', g && g.flushVazioMs < 1000 && g.vendaAgendada === true && g.vendaDepoisFlush === null, g);
     }
     if (app === 'gn-pedidos.html') {
       const g = await p.evaluate(() => {
