@@ -713,6 +713,13 @@ de bloqueios (`entrega_acesso`, tipo `entrega`). O card de entregas da Home avis
   como era: não desconta e, cancelada, devolve a provisão pra AGUARDANDO. Por isso o `rpc
   gn_entrega_devolvidas` só vê as antigas — o mau uso deixou de ser possível. Compra por fora (só nas
   Entradas, sem Entrega) não tem devolução pelo app. Teste: `e2e_lojas_devolucao_recebido.js`.
+  **❌ "Não chegou" subiu depois da regra** (desde 19/12/2026, só aviso, pedido do dono): o "não veio" que
+  saía como devolução agora sai como Não chegou, então a conta é a **falta** (não chegou + devolução antiga)
+  de cada loja contra ela mesma — `rpc gn_entrega_falta_regra(p_corte 19/12, p_antes 28)`: 28 dias antes ×
+  desde o corte, e quantas devoluções já seguem a regra nova. Painel › Atenção (`_devQuedaAlertas`, conta
+  pura `_devqAvaliar`): só a partir de 7 dias do corte (**26/12**); 5+ itens, base 20+, taxa ≥ 2× e ≥ +8
+  pontos (`DEVQ_*`; com corte falso em 05/12, +5 pontos acusava 3 lojas só pela variação de dezembro, +8
+  só a Boulevard 2% → 11%). Não repete loja que já tem o ❌ de 25%. Teste: `e2e_painel_devolucao_queda.js`.
 
 ## 📅 Comparativo 2027 e vendas de 2026 (desde 12/12/2026)
 
