@@ -216,6 +216,12 @@ mesmo assim"; no Check-list (loja fixa) avisa e deixa desistir. Mantida, a obs g
 da loja (confirmado)". Não pergunta: GPS com precisão pior que 1 km, sem GPS, remoto, Viagem SP.
 Loja nova precisa do ponto em `GN_LOJAS_GPS` (sem ponto, não confere). Teste: `e2e_visita_gps_longe.js`.
 
+**📌 Resumo das visitas só com a rota do supervisor** (19/12/2026, pedido do dono): o Resumo (lojas
+há mais de 7 dias sem visita presencial) usa `LOJAS_LISTA` — supervisor com rota
+(`permissoes.lojas_supervisor`) vê só as lojas dele; mestre, e supervisor/administrador sem rota,
+veem todas. A visita de outro supervisor à loja da rota conta (a pergunta é se alguém foi). A
+🗺️ Cobertura continua com todas. Teste: `e2e_visitas_resumo_rota.js`.
+
 ## Horário do funcionário — base e diário divergem de propósito
 
 Cada funcionário tem dois campos de horário no cadastro da escala, e eles **não** são a
