@@ -41,9 +41,10 @@ create or replace function public._gn_manut_master(p_u public.gn_usuarios)
  immutable
  set search_path to 'public'
 as $function$
-  select lower(coalesce(p_u.cargo, '')) in ('mestre', 'supervisor', 'administrador', 'compras')
+  -- coalesce: sem a chave "master", a comparação dá nulo, e "not nulo" deixaria passar.
+  select coalesce(lower(coalesce(p_u.cargo, '')) in ('mestre', 'supervisor', 'administrador', 'compras')
       or upper(btrim(coalesce(p_u.loja, ''))) = 'GERAL'
-      or coalesce(p_u.permissoes, '{}'::jsonb) -> 'master' = 'true'::jsonb;
+      or (coalesce(p_u.permissoes, '{}'::jsonb) -> 'master') = 'true'::jsonb, false);
 $function$;
 revoke all on function public._gn_manut_master(public.gn_usuarios) from public, anon, authenticated;
 
