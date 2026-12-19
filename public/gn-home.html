@@ -11081,7 +11081,9 @@ let _visSupAte = (()=>{ const h=new Date(); const u=new Date(h.getFullYear(),h.g
 let _visSupPeriodo = 'mensal'; // 'diaria' | 'semanal' | 'mensal' — atalho de período do Relatório
 let _visSupLojaFiltro = null;
 let _visSupData = [];
-let _visSupView = 'relatorio'; // 'calendario' | 'relatorio' | 'cobertura' — abas do modal Visitas
+// 19/12/2026: abre no 📌 Resumo (lojas sem visita presencial). Antes abria no Relatório, que pede
+// pra escolher um supervisor antes de mostrar qualquer coisa.
+let _visSupView = 'resumo'; // 'resumo' | 'calendario' | 'relatorio' | 'cobertura' | 'provisao' | 'reincidencia' — abas do modal Visitas
 let _visCalMes = (()=>{ const h=new Date(); return `${h.getFullYear()}-${String(h.getMonth()+1).padStart(2,'0')}`; })();
 let _visCalData = [];
 let _visCalDiaSel = null;
@@ -11113,7 +11115,7 @@ async function abrirVisitasSupervisor() {
   document.getElementById('visitas-sup-overlay').classList.add('open');
   if (!_visSupList.length) await _carregarSupervisoresList();
   _renderVisitasSupContent();
-  if (_visSupView === 'cobertura') { if (!_coberturaVisData) await _carregarCoberturaVisitas(); }
+  if (_visSupView === 'cobertura' || _visSupView === 'resumo') { if (!_coberturaVisData) await _carregarCoberturaVisitas(); }
   else if (_visSupView === 'provisao') { if (!_visProvData.length) await _carregarVisProvisao(); }
   else if (_visSupSelecionado) {
     if (_visSupView === 'calendario') await _carregarVisCalendario();
@@ -11314,7 +11316,7 @@ function fecharGuia() {
 function _setVisSupView(view) {
   _visSupView = view;
   _renderVisitasSupContent();
-  if (view === 'cobertura') { if (!_coberturaVisData) _carregarCoberturaVisitas(); }
+  if (view === 'cobertura' || view === 'resumo') { if (!_coberturaVisData) _carregarCoberturaVisitas(); }
   else if (view === 'provisao') { if (!_visProvData.length) _carregarVisProvisao(); }
   else if (view === 'reincidencia') { if (!_visReincData) _carregarVisReincidencia(); }
   else if (_visSupSelecionado) {
@@ -11472,13 +11474,14 @@ function _renderVisitasSupContent() {
   const el = document.getElementById('visitas-sup-content');
   if (!el) return;
 
-  const tabs = [['calendario','📅 Calendário'],['relatorio','📊 Relatório'],['cobertura','🗺️ Cobertura'],['provisao','🗓 Provisão'],['reincidencia','🏆 Ranking']];
+  const tabs = [['resumo','📌 Resumo'],['calendario','📅 Calendário'],['relatorio','📊 Relatório'],['cobertura','🗺️ Cobertura'],['provisao','🗓 Provisão'],['reincidencia','🏆 Ranking']];
   const switcherHtml = `<div style="display:flex;gap:6px;margin-bottom:14px;overflow-x:auto;-webkit-overflow-scrolling:touch">${tabs.map(([v,lbl]) => {
     const ativo = _visSupView === v;
-    return `<button onclick="_setVisSupView('${v}')" style="flex:1;padding:7px 0;border-radius:8px;border:1px solid ${ativo?'#6366f1':'var(--t4)'};background:${ativo?'rgba(99,102,241,.25)':'var(--t4)'};color:var(--t1);font-size:11px;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap">${lbl}</button>`;
+    return `<button onclick="_setVisSupView('${v}')" style="flex:1;padding:7px 10px;border-radius:8px;border:1px solid ${ativo?'#6366f1':'var(--t4)'};background:${ativo?'rgba(99,102,241,.25)':'var(--t4)'};color:var(--t1);font-size:11px;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap">${lbl}</button>`;
   }).join('')}</div>`;
 
-  const body = _visSupView === 'calendario' ? _renderVisCalendarioTab()
+  const body = _visSupView === 'resumo' ? _renderVisResumoTab()
+    : _visSupView === 'calendario' ? _renderVisCalendarioTab()
     : _visSupView === 'cobertura' ? _renderVisCoberturaTab()
     : _visSupView === 'provisao' ? _renderVisProvisaoTab()
     : _visSupView === 'reincidencia' ? _renderVisReincidenciaTab()
@@ -13625,6 +13628,51 @@ async function _visCancelarPlano(id, dataStr) {
   _renderVisitasSupContent();
 }
 
+// ── Aba Resumo (19/12/2026) ────────────────────────────────────────────────
+// Pedido do dono: a aba abre mostrando o que pede ação — quantas lojas estão há mais de 7
+// dias sem visita PRESENCIAL (o remoto diário não conta: a pergunta é quem pôs o pé na loja),
+// um número grande e as lojas embaixo, a mais atrasada primeiro. Mesma fonte da Cobertura
+// (últimos 90 dias, qualquer supervisor). Só as lojas que operam, sem a Maglia (regra do
+// projeto: só entra quando é citada). O nome de quem visitou só aparece pro mestre, como na
+// Cobertura.
+const VIS_RESUMO_DIAS = 7;
+function _visResumoLinhas(dados, hojeStr) {
+  const porLoja = {};
+  (dados || []).filter(v => !_visEhRemoto(v) && v.hora_chegada !== 'PLAN' && !_ehAusenciaVisitaLoja(v.loja))
+    .forEach(v => { const k = _normLoja(v.loja); if (!porLoja[k] || v.data > porLoja[k].data) porLoja[k] = v; });
+  return GN_LOJAS.filter(l => !l.inativa && l.userKey !== 'MAGLIA').map(l => {
+    const ultima = porLoja[l.userKey];
+    const dias = ultima ? Math.round((new Date(hojeStr + 'T12:00') - new Date(ultima.data + 'T12:00')) / 86400000) : null;
+    return { loja: l.userKey, ultima, dias };
+  }).sort((a, b) => (b.dias === null ? 9999 : b.dias) - (a.dias === null ? 9999 : a.dias) || a.loja.localeCompare(b.loja));
+}
+function _renderVisResumoTab() {
+  if (_coberturaVisData === null) return `<div style="text-align:center;padding:30px;color:var(--t4);font-size:12px">Carregando…</div>`;
+  const esc = s => window.escapeHtml ? window.escapeHtml(String(s)) : String(s);
+  const hojeStr = (d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'))(new Date());
+  const linhas = _visResumoLinhas(_coberturaVisData, hojeStr);
+  const atrasadas = linhas.filter(l => l.dias === null || l.dias > VIS_RESUMO_DIAS);
+  const emDia = linhas.length - atrasadas.length;
+  const mestre = _visitasEhMestre(session);
+  const nome = l => LOJA_DISPLAY[_normLoja(l)] || l;
+  const cor = atrasadas.length ? 'var(--txt-red)' : 'var(--txt-green)';
+  const lbl = d => d === null ? 'sem visita em 90 dias' : `${d} dias sem visita`;
+  return `<div style="background:var(--fill-sutil);border:1px solid rgba(0,0,0,.08);border-radius:12px;padding:14px;text-align:center;margin-bottom:10px">
+      <div style="font-size:34px;font-weight:900;color:${cor};line-height:1">${atrasadas.length}</div>
+      <div style="font-size:12px;font-weight:700;color:var(--t1);margin-top:4px">${atrasadas.length === 1 ? 'loja está' : 'lojas estão'} há mais de ${VIS_RESUMO_DIAS} dias sem visita presencial</div>
+      <div style="font-size:10px;color:var(--t3);margin-top:3px">${emDia} de ${linhas.length} visitadas nos últimos ${VIS_RESUMO_DIAS} dias · o remoto não conta</div>
+    </div>
+    ${atrasadas.length ? atrasadas.map(l => `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--fill-sutil);border-left:3px solid ${COR_LOJA[_normLoja(l.loja)] || '#888'};border-radius:0 10px 10px 0;padding:9px 12px;margin-bottom:6px">
+        <div style="min-width:0">
+          <div style="font-size:12.5px;font-weight:800;color:var(--t1)">${esc(nome(l.loja))}</div>
+          <div style="font-size:10px;color:var(--t3);margin-top:1px">${l.ultima ? 'Última: ' + l.ultima.data.split('-').reverse().join('/') + (mestre && l.ultima.visitante ? ' · ' + esc(l.ultima.visitante) : '') : 'Nenhuma visita presencial nos últimos 90 dias'}</div>
+        </div>
+        <div style="font-size:11.5px;font-weight:900;color:var(--txt-red);white-space:nowrap">${lbl(l.dias)}</div>
+      </div>`).join('')
+      : `<div style="text-align:center;padding:14px;color:var(--t2);font-size:12px">✅ Todas as lojas receberam visita presencial nos últimos ${VIS_RESUMO_DIAS} dias.</div>`}
+    <div style="font-size:10px;color:var(--t3);margin-top:8px;text-align:center">A lista completa, com todas as lojas, fica em 🗺️ Cobertura.</div>`;
+}
 // ── Aba Cobertura (dentro do modal Visitas) ────────────────────────────────
 // Última visita real por loja nos últimos 90 dias, qualquer supervisor —
 // mesma lógica do renderVisitasCobertura() do app Checklist, só que olhando
