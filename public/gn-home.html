@@ -14888,6 +14888,7 @@ async function _loadDashAll() {
     _dashNfFaltando = await _loadNfFaltando().catch(() => null);
     _dashNaoChegou = await _loadNaoChegou().catch(() => null);
     _dashDevol = await _loadDevolvidas().catch(() => null);
+    _dashDevQueda = await _loadDevQueda().catch(() => null);
     // Mesma trava 3 dias seguidos (registro dos bloqueios) — também complemento.
     _dashBloqSeguidos = await _loadBloqSeguidos();
     // Divergência de caixa parada há mais de 7 dias (Caixa › 🚨 Divergências) — complemento.
@@ -22949,6 +22950,55 @@ function _devolAlertas(k, nome) {
     msg: `${nome} com ${n} devoluções a fornecedor · ${_fmtBRLs(Number(r.valor) || 0)}`,
     sub: `Últimos ${DEVOL_DIAS} dias · ${ex} · conferir com compras se a mercadoria voltou mesmo` }];
 }
+/* ❌↑ "Não chegou" subiu depois da regra nova da devolução (pedido do dono, 19/12/2026: "montar o
+   aviso de devolução caindo"). Desde 19/12 só item RECEBIDO pode voltar ao fornecedor; o "não veio"
+   que antes saía como devolução agora tem que sair como ❌ Não chegou — então a conta é a FALTA
+   (não chegou + devolução antiga), de cada loja contra ela mesma: 28 dias antes × desde o corte.
+   Esperado: a falta fica parecida (só muda de botão). Se ela dispara, pode ser mercadoria que
+   chegou e voltou marcada como "não veio" (atalho pra não confirmar), ou falta real do fornecedor —
+   conferir com compras. rpc gn_entrega_falta_regra. Só depois de 7 dias do corte (antes disso
+   a amostra é pequena). Corte: falta depois ≥ 5 itens, base ≥ 20, taxa ≥ 2× a de antes e ≥ antes
+   + 8 pontos (medido com corte falso em 05/12: +5 pontos acusava 3 lojas só pela variação de
+   dezembro; +8, só a Boulevard, 2% → 11%). Não repete a loja que já tem o ❌ de 25%. Só aviso.
+   Maglia fora; loja inativa fora (LOJAS_LISTA). */
+const DEVQ_CORTE = '2026-12-19', DEVQ_ANTES = 28, DEVQ_MIN_DIAS = 7, DEVQ_PP = 8, DEVQ_MULT = 2, DEVQ_MIN_FALTA = 5, DEVQ_MIN_BASE = 20;
+let _dashDevQueda = null;
+function _devqDiasDesdeCorte(hojeIso) {
+  return Math.round((Date.parse(hojeIso + 'T12:00:00Z') - Date.parse(DEVQ_CORTE + 'T12:00:00Z')) / 86400000);
+}
+async function _loadDevQueda() {
+  const hoje = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
+  const dias = _devqDiasDesdeCorte(hoje);
+  if (dias < DEVQ_MIN_DIAS) return null;
+  const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/rpc/gn_entrega_falta_regra`,
+    { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' }, 'dash:devQueda', null,
+    { method: 'POST', body: JSON.stringify({ p_corte: DEVQ_CORTE, p_antes: DEVQ_ANTES }) });
+  if (!Array.isArray(rows)) return null;
+  const por = {};
+  rows.forEach(r => { if (r.loja_slug !== 'maglia') por[r.loja_slug] = r; });
+  Object.defineProperty(por, '_dias', { value: dias, enumerable: false });
+  return por;
+}
+// Pura: devolve null ou { antes, depois } em % (1 casa).
+function _devqAvaliar(r) {
+  if (!r) return null;
+  const ab = Number(r.antes_base) || 0, af = Number(r.antes_falta) || 0, db = Number(r.depois_base) || 0, df = Number(r.depois_falta) || 0;
+  if (df < DEVQ_MIN_FALTA || db < DEVQ_MIN_BASE || ab < DEVQ_MIN_BASE) return null;
+  const ta = af / ab * 100, td = df / db * 100;
+  if (td < ta * DEVQ_MULT || td < ta + DEVQ_PP) return null;
+  return { antes: Math.round(ta * 10) / 10, depois: Math.round(td * 10) / 10 };
+}
+function _devQuedaAlertas(k, nome) {
+  if (!_dashDevQueda || k === 'MAGLIA') return [];
+  const r = _dashDevQueda[LOJA_SLUG_HOME[k]];
+  const a = _devqAvaliar(r);
+  if (!a || _naoChegouAlertas(k, nome).length) return [];
+  const f = x => String(x).replace('.', ',');
+  const dv = Number(r.antes_devol) || 0, nv = Number(r.devol_novas) || 0;
+  return [{ sev: 2, cor: '#f97316', ico: '❌', loja: k, tipo: 'entrega',
+    msg: `${nome}: "não chegou" subiu pra ${f(a.depois)}% depois da regra da devolução (antes ${f(a.antes)}%) · ${r.depois_falta} itens · ${_fmtBRLs(Number(r.depois_valor) || 0)}`,
+    sub: `Desde ${DEVQ_CORTE.slice(8, 10)}/${DEVQ_CORTE.slice(5, 7)} (${_dashDevQueda._dias} dias) contra os ${DEVQ_ANTES} dias antes${dv ? ` (que já somam ${dv} devoluç${dv > 1 ? 'ões' : 'ão'} de "não veio")` : ''} · marcado por ${r.quem || '—'} · ${nv} devoluç${nv === 1 ? 'ão' : 'ões'} pela regra nova · conferir com compras se não veio mesmo ou se chegou e voltou (aí é ✅ Confirmar + ↩️ Devolução)` }];
+}
 function _computeAlertas() {
   const fat=_dashFat, fatP=_dashFatPrev, metas=_dashMetas;
   const alerts=[];
@@ -22978,6 +23028,7 @@ function _computeAlertas() {
     alerts.push(..._nfValorAlertas(k, nome));
     alerts.push(..._naoChegouAlertas(k, nome));
     alerts.push(..._devolAlertas(k, nome));
+    alerts.push(..._devQuedaAlertas(k, nome));
     alerts.push(..._bloqSeguidosAlertas(k, nome));
     alerts.push(..._divAlertas(k, nome));
     alerts.push(..._dinheiroParadoAlertas(k));
