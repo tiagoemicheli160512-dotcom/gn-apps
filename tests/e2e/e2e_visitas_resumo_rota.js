@@ -1,4 +1,4 @@
-// Painel › Visitas › 📌 Resumo (19/12/2026, pedido do dono): o supervisor vê só as lojas da rota
+// Painel › Visitas › 📌 Resumo e 🗺️ Cobertura (19/12/2026, pedido do dono): o supervisor vê só as lojas da rota
 // dele (permissoes.lojas_supervisor, app Usuários); o mestre continua vendo todas. Mesma lista do
 // resto do Painel (LOJAS_LISTA / _computeLojasVisiveis). Supervisor sem rota: todas, como antes.
 const CAMINHOS = require('../_env');
@@ -38,6 +38,9 @@ const VISITAS = [
       txt: document.getElementById('visitas-sup-content').innerText,
       lista: LOJAS_LISTA.slice(),
     }));
+    await p.evaluate(() => _setVisSupView('cobertura'));
+    await p.waitForTimeout(400);
+    r.cob = await p.evaluate(() => document.getElementById('visitas-sup-content').innerText);
     await ctx.close();
     return r;
   };
@@ -47,18 +50,22 @@ const VISITAS = [
   check('supervisor: a lista do Painel é a rota dele', r.lista.length === 3, r.lista);
   check('supervisor: Bangu e Caxias aparecem (20 dias sem visita)', /Bangu/.test(r.txt) && /Caxias/.test(r.txt), r.txt);
   check('supervisor: loja fora da rota NÃO aparece (Pedreira, Guarulhos, Itaquera)', !/Pedreira|Guarulhos|Itaquera|São Gonçalo/.test(r.txt), r.txt);
+  check('supervisor: Cobertura só com as 3 da rota', /Bangu/.test(r.cob) && /Caxias/.test(r.cob) && /Norte Shopping/.test(r.cob) && !/Pedreira|Guarulhos|Itaquera|São Gonçalo|Maglia/.test(r.cob), r.cob);
+  check('supervisor: Cobertura sem o ranking dos colegas', !/Visitas por supervisor/i.test(r.cob), r.cob);
   check('supervisor: conta 2 lojas atrasadas de 3', /^\s*2\s*$/m.test(r.txt) && /1 de 3 visitadas/.test(r.txt), r.txt.slice(0, 200));
 
   // Mestre: todas as que operam (sem a Maglia).
   r = await resumo({ id: 1, nome: 'Tiago', loja: 'GERAL', cargo: 'mestre', permissoes: { master: true } });
   check('mestre: vê as lojas de fora de qualquer rota (Pedreira, Guarulhos)', /Pedreira/.test(r.txt) && /Guarulhos/.test(r.txt), r.txt);
   check('mestre: Maglia continua fora', !/Maglia/i.test(r.txt), r.txt);
+  check('mestre: Cobertura com todas (Pedreira, Guarulhos) e o ranking', /Pedreira/.test(r.cob) && /Guarulhos/.test(r.cob) && /Visitas por supervisor/i.test(r.cob), r.cob.slice(0, 300));
   const total = (r.txt.match(/(\d+) de (\d+) visitadas/) || [])[2];
   check('mestre: total = lojas operando sem a Maglia', Number(total) === r.lista.filter(k => k !== 'MAGLIA').length && Number(total) >= 10, { total, lista: r.lista });
 
   // Supervisor sem rota cadastrada: todas (comportamento de antes).
   r = await resumo({ id: 6, nome: 'Carlos', loja: 'GERAL', cargo: 'supervisor', permissoes: {} });
   check('supervisor sem rota: vê todas, como antes', /Pedreira/.test(r.txt) && /Guarulhos/.test(r.txt), r.txt.slice(0, 300));
+  check('supervisor sem rota: Cobertura com todas, como antes', /Pedreira/.test(r.cob) && /Guarulhos/.test(r.cob), r.cob.slice(0, 300));
 
   check('sem erro de página', erros.length === 0, erros);
   await browser.close();
