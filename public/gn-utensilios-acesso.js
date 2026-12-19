@@ -119,6 +119,7 @@
     return el;
   }
   function mostrar(sess, res) {
+    if (window.gnCaixaLivreDeTravas && window.gnCaixaLivreDeTravas(sess)) { fechar(); return; }   // Caixa não trava gerente/sub (gn-travas-registro.js)
     fechar();
     _overlay = _montar(res);
     _overlay.querySelector('#gn-utens-ir').onclick = function () { location.href = LINK; };

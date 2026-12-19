@@ -65,6 +65,23 @@
   }
 
   window.gnTravasRegistro = registrar;
+
+  /* ── O Caixa não trava pra gerente e sub (19/12/2026, decisão do dono) ──────────────
+     Bangu e Nova Iguaçu não fecharam o caixa de 18/12: a trava de Entrega liga à meia-noite
+     de sexta (prazo) — bem na hora do fechamento da noite — e fechou o Caixa no meio. Caixa
+     sem fechar trava a Home no dia seguinte (bloqueio do caixa de ontem) e o financeiro.
+     Regra: no app Caixa, nenhuma trava de outro assunto (NF, Entrega, validade, utensílios,
+     avarias, escala/folga, vendas 2026, avaliações, desperdício) abre a tela pra gerente e
+     sub; os outros apps continuam fechados. O registro dos bloqueios continua igual (cada
+     trava é avaliada e registrada; só não cobre o Caixa). Cada gn-*-acesso.js pergunta isto
+     antes de mostrar a tela. */
+  var CAIXA_LIVRE_CARGOS = ['gerente', 'sub_gerente', 'subgerente'];
+  window.gnCaixaLivreDeTravas = function (sess, path) {
+    var app = String(path != null ? path : (location.pathname || ''));
+    if (!/gn-caixa(\.html)?$/.test(app)) return false;
+    var c = String((sess && (sess.cargo || (sess.user && sess.user.cargo))) || '').toLowerCase().replace(/[\s-]+/g, '_');
+    return CAIXA_LIVRE_CARGOS.indexOf(c) >= 0;
+  };
   window.GN_TRAVAS_ROTULOS = ROTULOS;
 
   /* ── Mestre: ver em que a loja está travada, sem travar nada (10/12/2026) ──────────────

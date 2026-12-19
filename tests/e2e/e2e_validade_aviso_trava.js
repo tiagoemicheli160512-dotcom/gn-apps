@@ -13,7 +13,7 @@
 // Caixa, com o relógio fixado — sem passar hora nem data à mão.
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
-const CAIXA = CAMINHOS.pub('gn-caixa.html');
+const CAIXA = CAMINHOS.pub('gn-pedidos.html');
 const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
 const GUARD_ENV = process.env.ARQ_GUARD;   // contraprova: o guardião antigo
 const fs = require('fs');

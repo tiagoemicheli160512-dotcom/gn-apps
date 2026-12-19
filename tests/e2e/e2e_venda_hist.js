@@ -7,7 +7,7 @@ const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
 const pub = f => CAMINHOS.pub(f);
 const HOME = process.env.ARQ_HOME || pub('gn-home.html');
-const CAIXA = process.env.ARQ_CAIXA || pub('gn-caixa.html');
+const CAIXA = process.env.ARQ_CAIXA || pub('gn-pedidos.html');
 let ok = 0, falhou = 0;
 const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c || extra === undefined ? '' : ' → ' + JSON.stringify(extra).slice(0, 700))); c ? ok++ : falhou++; };
 
@@ -48,7 +48,7 @@ function rotas(ctx, cen) {
     const x = await browser.newContext({ viewport: { width: 390, height: 900 }, timezoneId: 'America/Sao_Paulo' });
     await CAMINHOS.fixarRelogio(x, quando);
     await x.addInitScript(([cargo, loja]) => { try { localStorage.setItem('gn_session_v1', JSON.stringify({ id: 7, nome: 'Jandy', cargo, loja, permissoes: {}, ts: Date.now() })); } catch (e) {} }, [cargo, loja || 'CAXIAS']);
-    await x.route('https://cdn.jsdelivr.net/**', r => r.abort());
+    await x.route('https://cdn.jsdelivr.net/**', r => /supabase/.test(r.request().url()) ? r.fulfill({ status: 200, contentType: 'application/javascript', body: require('fs').readFileSync(CAMINHOS.fix('supabase.min.js'), 'utf8') }) : r.abort());
     await rotas(x, cen);
     const p = await x.newPage(); p.on('pageerror', e => erros.push(arquivo + ': ' + String(e)));
     p.on('dialog', d => { cen.dialogos = (cen.dialogos || []).concat(d.message()); d.accept(); });

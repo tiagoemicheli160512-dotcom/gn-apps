@@ -72,19 +72,19 @@ const cenario = () => ({
     await x.close();
     return t;
   };
-  let t = await abrir('gn-caixa.html', 'gerente');
+  let t = await abrir('gn-pedidos.html', 'gerente');
   check('terça: gerente com as avarias de 16/11 pendentes abre o CAIXA direto e é travado', /Validação da semana pendente/.test(t) && /Avarias da semana 16\/11 a 22\/11/.test(t) && /Página Inicial/.test(t), t.slice(0, 250));
   t = await abrir('gn-checklist.html', 'sub_gerente');
   check('o Check-list também trava (o pendente é avaria, que se lança no app Lojas)', /Validação da semana pendente/.test(t), t.slice(0, 120));
   t = await abrir('gn-lojas.html', 'gerente');
   check('o app Lojas NÃO trava: é onde se lança a avaria', t === '', t.slice(0, 120));
-  t = await abrir('gn-caixa.html', 'caixa');
+  t = await abrir('gn-pedidos.html', 'caixa');
   check('cargo caixa não é travado', t === '', t.slice(0, 120));
-  t = await abrir('gn-caixa.html', 'gerente', { loja: 'MAGLIA' });
+  t = await abrir('gn-pedidos.html', 'gerente', { loja: 'MAGLIA' });
   check('Maglia fora', t === '', t.slice(0, 120));
-  t = await abrir('gn-caixa.html', 'gerente', { falhar: true });
+  t = await abrir('gn-pedidos.html', 'gerente', { falhar: true });
   check('sem rede: não trava (falha aberto)', t === '', t.slice(0, 120));
-  t = await abrir('gn-caixa.html', 'gerente', { quando: '2026-11-23T10:00:00' });
+  t = await abrir('gn-pedidos.html', 'gerente', { quando: '2026-11-23T10:00:00' });
   check('segunda 23/11 (a 16/11 é a última fechada): ainda não trava nos outros apps', t === '', t.slice(0, 120));
 
   check('nenhum erro de JavaScript', erros.length === 0, erros);

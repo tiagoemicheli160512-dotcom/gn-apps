@@ -48,7 +48,7 @@ const cenario = () => ({ prov: JSON.parse(JSON.stringify(PROV)), consultas: [], 
     const x = await browser.newContext({ viewport: { width: 390, height: 900 }, timezoneId: 'America/Sao_Paulo' });
     await CAMINHOS.fixarRelogio(x, quando);
     await x.addInitScript(([cargo, loja]) => { try { localStorage.setItem('gn_session_v1', JSON.stringify({ id: 7, nome: 'Júnior', cargo, loja, permissoes: {}, ts: Date.now() })); } catch (e) {} }, [cargo, lojaSess || 'ITAQUERA']);
-    await x.route('https://cdn.jsdelivr.net/**', r => r.abort());
+    await x.route('https://cdn.jsdelivr.net/**', r => /supabase/.test(r.request().url()) ? r.fulfill({ status: 200, contentType: 'application/javascript', body: require('fs').readFileSync(CAMINHOS.fix('supabase.min.js'), 'utf8') }) : r.abort());
     await rotas(x, cen);
     const p = await x.newPage(); p.on('pageerror', e => erros.push(arquivo + ': ' + String(e)));
     await p.goto('file://' + pub(arquivo));
@@ -57,7 +57,7 @@ const cenario = () => ({ prov: JSON.parse(JSON.stringify(PROV)), consultas: [], 
     return { t, p, x, cen };
   };
 
-  let r = await abrir('gn-caixa.html', 'gerente', '2026-12-13T10:00:00');
+  let r = await abrir('gn-pedidos.html', 'gerente', '2026-12-13T10:00:00');
   if (!(await r.p.evaluate(() => !!window.gnEntregaAcesso))) {
     console.log('FALHOU: gn-entrega-acesso.js não está carregado (contraprova esperada — é novo)');
     console.log('\n0 OK, 1 falhou'); await browser.close(); process.exit(1);
@@ -82,7 +82,7 @@ const cenario = () => ({ prov: JSON.parse(JSON.stringify(PROV)), consultas: [], 
   check('domingo 13/12 (antes de 14/12): ainda NÃO fecha o Caixa nem consulta', r.t === '' && !r.cen.consultas.length, { t: r.t, n: r.cen.consultas.length });
   await r.x.close();
 
-  r = await abrir('gn-caixa.html', 'gerente', '2026-12-14T10:00:00');
+  r = await abrir('gn-pedidos.html', 'gerente', '2026-12-14T10:00:00');
   check('segunda 14/12: gerente da Itaquera é travado com 4 itens vencidos',
     /Entregas sem confirmar/.test(r.t) && /4 itens de pedido passaram do prazo/.test(r.t), r.t.slice(0, 400));
   check('…agrupado por pedido, mais antigo primeiro, com valor e prazo',
@@ -98,21 +98,21 @@ const cenario = () => ({ prov: JSON.parse(JSON.stringify(PROV)), consultas: [], 
   check('…e o ranking recebe que saiu', r.cen.sync.some(s => s.p_app === 'entrega_acesso' && s.p_ativas.length === 0), r.cen.sync);
   await r.x.close();
 
-  r = await abrir('gn-caixa.html', 'sub_gerente', '2026-12-14T10:00:00');
+  r = await abrir('gn-pedidos.html', 'sub_gerente', '2026-12-14T10:00:00');
   check('sub também é travado', /Entregas sem confirmar/.test(r.t), r.t.slice(0, 120));
   await r.x.close();
 
   for (const cargo of ['mestre', 'supervisao', 'estoquista', 'caixa']) {
-    r = await abrir('gn-caixa.html', cargo, '2026-12-14T10:00:00', null, null, 1800);
+    r = await abrir('gn-pedidos.html', cargo, '2026-12-14T10:00:00', null, null, 1800);
     check(cargo + ' não é travado', r.t === '', r.t.slice(0, 80));
     await r.x.close();
   }
-  r = await abrir('gn-caixa.html', 'gerente', '2026-12-14T10:00:00', null, 'MAGLIA', 1800);
+  r = await abrir('gn-pedidos.html', 'gerente', '2026-12-14T10:00:00', null, 'MAGLIA', 1800);
   check('Maglia não é travada', r.t === '' && !r.cen.consultas.length, r.t.slice(0, 80));
   await r.x.close();
 
   const cf = cenario(); cf.falhar = true;
-  r = await abrir('gn-caixa.html', 'gerente', '2026-12-14T10:00:00', cf, null, 1800);
+  r = await abrir('gn-pedidos.html', 'gerente', '2026-12-14T10:00:00', cf, null, 1800);
   check('falha de rede não trava', r.t === '' && r.cen.consultas.length > 0, r.t.slice(0, 80));
   await r.x.close();
 

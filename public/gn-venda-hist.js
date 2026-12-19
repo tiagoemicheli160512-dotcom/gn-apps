@@ -278,6 +278,7 @@
   function fecharFaixa() { if (_faixa) { _faixa.remove(); _faixa = null; } }
   // Tela cheia: trava (com o formulário dentro) ou o formulário aberto pelo aviso.
   function mostrar(sess, r, modo) {
+    if (window.gnCaixaLivreDeTravas && window.gnCaixaLivreDeTravas(sess)) { fechar(); return; }   // Caixa não trava gerente/sub (gn-travas-registro.js)
     fechar();
     var trava = modo !== 'aviso';
     var el = document.createElement('div');

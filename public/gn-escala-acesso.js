@@ -748,6 +748,7 @@
   }
 
   function mostrar(sess, res) {
+    if (window.gnCaixaLivreDeTravas && window.gnCaixaLivreDeTravas(sess)) { fechar(); return; }   // Caixa não trava gerente/sub (gn-travas-registro.js)
     if (_overlay) return;
     _overlay = _montarTela(sess, res);
     _ligarBotoes(_overlay, sess, res);

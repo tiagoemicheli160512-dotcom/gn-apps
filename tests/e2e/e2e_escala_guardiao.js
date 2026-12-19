@@ -28,7 +28,7 @@ const SEMANA = { funcs: [
 
 const APPS = [
   { arq: 'gn-home.html',      chave: 'gn_session_v1' },
-  { arq: 'gn-caixa.html',     chave: 'gn_session_v1' },
+  { arq: 'gn-caixa.html',     chave: 'gn_session_v1', livre: true },   // Caixa não trava gerente/sub (19/12/2026)
   { arq: 'gn-checklist.html', chave: 'gn_session_v1' },
   { arq: 'gn-lojas.html',     chave: 'gn_session_v1' },
   { arq: 'gn-pedidos.html',   chave: 'gn_session_v1' },
@@ -73,7 +73,8 @@ const parede = page => page.evaluate(() => {
     const b = await abrir(browser, app, 'Renata ALVES - gerente');
     await b.page.waitForTimeout(1200);
     const bloq = await parede(b.page);
-    check(`${app.arq}: de folga, a tela é bloqueada`, bloq.tem && /folga/i.test(bloq.texto));
+    if (app.livre) check(`${app.arq}: de folga, o gerente ainda fecha o caixa (sem trava)`, bloq.tem === false);
+    else check(`${app.arq}: de folga, a tela é bloqueada`, bloq.tem && /folga/i.test(bloq.texto));
     await b.ctx.close();
 
     // Trabalhando: NÃO pode fechar. Esta é a metade que importa.

@@ -302,6 +302,17 @@ abas que resolvem cada trava ativa (Entradas, Entrega, Empréstimos, Pedido/barr
 ir pra qualquer uma delas e o aviso de uma trava não cobre a aba-porta de outra. Na NF em tela cheia
 (hard) dá pra sair só pra Entrega, se houver entrega vencida. Teste: `e2e_lojas_travas_portas.js`.
 
+## O Caixa não trava gerente e sub (desde 19/12/2026)
+
+Bangu e Nova Iguaçu não fecharam o caixa de 18/12: a trava de **Entrega** (prazo = sexta) liga à
+meia-noite, no meio do fechamento da noite, e cobriu o Caixa. Decisão do dono: "não travar o
+fechamento do caixa, só o app pra gerência e sub, pra outras coisas" — e **todas** as travas.
+`gnCaixaLivreDeTravas(sess)` (`gn-travas-registro.js`): no `gn-caixa`, cargo gerente/sub → livre.
+Cada `gn-*-acesso.js` e o `gn-venda-hist.js` perguntam isso no começo do `mostrar` (desperdício:
+antes de abrir a lista). A trava continua sendo avaliada e **registrada** (ranking de bloqueios) e
+os outros apps seguem fechados. Outros cargos no Caixa: como antes. Trava nova que feche apps tem
+que fazer a mesma pergunta. Testes: `e2e_caixa_sem_trava.js`, `e2e_travas_portas.js`.
+
 ## Trava da folga: nome da escala mudou (desde 17/12/2026)
 
 `gn-escala-acesso.js` acha a pessoa pelo vínculo (`permissoes.escala_nome`). Vale a **semana
