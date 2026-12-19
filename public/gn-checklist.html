@@ -21899,7 +21899,8 @@ async function _vendaSyncNow(){
 }
 function _vendaScheduleSync(){
   clearTimeout(_vendaSyncTimer);
-  _vendaSyncTimer = setTimeout(_vendaSyncNow, 4000);
+  // Zera ao disparar: o gn-versao-nova usa "_vendaSyncTimer" pra saber se há envio pendente.
+  _vendaSyncTimer = setTimeout(()=>{ _vendaSyncTimer = null; _vendaSyncNow(); }, 4000);
 }
 
 function onVendaQtd(cod, delta, rawVal){
@@ -23151,6 +23152,37 @@ function _gestaoNavDia(delta){
 }
 </script>
 <script src="gn-deploy-update.js"></script>
+<script src="gn-versao-nova.js"></script>
+<script>
+// Versão nova (gn-versao-nova.js): o que só existe na memória deste aparelho e ainda não
+// subiu segura a recarga automática — a faixa "Toque para atualizar" aparece no lugar.
+//   • fila de Funcionários/Gorjetas (comissoesOpsQueue): só na memória, recarregar perdia;
+//   • foto marcada como pendente (_fotoPendente): só na memória; sem a marca, o próximo
+//     salvamento deixaria a foto do servidor vencer a deste aparelho;
+//   • carnes/vendas ainda no debounce e salvamento em curso (bolinha "Salvando..."/"Carregando...").
+// Erro de salvar NÃO segura: o dia está guardado no aparelho e volta depois da recarga, e a
+// versão nova pode ser justamente o conserto do erro.
+window.gnVersaoOcupadoExtra = function(){
+  try{
+    const dot = document.getElementById('sync-dot');
+    if(dot && dot.classList.contains('syncing')) return true;
+  }catch(_){}
+  return comissoesOpsQueue.length > 0 || !!_comissoesFlushEmCurso || !!_carnesSaveTimer
+      || !!_vendaSyncTimer || _fotoPendente.size > 0;
+};
+// No toque na faixa (ou num deploy do service worker), manda o que está esperando antes de
+// recarregar. O módulo limita a espera a 6 s.
+window.gnDeployFlush = function(){
+  const envios = [];
+  if(comissoesOpsQueue.length || _comissoesFlushEmCurso) envios.push(flushComissoesOps(true));
+  if(_carnesSaveTimer || _fotoPendente.size){
+    if(_carnesSaveTimer){ clearTimeout(_carnesSaveTimer); _carnesSaveTimer = null; }
+    envios.push(saveAll({ silencioso: true }));
+  }
+  if(_vendaSyncTimer){ clearTimeout(_vendaSyncTimer); _vendaSyncTimer = null; envios.push(_vendaSyncNow()); }
+  return Promise.allSettled(envios);
+};
+</script>
 <script src="gn-presenca.js"></script>
 <script>
 // Força atualização do SW em todas as entradas (inclusive acesso direto ao checklist)
