@@ -12754,7 +12754,7 @@ function render() {
               ${badgesHtml?`<div style="display:flex;gap:5px;flex-wrap:wrap">${badgesHtml}</div>`:''}
               ${notaHtml}
             </div>
-            <div class="ep-grupo-body">${itensHtml}</div>
+            <div class="ep-grupo-body">${_epLoteBotaoHtml(forn, itens)}${itensHtml}</div>
           </div>`;
         }).join('');
         // Limpa os fornecedores já 100% confirmados — só depois de já ter montado o HTML
@@ -12845,7 +12845,7 @@ function render() {
               </div>
               ${badgesHtml?`<div style="display:flex;gap:5px;flex-wrap:wrap">${badgesHtml}</div>`:''}
             </div>
-            <div class="ep-grupo-body">${itensHtml}</div>
+            <div class="ep-grupo-body">${_epLoteBotaoHtml(forn, itens)}${itensHtml}</div>
           </div>`;
         }).join('');
         return `${filtroHtml}<div style="margin-top:14px;margin-bottom:6px;font-size:11px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.05em">📋 Recebimentos Confirmados${_epHistJanelaDias!==14?' — '+_epHistJanelaLabel():''}</div>${gruposHtml}`;
@@ -14855,6 +14855,7 @@ function _atualizarCamposValidadeBarris() {
 // é gravada no banco dentro do modal dela, então pedir a nota depois criaria um ponto de
 // desistência com dado já persistido. Nota primeiro → depois barril → depois confirmação.
 function iniciarConfirmacaoEntrega(id) {
+  _epLotePendente = null;   // confirmação de um item só: a nota que vier é pra ele
   const prov = provisoesEntrega.find(function(p){ return p.id === id; });
   if (!prov) return;
   if (!_epNotaGet(_epForn(prov))) { abrirModalNotaEntrega(id); return; }
@@ -14864,6 +14865,12 @@ function iniciarConfirmacaoEntrega(id) {
 function _epSeguirAposNota(id) {
   const prov = provisoesEntrega.find(function(p){ return p.id === id; });
   if (!prov) return;
+  // A nota foi pedida pelo "Chegou tudo certo" do fornecedor: volta pro lote, não pro item.
+  if (_epLotePendente && _epLotePendente.forn === _epForn(prov)) {
+    const l = _epLotePendente; _epLotePendente = null;
+    confirmarFornecedorTudo(l.forn, l.data);
+    return;
+  }
   if (BARRIS_VALIDADE_CONFIG[prov.catalogo_id]) abrirModalValidadeBarris(id);
   else confirmarEntrega(id);
 }
@@ -15211,27 +15218,124 @@ function confirmarEntrega(id){
     : '';
   if (!confirm(`Confirmar recebimento de "${produtoNome}"?\n\nQtd recebida: ${qtdRec} ${und}\nValor: R$ ${valRec.toFixed(2).replace('.',',')}\n${linhaNota}${linhaEntregou}${linhaRessalva}${linhaChegada}` + linhaParcial + (status==='DIVERGENCIA' ? `\n\n⚠️ Diferente do previsto (${qtdPrev} ${und}) — vai registrar como divergência.` : ''))) return;
 
+  // 1) Grava na hora no aparelho e 2) trava o item na tela (ver _epEnfileirar).
+  _epEnfileirar(prov, {qtdRec,valRec,diff,status,validado_por,nota,parcial,und,obsQtd,obsPreco,novaData,chegouEm});
+  showToast(parcial?`📦 Parcial confirmado — ${parcial.restoQtd} ${und} seguem pendentes. Sincronizando…`:(status==='RECEBIDO_OK'?'✅ Confirmado! Sincronizando…':'⚠️ Divergência registrada! Sincronizando…'));
+  render();
+
+  // 3) Tenta enviar pra nuvem em segundo plano, com retry automático se a rede falhar.
+  _epProcessarFila();
+}
+
+// ── Fila da confirmação (um item) — usada pelo Confirmar de cada item e pelo "Chegou tudo
+// certo" do fornecedor, pra os dois gravarem exatamente igual.
+function _epEnfileirar(prov, o){
+  const id=prov.id;
   // 1) Grava na hora no aparelho, sem depender da rede — mesmo padrão de resiliência
   // já usado na Contagem (autoSave local + retry em segundo plano).
   if(!_epFilaPendente[loja]) _epFilaPendente[loja]=[];
   _epFilaPendente[loja]=_epFilaPendente[loja].filter(x=>x.id!==id); // evita duplicar se reconfirmar
   // Sem nota, não vai número nem valor inventado: vão nulos, e a observação é que carrega o
   // "SEM NOTA: <motivo>" / "ENTREGUE POR: <empresa>".
-  _epFilaPendente[loja].push({id,qtdRec,valRec,diff,status,validado_por,
+  const nota=o.nota;
+  _epFilaPendente[loja].push({id,qtdRec:o.qtdRec,valRec:o.valRec,diff:o.diff,status:o.status,validado_por:o.validado_por,
     notaNumero: nota.semNota ? '' : nota.numero,
     notaValor:  nota.semNota ? null : nota.valor,
-    obs: _epObsJuntar(_epObsRecebimento(nota), _epObsItem(prov, parcial, und), obsQtd, obsPreco),
-    parcial, novaData, chegouEm,
+    obs: _epObsJuntar(_epObsRecebimento(nota), _epObsItem(prov, o.parcial, o.und), o.obsQtd||null, o.obsPreco||null),
+    parcial:o.parcial||null, novaData:o.novaData||null, chegouEm:o.chegouEm||null,
     ts:Date.now(),prov});
   _epFilaSalvar();
-
   // 2) Trava o item na tela como confirmado (mas sinalizando "sincronizando") — usuário
   // não precisa esperar a rede pra seguir conferindo o resto do pedido.
-  _epConfirmadosSessao[id]={...prov,_statusFinal:status,_qtdRec:qtdRec,_valRec:valRec,_syncPendente:true,_parcialResto:parcial?parcial.restoQtd:null};
-  showToast(parcial?`📦 Parcial confirmado — ${parcial.restoQtd} ${und} seguem pendentes. Sincronizando…`:(status==='RECEBIDO_OK'?'✅ Confirmado! Sincronizando…':'⚠️ Divergência registrada! Sincronizando…'));
-  render();
+  _epConfirmadosSessao[id]={...prov,_statusFinal:o.status,_qtdRec:o.qtdRec,_valRec:o.valRec,_syncPendente:true,_parcialResto:o.parcial?o.parcial.restoQtd:null};
+}
 
-  // 3) Tenta enviar pra nuvem em segundo plano, com retry automático se a rede falhar.
+// ── ✅ Chegou tudo certo (fornecedor inteiro, desde 19/12/2026) ─────────────────────────
+// A confirmação da Entrega é a trava que mais fecha os apps (Boulevard leva 4 dias pra
+// confirmar; Norte e Nova América, 1). Com 11 itens de um fornecedor eram 11 toques em
+// Confirmar + 11 "tem certeza". Aqui: uma nota, uma pergunta, todos os itens daquela
+// entrega (fornecedor × data prevista) com a quantidade e o valor que estão nos campos.
+// Fica de fora (e continua pra confirmar um a um): barril (pede validade), entrega parcial
+// marcada, exclusão pedida, carne ou preço fora do normal. A trava não muda.
+let _epLotePendente = null;
+function _epLoteData(p){ return String(p.data_entrega||'').slice(0,10); }
+function _epLoteItens(forn, data){
+  return provisoesEntrega.filter(p=>_epForn(p)===forn && !_epConfirmadosSessao[p.id] && !p.exclusao_solicitada_em
+    && _epLoteData(p)===data);
+}
+function _epLoteNum(id, campo, padrao){
+  const el=document.getElementById('ep_'+campo+'_'+id);
+  if(!el) return parseFloat(padrao)||0;
+  return parseFloat(String(el.value||'0').replace(',','.'))||0;
+}
+function _epLoteSeparar(itens){
+  const vai=[], fica=[];
+  itens.forEach(p=>{
+    const parc=document.getElementById('ep_parc_'+p.id);
+    const qtdRec=_epLoteNum(p.id,'qtd',p.qtd_prevista), valRec=_epLoteNum(p.id,'val',p.valor_previsto);
+    let motivo='';
+    if(BARRIS_VALIDADE_CONFIG[p.catalogo_id]) motivo='barril (pede a validade)';
+    else if(parc&&parc.checked) motivo='entrega parcial marcada';
+    else if(!(qtdRec>0)) motivo='quantidade zerada';
+    else if(_epQtdCarneAbsurda(p, qtdRec)) motivo='quantidade de carne fora do normal';
+    else if(_epPrecoAbsurdo(p, qtdRec, valRec)) motivo='preço fora do normal';
+    (motivo?fica:vai).push({p,qtdRec,valRec,motivo});
+  });
+  return {vai,fica};
+}
+function _epLoteBotaoHtml(forn, itens){
+  const pend=itens.filter(p=>!p._statusFinal && !p.exclusao_solicitada_em);
+  const porData={};
+  pend.forEach(p=>{ const d=_epLoteData(p); if(d) (porData[d]=porData[d]||[]).push(p); });
+  const fq=forn.replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'&quot;');
+  return Object.keys(porData).sort().filter(d=>porData[d].length>=2).map(d=>{
+    const n=porData[d].length;
+    const v=porData[d].reduce((s,p)=>s+(parseFloat(p.valor_previsto)||0),0);
+    return `<div class="ep-lote" style="padding:10px 14px;border-bottom:1px solid rgba(0,0,0,.06);background:rgba(5,150,105,.05)">
+      <button class="ep-lote-btn" data-forn="${escapeHtml(forn)}" data-data="${d}" onclick="confirmarFornecedorTudo('${fq}','${d}')" style="width:100%;background:#fff;border:1.5px solid #059669;border-radius:13px;padding:10px;color:#047857;font-weight:800;font-size:13px">✅ Chegou tudo certo — ${n} itens da entrega de ${_epDataBR(d)}</button>
+      <div style="font-size:10px;color:var(--t3);margin-top:5px;line-height:1.4;text-align:center">Confirma todos com a quantidade e o valor que estão nos campos (R$ ${v.toFixed(2).replace('.',',')}). Algum veio diferente? Acerte o campo dele antes ou confirme ele sozinho.</div>
+    </div>`;
+  }).join('');
+}
+function confirmarFornecedorTudo(forn, data, chegadaResp){
+  const itens=_epLoteItens(forn, data);
+  if(!itens.length){ showToast('Nenhum item pendente dessa entrega.'); return; }
+  const {vai,fica}=_epLoteSeparar(itens);
+  const listaFica=fica.map(x=>'• '+((x.p.gn_catalogo&&x.p.gn_catalogo.produto)||'item')+' — '+x.motivo).join('\n');
+  if(!vai.length){ alert('Nenhum item dessa entrega dá pra confirmar junto:\n\n'+listaFica+'\n\nConfirme cada um no botão dele.'); return; }
+  const nota=_epNotaGet(forn);
+  if(!nota){ _epLotePendente={forn,data}; abrirModalNotaEntrega(vai[0].p.id); return; }
+  // Entrega de semana passada confirmada depois da segunda: uma pergunta só, vale pra todos.
+  const novaDataDe=p=>p.parcial_origem?_epNotaHoje():null;
+  const segHoje=_carnesChkSemanaIni(_epNotaHoje());
+  const precisa=vai.some(x=>{ const ref=novaDataDe(x.p)||x.p.data_entrega; const s=ref?_carnesChkSemanaIni(ref):null; return s && segHoje && s<segHoje; });
+  if(precisa && chegadaResp===undefined){
+    _epChegadaPerguntar(null, {gn_catalogo:{produto: vai.length+' itens de '+forn}}, data, segHoje, r=>confirmarFornecedorTudo(forn, data, r));
+    return;
+  }
+  const total=vai.reduce((s,x)=>s+x.valRec,0);
+  const div=vai.filter(x=>Math.abs(x.qtdRec-(parseFloat(x.p.qtd_prevista)||0))>=0.01).length;
+  const linhaNota = nota.semNota
+    ? `SEM NOTA — ${nota.motivo || 'motivo não informado'}${nota.docNumero ? ' (doc ' + nota.docNumero + ')' : ''}`
+    : `Nota: ${nota.numero} (R$ ${(parseFloat(nota.valor)||0).toFixed(2).replace('.',',')})`;
+  const linhaChegada = precisa && chegadaResp ? (chegadaResp.chegouEm ? '\n📅 Chegou antes da contagem de segunda.' : '\n📅 Chegou depois da contagem de segunda.') : '';
+  if(!confirm(`Confirmar que chegou TUDO de ${forn} (entrega de ${_epDataBR(data)})?\n\n${vai.length} ite${vai.length>1?'ns':'m'} · R$ ${total.toFixed(2).replace('.',',')}\n${linhaNota}${linhaChegada}`
+      + (div ? `\n\n⚠️ ${div} com quantidade diferente do pedido — vão como divergência.` : '')
+      + (fica.length ? `\n\nFicam pra confirmar um a um:\n${listaFica}` : '')
+      + '\n\nSe algum item veio diferente, cancele e acerte o campo dele (ou confirme ele sozinho) primeiro.')) return;
+  const validado_por=(usuarioAtual&&usuarioAtual.nome)||loja;
+  vai.forEach(x=>{
+    const qtdPrev=parseFloat(x.p.qtd_prevista)||0;
+    const diff=x.qtdRec-qtdPrev;
+    const status=Math.abs(diff)<0.01?'RECEBIDO_OK':'DIVERGENCIA';
+    const novaData=novaDataDe(x.p);
+    const s=_carnesChkSemanaIni(novaData||x.p.data_entrega);
+    const chegouEm=(chegadaResp && s && s<segHoje) ? chegadaResp.chegouEm : null;
+    _epEnfileirar(x.p, {qtdRec:x.qtdRec,valRec:x.valRec,diff,status,validado_por,nota,parcial:null,
+      und:(x.p.gn_catalogo&&x.p.gn_catalogo.und)||'',novaData,chegouEm});
+  });
+  showToast(`✅ ${vai.length} ite${vai.length>1?'ns':'m'} de ${forn} confirmado${vai.length>1?'s':''}! Sincronizando…`);
+  render();
   _epProcessarFila();
 }
 
@@ -15259,7 +15363,7 @@ function _epChegada(id, prov, dataRef){
   _epChegadaPerguntar(id, prov, dataRef, segHoje);
   return undefined;
 }
-function _epChegadaPerguntar(id, prov, dataRef, segHoje){
+function _epChegadaPerguntar(id, prov, dataRef, segHoje, depois){
   const antiga=document.getElementById('modalChegadaEntrega'); if(antiga) antiga.remove();
   const segPassada=_epIsoMais(segHoje,-7);
   const chegouAntes=dataRef>=segPassada ? dataRef : _epIsoMais(segHoje,-1);
@@ -15282,7 +15386,9 @@ function _epChegadaPerguntar(id, prov, dataRef, segHoje){
     const b=e.target.closest('button[data-acao]'); if(!b) return;
     modal.remove();
     if(b.dataset.acao==='cancelar') return;
-    _epChegadaResp[id]={ chegouEm: b.dataset.acao==='antes' ? chegouAntes : null };
+    const resp={ chegouEm: b.dataset.acao==='antes' ? chegouAntes : null };
+    if(depois){ depois(resp); return; }   // lote do fornecedor: uma resposta pra todos
+    _epChegadaResp[id]=resp;
     confirmarEntrega(id);
   });
   document.body.appendChild(modal);
