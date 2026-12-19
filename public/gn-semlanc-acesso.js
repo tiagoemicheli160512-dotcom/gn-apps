@@ -186,6 +186,7 @@
   var _overlay = null;
   function _dm(i) { return String(i).slice(8, 10) + '/' + String(i).slice(5, 7); }
   function mostrar(sess, r) {
+    if (window.gnCaixaLivreDeTravas && window.gnCaixaLivreDeTravas(sess)) { fechar(); return; }   // Caixa não trava gerente/sub (gn-travas-registro.js)
     fechar();
     var el = document.createElement('div');
     el.id = 'gn-semlanc-bloqueio';

@@ -14,7 +14,7 @@
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
 const fs = require('fs');
-const CAIXA = CAMINHOS.pub('gn-caixa.html');
+const CAIXA = CAMINHOS.pub('gn-pedidos.html');
 const CHK = process.env.ARQ_CHK || CAMINHOS.pub('gn-checklist.html');
 const GUARD = process.env.ARQ_GUARD || CAMINHOS.pub('gn-utensilios-acesso.js');
 const SB_LIB = fs.readFileSync(CAMINHOS.fix('supabase.min.js'), 'utf8');

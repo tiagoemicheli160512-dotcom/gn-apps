@@ -318,6 +318,7 @@
       if (atrasado && _liberado(sess, hoje)) return pend;
       if (!atrasado && _adiado()) return pend;
       if (_overlay) return pend;   // já aberto (não atropela quem está preenchendo)
+      if (window.gnCaixaLivreDeTravas && window.gnCaixaLivreDeTravas(sess)) return pend;   // Caixa não trava gerente/sub (gn-travas-registro.js)
       _estado = { sess: sess, loja: sess.loja, pend: pend, origem: 'guardiao' };
       _telaLista();
       return pend;

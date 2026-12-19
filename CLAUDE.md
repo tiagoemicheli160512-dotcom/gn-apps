@@ -216,6 +216,13 @@ mesmo assim"; no Check-list (loja fixa) avisa e deixa desistir. Mantida, a obs g
 da loja (confirmado)". Não pergunta: GPS com precisão pior que 1 km, sem GPS, remoto, Viagem SP.
 Loja nova precisa do ponto em `GN_LOJAS_GPS` (sem ponto, não confere). Teste: `e2e_visita_gps_longe.js`.
 
+**📌 Resumo das visitas só com a rota do supervisor** (19/12/2026, pedido do dono): o Resumo (lojas
+há mais de 7 dias sem visita presencial) usa `LOJAS_LISTA` — supervisor com rota
+(`permissoes.lojas_supervisor`) vê só as lojas dele; mestre, e supervisor/administrador sem rota,
+veem todas. A visita de outro supervisor à loja da rota conta (a pergunta é se alguém foi —
+confirmado pelo dono). A 🗺️ Cobertura segue a mesma rota (o ranking de supervisores continua só
+pro mestre). Teste: `e2e_visitas_resumo_rota.js`.
+
 ## Horário do funcionário — base e diário divergem de propósito
 
 Cada funcionário tem dois campos de horário no cadastro da escala, e eles **não** são a
@@ -301,6 +308,17 @@ entrou com o login do gerente pra ver a trava e não tinha como sair. Teste: `e2
 abas que resolvem cada trava ativa (Entradas, Entrega, Empréstimos, Pedido/barris); o `goTab` deixa
 ir pra qualquer uma delas e o aviso de uma trava não cobre a aba-porta de outra. Na NF em tela cheia
 (hard) dá pra sair só pra Entrega, se houver entrega vencida. Teste: `e2e_lojas_travas_portas.js`.
+
+## O Caixa não trava gerente e sub (desde 19/12/2026)
+
+Bangu e Nova Iguaçu não fecharam o caixa de 18/12: a trava de **Entrega** (prazo = sexta) liga à
+meia-noite, no meio do fechamento da noite, e cobriu o Caixa. Decisão do dono: "não travar o
+fechamento do caixa, só o app pra gerência e sub, pra outras coisas" — e **todas** as travas.
+`gnCaixaLivreDeTravas(sess)` (`gn-travas-registro.js`): no `gn-caixa`, cargo gerente/sub → livre.
+Cada `gn-*-acesso.js` e o `gn-venda-hist.js` perguntam isso no começo do `mostrar` (desperdício:
+antes de abrir a lista). A trava continua sendo avaliada e **registrada** (ranking de bloqueios) e
+os outros apps seguem fechados. Outros cargos no Caixa: como antes. Trava nova que feche apps tem
+que fazer a mesma pergunta. Testes: `e2e_caixa_sem_trava.js`, `e2e_travas_portas.js`.
 
 ## Trava da folga: nome da escala mudou (desde 17/12/2026)
 

@@ -50,7 +50,7 @@ const cenario = () => ({ linhas: JSON.parse(JSON.stringify(LINHAS)), pedidos: []
     const x = await browser.newContext({ viewport: { width: 390, height: 900 }, timezoneId: 'America/Sao_Paulo' });
     await CAMINHOS.fixarRelogio(x, quando);
     await x.addInitScript(([cargo]) => { try { localStorage.setItem('gn_session_v1', JSON.stringify({ id: 9, nome: 'Renata', cargo, loja: 'CAXIAS', permissoes: {}, ts: Date.now() })); } catch (e) {} }, [cargo]);
-    await x.route('https://cdn.jsdelivr.net/**', r => r.abort());
+    await x.route('https://cdn.jsdelivr.net/**', r => /supabase/.test(r.request().url()) ? r.fulfill({ status: 200, contentType: 'application/javascript', body: require('fs').readFileSync(CAMINHOS.fix('supabase.min.js'), 'utf8') }) : r.abort());
     await rotas(x, cen);
     const p = await x.newPage(); p.on('pageerror', e => erros.push(arquivo + ': ' + String(e)));
     await p.goto('file://' + pub(arquivo));
@@ -60,7 +60,7 @@ const cenario = () => ({ linhas: JSON.parse(JSON.stringify(LINHAS)), pedidos: []
   };
 
   // ── Outros apps (gn-nf-acesso.js) ─────────────────────────────────────────────────
-  let r = await abrir('gn-caixa.html', 'gerente', '2026-12-20T10:00:00');
+  let r = await abrir('gn-pedidos.html', 'gerente', '2026-12-20T10:00:00');
   if (!(await r.p.evaluate(() => !!(window.gnNfSemana && window.gnNfSemana.notasAtrasadas)))) {
     console.log('FALHOU: a trava nota por nota não existe neste arquivo (contraprova esperada — é nova)');
     console.log('\n0 OK, 1 falhou'); await browser.close(); process.exit(1);
@@ -68,11 +68,11 @@ const cenario = () => ({ linhas: JSON.parse(JSON.stringify(LINHAS)), pedidos: []
   check('sábado 20/12 (antes de 21/12): nota atrasada ainda NÃO trava o Caixa', r.t === '' && !r.cen.pedidos.length, { t: r.t, pedidos: r.cen.pedidos.length });
   await r.x.close();
 
-  r = await abrir('gn-caixa.html', 'gerente', '2026-12-21T10:00:00');
+  r = await abrir('gn-pedidos.html', 'gerente', '2026-12-21T10:00:00');
   check('segunda 21/12: nota recebida ANTES de 21/12 não trava (só notas novas)', r.t === '', r.t.slice(0, 300));
   await r.x.close();
 
-  r = await abrir('gn-caixa.html', 'gerente', '2026-12-29T10:00:00');
+  r = await abrir('gn-pedidos.html', 'gerente', '2026-12-29T10:00:00');
   check('terça 29/12: gerente da Caxias é travado pela nota NOVA de 21/12 (há 8 dias)',
     /Notas fiscais recebidas e não lançadas/.test(r.t) && /1 nota recebida há mais de 7 dias e não lançada/.test(r.t) && /NOGMIX - JBS · NF 3686000 · R\$ 7\.402,46 · recebida 21\/12/.test(r.t), r.t.slice(0, 500));
   check('…a nota de 18/12 (11 dias, mas de antes da regra) não trava', !/25500/.test(r.t), r.t);
@@ -86,7 +86,7 @@ const cenario = () => ({ linhas: JSON.parse(JSON.stringify(LINHAS)), pedidos: []
   check('liberada (ou lançada) e "Já lancei": a tela some', await r.p.evaluate(() => !document.getElementById('gn-nf-bloqueio')));
   await r.x.close();
 
-  r = await abrir('gn-caixa.html', 'mestre', '2026-12-29T10:00:00');
+  r = await abrir('gn-pedidos.html', 'mestre', '2026-12-29T10:00:00');
   check('mestre não é travado', r.t === '', r.t.slice(0, 80));
   await r.x.close();
 
