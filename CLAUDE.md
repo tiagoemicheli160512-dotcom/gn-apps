@@ -223,6 +223,18 @@ veem todas. A visita de outro supervisor à loja da rota conta (a pergunta é se
 confirmado pelo dono). A 🗺️ Cobertura segue a mesma rota (o ranking de supervisores continua só
 pro mestre). Teste: `e2e_visitas_resumo_rota.js`.
 
+**Visitas em 3 abas com cards das lojas** (19/12/2026, escolhido pelo dono na prévia): o modal
+abre em **📌 Agora** e tem menu embaixo (`#visitas-sup-menu`, `VIS_GRUPOS`): Agora (número de
+lojas há mais de 7 dias sem visita presencial + os cards delas, visita presencial aberta sem saída
+de dia anterior, visita combinada desta semana que passou sem ninguém ir à loja, próximas
+planejadas), **🏪 Lojas** (um card por loja — `_visLojasInfo`: dias = mesma conta do Resumo, semanas
+do mês = meta da Provisão; tocar abre a ficha `#vs-ficha`; Cobertura e Provisão ficam ali como 🗺️ Lista
+e 🗓 Semanas) e **👤 Pessoas** (números de 30 dias por supervisor + Relatório, Calendário e Ranking,
+sem mudança no que cada um faz). As telas antigas continuam com o mesmo nome em `_visSupView`
+('resumo' segue existindo, dentro de Agora). Supervisor: só a rota, só os próprios planos e visitas
+abertas, sem nome de colega. Busca própria (`_visAgoraData`, com `hora_saida`), refeita a cada vez
+que Agora/Lojas abre. Teste: `e2e_visitas_tres_abas.js`.
+
 ## Horário do funcionário — base e diário divergem de propósito
 
 Cada funcionário tem dois campos de horário no cadastro da escala, e eles **não** são a
