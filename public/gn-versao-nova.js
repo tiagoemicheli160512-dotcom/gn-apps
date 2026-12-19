@@ -26,6 +26,8 @@
      window.gnDeployFlush        → manda o que está na fila antes do reload (teto 6 s)
      window.gnDeployOcupadoExtra → true quando o app tem um "editando" próprio
      window.gnVersaoOcupadoExtra → true quando há fila do app ainda não enviada
+     window.gnVersaoPerguntarExtra → true quando o toque na faixa deve perguntar antes
+                                     (o app sabe de digitação que o módulo não vê)
    ═══════════════════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -225,7 +227,7 @@
     btn.style.cssText = 'background:#E8580A;border:none;border-radius:10px;color:#fff;padding:9px 12px;' +
       'font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;white-space:nowrap;min-height:38px';
     btn.onclick = function () {
-      if (temDigitado() || escritasNoAr > 0) {
+      if (temDigitado() || escritasNoAr > 0 || chama('gnVersaoPerguntarExtra')) {
         var ok = window.confirm('Tem coisa digitada nesta tela que talvez ainda não foi salva.\n\nSe atualizar agora, ela pode se perder. Atualizar mesmo assim?');
         if (!ok) return;
       }

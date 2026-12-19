@@ -12,7 +12,9 @@
 //  • não recarrega em laço; a recarga de verdade leva à versão nova e para ali;
 //  • scripts/gn-versao.js: a impressão muda só para o app cujos arquivos mudaram;
 //  • foto escolhida e ainda não salva (input type=file) segura como campo digitado (20/12);
-//  • Home, Lojas, Manutenção, Pedidos e Check-list carregam o módulo e funcionam servidos por http;
+//  • Home, Lojas, Manutenção, Pedidos, Check-list e Caixa carregam o módulo e funcionam servidos por http;
+//  • Caixa: com turno aberto nunca recarrega sozinho (só a faixa); fila offline segura; o toque
+//    pergunta antes se alguém digitou em qualquer aba do caixa, mesmo escondida.
 //  • Check-list: fila de Funcionários/Gorjetas, foto pendente, carnes/vendas no debounce e
 //    "Salvando..." seguram; o flush manda o que está esperando.
 //  • Pedidos: quantidade ainda no debounce ou fila offline segura; o flush manda as duas.
@@ -55,7 +57,7 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
   const v3 = gerar(d).apps;
   check('build: .js que ninguém carrega não muda nada', JSON.stringify(v3) === JSON.stringify(gerar(d).apps));
   const real = gerar().apps;
-  check('build: no public/ de verdade tem Home, Lojas, Manutenção, Pedidos e Check-list', ['gn-home.html', 'gn-lojas.html', 'gn-manutencao.html', 'gn-pedidos.html', 'gn-checklist.html'].every(a => !!real[a]), Object.keys(real));
+  check('build: no public/ de verdade tem os seis apps (Home, Lojas, Manutenção, Pedidos, Check-list e Caixa)', ['gn-home.html', 'gn-lojas.html', 'gn-manutencao.html', 'gn-pedidos.html', 'gn-checklist.html', 'gn-caixa.html'].every(a => !!real[a]), Object.keys(real));
   const pkg = JSON.parse(fs.readFileSync(path.join(CAMINHOS.RAIZ, 'package.json'), 'utf8'));
   check('build: roda sozinho antes do build (prebuild)', /scripts\/gn-versao\.js/.test(pkg.scripts.prebuild || ''), pkg.scripts);
   const vercel = JSON.parse(fs.readFileSync(path.join(CAMINHOS.RAIZ, 'vercel.json'), 'utf8'));
@@ -65,7 +67,7 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
 
   // ── 2. Navegador ──────────────────────────────────────────────────────────────
   const browser = await chromium.launch(CAMINHOS.CHROMIUM ? { executablePath: CAMINHOS.CHROMIUM } : {});
-  const st = { versao: { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1', 'gn-manutencao.html': 'm1', 'gn-pedidos.html': 'p1', 'gn-checklist.html': 'c1' }, pedidosVersao: 0, segurarPost: null };
+  const st = { versao: { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1', 'gn-manutencao.html': 'm1', 'gn-pedidos.html': 'p1', 'gn-checklist.html': 'c1', 'gn-caixa.html': 'x1' }, pedidosVersao: 0, segurarPost: null };
 
   async function contexto() {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, timezoneId: 'America/Sao_Paulo' });
@@ -104,7 +106,7 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
     await p.evaluate(m => { if (m != null) window.gnVersaoNova._fingirOcioso(m * 60e3); return window.gnVersaoNova.checar('abrir'); }, ociosoMin == null ? null : ociosoMin);
     await p.waitForTimeout(80);
   };
-  const reset = () => { st.versao = { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1', 'gn-manutencao.html': 'm1', 'gn-pedidos.html': 'p1', 'gn-checklist.html': 'c1' }; st.segurarPost = null; };
+  const reset = () => { st.versao = { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1', 'gn-manutencao.html': 'm1', 'gn-pedidos.html': 'p1', 'gn-checklist.html': 'c1', 'gn-caixa.html': 'x1' }; st.segurarPost = null; };
   const fundo = (p, v) => p.evaluate(v => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v });
                                             Object.defineProperty(document, 'hidden', { configurable: true, get: () => v === 'hidden' });
                                             document.dispatchEvent(new Event('visibilitychange')); }, v);
@@ -245,7 +247,7 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
   await ctx.close();
 
   // ── 3. Apps de verdade servidos por http ─────────────────────────────────────
-  for (const [app, v1x, v2x] of [['gn-home.html', 'h1', 'h2'], ['gn-lojas.html', 'l1', 'l2'], ['gn-manutencao.html', 'm1', 'm2'], ['gn-pedidos.html', 'p1', 'p2'], ['gn-checklist.html', 'c1', 'c2']]) {
+  for (const [app, v1x, v2x] of [['gn-home.html', 'h1', 'h2'], ['gn-lojas.html', 'l1', 'l2'], ['gn-manutencao.html', 'm1', 'm2'], ['gn-pedidos.html', 'p1', 'p2'], ['gn-checklist.html', 'c1', 'c2'], ['gn-caixa.html', 'x1', 'x2']]) {
     ctx = await contexto(); reset();
     // Check-list: ?v= acima do V da página, senão ela se recarrega sozinha ao abrir (regra antiga dela).
     p = await pagina(ctx, app === 'gn-checklist.html' ? app + '?v=99999' : app);
@@ -332,6 +334,49 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
       check(`${app}: campo esvaziado e 16 min parado: atualiza`, e.recargas === 1, e);
     } else {
       check(`${app}: achou um campo de texto visível para testar`, false, 'nenhum');
+    }
+    if (app === 'gn-caixa.html') {
+      // página nova: a de cima já recarregou (trava de 10 min entre recargas) e tem versão pendente
+      const errosAntes = p.erros.slice(); await p.close();
+      st.versao[app] = 'x1'; p = await pagina(ctx, app); p.erros.push(...errosAntes);
+      const g = await p.evaluate(() => {
+        if (typeof window.gnVersaoOcupadoExtra !== 'function') return 'sem gancho';
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        const ocup = () => window.gnVersaoOcupadoExtra();
+        const r = { livre: ocup() };
+        const antes = { fech: S.fech, consulta: S.modoConsulta };
+        S.fech = { id: 'teste', status: 'ABERTO' }; r.aberto = ocup(); r.motivo = window.gnVersaoNova.motivoParaEsperar();
+        S.modoConsulta = true; r.consulta = ocup(); S.modoConsulta = false;
+        S.fech = { id: 'teste', status: 'FECHADO' }; r.fechado = ocup();
+        localStorage.setItem(_pfKey(), JSON.stringify([{ tempId: 't1', tabela: 'gn_caixa_suprimento', body: {} }])); r.fila = ocup();
+        localStorage.removeItem(_pfKey());
+        S.saidas = [{ id: 't2', _pendente: true }]; r.pendenteNaTela = ocup(); S.saidas = [];
+        S.fech = antes.fech; S.modoConsulta = antes.consulta;
+        r.depois = ocup();
+        r.flushEhAFila = String(window.gnDeployFlush).includes('flushPending');
+        return r;
+      });
+      check('gn-caixa.html: sem turno aberto e sem fila, o gancho não segura', g && g.livre === false && g.depois === false && g.fechado === false && g.consulta === false, g);
+      check('gn-caixa.html: turno aberto segura (motivo "fila do app")', g && g.aberto === true && g.motivo === 'fila do app', g);
+      check('gn-caixa.html: fila offline e lançamento pendente seguram', g && g.fila === true && g.pendenteNaTela === true, g);
+      check('gn-caixa.html: antes de recarregar manda a fila offline', g && g.flushEhAFila === true, g);
+      // turno aberto: nem 30 min parado nem voltando do fundo recarrega sozinho
+      await p.evaluate(() => { window.__fechAntes = S.fech; S.fech = { id: 'teste', status: 'ABERTO' }; });
+      await novaVersao(p, app, 'x-aberto', 30);
+      await fundo(p, 'hidden'); await fundo(p, 'visible'); await p.waitForTimeout(80);
+      e = await est(p);
+      check('gn-caixa.html: turno aberto, 30 min parado e voltando do fundo: não recarrega, só a faixa', e.recargas === 0 && e.faixa, e);
+      // digitado numa aba escondida (Fechar): o toque pergunta; cancelar mantém
+      await p.evaluate(() => { const el = document.getElementById('valorEncontrado'); el.value = '1.234,50'; el.dispatchEvent(new Event('input', { bubbles: true })); el.blur(); });
+      const escondido = await p.evaluate(() => document.getElementById('valorEncontrado').getClientRects().length === 0);
+      const nDlg = p.dialogos.length;
+      await p.click('#gn-versao-nova-btn'); await p.waitForTimeout(80);
+      check('gn-caixa.html: valor digitado na aba Fechar (escondida): o toque pergunta e cancelar mantém', escondido && p.dialogos.length === nDlg + 1 && (await est(p)).recargas === 0
+        && (await p.evaluate(() => document.getElementById('valorEncontrado').value)) === '1.234,50', { escondido, dialogos: p.dialogos });
+      await p.evaluate(() => { const el = document.getElementById('valorEncontrado'); el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); });
+      await p.click('#gn-versao-nova-btn'); await p.waitForTimeout(80);
+      check('gn-caixa.html: sem nada digitado, o toque atualiza mesmo com turno aberto (escolha da pessoa)', p.dialogos.length === nDlg + 1 && (await est(p)).recargas === 1, p.dialogos);
+      await p.evaluate(() => { S.fech = window.__fechAntes; });
     }
     const errosModulo = p.erros.filter(x => /gnVersao|versao-nova/i.test(x));
     check(`${app}: nenhum erro vindo do módulo`, errosModulo.length === 0, errosModulo);
