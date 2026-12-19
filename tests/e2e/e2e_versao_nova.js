@@ -23,6 +23,7 @@ let ok = 0, falhou = 0;
 const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c || extra === undefined ? '' : ' → ' + JSON.stringify(extra).slice(0, 400))); c ? ok++ : falhou++; };
 const ORIGEM = 'http://gn.teste';
 const PUB = CAMINHOS.PUBLICO;
+const SB_LIB = fs.readFileSync(CAMINHOS.fix('supabase.min.js'), 'utf8');
 const TIPOS = { '.html': 'text/html', '.js': 'application/javascript', '.json': 'application/json', '.png': 'image/png' };
 
 const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -67,7 +68,10 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
 
   async function contexto() {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, timezoneId: 'America/Sao_Paulo' });
-    await ctx.route('https://cdn.jsdelivr.net/**', r => r.abort());
+    // supabase-js de verdade (cópia em fixtures): sem ele, o Pedidos para no createClient e
+    // nem chega a declarar os ganchos. O resto do CDN fica de fora.
+    await ctx.route('https://cdn.jsdelivr.net/**', r => /supabase/.test(r.request().url())
+      ? r.fulfill({ status: 200, contentType: 'application/javascript', body: SB_LIB }) : r.abort());
     await ctx.route('**/*.supabase.co/**', r => {
       const m = r.request().method();
       if (m !== 'GET' && st.segurarPost) { st.segurarPost.push(r); return; }
