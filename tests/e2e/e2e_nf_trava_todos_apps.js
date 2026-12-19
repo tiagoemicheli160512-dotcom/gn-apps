@@ -54,7 +54,7 @@ const cenario = (extra) => Object.assign({ rec: { '2026-11-23': 30604, '2026-11-
   };
   const so = async (...a) => { const r = await abrir(...a); await r.x.close(); return r; };
 
-  let r = await abrir('gn-caixa.html', 'gerente');
+  let r = await abrir('gn-pedidos.html', 'gerente');
   check('segunda 07/12: gerente da Caxias abre o CAIXA e é travado',
     /Notas fiscais da semana não lançadas/.test(r.t) && /Lojas › Entradas/.test(r.t) && /com a data da nota/.test(r.t), r.t.slice(0, 300));
   check('…as DUAS semanas sem nota aparecem (23/11 continua cobrada mesmo com a 30/11 fechada)',
@@ -71,7 +71,7 @@ const cenario = (extra) => Object.assign({ rec: { '2026-11-23': 30604, '2026-11-
   check('…e o caso é dado como resolvido no registro', r.cen.sync.some(s => s.p_app === 'nf_acesso' && s.p_ativas.length === 0));
   await r.x.close();
 
-  r = await abrir('gn-caixa.html', 'gerente');
+  r = await abrir('gn-pedidos.html', 'gerente');
   await r.p.evaluate(() => document.getElementById('gn-nf-lancar').click());
   await r.p.waitForTimeout(800);
   check('o botão leva direto pro Lojas, na aba Entradas', /gn-lojas\.html\?tab=entradas/.test(r.p.url()), r.p.url());
@@ -86,32 +86,32 @@ const cenario = (extra) => Object.assign({ rec: { '2026-11-23': 30604, '2026-11-
   r = await so('gn-lojas.html', 'gerente', { espera: 4000 });
   check('o app Lojas NÃO ganha essa tela: é onde se lança (lá vale a trava dele, só Entradas)', r.t === '', r.t.slice(0, 120));
 
-  r = await so('gn-caixa.html', 'gerente', { cen: cenario({ nf: { '2026-11-23': 16000 } }) });
+  r = await so('gn-pedidos.html', 'gerente', { cen: cenario({ nf: { '2026-11-23': 16000 } }) });
   check('23/11 lançada (acima da metade) e 30/11 não: trava só pela 30/11',
     /Semana de 30\/11 a 06\/12/.test(r.t) && !/Semana de 23\/11/.test(r.t), r.t.slice(0, 300));
-  r = await so('gn-caixa.html', 'gerente', { cen: cenario({ nf: { '2026-11-23': 15302, '2026-11-30': 15852 } }) });
+  r = await so('gn-pedidos.html', 'gerente', { cen: cenario({ nf: { '2026-11-23': 15302, '2026-11-30': 15852 } }) });
   check('exatamente a metade nas duas: libera', r.t === '', r.t.slice(0, 120));
-  r = await so('gn-caixa.html', 'estoquista');
+  r = await so('gn-pedidos.html', 'estoquista');
   check('estoquista não é travada (não tem como lançar nota)', r.t === '', r.t.slice(0, 120));
-  r = await so('gn-caixa.html', 'caixa');
+  r = await so('gn-pedidos.html', 'caixa');
   check('cargo caixa não é travado', r.t === '', r.t.slice(0, 120));
-  r = await so('gn-caixa.html', 'supervisao', { loja: 'GERAL' });
+  r = await so('gn-pedidos.html', 'supervisao', { loja: 'GERAL' });
   check('supervisão (GERAL) não é travada', r.t === '', r.t.slice(0, 120));
-  r = await so('gn-caixa.html', 'gerente', { loja: 'MAGLIA' });
+  r = await so('gn-pedidos.html', 'gerente', { loja: 'MAGLIA' });
   check('Maglia fora (não citada)', r.t === '' && r.cen.semanasLidas.length === 0, r.t.slice(0, 120));
-  r = await so('gn-caixa.html', 'gerente', { cen: cenario({ falhar: true }) });
+  r = await so('gn-pedidos.html', 'gerente', { cen: cenario({ falhar: true }) });
   check('sem rede: não trava (falha aberto)', r.t === '', r.t.slice(0, 120));
-  r = await so('gn-caixa.html', 'gerente', { cen: cenario({ rec: {} }) });
+  r = await so('gn-pedidos.html', 'gerente', { cen: cenario({ rec: {} }) });
   check('nada recebido nas semanas: não trava', r.t === '', r.t.slice(0, 120));
   // 06/12/2026: "a trava já entrou agora, o certo é amanhã" — a tela só fecha a partir da
   // segunda 07/12, mesmo com a 23/11 fechada desde 30/11.
-  r = await so('gn-caixa.html', 'gerente', { quando: '2026-12-06T22:10:00-03:00' });
+  r = await so('gn-pedidos.html', 'gerente', { quando: '2026-12-06T22:10:00-03:00' });
   check('domingo 06/12, 22h10: ainda não trava (começa na segunda 07/12)', r.t === '', r.t.slice(0, 120));
-  r = await so('gn-caixa.html', 'gerente', { quando: '2026-12-05T15:00:00-03:00' });
+  r = await so('gn-pedidos.html', 'gerente', { quando: '2026-12-05T15:00:00-03:00' });
   check('sábado 05/12 (dia em que a trava subiu): não trava', r.t === '', r.t.slice(0, 120));
-  r = await so('gn-caixa.html', 'gerente', { quando: '2026-12-07T00:05:00-03:00' });
+  r = await so('gn-pedidos.html', 'gerente', { quando: '2026-12-07T00:05:00-03:00' });
   check('segunda 07/12, 00h05 (Brasília): já trava', /Notas fiscais da semana não lançadas/.test(r.t), r.t.slice(0, 120));
-  r = await so('gn-caixa.html', 'gerente', { quando: '2026-11-27T10:00:00' });
+  r = await so('gn-pedidos.html', 'gerente', { quando: '2026-11-27T10:00:00' });
   check('sexta 27/11 (semana fechada 16/11, antes do início 23/11): não cobra nada', r.t === '' && r.cen.semanasLidas.length === 0, { t: r.t, lidas: r.cen.semanasLidas });
 
   // Loja inativa (status em cache local): não cobra quem não opera.
@@ -125,7 +125,7 @@ const cenario = (extra) => Object.assign({ rec: { '2026-11-23': 30604, '2026-11-
     } catch (e) {} });
     await rotas(x, cen);
     const p = await x.newPage(); p.on('pageerror', e => erros.push('inativa: ' + String(e)));
-    await p.goto('file://' + pub('gn-caixa.html'));
+    await p.goto('file://' + pub('gn-pedidos.html'));
     await p.waitForTimeout(2500);
     const t = await p.evaluate(() => { const ov = document.getElementById('gn-nf-bloqueio'); return ov ? ov.textContent : ''; });
     check('loja inativa: não cobra nota', t === '' && cen.semanasLidas.length === 0, { t: t.slice(0, 100), lidas: cen.semanasLidas });

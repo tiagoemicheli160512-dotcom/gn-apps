@@ -67,7 +67,7 @@ const cenario = extra => Object.assign({
   };
 
   let cen = cenario();
-  let r = await abrir('gn-caixa.html', cen);
+  let r = await abrir('gn-pedidos.html', cen);
   check('Norte Shopping 14/12: Caixa trava pela semana 07/12 (lançado abaixo da metade)',
     /Semana de 07\/12 a 13\/12/.test(r.t) && /NF lançada: R\$ 28\.774,75/.test(r.t) && !/Semana de 30\/11/.test(r.t), r.t.slice(0, 400));
   check('…pede o nota a nota só da semana pendente, com a loja do gn_lojas e o slug',
@@ -85,25 +85,25 @@ const cenario = extra => Object.assign({
   check('Check-list: sem nota com data errada, sem o quadro ⚠️ (e a lista continua)', r.outra === 0 && r.falta === 2, r);
 
   cen = cenario({ notasFalha: true });
-  r = await abrir('gn-caixa.html', cen);
+  r = await abrir('gn-pedidos.html', cen);
   check('rpc do nota a nota falhou: a trava continua igual, só sem o detalhe',
     /Semana de 07\/12 a 13\/12/.test(r.t) && r.outra === 0 && r.falta === 0 && r.semnum === 0 && !/Não lançadas/.test(r.t), r.t.slice(0, 300));
 
   const muitas = [];
   for (let i = 0; i < 14; i++) muitas.push({ fornecedor: 'F' + i, numero: String(1000 + i), nota_digitada: String(1000 + i), valor: 100, recebido_em: '2026-12-09', situacao: 'falta', data_nf: null });
   cen = cenario({ notas: muitas });
-  r = await abrir('gn-caixa.html', cen);
+  r = await abrir('gn-pedidos.html', cen);
   check('14 notas faltando: mostra 10 e manda pra lista completa no Lojas',
     r.falta === 10 && /Não lançadas \(14\) — R\$ 1\.400,00/.test(r.t) && /\+ 4 nota\(s\) — lista completa em Lojas › Entradas/.test(r.t), r.t.slice(0, 900));
 
   cen = cenario({ nf: { '2026-11-30': 47171, '2026-12-07': 30000 } });
-  r = await abrir('gn-caixa.html', cen);
+  r = await abrir('gn-pedidos.html', cen);
   check('lançado acima da metade: não trava e nem pede o nota a nota', r.t === '' && cen.notasPedidas.length === 0, { t: r.t.slice(0, 100), ped: cen.notasPedidas });
 
   const pure = await (async () => {
     const x = await browser.newContext();
     const p = await x.newPage();
-    await p.goto('file://' + pub('gn-caixa.html')).catch(() => {});
+    await p.goto('file://' + pub('gn-pedidos.html')).catch(() => {});
     const v = await p.evaluate(() => {
       const d = window.gnNfSemana.detalheSemana([
         { situacao: 'certa', valor: 1 }, { situacao: 'outra', numero: '9', fornecedor: 'X', valor: 2, recebido_em: '2026-12-08', data_nf: '2026-12-04' },
