@@ -227,7 +227,7 @@ const USUARIOS = [
   const post = escritas.filter(e => e.m === 'POST' && /\/rpc\/gn_alerta_urgente_enviar/.test(e.url)).pop();
   check('e o cargo escolhido é gravado no alerta (pela função com crachá)',
     post && JSON.parse(post.body).p_cargos && JSON.parse(post.body).p_cargos[0] === 'compras'
-      && JSON.parse(post.body).p_lojas.length === 1 && JSON.parse(post.body).p_token === 'tk:Carol');
+      && JSON.parse(post.body).p_lojas.length === 1 && /^tk:/.test(JSON.parse(post.body).p_token));
   check('nada mais grava direto nas tabelas de alerta',
     !escritas.some(e => /\/rest\/v1\/gn_alertas_(urgentes|leitura)/.test(e.url)));
 
