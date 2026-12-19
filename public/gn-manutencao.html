@@ -2660,15 +2660,25 @@ const GASTO_CATS = [
 ];
 function gastoCatIcon(cat){ return (GASTO_CATS.find(c=>c.key===cat)||{icon:'📦'}).icon; }
 
+// Gastos: lê e grava só pelas funções do banco com crachá (19/12/2026, pedido do Tiago de
+// fechar as tabelas abertas). A tabela gn_manut_gastos fecha para a chave pública; as funções
+// conferem a sessão e aplicam as mesmas regras da tela (master vê/lança qualquer loja e exclui;
+// os outros só a própria loja). Sem crachá no aparelho, o gnRpcCracha pede a senha uma vez.
+function _gastosQuem(){ return { usuarioId:S.usuario&&S.usuario.id, nome:S.usuario&&S.usuario.nome, app:'gn-manutencao' }; }
+async function _gastosRpc(fn,args){
+  const r=await window.gnRpcCracha(fn,args,_gastosQuem());
+  if(!r.ok){ const e=new Error(r.erro||'Erro'); e.cancelado=!!r.cancelado; throw e; }
+  return r.data;
+}
 async function loadGastos(){
   const {from,to}=getPeriodoDates();
   try{
-    let url=`gn_manut_gastos?data=gte.${from}&data=lte.${to}&order=data.desc,criado_em.desc`;
-    if(!isMaster()) url+=`&loja=eq.${encodeURIComponent(S.usuario.loja)}`;
-    else if(S.lojaFiltro!=='Todas') url+=`&loja=eq.${encodeURIComponent(S.lojaFiltro)}`;
-    S.gastosItems=await sb(url);
+    const loja=isMaster()?(S.lojaFiltro!=='Todas'?S.lojaFiltro:null):(S.usuario.loja||null);
+    const rows=await _gastosRpc('gn_manut_gastos_listar',{ p_de:from, p_ate:to, p_loja:loja });
+    S.gastosItems=Array.isArray(rows)?rows:[];
     S.gastosSuportado=true;
   }catch(e){
+    if(e&&e.cancelado){ S.gastosItems=[]; toast(e.message||'Senha não confirmada'); return; }
     const msg=String(e.message||'');
     if(msg.includes('relation')||msg.includes('does not exist')||msg.includes('42P01')||msg.includes('undefined')){
       S.gastosSuportado=false; S.gastosItems=[];
@@ -2870,7 +2880,8 @@ async function salvarGasto(){
     criado_em:new Date().toISOString(),
   };
   try{
-    await sb('gn_manut_gastos',{method:'POST',prefer:'return=minimal',body});
+    await _gastosRpc('gn_manut_gasto_gravar',{ p_loja:body.loja, p_data:body.data, p_categoria:body.categoria,
+      p_descricao:body.descricao, p_valor:body.valor, p_foto:body.foto, p_obs:body.obs });
     S._gastoFotoB64=null; S._gastoFormOpen=false;
     await loadGastos(); renderGastosPanel();
     toast('✅ Gasto registrado!');
@@ -2882,7 +2893,7 @@ async function deletarGasto(id){
   if(!confirm('Excluir este gasto?')) return;
   const gastoExcluido=S.gastosItems.find(g=>String(g.id)===String(id));
   try{
-    await sb(`gn_manut_gastos?id=eq.${id}`,{method:'DELETE'});
+    await _gastosRpc('gn_manut_gasto_excluir',{ p_id:String(id) });
     if(gastoExcluido?.foto) window.gnDeleteFotoStorage(SB_URL,SB_KEY,gastoExcluido.foto);
     _logAuditoriaManut('EXCLUIR_GASTO',{loja:gastoExcluido?.loja||'',descricao:gastoExcluido?.descricao||'',valor:gastoExcluido?.valor||0});
     await loadGastos(); renderGastosPanel();
