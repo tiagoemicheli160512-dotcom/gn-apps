@@ -63,9 +63,10 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
     // 3) Lançar pelo formulário
     S.filtro = 'Gastos'; S._gastoFormOpen = true; renderGastosPanel();
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; return !!el; };
-    // as opções do seletor de loja são os nomes do Check-list (chkKey: 'Bangu')
+    // as opções do seletor de loja são os nomes do Check-list (chkKey: 'Bangu');
+    // o valor é um campo de número (input type=number), que só aceita ponto
     const selLoja = document.getElementById('gasto-loja');
-    out.formOk = !!selLoja && set('gasto-loja', 'Bangu') && selLoja.value === 'Bangu' && set('gasto-valor', '89,90');
+    out.formOk = !!selLoja && set('gasto-loja', 'Bangu') && selLoja.value === 'Bangu' && set('gasto-valor', '89.90') && document.getElementById('gasto-valor').value === '89.90';
     set('gasto-desc', 'Lâmpada'); set('gasto-obs', 'Cozinha'); set('gasto-data', '2026-12-19');
     await salvarGasto();
     out.gravar = chamadas.find(c => c.fn === 'gn_manut_gasto_gravar');
@@ -92,7 +93,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   check('o período vai junto (de/até)', r.temDatas, r);
   check('o formulário de gasto abriu', r.formOk, r);
   check('lançar chama gn_manut_gasto_gravar', !!r.gravar, r.gravar);
-  check('o lançamento leva loja, valor 89,90, descrição, obs e data', r.gravar && r.gravar.args.p_loja === 'Bangu' && Math.abs(r.gravar.args.p_valor - 89.9) < 0.001
+  check('o lançamento leva loja, valor 89.90, descrição, obs e data', r.gravar && r.gravar.args.p_loja === 'Bangu' && Math.abs(r.gravar.args.p_valor - 89.9) < 0.001
     && r.gravar.args.p_descricao === 'Lâmpada' && r.gravar.args.p_obs === 'Cozinha' && r.gravar.args.p_data === '2026-12-19', r.gravar);
   check('excluir chama gn_manut_gasto_excluir com o id', r.excluir && r.excluir.args.p_id === 'a1b2c3d4-0000-0000-0000-000000000001', r.excluir);
   check('senha cancelada: a tela não quebra e a lista fica vazia', r.cancelado.quebrou === null && r.cancelado.itens === 0, r.cancelado);
