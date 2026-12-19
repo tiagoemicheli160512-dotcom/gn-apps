@@ -52,6 +52,9 @@ const PLANOS = [PL('Caxias', '2026-12-15', 'Tiago'), PL('Boulevard', '2026-12-17
   // ── Mestre ──
   let { ctx, p } = await abrir({ id: 1, nome: 'Tiago', loja: 'GERAL', cargo: 'mestre', permissoes: { master: true } });
   const ag = await txt(p);
+  // A folha entra deslizando de baixo (animação slideUp do .picker-sheet): medir no meio dela dá
+  // posições deslocadas. Espera a animação da própria folha terminar.
+  await p.evaluate(() => Promise.all(document.querySelector('#visitas-sup-overlay .picker-sheet').getAnimations().map(a => a.finished.catch(() => {}))));
   const menu = await p.evaluate(() => {
     const m = document.getElementById('visitas-sup-menu'), r = m.getBoundingClientRect(), sc = document.getElementById('visitas-sup-scroll').getBoundingClientRect();
     return { txt: m.innerText.replace(/\s+/g, ' '), on: m.querySelector('.on').innerText.replace(/\s+/g, ' '), fundo: Math.round(r.bottom), alto: innerHeight, rolagemAcaba: Math.round(sc.bottom), topoMenu: Math.round(r.top), botoes: m.querySelectorAll('button').length };
