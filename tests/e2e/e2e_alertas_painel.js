@@ -44,6 +44,22 @@ const MOTIVO = 'Resultado do mês';
   await ctx.route('**/rest/v1/**', async (route) => {
     const req = route.request(), url = req.url(), m = req.method();
     const json = b => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b) });
+    // 20/12/2026: a leitura passa pela função do banco com crachá (gn_alerta_leitura_confirmar).
+    // Imitada aqui com a mesma conta do banco: destinatários ativos da loja do alerta, dos
+    // cargos marcados, comparados por nome com quem leu.
+    if (/\/rpc\/gn_alerta_leitura_confirmar/.test(url)) {
+      const b = JSON.parse(req.postData() || '{}'); const nome = String(b.p_token || '').replace(/^tk:/, '');
+      const u = USUARIOS.find(x => x.nome === nome) || { nome, cargo: null, loja: null };
+      if (!leituras.some(l => String(l.alerta_id) === String(b.p_alerta_id) && l.usuario === nome))
+        leituras.push({ alerta_id: b.p_alerta_id, usuario: nome, cargo: u.cargo, loja: u.loja });
+      const a = alertas.find(x => String(x.id) === String(b.p_alerta_id));
+      if (a && !a.resolvido) {
+        const alvo = USUARIOS.filter(x => x.ativo && x.loja === a.loja && (!a.cargos || !a.cargos.length || a.cargos.includes(x.cargo)));
+        const faltam = alvo.filter(x => !leituras.some(l => String(l.alerta_id) === String(a.id) && l.usuario === x.nome));
+        if (!alvo.length || !faltam.length) { a.resolvido = true; patches.push({ id: String(a.id), b: { resolvido: true } }); }
+      }
+      return json(!!(a && a.resolvido));
+    }
     if (/gn_alertas_urgentes/.test(url)) {
       if (m === 'GET') {
         const id = (url.match(/id=eq\.(\d+)/) || [])[1];
@@ -142,14 +158,16 @@ const MOTIVO = 'Resultado do mês';
 
   // ── 3. A conta é por nome: leitura de fora do alvo não infla nem fecha ────────────
   patches.length = 0;
-  await page.evaluate(() => { session = { id: 9, nome: 'Augusto', loja: 'NOVA AMERICA', cargo: 'gerente' }; });
+  await page.evaluate(() => { session = { id: 9, nome: 'Augusto', loja: 'NOVA AMERICA', cargo: 'gerente' };
+    localStorage.setItem('gn_cracha_v1', JSON.stringify({ token: 'tk:Augusto', usuario_id: 9, ts: Date.now() })); });
   await page.evaluate(() => _confirmarLeituraAlerta(567));
   await page.waitForTimeout(300);
   check('com 2 dos 4 gerentes lendo (mais o supervisor), o aviso NÃO fecha',
     !patches.some(p => p.id === '567' && p.b.resolvido === true));
 
   for (const nome of ['Renata Soares', 'Walter']) {
-    await page.evaluate((n) => { session = { id: 11, nome: n, loja: 'NOVA AMERICA', cargo: 'gerente' }; }, nome);
+    await page.evaluate((n) => { session = { id: 11, nome: n, loja: 'NOVA AMERICA', cargo: 'gerente' };
+      localStorage.setItem('gn_cracha_v1', JSON.stringify({ token: 'tk:' + n, usuario_id: 11, ts: Date.now() })); }, nome);
     await page.evaluate(() => _confirmarLeituraAlerta(567));
     await page.waitForTimeout(250);
   }

@@ -7121,64 +7121,32 @@ async function _checarAlertaUrgente(loja) {
   } catch(e) {}
 }
 
-// Marca a MINHA leitura e, se eu for o último dos cargos alvo que faltava, fecha o alerta.
+// Quem está logado, para o crachá de sessão (gnRpcCracha, gn-lojas-config.js). Os alertas
+// gravam só pelas funções do banco (20/12/2026, fechar tabelas abertas): sem crachá no
+// aparelho, a senha é pedida uma vez.
+function _alertaQuem() {
+  return { usuarioId: session && session.id, nome: session && session.nome, app: 'gn-home:alerta' };
+}
+
+// Marca a MINHA leitura. A função do banco (gn_alerta_leitura_confirmar) grava a leitura com o
+// nome, o cargo e a loja do crachá e, se eu for o último dos destinatários que faltava, encerra
+// o alerta — a mesma conta por nome que a Home fazia aqui (destinatários ativos da loja, dos
+// cargos marcados ou todos).
 async function _confirmarLeituraAlerta(id) {
   const row = _alertasUrgentesAtivos.find(r => String(r.id) === String(id));
   _alertasUrgentesAtivos = _alertasUrgentesAtivos.filter(r => String(r.id) !== String(id));
   _alertasLeiturasMinhas.add(String(id));
   if (_alertasUrgentesAtivos.length) _mostrarAlertaUrgenteOverlay();
   else _esconderAlertaUrgenteOverlay();
-  const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' };
-  try {
-    await fetch(`${SB_URL}/rest/v1/gn_alertas_leitura?on_conflict=alerta_id,usuario`, {
-      method: 'POST',
-      headers: Object.assign({ Prefer: 'resolution=merge-duplicates,return=minimal' }, H),
-      body: JSON.stringify({ alerta_id: id, usuario: session ? session.nome : null,
-                             cargo: session ? session.cargo : null, loja: session ? session.loja : null })
-    });
-    await _fecharAlertaSeTodosLeram(id, row);
-  } catch(e) {}
-}
-
-// Conta quantas pessoas dos cargos alvo existem naquela loja e compara com as leituras.
-// Enquanto faltar alguém, o alerta continua pendente — é o ponto todo da mudança.
-async function _fecharAlertaSeTodosLeram(id, row) {
-  const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
-  // Sem a linha em memória (lista recarregada no meio, outra aba, reload), busca do banco:
-  // cair no padrão "todos os cargos" contaria gente que nem era destinatária e o aviso ficaria
-  // pendente pra sempre, esperando leitura de quem não ia receber.
-  if (!row) {
-    try {
-      const rr = await fetch(`${SB_URL}/rest/v1/gn_alertas_urgentes?id=eq.${id}&select=id,loja,cargos`, { headers: H });
-      const arr = rr.ok ? await rr.json() : [];
-      row = arr[0] || null;
-    } catch (e) {}
-  }
-  const loja = (row && row.loja) || (session && session.loja);
-  if (!loja) return;
-  const cargos = (row && Array.isArray(row.cargos) && row.cargos.length) ? row.cargos : null;
-  // ativo=true é essencial: contar quem saiu da empresa deixaria o aviso pendente pra sempre,
-  // esperando uma leitura que nunca vem.
-  let url = `${SB_URL}/rest/v1/gn_usuarios_publico?loja=eq.${encodeURIComponent(loja)}&ativo=eq.true&select=nome,cargo`;
-  if (cargos) url += `&cargo=in.(${cargos.map(encodeURIComponent).join(',')})`;
-  const [ru, rl] = await Promise.all([
-    fetch(url, { headers: H }),
-    fetch(`${SB_URL}/rest/v1/gn_alertas_leitura?alerta_id=eq.${id}&select=usuario`, { headers: H }),
-  ]);
-  const alvo = ru.ok ? await ru.json() : [];
-  const leram = rl.ok ? await rl.json() : [];
-  // Comparar por NOME, não por quantidade: quem não é do cargo alvo também pode confirmar a
-  // leitura, e contar essas linhas fechava o aviso com destinatário faltando — bastavam duas
-  // confirmações de fora pra "3 de 3" com o gerente nunca tendo visto.
-  const nomesLeram = new Set((leram || []).map(l => l.usuario));
-  const faltam = alvo.filter(u => !nomesLeram.has(u.nome));
-  // Ninguém cadastrado nos cargos alvo: fecha, senão o alerta ficaria preso pra sempre.
-  if (!alvo.length || !faltam.length) {
-    await fetch(`${SB_URL}/rest/v1/gn_alertas_urgentes?id=eq.${id}`, {
-      method: 'PATCH',
-      headers: Object.assign({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }, H),
-      body: JSON.stringify({ resolvido: true, resolvido_por: session ? session.nome : null, resolvido_em: new Date().toISOString() })
-    });
+  let r = null;
+  try { r = await window.gnRpcCracha('gn_alerta_leitura_confirmar', { p_alerta_id: Number(id) }, _alertaQuem()); }
+  catch (e) { r = { ok: false, erro: String(e && e.message || e) }; }
+  if (!r || !r.ok) {
+    // Não gravou: o aviso volta para a tela (senão a pessoa achava que tinha confirmado).
+    _alertasLeiturasMinhas.delete(String(id));
+    if (row && !_alertasUrgentesAtivos.some(x => String(x.id) === String(id))) _alertasUrgentesAtivos.unshift(row);
+    if (_alertasUrgentesAtivos.length) _mostrarAlertaUrgenteOverlay();
+    if (r && !r.cancelado) { try { alert('⚠️ Não consegui registrar a leitura. Tente de novo.\n\n' + (r.erro || '')); } catch (e) {} }
   }
 }
 
@@ -7238,27 +7206,17 @@ async function _resolverAlertaUrgente(id) {
   _alertasUrgentesAtivos = _alertasUrgentesAtivos.filter(r => String(r.id) !== String(id));
   if (_alertasUrgentesAtivos.length) _mostrarAlertaUrgenteOverlay();
   else _esconderAlertaUrgenteOverlay();
-  try {
-    await fetch(`${SB_URL}/rest/v1/gn_alertas_urgentes?id=eq.${id}`, {
-      method: 'PATCH',
-      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-      body: JSON.stringify({ resolvido: true, resolvido_por: session ? session.nome : null, resolvido_em: new Date().toISOString() })
-    });
-  } catch(e) {}
+  try { await window.gnRpcCracha('gn_alerta_urgente_resolver', { p_id: Number(id) }, _alertaQuem()); } catch(e) {}
 }
 
 async function _enviarAlertaUrgente(loja, confirmMsg, motivo) {
   if (!confirm(confirmMsg || 'Enviar alerta urgente pra essa loja?\n\nA tela de quem estiver com o Home aberto lá vai piscar em vermelho até alguém tocar pra marcar como resolvido.')) return;
-  try {
-    await fetch(`${SB_URL}/rest/v1/gn_alertas_urgentes`, {
-      method: 'POST',
-      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-      body: JSON.stringify({ loja, criado_por: session ? session.nome : null, motivo: motivo || null })
-    });
-    alert('🚨 Alerta enviado!');
-  } catch(e) {
-    alert('⚠️ Erro ao enviar o alerta. Tente novamente.');
-  }
+  let r = null;
+  try { r = await window.gnRpcCracha('gn_alerta_urgente_enviar', { p_lojas: [loja], p_motivo: motivo || null, p_cargos: null }, _alertaQuem()); }
+  catch(e) { r = { ok: false, erro: String(e && e.message || e) }; }
+  if (r && r.ok) alert('🚨 Alerta enviado!');
+  else if (r && r.cancelado) alert('Senha não confirmada — o alerta não foi enviado.');
+  else alert('⚠️ Erro ao enviar o alerta. Tente novamente.' + (r && r.erro ? '\n\n' + r.erro : ''));
 }
 
 // Card "Pendências desta loja" — mesma versão do feed de alertas do Painel de Gestão
@@ -16752,15 +16710,10 @@ async function _editarMotivoAlerta(id){
   const atual = (_dashAlertasUrgentes||[]).find(a => String(a.id) === String(id));
   const novoMotivo = prompt('Corrigir texto do alerta:', atual ? (atual.motivo||'') : '');
   if (novoMotivo === null) return; // cancelado
-  const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
-  try {
-    const res = await fetch(`${SB_URL}/rest/v1/gn_alertas_urgentes?id=eq.${id}`, {
-      method: 'PATCH', headers: H, body: JSON.stringify({ motivo: novoMotivo.trim() || null }),
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-  } catch(e) {
-    alert('Erro ao corrigir o alerta. Tente novamente.');
-  }
+  let r = null;
+  try { r = await window.gnRpcCracha('gn_alerta_urgente_motivo', { p_id: Number(id), p_motivo: novoMotivo.trim() || null }, _alertaQuem()); }
+  catch(e) { r = { ok: false }; }
+  if (!r || !r.ok) alert(r && r.cancelado ? 'Senha não confirmada — o texto não foi corrigido.' : 'Erro ao corrigir o alerta. Tente novamente.');
   _recarregarAlertasUrgentes();
 }
 
@@ -16843,13 +16796,14 @@ async function _confirmarEnvioAlertaLojas() {
   const quem = cargosAlvo.length ? cargosAlvo.map(c => ALERTA_CARGO_LABEL[c] || c).join(', ') : 'todo mundo da loja';
   if (!confirm(`Enviar aviso pra ${lojasAlvo.length} loja${lojasAlvo.length>1?'s':''}?\n\nQuem recebe: ${quem}\n\nO app dessas pessoas fica BLOQUEADO até cada uma confirmar que leu.`)) return;
   fecharTelaSobreposta();
-  const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
-  const criado_por = session ? session.nome : null;
-  const resultados = await Promise.allSettled(lojasAlvo.map(loja =>
-    fetch(`${SB_URL}/rest/v1/gn_alertas_urgentes`, { method: 'POST', headers: H, body: JSON.stringify({ loja, criado_por, motivo: motivo || null, cargos: cargosAlvo.length ? cargosAlvo : null }) })
-  ));
-  const falhas = resultados.filter(r => r.status === 'rejected' || (r.value && !r.value.ok)).length;
-  alert(falhas ? `🚨 Alerta enviado, mas ${falhas} de ${lojasAlvo.length} lojas falharam. Tente reenviar pra elas.` : `🚨 Alerta enviado pra ${lojasAlvo.length} loja${lojasAlvo.length>1?'s':''}!`);
+  // Uma chamada só para todas as lojas: ou grava em todas, ou em nenhuma (antes eram envios
+  // separados, e uma falha deixava parte das lojas sem o aviso).
+  let r = null;
+  try { r = await window.gnRpcCracha('gn_alerta_urgente_enviar', { p_lojas: lojasAlvo, p_motivo: motivo || null, p_cargos: cargosAlvo.length ? cargosAlvo : null }, _alertaQuem()); }
+  catch(e) { r = { ok: false, erro: String(e && e.message || e) }; }
+  if (r && r.ok) alert(`🚨 Alerta enviado pra ${lojasAlvo.length} loja${lojasAlvo.length>1?'s':''}!`);
+  else if (r && r.cancelado) { alert('Senha não confirmada — o alerta não foi enviado.'); return; }
+  else { alert('⚠️ O alerta não foi enviado. Tente novamente.' + (r && r.erro ? '\n\n' + r.erro : '')); return; }
   _recarregarAlertasUrgentes();
 }
 
