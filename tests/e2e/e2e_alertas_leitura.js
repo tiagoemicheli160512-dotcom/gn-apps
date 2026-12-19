@@ -29,6 +29,27 @@ const USUARIOS = [
     const req = route.request();
     const url = req.url(), m = req.method();
     if (m !== 'GET') escritas.push({ m, url, body: req.postData() });
+    // 20/12/2026: a leitura e o envio passam pelas funções do banco com crachá. Aqui a função
+    // é imitada com a mesma conta do banco (gn_alerta_leitura_confirmar): grava a leitura de
+    // quem é dono do crachá e encerra quando todos os destinatários da loja leram.
+    if (/\/rpc\/gn_alerta_leitura_confirmar/.test(url)) {
+      const b = JSON.parse(req.postData() || '{}'); const nome = String(b.p_token || '').replace(/^tk:/, '');
+      const u = USUARIOS.find(x => x.nome === nome) || { nome, cargo: null, loja: null };
+      if (!leituras.some(l => String(l.alerta_id) === String(b.p_alerta_id) && l.usuario === nome))
+        leituras.push({ alerta_id: b.p_alerta_id, usuario: nome, cargo: u.cargo, loja: u.loja });
+      const a = alertas.find(x => String(x.id) === String(b.p_alerta_id));
+      let fechou = false;
+      if (a && !a.resolvido) {
+        const alvo = USUARIOS.filter(x => x.loja === a.loja && (!a.cargos || !a.cargos.length || a.cargos.includes(x.cargo)));
+        const faltam = alvo.filter(x => !leituras.some(l => String(l.alerta_id) === String(a.id) && l.usuario === x.nome));
+        if (!alvo.length || !faltam.length) { a.resolvido = true; fechou = true; }
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fechou) });
+    }
+    if (/\/rpc\/gn_alerta_urgente_enviar/.test(url)) {
+      const b = JSON.parse(req.postData() || '{}');
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify((b.p_lojas || []).length) });
+    }
     if (/gn_alertas_leitura/.test(url)) {
       if (m === 'GET') {
         const usuario = (url.match(/usuario=eq\.([^&]+)/) || [])[1];
@@ -86,6 +107,7 @@ const USUARIOS = [
   const entrar = (nome, cargo) => page.evaluate(({ nome, cargo }) => {
     session = { id: 1, nome, loja: 'BANGU', cargo, permissoes: {} };
     _alertasLeiturasMinhas = new Set();
+    localStorage.setItem('gn_cracha_v1', JSON.stringify({ token: 'tk:' + nome, usuario_id: 1, ts: Date.now() }));
   }, { nome, cargo });
 
   const ver = async () => {
@@ -124,7 +146,7 @@ const USUARIOS = [
   await page.waitForTimeout(250);
   const depoisCarol = await ver();
   check('depois de confirmar, some pra QUEM leu', depoisCarol.aberto === false);
-  check('a leitura foi gravada com nome e cargo',
+  check('a leitura foi gravada com nome e cargo (do crachá)',
     leituras.length === 1 && leituras[0].usuario === 'Carol' && leituras[0].cargo === 'sub_gerente');
   check('e o aviso NÃO foi encerrado, porque falta a outra sub-gerente',
     alertas[0].resolvido !== true);
@@ -202,9 +224,12 @@ const USUARIOS = [
     return msg;
   });
   check('a confirmação diz quem vai receber', /Quem recebe: Compras/.test(envio));
-  const post = escritas.filter(e => e.m === 'POST' && /gn_alertas_urgentes/.test(e.url)).pop();
-  check('e o cargo escolhido é gravado no alerta',
-    post && JSON.parse(post.body).cargos && JSON.parse(post.body).cargos[0] === 'compras');
+  const post = escritas.filter(e => e.m === 'POST' && /\/rpc\/gn_alerta_urgente_enviar/.test(e.url)).pop();
+  check('e o cargo escolhido é gravado no alerta (pela função com crachá)',
+    post && JSON.parse(post.body).p_cargos && JSON.parse(post.body).p_cargos[0] === 'compras'
+      && JSON.parse(post.body).p_lojas.length === 1 && JSON.parse(post.body).p_token === 'tk:Carol');
+  check('nada mais grava direto nas tabelas de alerta',
+    !escritas.some(e => /\/rest\/v1\/gn_alertas_(urgentes|leitura)/.test(e.url)));
 
   await browser.close();
   console.log(`\n${ok} OK, ${falhou} falhou`);
