@@ -119,13 +119,20 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (!c
   check('um botão só: IEV 16/12 com 3 itens (o de 17/12 e o Kipolpa têm 1 item)', botoes.length === 1 && /^IEV\|2026-12-16\|✅ Chegou tudo certo — 3 itens da entrega de 16\/12/.test(botoes[0]), botoes);
   check('o botão fica dentro do grupo do fornecedor, antes dos itens', await page.evaluate(() => { const b = document.querySelector('.ep-lote'); return !!b && b.parentElement.classList.contains('ep-grupo-body') && b === b.parentElement.firstElementChild; }));
 
+  // 2a'. O histórico (recebidos) não ganha o botão.
+  await page.evaluate(() => { provisoesHistorico = [{ id: 'h1', fornecedor: 'IEV', status: 'RECEBIDO_OK', data_entrega: '2026-12-10', qtd_prevista: 1, valor_previsto: 10, atualizado_em: '2026-12-11T12:00:00Z', gn_catalogo: { produto: 'H1', und: 'UND' }, gn_recebimentos: [{ qtd_recebida: 1, valor_recebido: 10 }] },
+    { id: 'h2', fornecedor: 'IEV', status: 'RECEBIDO_OK', data_entrega: '2026-12-10', qtd_prevista: 1, valor_previsto: 10, atualizado_em: '2026-12-11T12:00:00Z', gn_catalogo: { produto: 'H2', und: 'UND' }, gn_recebimentos: [{ qtd_recebida: 1, valor_recebido: 10 }] }]; render(); });
+  botoes = await page.evaluate(() => [...document.querySelectorAll('.ep-lote-btn')].map(b => b.dataset.data));
+  check('recebimentos confirmados (histórico) não ganham o botão', botoes.length === 1 && botoes[0] === '2026-12-16', botoes);
+  await page.evaluate(() => { provisoesHistorico = []; render(); document.querySelectorAll('.ep-grupo').forEach(g => g.classList.add('aberto')); });
+
   // 2b. Com nota: um "tem certeza", 3 gravações com a nota; o item editado vai como divergência.
   await page.evaluate(() => { document.getElementById('ep_qtd_b').value = '1'; document.getElementById('ep_val_b').value = '50'; });
   await page.evaluate(s => document.querySelector(s).click(), '.ep-lote-btn');
   await esperarFila();
   let s = await estado();
   check('um "tem certeza" só, com fornecedor, data, itens, total e a nota', s.confirm.length === 1 && /Confirmar que chegou TUDO de IEV \(entrega de 16\/12\)/.test(s.confirm[0]) && /3 itens · R\$ 250,00/.test(s.confirm[0]) && /Nota: 58263/.test(s.confirm[0]), s.confirm);
-  check('avisa que 1 vai como divergência', /1 com quantidade diferente do pedido/.test(s.confirm[0] || ''), s.confirm);
+  check('avisa que 1 vai como divergência', /1 com quantidade diferente do pedido — vai como divergência/.test(s.confirm[0] || ''), s.confirm);
   check('grava os 3 pelo mesmo rpc do Confirmar, com a nota em cada um', s.rpc.length === 3 && s.rpc.every(c => c.p_nota_numero === '58263' && Number(c.p_nota_valor) === 600 && c.p_validado_por === 'Rafa') && s.rpc.map(c => c.p_prov).sort().join() === 'a,b,c', s.rpc);
   check('status certo: a e c RECEBIDO_OK, b DIVERGENCIA (1 de 2, R$ 50)', (() => { const by = {}; s.rpc.forEach(c => by[c.p_prov] = c); return by.a && by.a.p_status === 'RECEBIDO_OK' && by.c.p_status === 'RECEBIDO_OK' && by.b.p_status === 'DIVERGENCIA' && Number(by.b.p_qtd_recebida) === 1 && Number(by.b.p_valor_recebido) === 50 && Number(by.b.p_diferenca) === -1; })(), s.rpc);
   check('mesma semana: não pergunta da contagem (sem chegou_em)', s.rpc.every(c => !('p_chegou_em' in c)) && !(await page.$('#modalChegadaEntrega')), s.rpc);
