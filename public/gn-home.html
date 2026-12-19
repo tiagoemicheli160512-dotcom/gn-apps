@@ -14886,6 +14886,7 @@ async function _loadDashAll() {
     _dashNfSemana = await _loadNfSemana();
     _dashNfFaltando = await _loadNfFaltando().catch(() => null);
     _dashNaoChegou = await _loadNaoChegou().catch(() => null);
+    _dashDevol = await _loadDevolvidas().catch(() => null);
     // Mesma trava 3 dias seguidos (registro dos bloqueios) — também complemento.
     _dashBloqSeguidos = await _loadBloqSeguidos();
     // Divergência de caixa parada há mais de 7 dias (Caixa › 🚨 Divergências) — complemento.
@@ -22914,6 +22915,39 @@ function _naoChegouAlertas(k, nome) {
     msg: `${nome} marcou "não chegou" em ${n} de ${t} itens da Entrega (${pct}%) · ${_fmtBRLs(Number(r.valor) || 0)}`,
     sub: `Últimos ${NAO_CHEGOU_DIAS} dias · marcado por ${r.quem || '—'} · no resto da rede é ${String(rede).replace('.', ',')}% · conferir com compras/fornecedor se a mercadoria chegou mesmo` }];
 }
+/* ↩️ Devolução a fornecedor fora do lugar (19/12/2026, pedido do dono). Das 220 devoluções
+   registradas até 19/12, ~5 eram devolução de verdade (chegou e voltou); o resto era "não veio",
+   "não estava na nota", "item foi recebido" — atalho pra tirar o item da Entrega antes do
+   ❌ Não chegou existir (segunda seguinte). Devolvido não entra no estoque, sai da cobrança de
+   nota e some do aviso de "não chegou". rpc gn_entrega_devolvidas(p_dias): por loja, itens
+   DEVOLVIDO, valor e quantos têm observação de falta/nota/recebido (suspeitas).
+   Regra: 1+ suspeita → aviso; sem suspeita, só com DEVOL_MIN+ devoluções (1 ou 2 de verdade
+   não são problema). Só aviso. Maglia fora; loja inativa fora (LOJAS_LISTA). */
+const DEVOL_DIAS = 14, DEVOL_MIN = 3;
+let _dashDevol = null;
+async function _loadDevolvidas() {
+  const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/rpc/gn_entrega_devolvidas`,
+    { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' }, 'dash:devolvidas', null,
+    { method: 'POST', body: JSON.stringify({ p_dias: DEVOL_DIAS }) });
+  if (!Array.isArray(rows)) return null;
+  const por = {};
+  rows.forEach(r => { if (r.loja_slug !== 'maglia') por[r.loja_slug] = r; });
+  return por;
+}
+function _devolAlertas(k, nome) {
+  if (!_dashDevol || k === 'MAGLIA') return [];
+  const r = _dashDevol[LOJA_SLUG_HOME[k]];
+  if (!r) return [];
+  const n = Number(r.devolvidos) || 0, s = Number(r.suspeitas) || 0;
+  if (!s && n < DEVOL_MIN) return [];
+  const ex = (r.exemplos || []).filter(Boolean).slice(0, 3).join(' · ');
+  if (s) return [{ sev: 1, cor: '#a855f7', ico: '↩️', loja: k, tipo: 'entrega',
+    msg: `${nome} registrou ${s} devolu${s > 1 ? 'ções' : 'ção'} que parece${s > 1 ? 'm' : ''} "não chegou" · ${_fmtBRLs(Number(r.valor_suspeitas) || 0)}`,
+    sub: `${n} devoluç${n > 1 ? 'ões' : 'ão'} em ${DEVOL_DIAS} dias · ${ex} · devolução é só o que chegou e voltou: o que não veio é ❌ Não chegou, o que ficou é ✅ Confirmar Recebimento` }];
+  return [{ sev: 2, cor: '#a855f7', ico: '↩️', loja: k, tipo: 'entrega',
+    msg: `${nome} com ${n} devoluções a fornecedor · ${_fmtBRLs(Number(r.valor) || 0)}`,
+    sub: `Últimos ${DEVOL_DIAS} dias · ${ex} · conferir com compras se a mercadoria voltou mesmo` }];
+}
 function _computeAlertas() {
   const fat=_dashFat, fatP=_dashFatPrev, metas=_dashMetas;
   const alerts=[];
@@ -22942,6 +22976,7 @@ function _computeAlertas() {
     alerts.push(..._nfFaltandoAlertas(k, nome));
     alerts.push(..._nfValorAlertas(k, nome));
     alerts.push(..._naoChegouAlertas(k, nome));
+    alerts.push(..._devolAlertas(k, nome));
     alerts.push(..._bloqSeguidosAlertas(k, nome));
     alerts.push(..._divAlertas(k, nome));
     alerts.push(..._dinheiroParadoAlertas(k));
