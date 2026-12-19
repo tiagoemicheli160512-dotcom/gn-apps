@@ -232,6 +232,7 @@
 
   var _overlay = null;
   function mostrar(sess, x) {
+    if (window.gnCaixaLivreDeTravas && window.gnCaixaLivreDeTravas(sess)) { fechar(); return; }   // Caixa não trava gerente/sub (gn-travas-registro.js)
     fechar();
     var r = x.estado;
     var el = document.createElement('div');

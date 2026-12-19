@@ -69,7 +69,7 @@ function rotas(ctx, cen) {
   r = await abrir('gn-lojas.html', VAL_NF, { espera: 6000 });
   check('validade + NF: o Lojas (porta da NF) não ganha a tela da validade', r.telas.indexOf('gn-validade-bloqueio') < 0, r.telas);
   r = await abrir('gn-caixa.html', VAL_NF);
-  check('validade + NF: o Caixa continua fechado pelas duas', r.telas.indexOf('gn-validade-bloqueio') >= 0 && r.telas.indexOf('gn-nf-bloqueio') >= 0, r.telas);
+  check('validade + NF: o Caixa fica ABERTO pro gerente (desde 19/12 o Caixa não trava gerente/sub)', r.telas.length === 0, r.telas);
   r = await abrir('gn-pedidos.html', VAL_NF);
   check('validade + NF: o Pedidos continua fechado', r.telas.length === 2, r.telas);
   check('as travas com porta se registram (validade, utensílios, NF, entrega, validação da semana, escala)',
@@ -82,8 +82,8 @@ function rotas(ctx, cen) {
   check('só validade: o Check-list aberto (como sempre)', r.telas.length === 0, r.telas);
   r = await abrir('gn-checklist.html', { nf: true });
   check('só NF: o Check-list continua fechado pela NF', r.telas.join() === 'gn-nf-bloqueio', r.telas);
-  r = await abrir('gn-caixa.html', { nf: true });
-  check('só NF: o Caixa fechado pela NF', r.telas.join() === 'gn-nf-bloqueio', r.telas);
+  r = await abrir('gn-pedidos.html', { nf: true });
+  check('só NF: o Pedidos fechado pela NF', r.telas.join() === 'gn-nf-bloqueio', r.telas);
 
   // ── Entrega + validade: mesmo laço, mesma saída ─────────────────────────────
   r = await abrir('gn-checklist.html', { vencido: true, entrega: true });
@@ -109,7 +109,7 @@ function rotas(ctx, cen) {
     });
     await rotas(x, { vencido: true, nf: true, entrega: true });
     const p = await x.newPage(); p.on('pageerror', e => erros.push('sair: ' + String(e)));
-    await p.goto('file://' + pub('gn-caixa.html'));
+    await p.goto('file://' + pub('gn-pedidos.html'));
     await p.waitForSelector('#gn-validade-bloqueio [data-gn-sair]', { timeout: 20000 });
     await p.waitForTimeout(1500);
     const botoes = await p.evaluate(() => ['gn-validade-bloqueio', 'gn-nf-bloqueio', 'gn-entrega-bloqueio']
