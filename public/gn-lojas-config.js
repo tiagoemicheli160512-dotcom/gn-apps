@@ -116,6 +116,79 @@ window.gnFeriadoTrabalhado = function (iso, chaveLoja) {
   if (typeof window !== 'undefined' && typeof setTimeout === 'function') setTimeout(function () { window.gnFeriadosTrabalhadosCarregar(); }, 0);
 })();
 
+// ── LOJA FECHADA NO DIA (20/12/2026) ─────────────────────────────────────────
+// "Nos dias 25/12/2026 e 01/01/2027 as lojas estarão fechadas… só o mestre faz a
+// justificativa… tem que liberar todas as travas, pra não ficar nada travado no dia
+// posterior" (dono). O mestre marca em Painel › Trocar loja › 🚫 Loja fechada no dia
+// (data, lojas ou todas = '*', justificativa, senha mestra → gn_loja_fechada_definir,
+// tabela gn_lojas_fechadas, auditoria LOJA_FECHADA / LOJA_FECHADA_REMOVER).
+// Quem cobra alguma coisa DAQUELE DIA pergunta gnLojaFechada(iso, loja) e não cobra:
+// caixa do dia (Caixa e Home), carne/banda/escala/check-list (Check-list), vendidos,
+// desperdício e presença. '*' = as 11 lojas (a Maglia só entra se for marcada por nome).
+// Cópia local em gn_lojas_fechadas_v1; antes de travar, a trava espera a leitura do banco
+// (gnLojasFechadasPronto, no máximo 4 s — sem rede, vale a cópia local).
+window.gnLojaFechadaEm = function (rows, iso, chaveLoja) {
+  var dia = String(iso || '').slice(0, 10);
+  if (!dia) return null;
+  var l = window.gnLojaPorChave ? window.gnLojaPorChave(chaveLoja) : null;
+  var slug = l ? l.lojaSlug : String(chaveLoja || '');
+  var ehMaglia = !!(l && l.userKey === 'MAGLIA') || /^maglia$/i.test(String(chaveLoja || ''));
+  for (var i = 0; i < (rows || []).length; i++) {
+    var r = rows[i];
+    if (!r || String(r.data).slice(0, 10) !== dia) continue;
+    if (r.loja_slug === '*' ? !ehMaglia : (slug && r.loja_slug === slug)) return r;
+  }
+  return null;
+};
+window.gnLojaFechada = function (iso, chaveLoja) {
+  return window.gnLojaFechadaEm(window.GN_LOJAS_FECHADAS_BANCO || [], iso, chaveLoja);
+};
+(function () {
+  var CACHE = 'gn_lojas_fechadas_v1';
+  try { window.GN_LOJAS_FECHADAS_BANCO = JSON.parse(localStorage.getItem(CACHE) || '[]'); } catch (e) { window.GN_LOJAS_FECHADAS_BANCO = []; }
+  if (!Array.isArray(window.GN_LOJAS_FECHADAS_BANCO)) window.GN_LOJAS_FECHADAS_BANCO = [];
+  function guardar(rows) {
+    window.GN_LOJAS_FECHADAS_BANCO = rows || [];
+    try { localStorage.setItem(CACHE, JSON.stringify(rows || [])); } catch (e) {}
+  }
+  var H = function (json) { var h = { apikey: window.GN_SB_KEY, Authorization: 'Bearer ' + window.GN_SB_KEY }; if (json) h['Content-Type'] = 'application/json'; return h; };
+  var _carga = null, _cargaViva = false; // viva = em andamento ou terminou há menos de 3 s
+  // 60 dias pra trás (a trava do caixa olha dias antigos) e tudo pra frente.
+  window.gnLojasFechadasCarregar = function () {
+    if (!window.GN_SB_URL || typeof fetch !== 'function') return Promise.resolve(false);
+    var d = new Date(); d.setDate(d.getDate() - 60);
+    var desde = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    _cargaViva = true;
+    var fim = function (v) { setTimeout(function () { _cargaViva = false; }, 3000); return v; };
+    _carga = fetch(window.GN_SB_URL + '/rest/v1/gn_lojas_fechadas?select=data,loja_slug,motivo,criado_por,criado_em&data=gte.' + desde + '&order=data', { headers: H() })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (rows) { if (!Array.isArray(rows)) return false; guardar(rows); return true; })
+      .catch(function () { return false; })
+      .then(fim);
+    return _carga;
+  };
+  // Antes de travar: lê o banco de novo (o aparelho pode ter aberto antes de o mestre marcar)
+  // — reaproveita a leitura dos últimos 3 s, pra várias travas juntas não repetirem a busca.
+  // Espera no máximo `ms`; sem rede, vale a cópia local.
+  window.gnLojasFechadasPronto = function (ms) {
+    var p = (_carga && _cargaViva) ? _carga : window.gnLojasFechadasCarregar();
+    return Promise.race([p, new Promise(function (res) { setTimeout(function () { res(false); }, ms || 4000); })]).catch(function () { return false; });
+  };
+  window.gnLojaFechadaDefinir = function (o) {
+    return fetch(window.GN_SB_URL + '/rest/v1/rpc/gn_loja_fechada_definir', {
+      method: 'POST', headers: H(true),
+      body: JSON.stringify({ p_nome: o.nome, p_senha: o.senha, p_data: o.data, p_lojas: o.lojas && o.lojas.length ? o.lojas : null,
+                             p_motivo: o.motivo || null, p_remover: !!o.remover })
+    }).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (b) {
+        if (!r.ok) throw new Error((b && (b.message || b.hint)) || ('HTTP ' + r.status));
+        return window.gnLojasFechadasCarregar().then(function () { return b; });
+      });
+    });
+  };
+  if (typeof window !== 'undefined' && typeof setTimeout === 'function') setTimeout(function () { window.gnLojasFechadasCarregar(); }, 0);
+})();
+
 // Aceita qualquer chave de loja em uso nos apps (userKey do login, chkKey do Check-list,
 // comKey das comissões ou o slug do pedido) — cada app guarda a loja de um jeito.
 window.gnLojaPorChave = function (chave) {

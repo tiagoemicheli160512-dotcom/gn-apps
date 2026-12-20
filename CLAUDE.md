@@ -189,6 +189,24 @@ data, lojas (ou todas = `'*'`), motivo e senha mestra → `gn_feriado_trabalhado
 feriado, a trava busca o banco de novo. Só tira a folga do estoquista: o feriado continua data
 especial em vendas/provisão. Primeiro caso: 08/12/2026 (N. Sra. da Conceição, Rio e Guarulhos).
 
+## Loja fechada no dia (desde 20/12/2026)
+
+Pedido do dono: 25/12/2026 e 01/01/2027 com as lojas fechadas, "só o mestre faz a
+justificativa" e "liberar todas as travas, pra não ficar nada travado dia posterior". O mestre
+marca em Painel › Trocar loja › **🚫 Loja fechada no dia** (`abrirLojaFechada`, `gn-home.html`;
+também nas Ferramentas do seletor novo): data (até 60 dias pra trás), lojas ou todas (`'*'` = as
+11, **Maglia só por nome**), justificativa e senha mestra → `rpc gn_loja_fechada_definir`
+(`_gn_estoque_autorizador`), tabela `gn_lojas_fechadas (data, loja_slug)`, auditoria
+`LOJA_FECHADA` / `LOJA_FECHADA_REMOVER`. Leitura: `gnLojaFechada(iso, loja)` /
+`gnLojaFechadaEm(rows, …)` em `gn-lojas-config.js` (cópia `gn_lojas_fechadas_v1`); antes de travar,
+`await gnLojasFechadasPronto()` relê o banco (reaproveita leitura de < 3 s, espera no máx. 4 s).
+O dia fechado não é cobrado em: Caixa (`_diaCaixaPendente`; caixa ABERTO nesse dia continua
+cobrando), Home caixa de ontem, Check-list (`_carneGapNoDia`, `_bandaGapNoDia`, `_escalaGapNoDia`,
+`_checarChecklistPrazo` via `_chkLojaFechadaNoDia`), vendidos e desperdício (`calcularPendencias`),
+presença (`_gnPresChecar`), chips do topo e "sem checklist hoje" da Visão geral. Travas de semana
+(NF, entrega, folga, avaliações…) não mudam. Trava nova que cobre um **dia** tem que perguntar
+`gnLojaFechada`. Teste: `e2e_loja_fechada.js`.
+
 ## Caixa — dois dias num caixa só (desde 18/12/2026)
 
 Quando a loja lança o movimento de dois dias num caixa só, o dia sem caixa travaria o Caixa

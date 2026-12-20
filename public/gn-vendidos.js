@@ -86,6 +86,8 @@
     for (var k = JANELA_DIAS; k >= 1; k--) {
       var d = _addDias(hoje, -k);
       if (d < INICIO || feito[d]) continue;
+      // Loja fechada no dia (Natal, Ano Novo — marcado pelo mestre): não houve venda a lançar.
+      if (window.gnLojaFechada && window.gnLojaFechada(d, lojaKey)) continue;
       // O dia de ontem só passa a ser cobrado depois da virada (02h de hoje).
       if (k === 1 && agora.getHours() < VIRADA_H) continue;
       out.push({ data: d, atrasado: agora >= prazoDe(d) });
@@ -559,6 +561,9 @@
           status = '✅ ' + _esc(r.lancado_por) + (r.atrasado ? ' · <span style="color:var(--txt-red,#dc2626)">atrasado</span>' : '');
           cor = 'rgba(22,163,74,.25)';
           if (dentro) btn = '<button class="gv-aba-btn" data-d="' + d + '" style="border:1px solid rgba(0,0,0,.15);background:none;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;color:var(--t1)">Corrigir</button>';
+        } else if (window.gnLojaFechada && window.gnLojaFechada(d, lojaKey)) {
+          var lf = window.gnLojaFechada(d, lojaKey);
+          status = '🚫 loja fechada' + (lf.motivo ? ' — ' + _esc(lf.motivo) : '') + ' · nada a lançar'; cor = 'rgba(0,0,0,.08)';
         } else if (d === hoje) {
           status = 'dia em andamento — lance amanhã até ' + PRAZO_H + 'h'; cor = 'rgba(0,0,0,.08)';
           btn = '<button class="gv-aba-btn" data-d="' + d + '" style="border:1px solid rgba(0,0,0,.15);background:none;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;color:var(--t1)">Lançar</button>';
@@ -619,7 +624,8 @@
     if (_addDias(hoje, -1) < INICIO) return Promise.resolve([]);
     if (_rodando) return Promise.resolve([]);
     _rodando = true;
-    return buscarLancamentos(sess.loja, _addDias(hoje, -JANELA_DIAS), hoje).then(function (rows) {
+    return Promise.all([buscarLancamentos(sess.loja, _addDias(hoje, -JANELA_DIAS), hoje), (window.gnLojasFechadasPronto ? window.gnLojasFechadasPronto() : Promise.resolve()).catch(function () {})]).then(function (rr) {
+      var rows = rr[0];
       var pend = calcularPendencias(sess.loja, agora, rows);
       var atrasado = pend.some(function (p) { return p.atrasado; });
       if (!pend.length) {

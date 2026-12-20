@@ -20,7 +20,7 @@
 
    Fica tudo igual: quem vê quais lojas (rota do supervisor, Loja Teste só sem rota,
    inativas da rota), ferramentas só para o cargo mestre, o que cada toque faz
-   (selecionarLojaMestre, abrirStatusLojas, abrirFeriadoTrabalhado, abrirCaixaDiasJuntos)
+   (selecionarLojaMestre, abrirStatusLojas, abrirFeriadoTrabalhado, abrirLojaFechada, abrirCaixaDiasJuntos)
    e a ordem das lojas (a de GN_LOJAS). A Maglia aparece como hoje, com "sem meta" e
    "fora do total da rede", e não entra no número da rede.
 
@@ -194,10 +194,11 @@
       }).join('') + '</div>';
     }
     if (ehMestre) {
-      out += '<button class="ps-abre" data-ps="ferr" onclick="_psAbrir(\'ferr\')"><span>⚙️ Ferramentas do mestre</span><small>3</small> ' + (abertos.ferr ? '⌃' : '⌄') + '</button>';
+      out += '<button class="ps-abre" data-ps="ferr" onclick="_psAbrir(\'ferr\')"><span>⚙️ Ferramentas do mestre</span><small>4</small> ' + (abertos.ferr ? '⌃' : '⌄') + '</button>';
       if (abertos.ferr) out += '<div class="ps-ferr">' +
         '<button class="pick-status-btn" onclick="abrirStatusLojas()">🏬 Ativar / inativar loja</button>' +
         '<button class="pick-fer-trab-btn" onclick="abrirFeriadoTrabalhado()">🎌 Feriado trabalhado (estoque)</button>' +
+        '<button class="pick-loja-fech-btn" onclick="abrirLojaFechada()">🚫 Loja fechada no dia</button>' +
         '<button class="pick-cx-juntos-btn" onclick="abrirCaixaDiasJuntos()">📎 Caixa: dois dias num caixa só</button></div>';
     }
     if (D) out += '<div class="ps-nota">Verde: no ritmo da meta ou acima. Amarelo: até 10% abaixo. Vermelho: mais de 10% abaixo. Mesmos números da parte Lojas × meta do Painel.</div>';

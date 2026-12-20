@@ -68,6 +68,8 @@
     for (var k = JANELA_DIAS; k >= 0; k--) {
       var d = _addDias(hoje, -k);
       if (d < INICIO) continue;
+      // Loja fechada no dia (Natal, Ano Novo — marcado pelo mestre): não houve buffet nem rodízio.
+      if (window.gnLojaFechada && window.gnLojaFechada(d, lojaKey)) continue;
       esperados(lojaKey, d).forEach(function (t) {
         if (feito[d + '|' + t]) return;
         if (d < hoje) out.push({ data: d, tipo: t, atrasado: true });
@@ -308,7 +310,8 @@
     if (!esperados(sess.loja, hoje).length && hoje <= INICIO) return Promise.resolve([]);
     if (_rodando) return Promise.resolve([]);
     _rodando = true;
-    return buscarDeclarados(sess.loja, _addDias(hoje, -JANELA_DIAS), hoje).then(function (rows) {
+    return Promise.all([buscarDeclarados(sess.loja, _addDias(hoje, -JANELA_DIAS), hoje), (window.gnLojasFechadasPronto ? window.gnLojasFechadasPronto() : Promise.resolve()).catch(function () {})]).then(function (rr) {
+      var rows = rr[0];
       var pend = calcularPendencias(sess.loja, agora, rows);
       var atrasado = pend.some(function (p) { return p.atrasado; });
       // Registro dos bloqueios (ranking do Painel, 26/11/2026): trava = atrasado sem liberação.

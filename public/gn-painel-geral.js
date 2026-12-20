@@ -123,7 +123,10 @@
     var pctMeta = metaTot > 0 ? Math.round(vendaComMeta / metaTot * 100) : null;
     // Checklist: a Maglia não usa o Check-list no app (17/12/2026, Tiago: tirar ela do aviso
     // "sem checklist", como já saiu dos chips do topo — CHIPS_FORA em gn-home.html).
-    var chkCobradas = LOJAS_LISTA.filter(function (l) { return (typeof CHIPS_FORA === 'undefined' ? ['MAGLIA'] : CHIPS_FORA).indexOf(l) < 0; });
+    // Loja marcada fechada hoje pelo mestre (gnLojaFechada, 20/12/2026) também sai.
+    var _hj = new Date(), _hjIso = _hj.getFullYear() + '-' + String(_hj.getMonth() + 1).padStart(2, '0') + '-' + String(_hj.getDate()).padStart(2, '0');
+    var chkCobradas = LOJAS_LISTA.filter(function (l) { return (typeof CHIPS_FORA === 'undefined' ? ['MAGLIA'] : CHIPS_FORA).indexOf(l) < 0
+      && !(window.gnLojaFechada && window.gnLojaFechada(_hjIso, l)); });
     var chkFalta = _dashChk ? chkCobradas.filter(function (l) { return !_dashChk.has(l); }) : null;
     var pend = _dashPendenciasEssenciais || {};
     var travadas = Object.keys(pend).filter(function (k) { return pend[k] && pend[k].length; });

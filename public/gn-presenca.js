@@ -321,6 +321,9 @@ async function _gnPresChecar(sess, isMaster) {
     // Já respondeu neste aparelho hoje: nem busca. A linha no banco continua sendo a
     // verdade — isto só evita perguntar de novo a cada recarga da página.
     try { if (localStorage.getItem(_presChaveLocal(sess.id, loja)) === '1') return; } catch (e) {}
+    // Loja fechada hoje (Natal, Ano Novo — o mestre marca no Painel): não há presença a confirmar.
+    if (window.gnLojasFechadasPronto) { try { await window.gnLojasFechadasPronto(); } catch (e) {} }
+    if (window.gnLojaFechada && window.gnLojaFechada(hoje, loja)) return;
 
     const H = { apikey: _gnPresCfg.sbKey, Authorization: 'Bearer ' + _gnPresCfg.sbKey };
     const idx = _gnEscSemIdx(hoje);

@@ -906,6 +906,18 @@
   </div>
 </div>
 
+<!-- LOJA FECHADA NO DIA (mestre, senha mestra) -->
+<div class="picker-overlay" id="loja-fech-overlay" onclick="if(event.target===this)fecharLojaFechada()">
+  <div class="picker-sheet" style="max-width:560px;max-height:90vh;overflow-y:auto">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+      <div class="picker-title" style="margin:0">🚫 Loja fechada no dia</div>
+      <button onclick="fecharLojaFechada()" aria-label="Fechar" style="background:none;border:none;color:var(--t3);font-size:26px;cursor:pointer;line-height:1;padding:0 4px">×</button>
+    </div>
+    <div style="font-size:12px;color:var(--t3);line-height:1.45;margin-bottom:12px">Dia em que a loja <b>não abre</b> (ex.: Natal, Ano Novo). Nesse dia nada é cobrado — caixa, contagem de carne, banda, horário da escala, check-list, vendidos, desperdício e presença — e <b>nada trava no dia seguinte</b> por causa dele. As travas da semana (nota, entrega, folga…) continuam normais. Só o mestre marca, com justificativa e senha mestra; fica registrado.</div>
+    <div id="loja-fech-content"></div>
+  </div>
+</div>
+
 <!-- CAIXA: DIAS JUNTOS (mestre, senha mestra) -->
 <div class="picker-overlay" id="cx-juntos-overlay" onclick="if(event.target===this)fecharCaixaDiasJuntos()">
   <div class="picker-sheet" style="max-width:560px;max-height:90vh;overflow-y:auto">
@@ -7647,6 +7659,12 @@ async function _verificarBloqueioCaixaOntem(sess, isMaster) {
   // senão "nenhum caixa aberto no dia" passaria como liberado.
   const _tudoFechado = rs => !!(rs && rs.length && rs.every(r => r.status==='FECHADO'));
   if (_tudoFechado(rows)) { _regCx(false); return; } // todo turno aberto foi fechado — liberado
+  // Loja fechada ontem (Natal, Ano Novo — o mestre marca no Painel): sem caixa a fechar.
+  // Caixa aberto e não fechado nesse dia continua cobrando (ele existe).
+  if (!(rows || []).length && window.gnLojasFechadasPronto) {
+    try { await window.gnLojasFechadasPronto(); } catch (_) {}
+    if (window.gnLojaFechada && window.gnLojaFechada(ontem, sess.loja)) { _regCx(false); return; }
+  }
 
   // DIAS JUNTOS — a loja lançou o movimento de ontem dentro do caixa de outro dia (ex.:
   // Nova América, 16 e 17/09 num caixa só). Esse dia nunca vai ter caixa próprio, então
@@ -10395,6 +10413,9 @@ function renderLojaPickerGrid() {
     <button class="pick-btn pick-fer-trab-btn" onclick="abrirFeriadoTrabalhado()" style="grid-column:1/-1;--gi-cor:#64748b;justify-content:center">
       <span class="pick-name">🎌 Feriado trabalhado (estoque)</span>
     </button>
+    <button class="pick-btn pick-loja-fech-btn" onclick="abrirLojaFechada()" style="grid-column:1/-1;--gi-cor:#64748b;justify-content:center">
+      <span class="pick-name">🚫 Loja fechada no dia</span>
+    </button>
     <button class="pick-btn pick-cx-juntos-btn" onclick="abrirCaixaDiasJuntos()" style="grid-column:1/-1;--gi-cor:#64748b;justify-content:center">
       <span class="pick-name">📎 Caixa: dois dias num caixa só</span>
     </button>` : '');
@@ -10593,6 +10614,90 @@ async function _ftEnviar(el, remover) {
   _ftRender();
   const ok = el.querySelector('.ft-erro');
   if (ok) { ok.style.color = '#15803d'; ok.textContent = remover ? 'Removido.' : '✅ Marcado. O estoquista dessas lojas entra normalmente nesse dia (recarregando o app).'; }
+}
+
+// ── LOJA FECHADA NO DIA (20/12/2026) ─────────────────────────────────────────
+// "Nos dias 25/12/2026 e 01/01/2027 as lojas estarão fechadas… só o mestre faz a
+// justificativa… liberar todas as travas, pra não ficar nada travado no dia posterior."
+// Grava em gn_lojas_fechadas (gnLojaFechadaDefinir, em gn-lojas-config.js; o banco confere a
+// senha mestra). Quem lê: gnLojaFechada(iso, loja) nas travas que cobram o dia. Lojas: as 11
+// que operam (Maglia fora — só entra se for pedido por nome).
+function _lfLojas() { return _ftLojas(); }
+let _lfData = null;
+function abrirLojaFechada() {
+  closeLojaPicker();
+  if (!_lfData) _lfData = _ftHojeISO();
+  _lfRender();
+  document.getElementById('loja-fech-overlay').classList.add('open');
+  if (window.gnLojasFechadasCarregar) window.gnLojasFechadasCarregar().then(() => _lfRender());
+}
+function fecharLojaFechada() { document.getElementById('loja-fech-overlay').classList.remove('open'); }
+function _lfRender() {
+  const el = document.getElementById('loja-fech-content');
+  if (!el) return;
+  const inp = 'border:1px solid var(--bd,#cbd5e1);border-radius:8px;padding:9px 10px;font-size:14px;background:var(--s1,#fff);color:var(--t1);min-width:0;box-sizing:border-box';
+  const nomeVal = (el.querySelector('.lf-nome') || {}).value || '';
+  const hoje = _ftHojeISO();
+  const minD = _cxjAddDias(hoje, -60);
+  const marcados = (window.GN_LOJAS_FECHADAS_BANCO || []).filter(r => r.data >= _cxjAddDias(hoje, -7));
+  const nomeLoja = slug => slug === '*' ? 'Todas as lojas' : ((window.GN_LOJAS || []).find(l => l.lojaSlug === slug) || {}).display || slug;
+  const jaNaData = new Set(marcados.filter(r => r.data === _lfData).map(r => r.loja_slug));
+  el.innerHTML = `<div style="display:flex;flex-direction:column;gap:9px">
+    <label style="font-size:12px;font-weight:700;color:var(--t2)">Data
+      <input type="date" class="lf-data" value="${_escH(_lfData)}" min="${minD}" style="${inp};width:100%;margin-top:4px">
+    </label>
+    ${_lfData < hoje ? `<div style="font-size:12px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px">Data que já passou: marcar solta as travas que esse dia ainda estiver causando.</div>` : ''}
+    <div style="font-size:12px;font-weight:700;color:var(--t2)">Lojas fechadas</div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--t1)"><input type="checkbox" class="lf-todas"${jaNaData.has('*') ? ' checked' : ''}> <b>Todas as lojas</b></label>
+    <div class="lf-lojas" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px">
+      ${_lfLojas().map(l => `<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--t1)"><input type="checkbox" class="lf-loja" value="${l.lojaSlug}"${jaNaData.has(l.lojaSlug) || jaNaData.has('*') ? ' checked' : ''}${jaNaData.has('*') ? ' disabled' : ''}> ${_escH(l.display)}</label>`).join('')}
+    </div>
+    <textarea class="lf-motivo" rows="2" placeholder="Justificativa (ex.: Natal — todas as lojas fechadas)" style="${inp};resize:vertical;font-family:inherit"></textarea>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <input class="lf-nome" placeholder="Nome do mestre" autocomplete="username" value="${_escH(nomeVal)}" style="${inp};flex:1 1 140px">
+      <input class="lf-senha" type="password" placeholder="Senha mestra" autocomplete="current-password" style="${inp};flex:1 1 120px">
+    </div>
+    <div class="lf-erro" style="font-size:12px;color:#b91c1c"></div>
+    <button type="button" class="lf-marcar" style="border:0;border-radius:9px;padding:11px;font-weight:800;font-size:13px;cursor:pointer;color:#fff;background:#dc2626">🚫 Marcar loja fechada nesse dia</button>
+    <div style="font-size:12px;font-weight:800;color:var(--t2);margin-top:8px">Já marcados</div>
+    <div class="lf-lista">${marcados.length ? marcados.map(r => `<div class="lf-item" data-data="${r.data}" data-loja="${_escH(r.loja_slug)}" style="display:flex;align-items:center;gap:8px;border:1px solid var(--bd,#e2e8f0);border-radius:10px;padding:8px 10px;margin-bottom:6px">
+        <div style="flex:1;min-width:0;font-size:12.5px;color:var(--t1)"><b>${_ftDataBR(r.data)}</b> · ${_escH(nomeLoja(r.loja_slug))}<div style="font-size:11px;color:var(--t3)">${_escH(r.motivo || '')}${r.criado_por ? ' · por ' + _escH(r.criado_por) : ''}</div></div>
+        <button type="button" class="lf-remover" style="border:1px solid #dc2626;color:#b91c1c;background:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer">Remover</button>
+      </div>`).join('') : '<div style="font-size:12px;color:var(--t3)">Nenhum.</div>'}</div>
+  </div>`;
+  el.querySelector('.lf-data').onchange = e => { _lfData = e.target.value || _ftHojeISO(); _lfRender(); };
+  el.querySelector('.lf-todas').onchange = e => { el.querySelectorAll('.lf-loja').forEach(c => { c.checked = e.target.checked; c.disabled = e.target.checked; }); };
+  el.querySelector('.lf-marcar').onclick = () => _lfEnviar(el, null);
+  el.querySelectorAll('.lf-remover').forEach(b => { b.onclick = () => { const it = b.closest('.lf-item'); _lfEnviar(el, { data: it.dataset.data, loja: it.dataset.loja }); }; });
+}
+async function _lfEnviar(el, remover) {
+  const erro = el.querySelector('.lf-erro');
+  const nome = (el.querySelector('.lf-nome').value || '').trim(), senha = el.querySelector('.lf-senha').value || '';
+  erro.style.color = '#b91c1c'; erro.textContent = '';
+  let o;
+  if (remover) {
+    o = { nome, senha, data: remover.data, lojas: [remover.loja], remover: true };
+  } else {
+    const todas = el.querySelector('.lf-todas').checked;
+    const lojas = todas ? [] : [...el.querySelectorAll('.lf-loja:checked')].map(c => c.value);
+    const motivo = (el.querySelector('.lf-motivo').value || '').trim();
+    if (!todas && !lojas.length) { erro.textContent = 'Escolha as lojas (ou "Todas as lojas").'; return; }
+    if (motivo.length < 5) { erro.textContent = 'Escreva a justificativa (pelo menos 5 letras).'; return; }
+    o = { nome, senha, data: _lfData, lojas: todas ? null : lojas, motivo };
+  }
+  if (!nome || !senha) { erro.textContent = remover ? 'Para remover, preencha nome e senha mestra acima.' : 'Nome e senha mestra.'; return; }
+  const btn = remover ? null : el.querySelector('.lf-marcar');
+  if (btn) { btn.disabled = true; btn.textContent = 'Gravando…'; }
+  try {
+    await window.gnLojaFechadaDefinir(o);
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = '🚫 Marcar loja fechada nesse dia'; }
+    erro.textContent = 'Não gravou: ' + ((e && e.message) || 'conexão');
+    return;
+  }
+  _lfRender();
+  const ok = el.querySelector('.lf-erro');
+  if (ok) { ok.style.color = '#15803d'; ok.textContent = remover ? 'Removido.' : '✅ Marcado. Nesse dia nada é cobrado dessas lojas, e nada trava no dia seguinte por causa dele.'; }
 }
 
 // ── CAIXA: DIAS JUNTOS (18/12/2026) ──────────────────────────────────────────
@@ -10932,12 +11037,14 @@ function _chipsDatas(agora) {
   return { hoje: _chipsIsoLocal(agora), cxDia: _chipsIsoLocal(ontem), cobraChk: agora.getHours() >= CHIPS_CHK_DESDE_H };
 }
 // lojas: userKeys; cxFechado/chkOntem/chkHoje: Set de userKey (chkOntem null = não deu pra ler).
-function _chipsLojasOk({ lojas, cxFechado, chkOntem, chkHoje, cobraChk }) {
+// hoje/cxDia (opcionais): loja marcada fechada no dia pelo mestre (gnLojaFechada) não é cobrada.
+function _chipsLojasOk({ lojas, cxFechado, chkOntem, chkHoje, cobraChk, hoje, cxDia }) {
   const cobradas = (lojas || []).filter(k => !CHIPS_FORA.includes(k));
+  const fech = (iso, k) => !!(iso && window.gnLojaFechada && window.gnLojaFechada(iso, k));
   const porLoja = cobradas.map(k => {
-    const abriu = chkOntem ? chkOntem.has(k) : true;
+    const abriu = (chkOntem ? chkOntem.has(k) : true) && !fech(cxDia, k);
     const semCx = abriu && !cxFechado.has(k);
-    const semChk = cobraChk && !chkHoje.has(k);
+    const semChk = cobraChk && !chkHoje.has(k) && !fech(hoje, k);
     return { k, semCx, semChk, ok: !semCx && !semChk };
   });
   return { total: cobradas.length, ok: porLoja.filter(x => x.ok).length, porLoja,
@@ -10986,7 +11093,7 @@ async function _renderHealthChips() {
     const fatTotal = fatData ? _lojasFatConsolidado().reduce((s,k) => s + (fatData[k]||0), 0) : null;
 
     const chkOntem = Array.isArray(clOntemRows) ? new Set(clOntemRows.map(r => _normLoja(r.loja))) : null;
-    const st = _chipsLojasOk({ lojas: LOJAS_LISTA, cxFechado: lojasComCaixa, chkOntem, chkHoje: lojasComChk, cobraChk });
+    const st = _chipsLojasOk({ lojas: LOJAS_LISTA, cxFechado: lojasComCaixa, chkOntem, chkHoje: lojasComChk, cobraChk, hoje, cxDia });
     // O seletor de lojas no celular (gn-painel-seletor.js) mostra "💵 caixa de ontem aberto" nas mesmas lojas.
     window._chipsSemCx = { dia: cxDia, lojas: st.semCx.slice() };
     const totalLojas = st.total;
