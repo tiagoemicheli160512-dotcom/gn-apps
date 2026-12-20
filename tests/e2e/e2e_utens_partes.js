@@ -48,7 +48,13 @@ async function abrir(browser, largura, comPartes) {
 
 const T = 'Utensílio / Louça';
 const montar = (page, loja) => page.evaluate(({ T, loja }) => {
-  LOJA = loja || 'Pedreira';
+  LOJA = loja || 'Bangu'; usuarioLogado = { id: 1, nome: 'Bangu Loja', cargo: 'gerente', loja: 'BANGU' };
+  autoSave = () => {}; _debouncedSaveAll = () => {}; showToast = () => {};
+  // Sem login o app fica na tela de entrada: mostra só a aba (como as outras suítes de
+  // Utensílios), pra poder medir a largura e digitar.
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  const tab = document.getElementById('tab-utensilios'); tab.classList.add('active');
+  for (let e = tab; e && e !== document.body; e = e.parentElement) if (getComputedStyle(e).display === 'none') e.style.setProperty('display', 'block', 'important');
   state.manutencao = [
     { id: 101, tipo: T, situacao: 'Quebrou', qtd: '3', descricao: 'Copo refrigerante', status: 'Pendente', confirmado_loja: false, setor: 'Salão', motivo: 'Caiu no salão', saldo_aplicado: true, saldo_chave: 'copo refrigerante' },
     { id: 102, tipo: T, situacao: 'Quebrou', qtd: '2', descricao: 'Taça da cocada', status: 'Pendente', confirmado_loja: false, setor: 'Salão' },
@@ -61,11 +67,11 @@ const montar = (page, loja) => page.evaluate(({ T, loja }) => {
     'taca da cocada': { nome: 'Taça da cocada', qtd: 2, atualizado_em: '2026-12-06T23:52:48Z', atualizado_por: 'Marlon' },
     'garfo': { nome: 'Garfo', qtd: 351, atualizado_em: '2026-11-01T16:20:20Z', atualizado_por: 'Vitória', entradas: [{ qtd: 12, em: '2026-12-10T10:00:00Z', assinado_por: 'Ana' }] } };
   _utensQuebrasRows = [];
-  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
-  document.getElementById('tab-utensilios').classList.add('active');
   renderUtensilios();
 }, { T, loja });
 
+const toca = (page, sel) => page.evaluate(s => { const e = document.querySelector(s); if (!e) throw new Error('não achei ' + s); e.click(); }, sel);
+const visivel = (page, sel) => page.evaluate(s => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0; }, sel);
 const texto = (page, sel) => page.evaluate(s => { const e = document.querySelector(s); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; }, sel);
 
 (async () => {
@@ -77,42 +83,43 @@ const texto = (page, sel) => page.evaluate(s => { const e = document.querySelect
     await montar(page); await page.waitForTimeout(100);
     const on = await page.evaluate(() => document.getElementById('tab-utensilios').classList.contains('utp-on'));
     check('celular: tela em três partes ligada', on);
-    check('três círculos visíveis', await page.locator('#utp-portas .utp-porta').count() === 3 && await page.locator('#utp-q').isVisible());
-    check('botões e parágrafo de antes escondidos', !(await page.locator('#utens-btn-quebra').isVisible()) && !(await page.locator('#utens-portas + div').isVisible()));
+    check('três círculos visíveis', await page.locator('#utp-portas .utp-porta').count() === 3 && await visivel(page, '#utp-q'));
+    check('botões e parágrafo de antes escondidos', !(await visivel(page, '#utens-btn-quebra')) && !(await visivel(page, '#utens-portas + div')));
     const seg = await texto(page, '#utp-seg');
     check('chave: 4 esperando, 3 no saldo, Quebras', /4 ?Esperando/.test(seg) && /3 ?Saldo/.test(seg) && /Quebras/.test(seg), seg);
     const hero = await texto(page, '#utp-hero-esp');
-    check('número grande: 5 peças esperando, 1 resolvida pra confirmar', /^5 peças esperando reposição/.test(hero) && /1 resolvida pra confirmar/.test(hero), hero);
+    check('número grande: 5 peças esperando, 1 resolvida pra confirmar', /^5\s*peças esperando reposição/.test(hero) && /1 resolvida pra confirmar/.test(hero), hero);
     check('um aviso: 2 peças não descontadas', /2 peças ainda não descontadas/.test(await texto(page, '#utp-aviso')));
     const ordem = await page.evaluate(() => [...document.querySelectorAll('#utp-corpo [data-utp-item]')].map(b => b.getAttribute('data-utp-item')).join());
     check('linhas: completar, confirmar, depois as outras; concluída fora', ordem === '104,103,101,102', ordem);
     check('lançamento incompleto já aberto', await page.locator('[data-utp-item="104"]').getAttribute('aria-expanded') === 'true');
-    check('lista de cartões de antes escondida', !(await page.locator('#utens-lista').isVisible()));
+    check('lista de cartões de antes escondida', !(await visivel(page, '#utens-lista')));
 
-    await page.locator('[data-utp-item="102"]').click();
+    await toca(page, '[data-utp-item="102"]');
     const card = await page.evaluate(() => { const n = document.querySelector('[data-utp-item="102"]').nextElementSibling; return n && n.classList.contains('utp-x') ? n.textContent : ''; });
     check('tocar na linha abre o cartão de sempre (Descontar, Foto, Resolver)', /Descontar agora/.test(card) && /foto/i.test(card) && /Resolver/.test(card), card);
 
-    await page.locator('#utp-q').click(); await page.waitForTimeout(50);
-    check('Quebrou abre o formulário de sempre e fica marcado', await page.locator('#utens-form-quebra').isVisible() && await page.locator('#utp-q.ativa').count() === 1);
-    await page.locator('#utp-c').click(); await page.waitForTimeout(50);
+    await toca(page, '#utp-q'); await page.waitForTimeout(50);
+    check('Quebrou abre o formulário de sempre e fica marcado', await visivel(page, '#utens-form-quebra') && await page.locator('#utp-q.ativa').count() === 1);
+    await toca(page, '#utp-c'); await page.waitForTimeout(50);
     check('Contar troca pelo formulário de contagem', !(await page.locator('#utens-form-quebra').count()) && /Contar peça/.test(await texto(page, '#utens-contar')) && await page.locator('#utp-c.ativa').count() === 1);
-    await page.locator('#utp-e').click(); await page.waitForTimeout(50);
+    await toca(page, '#utp-e'); await page.waitForTimeout(50);
     check('Chegou abre a entrada com assinatura', /Chegou peça/.test(await texto(page, '#utens-entrada')) && await page.locator('#utens-entrada-ass-senha').count() === 1 && await page.locator('#utp-e.ativa').count() === 1);
     await page.evaluate(() => _utensEntradaCancelar()); await page.waitForTimeout(30);
     check('cancelar desmarca o círculo', await page.locator('#utp-portas .ativa').count() === 0);
 
-    await page.locator('[data-utp-parte="sal"]').click();
+    await toca(page, '[data-utp-parte="sal"]');
     const sal = await page.evaluate(() => [...document.querySelectorAll('#utp-corpo [data-utp-peca]')].map(r => r.getAttribute('data-utp-peca')).join());
     check('saldo do menor para o maior', sal === 'taca da cocada,copo refrigerante,garfo', sal);
     check('gerente não vê corrigir', await page.locator('[data-utp-corrigir]').count() === 0);
-    await page.locator('#utp-busca').fill('taça');
-    const vis = await page.locator('#utp-corpo [data-utp-peca]:visible').count();
+    await page.evaluate(() => { const i = document.getElementById('utp-busca'); i.focus(); i.value = 'taça'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+    const vis = await page.evaluate(() => [...document.querySelectorAll('#utp-corpo [data-utp-peca]')].filter(r => getComputedStyle(r).display !== 'none').length);
     check('busca filtra e o campo continua com o foco', vis === 1 && await page.evaluate(() => document.activeElement && document.activeElement.id === 'utp-busca'), vis);
+    await page.evaluate(() => document.getElementById('utp-busca').blur()); await page.waitForTimeout(50);
     await page.evaluate(() => { usuarioLogado = Object.assign({}, usuarioLogado || {}, { cargo: 'supervisor' }); renderUtensilios(); });
     check('supervisão vê corrigir', await page.locator('[data-utp-corrigir]').count() > 0);
 
-    await page.locator('[data-utp-parte="qb"]').click();
+    await toca(page, '[data-utp-parte="qb"]');
     check('Quebras: total de 30 dias', /peças? quebr\w+ em 30 dias/.test(await texto(page, '#utp-hero-qb')), await texto(page, '#utp-corpo'));
 
     const larg = await page.evaluate(() => {
@@ -122,10 +129,21 @@ const texto = (page, sel) => page.evaluate(s => { const e = document.querySelect
     check('nada da tela nova passa da largura do celular', larg <= 391, larg);
     check('badge da aba igual (4 pendentes)', /4/.test(await texto(page, '#tab-btn-utensilios')));
 
+    // Mesma guarda da lista de antes (e2e_redesenho_fundo): a lista oficial chegando não apaga
+    // o que está sendo digitado aqui (busca ou cartão aberto de lançamento antigo).
+    await toca(page, '[data-utp-parte="esp"]');
+    await page.evaluate(() => { document.getElementById('utp-corpo').insertAdjacentHTML('beforeend', '<input id="cont-teste" type="number">'); document.getElementById('cont-teste').focus(); });
+    await page.keyboard.type('7');
+    await page.evaluate(() => carregarManutOficial()); await page.waitForTimeout(250);
+    const u = await page.evaluate(() => { const i = document.getElementById('cont-teste'); return { existe: !!i, v: i && i.value, foco: document.activeElement === i }; });
+    check('a lista oficial chegando não apaga o que está sendo digitado', u.existe && u.v === '7' && u.foco, JSON.stringify(u));
+    await page.evaluate(() => document.getElementById('cont-teste').blur()); await page.waitForTimeout(100);
+    check('…e a tela é refeita quando a pessoa sai do campo', await page.evaluate(() => !document.getElementById('cont-teste')));
+
     await montar(page, 'Maglia'); await page.waitForTimeout(50);
     check('Maglia: sem o círculo Chegou', await page.locator('#utp-portas .utp-porta').count() === 2 && await page.locator('#utp-e').count() === 0);
 
-    await page.evaluate(() => { LOJA = 'Pedreira'; state.manutencao = []; renderUtensilios(); _utensPartesParte('esp'); });
+    await page.evaluate(() => { LOJA = 'Bangu'; state.manutencao = []; renderUtensilios(); _utensPartesParte('esp'); });
     check('vazio: nada esperando reposição', /nada esperando reposição/.test(await texto(page, '#utp-corpo')));
     check('nenhum erro de JavaScript (celular)', erros.length === 0, erros.join(' | '));
     await ctx.close();
@@ -136,7 +154,7 @@ const texto = (page, sel) => page.evaluate(s => { const e = document.querySelect
     const { ctx, page, erros } = await abrir(browser, largura, com);
     await montar(page); await page.waitForTimeout(80);
     const on = await page.evaluate(() => document.getElementById('tab-utensilios').classList.contains('utp-on'));
-    check(nome + ': tela de antes', !on && await page.locator('#utens-lista .card').count() >= 4 && !(await page.locator('#utp-portas').isVisible()));
+    check(nome + ': tela de antes', !on && await page.locator('#utens-lista .card').count() >= 4 && !(await visivel(page, '#utp-portas')));
     check(nome + ': nenhum erro de JavaScript', erros.length === 0, erros.join(' | '));
     await ctx.close();
   }

@@ -297,9 +297,11 @@
     var b = function (k, n, nm) { return '<button type="button" data-utp-parte="' + k + '" class="' + (parte === k ? 'on' : '') + '" aria-pressed="' + (parte === k) + '"><i>' + n + '</i>' + nm + '</button>'; };
     var sh = b('esp', nAb, 'Esperando') + b('sal', nSal, 'Saldo') + b('qb', qb ? qb.total : '…', 'Quebras');
     if (seg.innerHTML !== sh) seg.innerHTML = sh;
-    var foco = document.activeElement && document.activeElement.id === 'utp-busca';
+    // Alguém digitando num campo daqui (a busca, ou o cartão aberto de um lançamento antigo
+    // sendo completado): redesenhar agora apagaria o que está sendo escrito. Mesma guarda da
+    // lista de antes (carregarManutOficial → gnAdiarSeDigitando): refaz quando sair do campo.
+    if (window.gnAdiarSeDigitando && window.gnAdiarSeDigitando(corpo, desenhar)) return;
     corpo.innerHTML = parte === 'sal' ? saldoHtml(qb) : parte === 'qb' ? quebrasHtml(qb) : esperaHtml(lista);
-    if (foco) { var i = document.getElementById('utp-busca'); if (i) { i.focus(); try { i.setSelectionRange(busca.length, busca.length); } catch (e) {} } }
   }
 
   window._utensPartesAtualizar = depois;

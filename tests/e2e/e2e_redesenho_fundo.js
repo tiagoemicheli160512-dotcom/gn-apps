@@ -114,6 +114,9 @@ const espera = ms => new Promise(z => setTimeout(z, ms));
       localStorage.clear(); sessionStorage.clear();
       localStorage.setItem('gn_session_v1', JSON.stringify({ id: 7, nome: 'Bangu Loja', cargo: 'gerente', loja: 'BANGU', permissoes: { checklist: true }, ts: Date.now() }));
       localStorage.setItem('gn_nav_loja', JSON.stringify({ loja: 'BANGU', ts: Date.now() }));
+      // O clear() acima apagaria o padrão das suítes: esta parte mede a lista de antes (no
+      // celular a tela em três partes tem a mesma guarda — e2e_utens_partes.js).
+      localStorage.setItem('gn_ut_partes', 'antigo');
     });
     await page.goto('file://' + CHK);
     await page.waitForFunction(() => { try { return typeof renderUtensilios === 'function' && typeof switchTab === 'function'; } catch (e) { return false; } }, { timeout: 30000 });
