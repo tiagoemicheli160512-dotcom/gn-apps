@@ -153,6 +153,30 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   `LIBERAR_NOTA_NF`; a nota some do aviso, do valor e da trava. Botão 🔓 em Lojas › Entradas
   (mestre) e no modal "🧾 Ver notas / liberar" do Painel › Atenção.
 
+## Sugestão do item no XML olha a embalagem (desde 20/12/2026)
+
+No modal do XML/NF (Lojas › Entradas), a sugestão pelo nome usava só as palavras que sobravam
+depois de jogar fora unidade e embalagem: "REFRI GUARANA LT 350ML CX C/12" virava só GUARANA e
+sugeria GUARANA 2L. Agora os itens comparam por `_nfSimilarItem` (`gn-lojas.html`): "LT" sozinho
+(sem número antes) é LATA; lata × garrafa de 1 L ou mais e volume diferente em mais de 30%
+(`_NF_EMB_TOL`) zeram. **Peso não entra** (nota = pacote, catálogo = caixa: arroz 5 kg × fardo
+30 kg). Vale pro nome e pro par da nota (a garrafa não vira vínculo automático com a lata da
+Entrega). Fornecedor continua no `_nfSimilar`. Medido nos 331 vínculos manuais
+(`MASTER_CONFIG.nfMapeamentos`), 11 mudam: 3 erradas somem (polpinha de caju → cajuína, vinho
+4,6 L → garrafa 750 ml, óleo 5 L → 18 L), 2 viram a certa (copo 100 ml, saco 40 L), 3 trocam entre
+nomes duplicados da mesma Coca lata, e 3 ficam sem sugestão — só o melado (1,4 L × 1 L) era certo;
+pote 60 ml → 500 ml e Guaraná PET 2,5 L → lata são vínculos que cruzam embalagem. Um bônus por volume igual foi testado e piorou (29 → 47 erradas). Teste:
+`e2e_nf_xml_sugestao_embalagem.js`.
+
+**Nome da nota com preço e nome com/sem acento** (20/12/2026, pedido do dono): a nota da Ambev traz o
+preço colado no nome do barril ("CHOPP BRAHMA CLARO BARRIL KEG 50L          13,0611") e cada preço
+virava um nome novo (17 vínculos só disso; Norte e Nova América com o barril em 5 nomes). O XML
+passa por `_nfLimparDesc` (corta número com decimal depois de 2+ espaços no fim; "MELADO 1,400LT"
+fica). E toda entrada gravada (`addEntrada` e `confirmarMatchNF`) passa por `_nomeCanonicoInsumo`:
+mesmo nome sem acento/espaço sobrando = a grafia do cadastro, senão a mais lançada **nesta** loja
+(PIMENTAO × PIMENTÃO VERDE, TOMATE  CARMEM). Só vale pro que entra daqui pra frente — os
+lançamentos antigos com grafia dupla continuam como estão. Teste: `e2e_nf_chopp_acento.js`.
+
 ## Feriado trabalhado (estoque)
 
 No feriado (nacional, ou estadual/municipal da loja — `gnFeriadosLocais`) o app fecha pro
