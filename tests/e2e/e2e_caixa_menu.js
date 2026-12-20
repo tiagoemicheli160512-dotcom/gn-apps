@@ -163,12 +163,24 @@ const selo = e => { const m = /fechar:(\d*)/.exec(e.bts); return m && m[1] ? +m[
     await page.evaluate(() => { const r = document.getElementById('resEntradas'); const d = document.createElement('div'); d.textContent = '⚠️ Total geral: diferença de + R$ 50,00 encontrada na conferência de RH'; r.appendChild(d); _cxMenuAtualizar(); });
     check('com aviso ⚠️ do RH, Entradas fica aberto', (await secao(page, 'Entradas')).aberta);
 
+    // cabe no celular. Mede o que o menu põe e os cartões do Fechar, não a página: o topo do
+    // app já passa de 390 px no main (botões do cabeçalho, ver e2e_caixa_conferir.js).
+    await page.evaluate(() => irPara('fechar')); await page.waitForTimeout(100);
+    const largos = await page.evaluate(() => {
+      const vw = window.innerWidth, fora = [];
+      const els = ['#cxm-menu', '#cxm-falta', '#cxm-hero'].map(s => document.querySelector(s))
+        .concat([...document.querySelectorAll('#pane-fechar > .secao, #cxm-falta button')]);
+      els.forEach(el => { if (!el) return; const r = el.getBoundingClientRect(); if (!r.width) return;
+        if (r.right > vw + 1 || el.scrollWidth > el.clientWidth + 1) fora.push((el.id || el.className || el.tagName) + ' ' + Math.round(r.right) + '/' + el.scrollWidth); });
+      return fora;
+    });
+    check('menu, cartão do que falta e blocos do Fechar cabem nos 390 px', largos.length === 0, largos.join(' | '));
+
     // consulta
     await page.evaluate(() => { S.modoConsulta = true; renderTudo(); irPara('fechar'); });
     await page.waitForTimeout(100);
     e = await estado(page);
     check('modo consulta: sem cartão de pendências e sem selo', !e.faltaVis && selo(e) === 0 && /fechar:\*/.test(e.bts), JSON.stringify(e));
-    check('nada passa da largura do celular', e.larg <= e.vw + 1, e.larg + ' > ' + e.vw);
     check('toast acima do menu', await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('toast')).bottom) >= 90));
 
     await page.evaluate(() => { S.modoConsulta = false; document.getElementById('app').classList.add('hidden'); });
@@ -202,6 +214,6 @@ const selo = e => { const m = /fechar:(\d*)/.exec(e.bts); return m && m[1] ? +m[
   }
 
   await browser.close();
-  console.log(`\n${ok} ok, ${falhou} falhas`);
+  console.log('\n' + ok + ' OK, ' + falhou + ' falhou');
   process.exit(falhou ? 1 : 0);
-})().catch(e => { console.error(e); process.exit(1); });
+})().catch(err => { console.log('FALHOU: ' + (err && err.stack || err)); process.exit(1); });
