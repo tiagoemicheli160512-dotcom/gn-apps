@@ -97,6 +97,9 @@
   function celular() { try { return window.matchMedia('(max-width: 767px)').matches; } catch (e) { return window.innerWidth < 768; } }
   function ligado() { return ler(CHAVE) !== 'todas' && celular(); }
   function abaAtiva() { try { return _activeTab; } catch (e) { return 'dados'; } }
+  // Só mexe na classe quando muda: classList.remove/toggle reescrevem o atributo class mesmo
+  // sem mudança, e cada escrita no <body> conta como uma troca (e2e_colapso_abas mede isso).
+  function classe(e, nome, sim) { if (e && e.classList.contains(nome) !== !!sim) e.classList.toggle(nome, !!sim); }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
   // O botão da tira de abas de cada aba: é ele que diz se a aba existe pra esta sessão
@@ -198,16 +201,16 @@
     if (app) el('clm-espaco', 'div', app, null);
 
     if (!ok) {
-      body.classList.remove('clm-on', 'clm-rotina', 'clm-grade-on');
-      if (menu) menu.innerHTML = '';
+      classe(body, 'clm-on', false); classe(body, 'clm-rotina', false); classe(body, 'clm-grade-on', false);
+      if (menu && menu.innerHTML) menu.innerHTML = '';
       grade = null;
       return;
     }
-    body.classList.add('clm-on');
+    classe(body, 'clm-on', true);
     var ativa = abaAtiva();
     var parte = grade || parteDaAba(ativa);
-    body.classList.toggle('clm-grade-on', !!grade);
-    body.classList.toggle('clm-rotina', !grade && parte === 'rotina');
+    classe(body, 'clm-grade-on', !!grade);
+    classe(body, 'clm-rotina', !grade && parte === 'rotina');
     if (grade) desenharGrade(grade);
 
     // Menu: some o botão que não tem nenhuma aba liberada pra esta sessão.
