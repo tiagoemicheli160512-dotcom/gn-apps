@@ -27,6 +27,13 @@ const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'D
       localStorage.setItem('gn_session_v1', JSON.stringify({ id: 7, nome: 'Renata', cargo: 'gerente', loja, permissoes: { avaliacoes: true }, ts: Date.now() }));
       if (com) localStorage.removeItem('gn_av_equipe'); else localStorage.setItem('gn_av_equipe', 'antigo');
     } catch (e) {} }, [loja || 'CAXIAS', com !== false]);
+    // As travas das OUTRAS regras (utensílios, sem lançamento, NF, validade...) olham dados que
+    // este cenário não monta e cobririam a tela. Elas têm suítes próprias; aqui saem da frente
+    // para o toque de verdade chegar aos botões. A trava das Avaliações (gn-aval-bloqueio) fica.
+    await x.addInitScript(() => { try {
+      const tirar = () => document.querySelectorAll('[id^="gn-"][id$="-bloqueio"]').forEach(el => { if (el.id !== 'gn-aval-bloqueio') el.remove(); });
+      new MutationObserver(tirar).observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) {} });
     await x.route('https://cdn.jsdelivr.net/**', r => /supabase/.test(r.request().url()) ? r.fulfill({ status: 200, contentType: 'application/javascript', body: require('fs').readFileSync(CAMINHOS.fix('supabase.min.js'), 'utf8') }) : r.abort());
     const pedidos = [];
     await x.route('**/rest/v1/**', r => {
