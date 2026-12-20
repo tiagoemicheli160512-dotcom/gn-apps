@@ -879,6 +879,23 @@ aberto. Números do menu: Rotina = itens que faltam da primeira fase incompleta 
 `gn_cl_menu = 'todas'` (padrão das suítes, `tests/_env.js`) ficam com a tira de antes. Teste:
 `tests/e2e/e2e_checklist_menu.js`.
 
+## Caixa — menu de baixo (layout 2027, escolhido em 20/12/2026)
+
+Entre 3 prévias (menu embaixo, passo a passo, painel do caixa) o dono escolheu o **menu
+embaixo**, igual à Home, ao Painel e ao Check-list. `public/gn-caixa-menu.js`: no celular
+(< 768 px), com um caixa aberto (`#app` visível), a tira de abas some e entra um menu fixo com
+**Recebido**, **Saídas**, **Sem 10%**, **Fechar** (selo com o número do que falta) e **Mais**
+(Suprimento, Histórico, Guia). Todo toque usa o `irPara()` de sempre (o módulo embrulha
+`irPara`, `renderTudo` e `renderPreFechamento` só pra redesenhar). A aba Fechar abre com o cartão
+"N coisas faltam para fechar" (com **Ir** em cada uma), LIDO do `#preFecharCheck` de sempre;
+quem decide se fecha continua sendo o `fecharCaixa()` — travas, senhas, "dia sem…", reabrir com
+gerente e relatórios iguais. Entradas, Saídas e Resumo do Dia ficam recolhidos (abrem com um
+toque; com aviso ⚠️ do RH ficam abertos); bloco com campo pra digitar nunca recolhe. Pro selo
+valer desde a abertura, o módulo chama `renderFechar()` uma vez por caixa com a aba escondida
+(só desenho). Recebido ganha o total grande no topo. Computador, telas fora do caixa e
+`gn_cx_menu = 'todas'` (padrão das suítes, `tests/_env.js`) ficam como antes. Teste:
+`tests/e2e/e2e_caixa_menu.js`.
+
 ## Meta no ritmo do período (desde 17/12/2026)
 
 Período em andamento: o "esperado até aqui" é `_dashRitmoDe(k)` / `_dashRitmoRede()`

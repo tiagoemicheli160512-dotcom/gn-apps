@@ -211,6 +211,7 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_painel_aba')) localStorage.setItem('gn_painel_aba', 'todas');
   if (!localStorage.getItem('gn_home_aba')) localStorage.setItem('gn_home_aba', 'todas');   // idem, menu da Home da loja (gn-home-menu.js)
   if (!localStorage.getItem('gn_cl_menu')) localStorage.setItem('gn_cl_menu', 'todas');     // idem, menu de baixo do Check-list (gn-checklist-menu.js)
+  if (!localStorage.getItem('gn_cx_menu')) localStorage.setItem('gn_cx_menu', 'todas');     // idem, menu de baixo do Caixa (gn-caixa-menu.js)
 } catch (e) {} };
 try {
   const pw = require('playwright');
