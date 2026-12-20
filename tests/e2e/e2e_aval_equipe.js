@@ -27,13 +27,13 @@ const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'D
       localStorage.setItem('gn_session_v1', JSON.stringify({ id: 7, nome: 'Renata', cargo: 'gerente', loja, permissoes: { avaliacoes: true }, ts: Date.now() }));
       if (com) localStorage.removeItem('gn_av_equipe'); else localStorage.setItem('gn_av_equipe', 'antigo');
     } catch (e) {} }, [loja || 'CAXIAS', com !== false]);
-    // As travas das OUTRAS regras (utensílios, sem lançamento, desperdício, NF, validade...) olham dados que
+    // As travas das OUTRAS regras (utensílios, sem lançamento, desperdício, vendidos, NF, validade, senha...) olham dados que
     // este cenário não monta e cobririam a tela. Elas têm suítes próprias; aqui saem da frente
     // para o toque de verdade chegar aos botões. A trava das Avaliações (gn-aval-bloqueio) fica.
     await x.addInitScript(() => { try {
       const por = () => { if (document.getElementById('t-sem-travas') || !(document.head || document.documentElement)) return;
         const st = document.createElement('style'); st.id = 't-sem-travas';
-        st.textContent = '[id^="gn-"][id$="-bloqueio"]:not(#gn-aval-bloqueio),#gn-desp-overlay,#gn-validade-aviso{display:none!important;pointer-events:none!important}';
+        st.textContent = '[id^="gn-"][id$="-bloqueio"]:not(#gn-aval-bloqueio),#gn-desp-overlay,#gn-vend-overlay,#gn-validade-aviso,#gn-senha-curta-aviso,#gn-cracha-aviso{display:none!important;pointer-events:none!important}';
         (document.head || document.documentElement).appendChild(st); };
       por(); document.addEventListener('DOMContentLoaded', por);
     } catch (e) {} });
