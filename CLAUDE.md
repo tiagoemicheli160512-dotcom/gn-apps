@@ -963,6 +963,23 @@ peça). Formulários, gravação, trava do mínimo, Maglia sem "Chegou peça", b
 iguais. Computador e `gn_ut_partes = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam como
 antes. Teste: `tests/e2e/e2e_utens_partes.js`.
 
+## Painel — "🗂 Abas" com índice de abas (layout 2027, escolhido em 20/12/2026)
+
+Entre 3 prévias (índice de abas, grupos fixos, busca e atalhos) o dono escolheu o **índice de
+abas**, com uma condição: os cards das lojas do Faturamento continuam com o "ver detalhado" de
+antes (este módulo não mexe em conteúdo de aba nenhuma). `public/gn-painel-abas.js`: no celular
+(< 768 px), com o menu de baixo do Painel em **🗂 Abas** (`#home-screen[data-pa="abas"]`), os 5
+grupos e a fila de abas (`.dash-grupos`, `.dash-secoes`, `.dash-tabs-wrap`) saem da vista — ficam
+no HTML — e entra uma barra presa abaixo do cabeçalho (`.pi-barra`, `--pi-top` = altura do
+`.app-hdr`) com a aba atual e **Trocar ▾**, que abre a folha com todas as abas de `DASH_GRUPOS`
+(Operação com as duas partes de sempre). Todo toque usa o `_setDashTab()` de sempre: carregamentos,
+permissões, período e relatórios iguais. Embaixo da barra, as últimas abas usadas no aparelho
+(`localStorage gn_painel_recentes`, até 4). As linhas do acompanhamento (`#painel-topo`, as mesmas
+do 🏠 Hoje) viram uma linha "📋 Acompanhamento · N" que abre no lugar. Liga no fim de cada
+`renderDashboard` embrulhando `_painelMenuAtualizar`. Computador, Hoje/Rede/Lojas, menu desligado
+e `gn_painel_idx = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam como antes. Aba nova em
+`DASH_GRUPOS` entra na folha sozinha. Teste: `tests/e2e/e2e_painel_indice_abas.js`.
+
 ## Meta no ritmo do período (desde 17/12/2026)
 
 Período em andamento: o "esperado até aqui" é `_dashRitmoDe(k)` / `_dashRitmoRede()`
