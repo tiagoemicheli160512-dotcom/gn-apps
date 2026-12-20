@@ -1,0 +1,102 @@
+// Avaliações › "Equipe primeiro" no celular (layout 2027, escolhido em 20/12/2026, gn-aval-equipe.js).
+// A tela inicial abre em "X de N em dia" + barra até os 50% + prazo, e uma chave Falta avaliar /
+// Em dia / Feitas. Cada pessoa que falta tem Avaliar (formulário de sempre já com o nome) ou
+// Continuar (rascunho dela). Feitas = lista de sempre. A conta é a do gn-aval-acesso.js (calcular).
+//  - computador (≥ 768 px), gn_av_equipe = 'antigo', Maglia e falha da Escala ficam como antes.
+const CAMINHOS = require('../_env');
+const { chromium } = require('playwright');
+const AVAL = CAMINHOS.pub('gn-avaliacoes.html');
+let ok = 0, falhou = 0;
+const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c || extra === undefined ? '' : ' → ' + JSON.stringify(extra).slice(0, 700))); c ? ok++ : falhou++; };
+
+const P = (nome, extra) => Object.assign({ nome, setor: 'Salão', inicio_contrato: '2024-01-10', dias: ['PRESENTE', 'PRESENTE', 'FOLGA', 'PRESENTE', 'PRESENTE', 'PRESENTE', 'FOLGA'] }, extra || {});
+// Conta: Ana, Beto, Caio, Duda (Eva novata, Fábio afastado, Gil desligado ficam fora).
+const EQUIPE = [P('Ana Souza - garçonete'), P('Beto Lima', { setor: 'Cozinha' }), P('Caio Ramos'), P('Duda Alves'),
+  P('Eva Nova', { inicio_contrato: '2026-12-01' }), P('Fábio Fora', { dias: Array(7).fill('AFASTAMENTO') }),
+  P('Gil Saiu', { encerramento_data: '2026-12-10' })];
+const AV = (id, colaborador, data, fin, extra) => Object.assign({ id, colaborador, data, criadaEm: data + 'T12:00:00.000Z', finalizada: fin, loja: 'CAXIAS', respostas: {}, criteriosSetor: [] }, extra || {});
+const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'Duda Alves', '2026-08-26', true), AV('a3', 'Beto Lima', '2026-12-19', false)];
+
+(async () => {
+  const browser = await chromium.launch(CAMINHOS.CHROMIUM ? { executablePath: CAMINHOS.CHROMIUM } : {});
+  const erros = [];
+  const abrir = async ({ largura, loja, com, falhar, avs }) => {
+    const x = await browser.newContext({ viewport: { width: largura || 390, height: 900 }, timezoneId: 'America/Sao_Paulo' });
+    await CAMINHOS.fixarRelogio(x, '2026-12-20T10:00:00');
+    await x.addInitScript(([loja, com]) => { try {
+      localStorage.setItem('gn_session_v1', JSON.stringify({ id: 7, nome: 'Renata', cargo: 'gerente', loja, permissoes: { avaliacoes: true }, ts: Date.now() }));
+      if (com) localStorage.removeItem('gn_av_equipe'); else localStorage.setItem('gn_av_equipe', 'antigo');
+    } catch (e) {} }, [loja || 'CAXIAS', com !== false]);
+    await x.route('https://cdn.jsdelivr.net/**', r => /supabase/.test(r.request().url()) ? r.fulfill({ status: 200, contentType: 'application/javascript', body: require('fs').readFileSync(CAMINHOS.fix('supabase.min.js'), 'utf8') }) : r.abort());
+    const pedidos = [];
+    await x.route('**/rest/v1/**', r => {
+      const u = decodeURIComponent(r.request().url()); pedidos.push(u);
+      const json = (b, st) => r.fulfill({ status: st || 200, contentType: 'application/json', body: JSON.stringify(b) });
+      if (/\/gn_comissoes\?.*select=w0:/.test(u)) return falhar ? json({ message: 'erro' }, 500) : json([{ w0: EQUIPE, w1: null, w2: null }]);
+      if (/\/gn_avaliacoes_colab\?loja=eq\./.test(u)) return json([{ all_data: avs || AVS }]);
+      return json([]);
+    });
+    const p = await x.newPage(); p.on('pageerror', e => erros.push(String(e)));
+    p.on('dialog', d => d.accept());
+    await p.goto('file://' + AVAL);
+    await p.waitForTimeout(2500);
+    return { p, x, pedidos };
+  };
+  const txt = p => p.evaluate(() => document.body.innerText.replace(/\s+/g, ' '));
+
+  // ── Celular, Caxias ──
+  let { p, x } = await abrir({});
+  check('abre na Equipe primeiro', await p.evaluate(() => !!document.getElementById('av-equipe')), (await txt(p)).slice(0, 300));
+  const hero = await p.evaluate(() => (document.getElementById('av-eq-hero') || {}).innerText || '');
+  check('hero: 1 de 4 em dia, falta 1, prazo 16/01', /^1\s*de 4/.test(hero.trim()) && /Falta 1 para liberar os apps/.test(hero) && /16\/01/.test(hero), hero);
+  const linhas = await p.evaluate(() => [...document.querySelectorAll('[data-av-pessoa]')].map(e => e.innerText.replace(/\s+/g, ' ')));
+  check('3 pessoas faltam (novata, afastado e desligado fora)', linhas.length === 3 && !linhas.some(l => /Eva|Fábio|Gil/.test(l)), linhas);
+  check('nunca avaliado primeiro, Duda com última nota', /nunca avaliado/.test(linhas[0]) && linhas.some(l => /Duda Alves/.test(l) && /última em 26\/08/.test(l)), linhas);
+  check('Beto com rascunho: Continuar', linhas.some(l => /Beto Lima/.test(l) && /Continuar/.test(l)), linhas);
+  check('novata avisada fora da conta', /1 novat/.test(await txt(p)));
+  // largura
+  const larg = await p.evaluate(() => document.documentElement.scrollWidth);
+  check('cabe no celular', larg <= 391, larg);
+  // Avaliar abre o formulário com o nome
+  await p.evaluate(() => { const l = [...document.querySelectorAll('[data-av-pessoa]')].find(e => /Caio Ramos/.test(e.innerText)); [...l.querySelectorAll('button')].find(b => /Avaliar/.test(b.innerText)).click(); });
+  await p.waitForTimeout(300);
+  const form = await txt(p);
+  check('Avaliar abre o formulário com o nome', !(await p.evaluate(() => !!document.getElementById('av-equipe'))) && /Caio Ramos/.test(form) && /Identifica/.test(form), form.slice(0, 300));
+  // Continuar abre o rascunho do Beto
+  await p.evaluate(() => window._avIrPara && window._avIrPara('lista')); await p.waitForTimeout(300);
+  await p.evaluate(() => { const l = [...document.querySelectorAll('[data-av-pessoa]')].find(e => /Beto Lima/.test(e.innerText)); [...l.querySelectorAll('button')].find(b => /Continuar/.test(b.innerText)).click(); });
+  await p.waitForTimeout(300);
+  check('Continuar abre o rascunho do Beto', /Beto Lima/.test(await txt(p)) && !(await p.evaluate(() => !!document.getElementById('av-equipe'))));
+  await p.evaluate(() => window._avIrPara && window._avIrPara('lista')); await p.waitForTimeout(300);
+  // Em dia
+  await p.click('[data-av-parte="dia"]'); await p.waitForTimeout(200);
+  const dia = await txt(p);
+  check('Em dia: Ana com Ver', /Ana Souza/.test(dia) && /Ver/.test(dia) && !/Caio Ramos/.test(dia), dia.slice(0, 400));
+  // Feitas = lista de sempre
+  await p.click('[data-av-parte="feitas"]'); await p.waitForTimeout(200);
+  const feitas = await txt(p);
+  check('Feitas: busca e cartões de sempre', await p.evaluate(() => !!document.getElementById('av-eq-feitas')) && /Buscar colaborador/.test(feitas) && /Editar/.test(feitas), feitas.slice(0, 400));
+  check('+ Nova avaliação e menu de baixo', await p.evaluate(() => !!document.getElementById('av-eq-nova')) && /Relatórios/.test(feitas));
+  await p.click('#av-eq-nova'); await p.waitForTimeout(300);
+  check('+ Nova avaliação abre formulário vazio', /Identifica/.test(await txt(p)));
+  await x.close();
+
+  // ── Toda a equipe em dia ──
+  ({ p, x } = await abrir({ avs: ['Ana Souza - garçonete', 'Beto Lima', 'Caio Ramos', 'Duda Alves'].map((n, i) => AV('t' + i, n, '2026-12-10', true)) }));
+  const h2 = await p.evaluate(() => (document.getElementById('av-eq-hero') || {}).innerText || '');
+  check('toda a equipe em dia', /^4\s*de 4/.test(h2.trim()) && /Toda a equipe está em dia/.test(h2), h2);
+  await x.close();
+
+  // ── Como antes ──
+  for (const [nome, o] of [['gn_av_equipe = antigo', { com: false }], ['computador', { largura: 1280 }], ['Maglia', { loja: 'MAGLIA' }], ['Escala com erro', { falhar: true }]]) {
+    ({ p, x } = await abrir(o));
+    const t = await txt(p);
+    check(nome + ': lista de sempre', !(await p.evaluate(() => !!document.getElementById('av-equipe'))) && /Buscar colaborador/.test(t), t.slice(0, 300));
+    await x.close();
+  }
+
+  check('sem erro de script', !erros.length, erros);
+  await browser.close();
+  console.log(`\n${ok} OK, ${falhou} falhou`);
+  process.exit(falhou ? 1 : 0);
+})();
