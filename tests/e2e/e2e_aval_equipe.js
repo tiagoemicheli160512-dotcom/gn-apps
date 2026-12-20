@@ -34,6 +34,8 @@ const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'D
       const json = (b, st) => r.fulfill({ status: st || 200, contentType: 'application/json', body: JSON.stringify(b) });
       if (/\/gn_comissoes\?.*select=w0:/.test(u)) return falhar ? json({ message: 'erro' }, 500) : json([{ w0: EQUIPE, w1: null, w2: null }]);
       if (/\/gn_avaliacoes_colab\?loja=eq\./.test(u)) return json([{ all_data: avs || AVS }]);
+      // Loja com 25 utensílios cadastrados: a trava do mínimo de 20 (gn-utensilios-acesso.js) não cobre a tela.
+      if (/\/gn_lojas\?.*select=all_data/.test(u)) return json([{ all_data: { utensilios_saldo: Object.fromEntries(Array.from({ length: 25 }, (_, i) => ['u' + i, 1])) } }]);
       return json([]);
     });
     const p = await x.newPage(); p.on('pageerror', e => erros.push(String(e)));
