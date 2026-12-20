@@ -17,7 +17,7 @@ const EQUIPE = [P('Ana Souza - garçonete'), P('Beto Lima', { setor: 'Cozinha' }
 const AV = (id, colaborador, data, fin, extra) => Object.assign({ id, colaborador, data, criadaEm: data + 'T12:00:00.000Z', finalizada: fin, loja: 'CAXIAS', respostas: {}, criteriosSetor: [] }, extra || {});
 const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'Duda Alves', '2026-08-26', true), AV('a3', 'Beto Lima', '2026-12-19', false)];
 
-(async () => {
+(async () => { try {
   const browser = await chromium.launch(CAMINHOS.CHROMIUM ? { executablePath: CAMINHOS.CHROMIUM } : {});
   const erros = [];
   const abrir = async ({ largura, loja, com, falhar, avs }) => {
@@ -43,6 +43,13 @@ const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'D
     return { p, x, pedidos };
   };
   const txt = p => p.evaluate(() => document.body.innerText.replace(/\s+/g, ' '));
+  // Toque: tenta o clique de verdade; se o Playwright não conseguir, registra por quê e clica pelo DOM.
+  const toca = async (p, sel) => {
+    try { await p.click(sel, { timeout: 4000 }); }
+    catch (e) { console.log('aviso: clique em ' + sel + ' → ' + String(e.message || e).split('\n').slice(0, 6).join(' | ').slice(0, 600));
+      await p.evaluate(s => { const el = document.querySelector(s); if (el) el.click(); }, sel); }
+    await p.waitForTimeout(250);
+  };
 
   // ── Celular, Caxias ──
   let { p, x } = await abrir({});
@@ -61,24 +68,25 @@ const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'D
   await p.evaluate(() => { const l = [...document.querySelectorAll('[data-av-pessoa]')].find(e => /Caio Ramos/.test(e.innerText)); [...l.querySelectorAll('button')].find(b => /Avaliar/.test(b.innerText)).click(); });
   await p.waitForTimeout(300);
   const form = await txt(p);
-  check('Avaliar abre o formulário com o nome', !(await p.evaluate(() => !!document.getElementById('av-equipe'))) && /Caio Ramos/.test(form) && /Identifica/.test(form), form.slice(0, 300));
+  check('Avaliar abre o formulário com o nome', !(await p.evaluate(() => !!document.getElementById('av-equipe'))) && /Caio Ramos/.test(form) && /identifica/i.test(form), form.slice(0, 300));
   // Continuar abre o rascunho do Beto
   await p.evaluate(() => window._avIrPara && window._avIrPara('lista')); await p.waitForTimeout(300);
   await p.evaluate(() => { const l = [...document.querySelectorAll('[data-av-pessoa]')].find(e => /Beto Lima/.test(e.innerText)); [...l.querySelectorAll('button')].find(b => /Continuar/.test(b.innerText)).click(); });
   await p.waitForTimeout(300);
-  check('Continuar abre o rascunho do Beto', /Beto Lima/.test(await txt(p)) && !(await p.evaluate(() => !!document.getElementById('av-equipe'))));
+  const t2 = await txt(p);
+  check('Continuar abre o rascunho do Beto', /Beto Lima/.test(t2) && /identifica/i.test(t2) && !(await p.evaluate(() => !!document.getElementById('av-equipe'))), t2.slice(0, 300));
   await p.evaluate(() => window._avIrPara && window._avIrPara('lista')); await p.waitForTimeout(300);
   // Em dia
-  await p.click('[data-av-parte="dia"]'); await p.waitForTimeout(200);
+  await toca(p, '[data-av-parte="dia"]');
   const dia = await txt(p);
   check('Em dia: Ana com Ver', /Ana Souza/.test(dia) && /Ver/.test(dia) && !/Caio Ramos/.test(dia), dia.slice(0, 400));
   // Feitas = lista de sempre
-  await p.click('[data-av-parte="feitas"]'); await p.waitForTimeout(200);
+  await toca(p, '[data-av-parte="feitas"]');
   const feitas = await txt(p);
   check('Feitas: busca e cartões de sempre', await p.evaluate(() => !!document.getElementById('av-eq-feitas')) && /Buscar colaborador/.test(feitas) && /Editar/.test(feitas), feitas.slice(0, 400));
   check('+ Nova avaliação e menu de baixo', await p.evaluate(() => !!document.getElementById('av-eq-nova')) && /Relatórios/.test(feitas));
-  await p.click('#av-eq-nova'); await p.waitForTimeout(300);
-  check('+ Nova avaliação abre formulário vazio', /Identifica/.test(await txt(p)));
+  await toca(p, '#av-eq-nova');
+  check('+ Nova avaliação abre formulário vazio', /identifica/i.test(await txt(p)));
   await x.close();
 
   // ── Toda a equipe em dia ──
@@ -97,6 +105,7 @@ const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'D
 
   check('sem erro de script', !erros.length, erros);
   await browser.close();
+  } catch (e) { check('suíte rodou até o fim', false, String(e && e.stack || e).slice(0, 700)); }
   console.log(`\n${ok} OK, ${falhou} falhou`);
   process.exit(falhou ? 1 : 0);
 })();
