@@ -46,7 +46,7 @@ const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'D
   // Toque: tenta o clique de verdade; se o Playwright não conseguir, registra por quê e clica pelo DOM.
   const toca = async (p, sel) => {
     try { await p.click(sel, { timeout: 4000 }); }
-    catch (e) { console.log('aviso: clique em ' + sel + ' → ' + String(e.message || e).split('\n').slice(0, 6).join(' | ').slice(0, 600));
+    catch (e) { check('toque de verdade em ' + sel, false, String(e.message || e).split('\n').slice(0, 8).join(' | '));
       await p.evaluate(s => { const el = document.querySelector(s); if (el) el.click(); }, sel); }
     await p.waitForTimeout(250);
   };
@@ -83,7 +83,7 @@ const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'D
   // Feitas = lista de sempre
   await toca(p, '[data-av-parte="feitas"]');
   const feitas = await txt(p);
-  check('Feitas: busca e cartões de sempre', await p.evaluate(() => !!document.getElementById('av-eq-feitas')) && /Buscar colaborador/.test(feitas) && /Editar/.test(feitas), feitas.slice(0, 400));
+  check('Feitas: busca e cartões de sempre', await p.evaluate(() => !!document.getElementById('av-eq-feitas')) && (await p.evaluate(() => !!document.querySelector('input[placeholder*="Buscar colaborador"]'))) && /Editar/.test(feitas), feitas.slice(0, 400));
   check('+ Nova avaliação e menu de baixo', await p.evaluate(() => !!document.getElementById('av-eq-nova')) && /Relatórios/.test(feitas));
   await toca(p, '#av-eq-nova');
   check('+ Nova avaliação abre formulário vazio', /identifica/i.test(await txt(p)));
@@ -99,7 +99,7 @@ const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'D
   for (const [nome, o] of [['gn_av_equipe = antigo', { com: false }], ['computador', { largura: 1280 }], ['Maglia', { loja: 'MAGLIA' }], ['Escala com erro', { falhar: true }]]) {
     ({ p, x } = await abrir(o));
     const t = await txt(p);
-    check(nome + ': lista de sempre', !(await p.evaluate(() => !!document.getElementById('av-equipe'))) && /Buscar colaborador/.test(t), t.slice(0, 300));
+    check(nome + ': lista de sempre', await p.evaluate(() => !document.getElementById('av-equipe') && !!document.querySelector('input[placeholder*="Buscar colaborador"]')) && /Fechadas/.test(t), t.slice(0, 300));
     await x.close();
   }
 
