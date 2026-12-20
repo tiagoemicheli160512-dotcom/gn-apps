@@ -924,6 +924,21 @@ rota, inativas da rota, ferramentas só mestre, mesmos `onclick`. Maglia "sem me
 da rede. Computador e `gn_painel_sel = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam com a
 grade de sempre. Teste: `tests/e2e/e2e_painel_seletor.js`.
 
+## Check-list › Utensílios em três partes (layout 2027, escolhido em 20/12/2026)
+
+Entre 3 prévias (três partes no topo, painel de números, lista por peça) o dono escolheu as
+**três partes no topo**. `public/gn-utens-partes.js` embrulha `renderUtensilios` (e
+`_utensQuebrasCarregar`, pra redesenhar quando as quebras chegam): no celular (< 768 px), dentro
+da aba Utensílios, os três botões viram três círculos (💥 Quebrou, 📦 Chegou, 📋 Contar; o do
+formulário aberto fica marcado), o parágrafo de explicação sai e uma chave separa **Esperando**
+(número grande de peças esperando reposição, um só aviso de "não descontada", uma linha curta por
+lançamento que abre logo abaixo o MESMO cartão de sempre — `_utensItemHtml`; incompleto já vem
+aberto; a ordem é completar, confirmar, resto), **Saldo** (do menor pro maior, busca, "corrigir" só
+pra supervisão, `corrigirSaldoUtensilio`) e **Quebras** (`_utensQuebrasResumo`, 30 dias, barra por
+peça). Formulários, gravação, trava do mínimo, Maglia sem "Chegou peça", badge, Manutenção e Painel
+iguais. Computador e `gn_ut_partes = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam como
+antes. Teste: `tests/e2e/e2e_utens_partes.js`.
+
 ## Meta no ritmo do período (desde 17/12/2026)
 
 Período em andamento: o "esperado até aqui" é `_dashRitmoDe(k)` / `_dashRitmoRede()`
