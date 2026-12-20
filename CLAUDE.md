@@ -906,6 +906,24 @@ valer desde a abertura, o módulo chama `renderFechar()` uma vez por caixa com a
 `gn_cx_menu = 'todas'` (padrão das suítes, `tests/_env.js`) ficam como antes. Teste:
 `tests/e2e/e2e_caixa_menu.js`.
 
+## Painel — seletor de lojas em cartões com número (layout 2027, escolhido em 20/12/2026)
+
+Entre 3 prévias (cartões com número, lista com busca, botões grandes) o dono escolheu os
+**cartões com número**. `public/gn-painel-seletor.js` embrulha `renderLojaPickerGrid` (e
+`openLojaPicker`, só pra recolher de novo inativas e ferramentas): no celular (< 768 px), depois
+da grade de sempre ser montada, desenha por cima, no mesmo `#picker-grid`, a folha "Escolher
+loja" (✕ no topo, "Fechar" fixo embaixo — é o `.pick-cancel` de sempre): "Todas as lojas"
+amarelo com o % da rede, um cartão por loja separado em Rio de Janeiro e São Paulo (ordem de
+`GN_LOJAS`), inativas e ferramentas do mestre recolhidas. O número e a cor são os da parte
+Lojas × meta (`_dashFat` ÷ `_dashMetaDe`, cor por `_dashRitmoDe`) — **só leitura do que o Painel
+carregou**, nenhuma consulta nova; sem venda carregada ou para quem não passa em
+`_podeVerPainelGestao`, o cartão mostra só o nome. Único aviso: "💵 caixa de ontem aberto", das
+mesmas lojas do chip "💵 cx" (`_renderHealthChips` guarda `window._chipsSemCx = {dia, lojas}`; vale
+só se `dia` for o `cxDia` de agora). Quem vê o quê não muda: rota do supervisor, Loja Teste só sem
+rota, inativas da rota, ferramentas só mestre, mesmos `onclick`. Maglia "sem meta", fora do %
+da rede. Computador e `gn_painel_sel = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam com a
+grade de sempre. Teste: `tests/e2e/e2e_painel_seletor.js`.
+
 ## Meta no ritmo do período (desde 17/12/2026)
 
 Período em andamento: o "esperado até aqui" é `_dashRitmoDe(k)` / `_dashRitmoRede()`
