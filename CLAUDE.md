@@ -981,6 +981,20 @@ peça). Formulários, gravação, trava do mínimo, Maglia sem "Chegou peça", b
 iguais. Computador e `gn_ut_partes = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam como
 antes. Teste: `tests/e2e/e2e_utens_partes.js`.
 
+## Avaliações › Equipe primeiro (layout 2027, escolhido em 20/12/2026)
+
+No celular (< 768 px) o app Avaliações abre na equipe, não na lista de avaliações
+(public/gn-aval-equipe.js + `_avEquipeTela` no gn-avaliacoes.html). Topo: "X de N em dia",
+barra até os 50% que liberam os apps e o prazo. Chave Falta avaliar / Em dia / Feitas. Cada
+pessoa que falta tem **Avaliar** (formulário de sempre já com o nome) ou **Continuar** (quando
+há rascunho dela). Feitas = a lista de sempre (busca, filtros, Editar/Excluir).
+- A conta é a MESMA da trava e do card da Home: `gnAvalAcesso.calcular` (equipe da Escala da
+  semana corrente ou até 2 anteriores × avaliações finalizadas). Nada novo é gravado.
+- Fica como antes: computador (≥ 768 px), `gn_av_equipe = 'antigo'` (padrão das suítes em
+  tests/_env.js), Maglia, GERAL, loja inativa, "Todas as lojas" do mestre, sem Escala ou erro
+  de rede.
+- Teste: tests/e2e/e2e_aval_equipe.js. Prévia: https://claude.ai/artifact/LejVwcvSqjau6qQP78PAYL
+
 ## Painel — "🗂 Abas" com índice de abas (layout 2027, escolhido em 20/12/2026)
 
 Entre 3 prévias (índice de abas, grupos fixos, busca e atalhos) o dono escolheu o **índice de
