@@ -864,6 +864,21 @@ Mesma escolha do dono do Painel A, pra Home da loja: "Home B · menu embaixo", c
   lojas (lá é o menu do Painel), outros cargos e `gn_home_aba = 'todas'` (padrão das suítes).
 - Teste: `e2e_home_menu.js`.
 
+## Check-list — menu de baixo (layout 2027, escolhido em 19/12/2026)
+
+Entre 3 prévias (menu embaixo, passo a passo, grade de botões) o dono escolheu o **menu
+embaixo**, igual à Home e ao Painel. `public/gn-checklist-menu.js`: no celular (< 768 px) a tira
+de 19 abas some e entra um menu fixo com **Hoje** (aba Dados), **Rotina** (Abertura/Check-list/
+Fechamento com uma chave de três no topo e o feito/total), **Operação** e **Equipe** (grades de
+botões que abrem as abas de sempre). Não apaga nem copia nada: todo toque passa pelo
+`switchTab()` de sempre (o módulo o embrulha só pra redesenhar o menu), então **travas,
+"folga primeiro", permissões por aba e a regra da Maglia continuam iguais** — a grade só mostra a
+aba cujo botão da tira está visível. Equipe › Equipe e Equipe › Loja abrem a aba Dados com o grupo
+aberto. Números do menu: Rotina = itens que faltam da primeira fase incompleta (mesma conta do
+`updateSummary`), Operação = manutenção não resolvida de `state.manutencao`. Computador e
+`gn_cl_menu = 'todas'` (padrão das suítes, `tests/_env.js`) ficam com a tira de antes. Teste:
+`tests/e2e/e2e_checklist_menu.js`.
+
 ## Meta no ritmo do período (desde 17/12/2026)
 
 Período em andamento: o "esperado até aqui" é `_dashRitmoDe(k)` / `_dashRitmoRede()`
