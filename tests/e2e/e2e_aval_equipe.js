@@ -46,7 +46,13 @@ const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'D
   // Toque: tenta o clique de verdade; se o Playwright não conseguir, registra por quê e clica pelo DOM.
   const toca = async (p, sel) => {
     try { await p.click(sel, { timeout: 4000 }); }
-    catch (e) { check('toque de verdade em ' + sel, false, String(e.message || e).split('\n').slice(0, 8).join(' | '));
+    catch (e) {
+      const diag = await p.evaluate(async s => { const el = document.querySelector(s); if (!el) return 'sem elemento';
+        const r1 = el.getBoundingClientRect(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); const r2 = el.getBoundingClientRect();
+        const cs = getComputedStyle(el); const x = r2.left + r2.width / 2, y = r2.top + r2.height / 2; const topo = document.elementFromPoint(x, y);
+        return { r1: [r1.x, r1.y, r1.width, r1.height].map(Math.round), r2: [r2.x, r2.y, r2.width, r2.height].map(Math.round), vis: cs.visibility, disp: cs.display, op: cs.opacity,
+          anim: cs.animationName + '/' + cs.transition, conectado: el.isConnected, topo: topo ? topo.tagName + '#' + topo.id + '.' + topo.className + ' ' + (topo.textContent || '').slice(0, 40) : null, dentro: !!(topo && (topo === el || el.contains(topo))) }; }, sel);
+      check('toque de verdade em ' + sel, false, String(e.message || e).split('\n').slice(-4).join(' | ') + ' || ' + JSON.stringify(diag));
       await p.evaluate(s => { const el = document.querySelector(s); if (el) el.click(); }, sel); }
     await p.waitForTimeout(250);
   };
@@ -55,6 +61,8 @@ const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'D
   let { p, x } = await abrir({});
   check('abre na Equipe primeiro', await p.evaluate(() => !!document.getElementById('av-equipe')), (await txt(p)).slice(0, 300));
   const hero = await p.evaluate(() => (document.getElementById('av-eq-hero') || {}).innerText || '');
+  const tam = await p.evaluate(() => { const n = document.querySelector('#av-eq-hero > div'); return n ? getComputedStyle(n).fontSize : null; });
+  check('número grande do topo com tamanho certo (44px)', tam === '44px', tam);
   check('hero: 1 de 4 em dia, falta 1, prazo 16/01', /^1\s*de 4/.test(hero.trim()) && /Falta 1 para liberar os apps/.test(hero) && /16\/01/.test(hero), hero);
   const linhas = await p.evaluate(() => [...document.querySelectorAll('[data-av-pessoa]')].map(e => e.innerText.replace(/\s+/g, ' ')));
   check('3 pessoas faltam (novata, afastado e desligado fora)', linhas.length === 3 && !linhas.some(l => /Eva|Fábio|Gil/.test(l)), linhas);
