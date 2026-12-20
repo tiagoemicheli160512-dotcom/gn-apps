@@ -905,7 +905,8 @@ select option { background: var(--graf2); color: var(--txt); }
     <div class="turno-hint">Selecione o turno</div>
     <div class="form-group">
       <label>Data</label>
-      <input id="turnoData" type="date">
+      <input id="turnoData" type="date" onchange="_turnoDataAviso()">
+      <div id="turnoDataAviso" style="display:none;margin-top:6px;font-size:12.5px;line-height:1.35;padding:8px 10px;border-radius:8px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d"></div>
     </div>
     <div class="turno-ops">
       <button class="turno-op" data-t="DIA" onclick="selTurno('DIA')">DIA</button>
@@ -1805,12 +1806,48 @@ async function fazerLogin() {
 function selTurno(t) {
   S.turnoSel = t;
   document.querySelectorAll('.turno-op').forEach(o => o.classList.toggle('sel', o.dataset.t === t));
+  // Caixa da NOITE aberto de madrugada (antes das 4h) é do dia anterior: a data vem como
+  // "ontem" sozinha, mas só se ninguém mexeu nela (ainda está em hoje).
+  const ontem = _cxNoiteDiaAnterior(new Date());
+  if (t === 'NOITE' && ontem && $('turnoData').value === hoje()) $('turnoData').value = ontem;
+  _turnoDataAviso();
+}
+
+// Norte Shopping 20/12/2026: o caixa da noite de sábado foi aberto 00:39 de domingo, ficou com a
+// data de domingo e a venda de sábado apareceu no domingo. O dia do caixa vira às 4h
+// (CX_VIRADA_H, a mesma virada dos chips da Home): antes disso, a NOITE é a do dia anterior.
+const CX_VIRADA_H = 4;
+function _cxIso(d) { return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function _cxNoiteDiaAnterior(agora) {
+  if (!(agora instanceof Date) || agora.getHours() >= CX_VIRADA_H) return null;
+  const d = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 1);
+  return _cxIso(d);
+}
+function _cxDdMm(iso) { const p = String(iso||'').split('-'); return p.length === 3 ? p[2]+'/'+p[1] : iso; }
+function _turnoDataAviso() {
+  const el = $('turnoDataAviso'); if (!el) return;
+  const ontem = _cxNoiteDiaAnterior(new Date());
+  const data = $('turnoData').value;
+  if (S.turnoSel !== 'NOITE' || !ontem) { el.style.display = 'none'; el.textContent = ''; return; }
+  if (data === ontem) {
+    el.textContent = '🌙 Já passou da meia-noite: o caixa da NOITE fica no dia ' + _cxDdMm(ontem) + ' (o dia em que a noite começou).';
+  } else if (data === hoje()) {
+    el.textContent = '⚠️ Atenção: são ' + new Date().toTimeString().slice(0,5) + '. O caixa da NOITE de ontem é do dia ' + _cxDdMm(ontem) + ' — com ' + _cxDdMm(data) + ' a venda vai pro dia errado.';
+  } else { el.style.display = 'none'; el.textContent = ''; return; }
+  el.style.display = 'block';
 }
 
 async function abrirCaixa() {
   $('turnoErro').textContent = '';
   const data = $('turnoData').value;
   if (!data || !S.turnoSel) { $('turnoErro').textContent = 'Escolha data e turno.'; return; }
+  const ontemNoite = S.turnoSel === 'NOITE' ? _cxNoiteDiaAnterior(new Date()) : null;
+  if (ontemNoite && data === hoje()) {
+    const ok = confirm('São ' + new Date().toTimeString().slice(0,5) + ' (depois da meia-noite).\n\n' +
+      'O caixa da NOITE de ontem é do dia ' + _cxDdMm(ontemNoite) + '. Abrindo com ' + _cxDdMm(data) + ', a venda vai aparecer no dia ' + _cxDdMm(data) + '.\n\n' +
+      'OK = abrir no dia ' + _cxDdMm(ontemNoite) + '\nCancelar = manter ' + _cxDdMm(data));
+    if (ok) { $('turnoData').value = ontemNoite; _turnoDataAviso(); return abrirCaixa(); }
+  }
   try {
     let f = await sb(`gn_caixa_fechamento?loja=eq.${encodeURIComponent(S.loja)}&data=eq.${data}&turno=eq.${S.turnoSel}&select=*`);
     if (f && f.length) {
@@ -5392,6 +5429,7 @@ async function acessarCaixaDireto(id) {
 function irParaTurno() {
   $('telaHome').classList.add('hidden');
   $('turnoData').value = hoje();
+  if (S.turnoSel) selTurno(S.turnoSel);
   $('telaTurno').classList.remove('hidden');
 }
 
@@ -5401,6 +5439,7 @@ function _abrirCaixaDoBloqueio() {
   S.turnoSel = null;
   $('turnoErro').textContent = '';
   $('turnoData').value = S._diaPendente || hoje();
+  _turnoDataAviso();
   $('telaTurno').classList.remove('hidden');
 }
 

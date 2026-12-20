@@ -180,6 +180,16 @@ tela compara o total do caixa que absorveu com a média dos dias fechados das 2 
 (`_cxjAvaliar`: 1,5×+ "bate com dois dias", menos é só atenção). Casos: Nova América 16+17/09,
 Boulevard 16+17/12. Maglia fora. Teste: `e2e_caixa_dias_juntos.js`.
 
+## Caixa da NOITE depois da meia-noite (desde 20/12/2026)
+
+Norte Shopping abriu o caixa da noite de sábado às 00:39 de domingo, com a data de domingo: a
+venda de sábado foi pro Check-list (e o repique pras Gorjetas) de domingo. Corrigido no banco
+(backup 94, auditoria `CAIXA_DATA_CORRIGIDA` / `VENDA_DIA_CORRIGIDA`). No `gn-caixa.html`, antes
+das 4h (`CX_VIRADA_H`, a mesma virada dos chips da Home), escolher **NOITE** com a data ainda em
+hoje troca pra ontem (`_cxNoiteDiaAnterior`) e mostra o aviso `#turnoDataAviso`; voltar pra hoje
+mostra alerta e o "Abrir caixa" pergunta (OK = ontem, Cancelar = mantém). DIA e data escolhida à
+mão não mudam. Teste: `e2e_caixa_noite_madrugada.js`.
+
 ## Manutenção que saiu da lista não conta (desde 18/12/2026)
 
 São Gonçalo "tem 5 em aberto, o app marca 11": a Home contava o último status gravado de cada
