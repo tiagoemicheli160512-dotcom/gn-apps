@@ -31,8 +31,11 @@ const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'D
     // este cenário não monta e cobririam a tela. Elas têm suítes próprias; aqui saem da frente
     // para o toque de verdade chegar aos botões. A trava das Avaliações (gn-aval-bloqueio) fica.
     await x.addInitScript(() => { try {
-      const tirar = () => document.querySelectorAll('[id^="gn-"][id$="-bloqueio"]').forEach(el => { if (el.id !== 'gn-aval-bloqueio') el.remove(); });
-      new MutationObserver(tirar).observe(document.documentElement, { childList: true, subtree: true });
+      const por = () => { if (document.getElementById('t-sem-travas') || !(document.head || document.documentElement)) return;
+        const st = document.createElement('style'); st.id = 't-sem-travas';
+        st.textContent = '[id^="gn-"][id$="-bloqueio"]:not(#gn-aval-bloqueio){display:none!important;pointer-events:none!important}';
+        (document.head || document.documentElement).appendChild(st); };
+      por(); document.addEventListener('DOMContentLoaded', por);
     } catch (e) {} });
     await x.route('https://cdn.jsdelivr.net/**', r => /supabase/.test(r.request().url()) ? r.fulfill({ status: 200, contentType: 'application/javascript', body: require('fs').readFileSync(CAMINHOS.fix('supabase.min.js'), 'utf8') }) : r.abort());
     const pedidos = [];
@@ -60,7 +63,7 @@ const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'D
         const r1 = el.getBoundingClientRect(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); const r2 = el.getBoundingClientRect();
         const cs = getComputedStyle(el); const x = r2.left + r2.width / 2, y = r2.top + r2.height / 2; const topo = document.elementFromPoint(x, y);
         return { r1: [r1.x, r1.y, r1.width, r1.height].map(Math.round), r2: [r2.x, r2.y, r2.width, r2.height].map(Math.round), vis: cs.visibility, disp: cs.display, op: cs.opacity,
-          anim: cs.animationName + '/' + cs.transition, conectado: el.isConnected, topo: topo ? topo.tagName + '#' + topo.id + '.' + topo.className + ' ' + (topo.textContent || '').slice(0, 40) : null, dentro: !!(topo && (topo === el || el.contains(topo))) }; }, sel);
+          anim: cs.animationName + '/' + cs.transition, conectado: el.isConnected, travas: [...document.querySelectorAll('[id$="-bloqueio"]')].map(b => b.id + ':' + getComputedStyle(b).display), estilo: !!document.getElementById('t-sem-travas'), topo: topo ? topo.tagName + '#' + topo.id + '.' + topo.className + ' ' + (topo.textContent || '').slice(0, 40) : null, dentro: !!(topo && (topo === el || el.contains(topo))) }; }, sel);
       check('toque de verdade em ' + sel, false, String(e.message || e).split('\n').slice(-4).join(' | ') + ' || ' + JSON.stringify(diag));
       await p.evaluate(s => { const el = document.querySelector(s); if (el) el.click(); }, sel); }
     await p.waitForTimeout(250);
