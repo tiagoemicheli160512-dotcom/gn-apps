@@ -4066,7 +4066,7 @@ function abrirImportXMLNF() {
         const dets    = Array.from(xml.querySelectorAll('det'));
         if (!dets.length) { showToast('⚠️ Nenhum item encontrado no XML.'); return; }
         const itens = dets.map(det => ({
-          xProd:  det.querySelector('xProd')?.textContent?.trim() || '',
+          xProd:  _nfLimparDesc(det.querySelector('xProd')?.textContent || ''),
           qCom:   parseFloat(det.querySelector('qCom')?.textContent || '0'),
           uCom:   det.querySelector('uCom')?.textContent?.trim() || '',
           vUnCom: parseFloat(det.querySelector('vUnCom')?.textContent || '0')
@@ -4127,6 +4127,37 @@ function _nfSimilar(a, b) {
   const n = A.filter(t => casa(t, B)).length;
   return (2 * n) / (A.length + B.length);
 }
+// Embalagem do nome (20/12/2026 — "REFRI GUARANA LT 350ML CX C/12" sugeria GUARANA 2L: o
+// _nfTokens joga fora LT/350ML/CX e sobrava só GUARANA). Volume em ml e lata.
+// "LT" sozinho (sem número antes) é LATA; "2L", "240 LT", "1,400LT" são volume.
+function _nfEmbalagem(nome) {
+  const s = String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  const num = x => parseFloat(String(x).replace(',', '.'));
+  let ml = null;
+  const mv = s.match(/(\d+(?:[.,]\d+)?)\s*(ML|LITROS?|LTS?|L)\b/);
+  if (mv) ml = mv[2] === 'ML' ? num(mv[1]) : num(mv[1]) * 1000;
+  const lata = /\bLATAS?\b/.test(s) || /(?<![\d.,]\s*)\bLT\d*\b/.test(s);
+  return { ml: ml > 0 ? ml : null, lata };
+}
+// Embalagens que não podem ser o mesmo item: lata × garrafa de 1 L ou mais, ou volume
+// diferente em mais de 30% (2 L × 3 L, 350 ml × 600 ml). Até 30% passa: o catálogo arredonda
+// (Stella 600 × 550 ml). Peso NÃO entra: a nota traz o pacote e o catálogo a caixa (arroz 5 kg
+// × fardo 30 kg, ervilha 2 kg × caixa 10 kg) — nos 331 vínculos manuais o peso só atrapalhava.
+const _NF_EMB_TOL = 1.3;
+function _nfEmbIncompativel(a, b) {
+  const A = _nfEmbalagem(a), B = _nfEmbalagem(b);
+  const longe = (x, y) => x && y && Math.max(x, y) / Math.min(x, y) > _NF_EMB_TOL;
+  if (longe(A.ml, B.ml)) return true;
+  if ((A.lata && B.ml >= 1000) || (B.lata && A.ml >= 1000)) return true;
+  return false;
+}
+// Parecido entre o nome da NOTA e o item do catálogo — o _nfSimilar mais a embalagem: lata
+// conta como palavra (LATA) e embalagem incompatível zera. Fornecedor continua no _nfSimilar.
+function _nfSimilarItem(a, b) {
+  if (_nfEmbIncompativel(a, b)) return 0;
+  const comLata = x => _nfEmbalagem(x).lata && !/\bLATAS?\b/i.test(String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ? x + ' LATA' : x;
+  return _nfSimilar(comLata(a), comLata(b));
+}
 // Itens do Pedido desta loja, cada um com o nome único (o do Estoque) e o catalogo_id.
 function _itensCatalogoLoja() {
   const vistos = new Set(), out = [];
@@ -4170,7 +4201,7 @@ function _sugerirItensCatalogo(linhas, recPorNota) {
     const cands = recPorNota[d].map(r => ({ r, item: porCid[r.cid] })).filter(x => x.item);
     const pares = [];
     porNota[d].forEach(l => cands.forEach((c, ci) => {
-      const nomeSim = Math.max(_nfSimilar(l.desc, c.item.produto), _nfSimilar(l.desc, c.item.nome));
+      const nomeSim = Math.max(_nfSimilarItem(l.desc, c.item.produto), _nfSimilarItem(l.desc, c.item.nome));
       const mesmaQtd = !!(l.qtd && c.r.qtd && Math.abs(l.qtd - c.r.qtd) < 0.01);
       pares.push({ l, ci, sc: nomeSim + (mesmaQtd ? 0.35 : 0), nomeSim, mesmaQtd, item: c.item });
     }));
@@ -4189,7 +4220,7 @@ function _sugerirItensCatalogo(linhas, recPorNota) {
   linhas.forEach(l => {
     if (out[l.chave]) return;
     let best = null;
-    itens.forEach(i => { const sc = Math.max(_nfSimilar(l.desc, i.produto), _nfSimilar(l.desc, i.nome)); if (!best || sc > best.sc) best = { sc, i }; });
+    itens.forEach(i => { const sc = Math.max(_nfSimilarItem(l.desc, i.produto), _nfSimilarItem(l.desc, i.nome)); if (!best || sc > best.sc) best = { sc, i }; });
     if (best && best.sc >= 0.6) out[l.chave] = { nome: best.i.nome, origem: 'nome', score: best.sc, nomeSim: best.sc };
   });
   return out;
@@ -4362,6 +4393,7 @@ function confirmarMatchNF() {
     // 1 caixa com 12 latas) — aplicamos o fator de conversão já cadastrado pra esse
     // insumo (o mesmo usado no lançamento manual) pra entrar no estoque na quantidade
     // real, não na quantidade comercial da nota
+    insumo = _nomeCanonicoInsumo(insumo, k);
     const fator = getFator(insumo);
     const qtdTotal = it.qCom * fator;
     const custoUnitReal = fator > 1 ? it.vUnCom / fator : it.vUnCom;
@@ -4852,8 +4884,36 @@ function _kDaEntrada(id) {
   return fora ? fora.k : kAqui;
 }
 
+// Nome da nota sem o preço colado no fim (20/12/2026): a Ambev manda o barril como
+// "CHOPP BRAHMA CLARO BARRIL KEG 50L          13,0611" — cada preço novo virava um nome novo
+// (17 vínculos manuais só disso, e Norte/Nova América com o barril dividido em 5 nomes).
+// Só corta número com decimal depois de 2+ espaços: "MELADO 1,400LT" e "KNORR 1,01KG" ficam.
+function _nfLimparDesc(x) {
+  return String(x || '').replace(/\s{2,}\d+[.,]\d+\s*$/, '').trim();
+}
+// Mesmo nome com/sem acento ou espaço sobrando (20/12/2026: PIMENTAO × PIMENTÃO VERDE, TOMATE
+// CARMEM com espaço duplo, 3 grafias de ABÓBORA SERGIPANA) = mesmo insumo. Ao gravar a entrada,
+// fica a grafia que já existe: a do cadastro primeiro; senão a mais lançada nesta loja.
+function _nomeChaveAcento(x) {
+  return String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+}
+function _nomeCanonicoInsumo(nome, k) {
+  const u = String(nome || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  if (!u) return u;
+  const ch = _nomeChaveAcento(u);
+  const cad = _insumosCadastrados().find(n => _nomeChaveAcento(n) === ch);
+  if (cad) return String(cad).trim().toUpperCase();
+  const loja = String(k || lojaKey()).split('|')[0], cont = {};
+  Object.keys(entradasAll || {}).forEach(kk => {
+    if (kk.split('|')[0] !== loja || !Array.isArray(entradasAll[kk])) return;
+    entradasAll[kk].forEach(e => { const n = String((e && e.insumo) || '').trim().toUpperCase(); if (n && _nomeChaveAcento(n) === ch) cont[n] = (cont[n] || 0) + 1; });
+  });
+  const usados = Object.keys(cont).sort((a, b) => cont[b] - cont[a] || (a < b ? -1 : 1));
+  return usados.length ? usados[0] : u;
+}
 function addEntrada(insumo, dataNF, nf, fornecedor, qtd, custoUnit, fotoBase64, fotoName, vencimentos, fator, kAlvo) {
   const k = kAlvo || lojaKey();
+  insumo = _nomeCanonicoInsumo(insumo, k);
   if (!entradasAll[k]) entradasAll[k] = [];
   const qtdReal = parseFloat(qtd) || 0;
   if (!estIniAll[k]) estIniAll[k] = {};
