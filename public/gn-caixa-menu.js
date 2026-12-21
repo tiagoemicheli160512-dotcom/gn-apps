@@ -46,6 +46,15 @@
   #cxm-menu,#cxm-falta,#cxm-hero,#cxm-veu,#cxm-espaco{display:none}
   @media (max-width:767px){
     body.cxm-on #app > .tabs{display:none!important}
+    /* O menu é fixo e ocupa a largura da "tela" que o Chrome do Android calcula — e essa
+       tela cresce até a largura da PÁGINA quando algo passa do celular. O cabeçalho do Caixa
+       passa (botões em linha única, ~450-465 px), então o menu ficava largo como a página e o
+       Fechar/Mais saíam pro lado (Tiago, 21/12/2026). Com o menu ligado, o cabeçalho quebra
+       em duas linhas e nada passa da largura; os botões são os mesmos. */
+    html.cxm-on,body.cxm-on{overflow-x:hidden;max-width:100%}
+    body.cxm-on .app-header{flex-wrap:wrap;row-gap:6px}
+    body.cxm-on .app-header .hdr-btns{flex-wrap:wrap;flex-shrink:1;min-width:0;gap:5px;justify-content:flex-end}
+    body.cxm-on .app-header .hdr-btn{padding:6px 9px}
     body.cxm-on #cxm-espaco{display:block;height:calc(80px + env(safe-area-inset-bottom,0px))}
     body.cxm-on #cxm-menu{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:150;
       background:var(--graf2,#fff);border-top:1px solid var(--linha,#E1E4E9);box-shadow:0 -4px 16px rgba(0,0,0,.06);
@@ -236,11 +245,13 @@
     if (!ligado()) {
       if (body.classList.contains('cxm-on')) soltarResumos();
       classe(body, 'cxm-on', false);
+      classe(document.documentElement, 'cxm-on', false);
       html(menu, '');
       if (veu) classe(veu, 'on', false);
       return;
     }
     classe(body, 'cxm-on', true);
+    classe(document.documentElement, 'cxm-on', true);
     preparar();
     var ativa = abaAtiva();
     var parte = ['supr', 'hist', 'guia'].indexOf(ativa) >= 0 ? 'mais' : ativa;

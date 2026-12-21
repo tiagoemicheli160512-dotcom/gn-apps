@@ -191,6 +191,48 @@ const selo = e => { const m = /fechar:(\d*)/.exec(e.bts); return m && m[1] ? +m[
     await ctx.close();
   }
 
+  // ── Celulares de verdade (320, 360 e 412 px, com a regra de viewport do celular) ───────
+  // Tiago, 21/12/2026: no Android o rodapé ficava largo como a página (o cabeçalho passava da
+  // largura) e era preciso arrastar pro lado pra achar o Fechar. Com isMobile o Chromium
+  // aplica a mesma conta do celular: a "tela" do menu fixo cresce com a página. Aqui nada pode
+  // passar da largura, e Fechar e Mais têm de estar inteiros na tela, sem arrastar.
+  for (const largura of [320, 360, 412]) {
+    const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: largura, height: 780 }, isMobile: true, hasTouch: true,
+      deviceScaleFactor: 2, timezoneId: 'America/Sao_Paulo' });
+    await ctx.addInitScript(() => { try { localStorage.removeItem('gn_cx_menu'); } catch (e) {} });
+    await ctx.route('**/rest/v1/**', r => r.request().method() === 'PATCH' ? r.fulfill({ status: 204, body: '' })
+      : r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+    const page = await ctx.newPage();
+    const erros = []; page.on('pageerror', e => erros.push(String(e.message || e)));
+    await page.goto('file://' + ARQ);
+    await page.waitForFunction(() => { try { return typeof renderTudo === 'function' && typeof S === 'object' && S !== null && typeof _cxMenuIr === 'function'; } catch (e) { return false; } }, { timeout: 20000 });
+    await montar(page);
+    await page.waitForTimeout(200);
+    const medir = () => page.evaluate(() => {
+      const vv = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+      const fora = b => { const el = document.querySelector('#cxm-menu button[data-cxm="' + b + '"]'); if (!el) return 'sem ' + b; const r = el.getBoundingClientRect(); return r.right > vv + 1 || r.left < -1 ? b + ' ' + Math.round(r.left) + '-' + Math.round(r.right) : ''; };
+      const m = document.getElementById('cxm-menu').getBoundingClientRect();
+      return { vv: Math.round(vv), pagina: document.documentElement.scrollWidth, corpo: document.body.scrollWidth, menu: Math.round(m.width),
+        botoes: ['receb', 'saidas', 'dez', 'fechar', 'mais'].map(fora).filter(Boolean).join(' '), escala: window.visualViewport ? window.visualViewport.scale : 1 };
+    });
+    let problemas = [];
+    for (const aba of ['receb', 'saidas', 'dez', 'fechar', 'supr', 'hist']) {
+      await page.evaluate(a => irPara(a), aba); await page.waitForTimeout(80);
+      const x = await medir();
+      if (x.pagina > x.vv + 1 || x.menu > x.vv + 1 || x.botoes) problemas.push(aba + ': ' + JSON.stringify(x));
+    }
+    check(largura + ' px: página e menu cabem em todas as abas, Fechar e Mais inteiros na tela', problemas.length === 0, problemas.join(' | '));
+    await page.evaluate(() => irPara('fechar')); await page.waitForTimeout(100);
+    try { require('fs').mkdirSync(CAMINHOS.TMP, { recursive: true }); await page.screenshot({ path: require('path').join(CAMINHOS.TMP, 'caixa-menu-' + largura + '.png') }); } catch (e) {}
+    await page.evaluate(() => { S.modoConsulta = true; renderTudo(); irPara('fechar'); }); await page.waitForTimeout(100);
+    const xc = await medir();
+    check(largura + ' px: modo consulta (com CONSULTA e Abrir caixa no topo) também cabe', xc.pagina <= xc.vv + 1 && !xc.botoes, JSON.stringify(xc));
+    check(largura + ' px: os botões do cabeçalho continuam todos lá', await page.evaluate(() =>
+      ['btnSalvarTudo', 'btnAbrirModo'].every(id => !!document.getElementById(id)) && document.querySelectorAll('.app-header .hdr-btn').length >= 5));
+    check('nenhum erro de JavaScript (' + largura + ' px)', erros.length === 0, erros.join(' | '));
+    await ctx.close();
+  }
+
   // ── 'todas' e computador: como antes ─────────────────────────────────────────────────
   {
     const { ctx, page, erros } = await abrir(browser, 390, false);
