@@ -207,6 +207,17 @@ presença (`_gnPresChecar`), chips do topo e "sem checklist hoje" da Visão gera
 (NF, entrega, folga, avaliações…) não mudam. Trava nova que cobre um **dia** tem que perguntar
 `gnLojaFechada`. Teste: `e2e_loja_fechada.js`.
 
+## Alerta urgente que cita uma loja (desde 21/12/2026)
+
+O recado "pessoal da Itaquera, não existe caixa de 20/12" saiu pelo Painel pras 10 lojas (o modal
+de alerta abre com todas marcadas) — apagado das outras 9 no banco com backup e auditoria
+`ALERTA_URGENTE_REMOVIDO`. Agora `_confirmarEnvioAlertaLojas` (`gn-home.html`) pergunta antes quando
+o texto cita loja(s) pelo nome e há outras marcadas: OK = só as citadas; Cancelar → "mandar pra
+todas mesmo assim?" (Cancelar de novo = não envia). Regra pura `_alertaLojasCitadas(texto,
+chaves)`: sem acento, palavra inteira, nome/chkKey/userKey e apelidos `ALERTA_LOJA_APELIDOS`
+("Norte" = Norte Shopping, "Rancho" = Nova Iguaçu); "Nova" sozinho não casa. Teste:
+`e2e_alerta_loja_citada.js`.
+
 ## Caixa — dois dias num caixa só (desde 18/12/2026)
 
 Quando a loja lança o movimento de dois dias num caixa só, o dia sem caixa travaria o Caixa

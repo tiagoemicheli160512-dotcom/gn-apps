@@ -17214,10 +17214,38 @@ function _alertaLojasMarcarTodas(v) {
   document.querySelectorAll('._alerta-loja-chk').forEach(el => { el.checked = v; });
 }
 
+// Lojas que o TEXTO do alerta cita pelo nome (21/12/2026): o recado "pessoal da Itaquera, não
+// existe caixa de 20/12" saiu pras 10 lojas porque o modal abre com todas marcadas. Devolve as
+// chaves (userKey) citadas, comparando sem acento e por palavra inteira. "Norte" sozinho vale pela
+// Norte Shopping e "Rancho" pela Nova Iguaçu (é como a rede chama); "Nova" sozinho não vale nada.
+const ALERTA_LOJA_APELIDOS = { 'NORTE SHOPPING': ['norte'], 'RANCHO': ['rancho'] };
+function _alertaLojasCitadas(texto, chaves) {
+  const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const t = ' ' + norm(texto) + ' ';
+  if (t.trim() === '') return [];
+  return (chaves || []).filter(k => {
+    const l = (typeof GN_LOJAS !== 'undefined' ? GN_LOJAS : []).find(x => x.userKey === k) || {};
+    const nomes = [k, l.display, l.chkKey].concat(ALERTA_LOJA_APELIDOS[k] || []).map(norm).filter(Boolean);
+    return nomes.some(n => t.includes(' ' + n + ' '));
+  });
+}
+
 async function _confirmarEnvioAlertaLojas() {
   const motivo = (document.getElementById('_alerta-loja-motivo').value || '').trim();
-  const lojasAlvo = Array.from(document.querySelectorAll('._alerta-loja-chk:checked')).map(el => el.value);
+  let lojasAlvo = Array.from(document.querySelectorAll('._alerta-loja-chk:checked')).map(el => el.value);
   if (!lojasAlvo.length) { alert('Selecione pelo menos uma loja.'); return; }
+  // O texto fala de uma loja e o aviso vai pra outras também: pergunta antes. OK = só as citadas;
+  // Cancelar = pergunta se manda pra todas marcadas mesmo assim (recado geral que cita uma loja de
+  // exemplo continua possível).
+  const citadas = _alertaLojasCitadas(motivo, lojasAlvo);
+  if (citadas.length && citadas.length < lojasAlvo.length) {
+    const nomes = citadas.map(k => LOJA_DISPLAY[k] || k).join(', ');
+    if (confirm(`⚠️ O texto do alerta fala de: ${nomes}.\n\nMas ${lojasAlvo.length} lojas estão marcadas.\n\nOK = mandar SÓ pra ${nomes}\nCancelar = ver outras opções`)) {
+      lojasAlvo = citadas;
+    } else if (!confirm(`Mandar pras ${lojasAlvo.length} lojas marcadas mesmo assim?\n\nOK = mandar pra todas as ${lojasAlvo.length}\nCancelar = voltar sem enviar`)) {
+      return;
+    }
+  }
   // Nenhum cargo marcado = todo mundo da loja (grava null, que é como as linhas antigas são
   // lidas). Com cargos marcados, só eles veem e só eles contam pra encerrar o aviso.
   const cargosAlvo = Array.from(document.querySelectorAll('._alerta-cargo-chk:checked')).map(el => el.value);
