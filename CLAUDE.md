@@ -955,7 +955,10 @@ quem decide se fecha continua sendo o `fecharCaixa()` — travas, senhas, "dia s
 gerente e relatórios iguais. Entradas, Saídas e Resumo do Dia ficam recolhidos (abrem com um
 toque; com aviso ⚠️ do RH ficam abertos); bloco com campo pra digitar nunca recolhe. Pro selo
 valer desde a abertura, o módulo chama `renderFechar()` uma vez por caixa com a aba escondida
-(só desenho). Recebido ganha o total grande no topo. Computador, telas fora do caixa e
+(só desenho). Recebido ganha o total grande no topo. Com o menu ligado o cabeçalho quebra em duas linhas e
+`html/body` não rolam pro lado: no Android a "tela" do menu fixo crescia com a página (o
+cabeçalho passa de 390 px) e o Fechar ia pra fora (21/12/2026; teste em 320/360/412 com isMobile).
+Computador, telas fora do caixa e
 `gn_cx_menu = 'todas'` (padrão das suítes, `tests/_env.js`) ficam como antes. Teste:
 `tests/e2e/e2e_caixa_menu.js`.
 
