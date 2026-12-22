@@ -120,17 +120,20 @@ const BH = [
   e = await estado();
   check('tocar em Venda abre OS DOIS cards de venda (rede e mês passado), e só eles',
     e.vis['vendas-rede-home-card'] && e.vis['venda-mes-home-card'] && !e.vis['cancel-rede-home-card'] && !e.vis['banco-home-card'], JSON.stringify(e.vis));
+  // Desde 22/12/2026 o detalhe abre por cima (#home-num): pra ir a outro número, fecha antes.
+  const fechar = async () => { await page.click('#home-num [aria-label="Fechar"]'); await page.waitForFunction(() => !_homeTileAberto); await espera(); };
+  await fechar();
   await page.click('.home-tile[data-tile="banco"]'); await espera();
   e = await estado();
-  check('tocar em outro troca: abre o banco e fecha a venda', e.vis['banco-home-card'] && !e.vis['vendas-rede-home-card'], JSON.stringify(e.vis));
+  check('fechar e tocar em outro: abre o banco e fecha a venda', e.vis['banco-home-card'] && !e.vis['vendas-rede-home-card'], JSON.stringify(e.vis));
   // O card do banco tem botão próprio de abrir a lista: tem que funcionar lá dentro.
   await page.evaluate(() => _bancoHomeToggle()); await espera();
   e = await estado();
   check('o card aberto continua funcionando por dentro (lista do banco abre) sem sair do lugar',
     e.vis['banco-home-card'] && e.gaveta['banco-home-card'] && /Rita Lopes/.test(await txtCard('banco-home-card')));
-  await page.click('.home-tile[data-tile="banco"]'); await espera();
+  await fechar();
   e = await estado();
-  check('tocar de novo fecha', Object.values(e.vis).every(v => !v), JSON.stringify(e.vis));
+  check('o ✕ fecha', Object.values(e.vis).every(v => !v), JSON.stringify(e.vis));
 
   // ── 3. Redesenho (a Home redesenha a cada volta) não duplica nem perde ───────────────
   await montar(); e = await estado();
