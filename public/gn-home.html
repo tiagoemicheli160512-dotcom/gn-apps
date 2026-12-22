@@ -581,6 +581,8 @@
 <script src="gn-aulas.js"></script>
 <script src="gn-foco-dia.js"></script>
 <script src="gn-google-nota.js"></script>
+<script src="gn-google-leitor.js"></script>
+<script src="gn-google-painel.js"></script>
 <script src="gn-ano-ano.js"></script>
 <script src="gn-rh-loja.js"></script>
 <script src="gn-painel-geral.js"></script>
@@ -4248,8 +4250,9 @@ function _homeTile(el, info) {
   _homeOrganizarLogo();
 }
 function _homeTileToggle(k) {
-  // "Google" não abre gaveta: vai direto para a loja no Google Maps (gn-google-nota.js).
-  if (k === 'google') { if (_googleHomeLoja && window.gnGoogleNota) window.gnGoogleNota.abrir(_googleHomeLoja); return; }
+  // "Google" sem nota guardada não abre gaveta: vai direto para a loja no Google Maps.
+  // Com nota (22/12/2026, colada pelo mestre no Painel) abre como os outros.
+  if (k === 'google' && !_googleHomeNota) { if (_googleHomeLoja && window.gnGoogleNota) window.gnGoogleNota.abrir(_googleHomeLoja); return; }
   if (_homeTileAberto === k) { _homeTileFechar(); return; }
   _homeTileAberto = k; _homeOrganizar();
 }
@@ -4263,9 +4266,9 @@ function _homeTileFechar() {
   else { _homeTileAberto = null; _homeOrganizar(); }
 }
 // ‹ › passam de um número ao outro sem fechar, na ordem dos quadradinhos que ESTA senha vê.
-// O Google fica de fora: ele não tem detalhe, abre o Maps.
+// O Google sem nota guardada fica de fora: ele não tem detalhe, abre o Maps.
 function _homeTileVizinho(delta) {
-  const ks = [...document.querySelectorAll('#home-sec-resultado .home-tile')].map(t => t.dataset.tile).filter(k => k !== 'google');
+  const ks = [...document.querySelectorAll('#home-sec-resultado .home-tile')].map(t => t.dataset.tile).filter(k => k !== 'google' || _googleHomeNota);
   const i = ks.indexOf(_homeTileAberto);
   return i < 0 ? null : (ks[i + delta] || null);
 }
@@ -9262,18 +9265,49 @@ function _bancoHomeHtml(loja, c) {
    precisaria ativar o faturamento do Google (pagamento único de R$ 170); a escolha dele foi
    "Só o link do Google Maps". O quadradinho abre a loja no Google Maps. Mesma plateia do banco
    de horas: gerente e sub na própria loja, mestre olhando uma loja. Loja sem busca cadastrada
-   em gn-google-nota.js não ganha quadradinho.                                              */
+   em gn-google-nota.js não ganha quadradinho.
+   22/12/2026: o mestre cola o resumo diário no Painel › Operação › ⭐ Google e o quadradinho
+   mostra a nota com a data; tocar abre nota, recentes e o botão do Maps. A busca NUNCA pede
+   senha: sem crachá neste aparelho, sem nota ou com o banco fora, continua só o link.       */
 let _googleHomeLoja = null;
+let _googleHomeNota = false;     // o quadradinho está com nota (abre a gaveta)
+let _googleHomeDados = null;     // { id, em, porLoja } | { id, em, carregando }
+let _googleHomeArgs = null;
+function _googleHomeDias(sess, loja) {
+  const G = window.gnGoogleNota, d = _googleHomeDados;
+  if (!G || !G.porLoja || !sess) return null;
+  if (d && d.id === sess.id && (d.carregando || Date.now() - d.em < (d.porLoja ? 600000 : 120000))) return d.porLoja ? d.porLoja[loja] : null;
+  // Enquanto relê, continua mostrando o que já tinha.
+  const antigo = d && d.id === sess.id ? d.porLoja : null, vez = { id: sess.id, em: Date.now(), porLoja: antigo, carregando: true };
+  _googleHomeDados = vez;
+  const hoje = _dashIsoLocal(new Date());
+  _focoRpcSilencioso(sess, 'gn_google_notas_listar', { p_de: G.somaDias(hoje, -G.JANELA), p_ate: hoje }).then(r => {
+    if (_googleHomeDados !== vez) return;
+    vez.carregando = false; vez.em = Date.now();
+    if (r && r.ok && r.data) vez.porLoja = G.porLoja(r.data.notas);
+    if (_googleHomeArgs && vez.porLoja) _renderGoogleHome.apply(null, _googleHomeArgs);
+  }).catch(() => { vez.carregando = false; });
+  return antigo ? antigo[loja] : null;
+}
 function _renderGoogleHome(mostrar, sess, isMasterAtivo) {
   const el = document.getElementById('google-home-card');
   if (!el) return;
+  _googleHomeArgs = [mostrar, sess, isMasterAtivo];
   const cargo = (sess && sess.cargo || '').toLowerCase();
   const ehMestreNaLoja = isMasterAtivo && masterLoja;
   const loja = ehMestreNaLoja ? masterLoja : (sess && sess.loja);
   const info = (window.gnGoogleNota && mostrar && sess && (CANCEL_REDE_CARGOS.includes(cargo) || ehMestreNaLoja)
     && LOJAS_LISTA.includes(loja)) ? window.gnGoogleNota.tileInfo(loja) : null;
-  if (!info) { _googleHomeLoja = null; _homeTile(el, null); el.innerHTML = ''; return; }
+  if (!info) { _googleHomeLoja = null; _googleHomeNota = false; _homeTile(el, null); el.innerHTML = ''; return; }
   _googleHomeLoja = loja;
+  const dias = _googleHomeDias(sess, loja), hojeG = _dashIsoLocal(new Date());
+  const comNota = dias && window.gnGoogleNota.tileNota(loja, dias, hojeG);
+  _googleHomeNota = !!comNota;
+  if (comNota) {
+    el.innerHTML = `<div style="padding:0 14px">${window.gnGoogleNota.card(loja, dias, hojeG)}</div>`;
+    _homeTile(el, comNota);
+    return;
+  }
   // O card nunca abre (o toque vai direto ao Maps), mas precisa de conteúdo para o
   // quadradinho aparecer — e serve de saída para quem ler a tela com leitor de tela.
   el.innerHTML = `<a href="${window.escapeHtml(window.gnGoogleNota.link(loja))}" target="_blank" rel="noopener noreferrer">Abrir a loja no Google Maps</a>`;
@@ -25710,6 +25744,9 @@ function renderDashboard() {
   } else if (_dashTab==='nota') {
     content = _buildNotaPanel();
 
+  } else if (_dashTab==='google') {
+    content = _buildGooglePanel();
+
   } else if (_dashTab==='vinculos') {
     content = _buildVinculosNFPanel();
 
@@ -25797,7 +25834,7 @@ function renderDashboard() {
       </div>
       <button type="button" class="dash-tabs-seta dir off" id="dash-tabs-dir" aria-label="Mais abas" onclick="_dashTabsRolar(1)"><span>›</span></button>
       </div>
-      ${(_dashTab!=='metas'&&_dashTab!=='folgas'&&_dashTab!=='semlanc'&&_dashTab!=='utensent'&&_dashTab!=='emprest'&&_dashTab!=='ferias'&&_dashTab!=='xadrez'&&_dashTab!=='barris'&&_dashTab!=='carnes'&&_dashTab!=='acomp'&&_dashTab!=='vendidos'&&!(_dashTab==='bi'&&_biVista==='graf')&&_dashTab!=='trios'&&_dashTab!=='banco'&&_dashTab!=='extra'&&_dashTab!=='dre'&&_dashTab!=='fichas'&&_dashTab!=='estoque'&&_dashTab!=='efeito'&&_dashTab!=='comp27')?periodRow:''}
+      ${(_dashTab!=='metas'&&_dashTab!=='folgas'&&_dashTab!=='semlanc'&&_dashTab!=='utensent'&&_dashTab!=='emprest'&&_dashTab!=='ferias'&&_dashTab!=='xadrez'&&_dashTab!=='barris'&&_dashTab!=='carnes'&&_dashTab!=='acomp'&&_dashTab!=='vendidos'&&!(_dashTab==='bi'&&_biVista==='graf')&&_dashTab!=='trios'&&_dashTab!=='banco'&&_dashTab!=='extra'&&_dashTab!=='dre'&&_dashTab!=='fichas'&&_dashTab!=='estoque'&&_dashTab!=='efeito'&&_dashTab!=='comp27'&&_dashTab!=='google')?periodRow:''}
       ${content}
     </div>`;
   // Redesenho sem atropelar quem está usando (28/11/2026): carga que termina no fundo,
@@ -26905,6 +26942,18 @@ async function _loadNota() {
 }
 function _notaCor(n) { return n >= 85 ? 'var(--txt-green)' : n >= 65 ? 'var(--txt-amber)' : 'var(--txt-red)'; }
 function _notaToggle(k) { _notaAberta = _notaAberta === k ? null : k; renderDashboard(); }
+// ⭐ Notas do Google (22/12/2026): colar o resumo do dia e ver as lojas (gn-google-painel.js).
+function _buildGooglePanel() {
+  if (!window.gnGooglePainel) return _skelPanel(3);
+  return window.gnGooglePainel.html({
+    quem: () => session || {}, hoje: () => _dashIsoLocal(new Date()), foraDaMedia: LOJA_FORA_CONSOLIDADO,
+    lojas: () => (window.GN_LOJAS || []).filter(l => !l.inativa).map(l => ({ k: l.userKey, nome: l.display })),
+    redesenhar: () => { if (_dashTab === 'google') renderDashboard(); },
+    mudou: () => { _googleHomeDados = null; },   // a Home da loja relê na próxima abertura
+    rpcSilencioso: (fn, args) => _focoRpcSilencioso(session, fn, args),
+    sobrepor: _registrarTelaSobreposta, fecharSobreposta: fecharTelaSobreposta,
+  });
+}
 function _buildNotaPanel() {
   // Manutenção e NF vêm da carga do Painel: sem ela a nota sairia "boa" por falta de dado.
   if (!_dashFat || _dashManutParada === null) return _skelPanel(4);
@@ -27438,8 +27487,8 @@ const DASH_GRUPOS = [
   // 28/11/2026: 12 abas — várias ficavam escondidas atrás da rolagem. Em vez de rolar, a
   // Operação mostra TODAS em duas partes com título (secoes): cobrança/rotina e mercadoria.
   // Continua um grupo só (os 5 grupos cabem numa linha e a DRE segue a um toque).
-  { g: 'operacao', rot: '🛠 Operação', abas: [['nota', '🏆 Nota'], ['bloqueios', '🔒 Bloqueios'], ['efeito', '📈 Efeito das travas'], ['semlanc', '✅ Validações'], ['trios', '🎵 Trios'], ['acomp', '📊 Acompanhamento'], ['barris', '🍺 Barris'], ['carnes', '🥩 Carnes'], ['vendidos', '🧾 Vendidos'], ['avarias', '⚠️ Avarias'], ['utensent', '🍴 Utensílios'], ['emprest', '⇄ Transferências'], ['vinculos', '🔗 Vínculos NF']],
-    secoes: [['Cobrança e rotina', ['nota', 'bloqueios', 'efeito', 'semlanc', 'trios']], ['Estoque e mercadoria', ['acomp', 'barris', 'carnes', 'vendidos', 'avarias', 'utensent', 'emprest', 'vinculos']]] },
+  { g: 'operacao', rot: '🛠 Operação', abas: [['nota', '🏆 Nota'], ['google', '⭐ Google'], ['bloqueios', '🔒 Bloqueios'], ['efeito', '📈 Efeito das travas'], ['semlanc', '✅ Validações'], ['trios', '🎵 Trios'], ['acomp', '📊 Acompanhamento'], ['barris', '🍺 Barris'], ['carnes', '🥩 Carnes'], ['vendidos', '🧾 Vendidos'], ['avarias', '⚠️ Avarias'], ['utensent', '🍴 Utensílios'], ['emprest', '⇄ Transferências'], ['vinculos', '🔗 Vínculos NF']],
+    secoes: [['Cobrança e rotina', ['nota', 'google', 'bloqueios', 'efeito', 'semlanc', 'trios']], ['Estoque e mercadoria', ['acomp', 'barris', 'carnes', 'vendidos', 'avarias', 'utensent', 'emprest', 'vinculos']]] },
   // 29/11/2026: Fichas técnicas ao lado da DRE (custo de cada prato × preço = CMV teórico).
   // A DRE continua a primeira: entrar no grupo segue abrindo nela.
   { g: 'dre',      rot: '💰 DRE',      abas: [['dre', '💰 DRE'], ['fichas', '📒 Fichas'], ['cmvteo', '🍽️ CMV teórico'], ['custo', '🏷️ Custo e CMV'], ['estoque', '📦 Estoque']] },

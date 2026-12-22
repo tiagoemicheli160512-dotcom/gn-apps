@@ -5,7 +5,7 @@
 //  - no celular, com o menu de baixo em "🗂 Abas": os 5 grupos e a fila de abas de sempre
 //    somem da vista (continuam no HTML) e entra a barra com a aba atual e "Trocar ▾";
 //  - a barra fica presa logo abaixo do cabeçalho quando se rola a tela;
-//  - "Trocar" abre a folha com TODAS as abas de DASH_GRUPOS (33), a atual marcada; tocar numa
+//  - "Trocar" abre a folha com TODAS as abas de DASH_GRUPOS (34), a atual marcada; tocar numa
 //    usa o _setDashTab de sempre, fecha a folha e a barra mostra a aba nova; ✕ e Fechar fecham;
 //  - "Recentes" guarda as últimas abas (gn_painel_recentes) e leva de volta com um toque;
 //  - os cards das lojas do Faturamento continuam com o "ver detalhado" de antes (abre e fecha);
@@ -131,7 +131,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   await page.click('#dash-section [data-pi="trocar"]'); await espera();
   e = await estado();
   check('Trocar abre a folha', e.folha);
-  check('folha com todas as abas de DASH_GRUPOS', e.ids.length === 33 && e.ids.every(i => e.folhaIds.includes(i)) && e.folhaIds.length === e.ids.length, `${e.folhaIds.length}/${e.ids.length}`);
+  check('folha com todas as abas de DASH_GRUPOS', e.ids.length === 34 && e.ids.every(i => e.folhaIds.includes(i)) && e.folhaIds.length === e.ids.length, `${e.folhaIds.length}/${e.ids.length}`);
   check('aba atual marcada na folha', e.folhaOn.length === 1 && e.folhaOn[0] === 'fat', e.folhaOn.join(','));
   const folhaLarga = await page.evaluate(() => { const f = document.querySelector('#pi-ov .pi-folha'); return f ? f.scrollWidth - f.clientWidth : 99; });
   check('folha cabe na largura', folhaLarga <= 0, folhaLarga);

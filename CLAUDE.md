@@ -335,6 +335,25 @@ em todo `_renderVisitasSupContent` sem perder a rolagem. Dia livre de hoje em di
 lojas abertas; folga/férias/viagem logo abaixo; ‹ › andam dentro do mês. Teste:
 `e2e_visitas_dia_folha.js`.
 
+## Notas do Google na Home e no Painel (desde 22/12/2026)
+
+Pedido do dono: ele recebe todo dia no WhatsApp um resumo das notas do Google (escrito por uma IA) e
+queria colar no Painel e ver no quadradinho "Google" da Home de cada loja. Só mestre cola, em
+Painel › Operação › **⭐ Google** (`gn-google-painel.js`): lê (`gn-google-leitor.js`, função pura),
+mostra a conferência e salva por `gn_google_notas_salvar`; Desfazer volta o lote inteiro
+(`gn_google_notas_desfazer`). Loja que não veio fica com a última nota **e a data dela**; no mesmo
+dia, colar de novo troca só as que vieram. Loja não reconhecida ou sem nota trava o Salvar.
+- **"Só mestre"**: crítica (até 3 estrelas) que fala da gerência ou cita alguém pelo nome já vem
+  marcada (`delicado`), e dá pra mudar uma a uma. Quem corta é o **banco**
+  (`gn_google_notas_listar`): a loja e a supervisão recebem só `ocultas` (quantas ficaram de fora). O recado
+  geral também é só de mestre.
+- Home (`_renderGoogleHome`): com nota de até 7 dias o quadradinho mostra nota + data e abre a
+  gaveta; sem nota, sem crachá (nunca pede senha) ou com o banco fora, é só o link do Maps, como antes.
+- O texto colado **não** é guardado (regras do Google limitam copiar conteúdo do Maps), nem nome de
+  cliente. Maglia aparece, mas fora da média. "Nova Iguaçu" sozinho no texto = Rancho.
+- O repositório é público: **não** pôr resumo real nas suítes. Testes: `e2e_google_notas_leitor.js`,
+  `e2e_google_notas_painel.js`, `tests/sql/google_notas_teste.sql`.
+
 ## Horário do funcionário — base e diário divergem de propósito
 
 Cada funcionário tem dois campos de horário no cadastro da escala, e eles **não** são a
