@@ -63,6 +63,18 @@ async function abrir(browser, largura, menu) {
 }
 const texto = page => page.evaluate(() => document.getElementById('content').innerText.replace(/\s+/g, ' '));
 const aba = page => page.evaluate(() => state.tab);
+// Toque de verdade; se não chegar no botão, conta o que estava por cima (para achar a causa).
+async function toque(page, sel) {
+  try { await page.click(sel, { timeout: 6000 }); }
+  catch (err) {
+    const d = await page.evaluate(s => { const b = document.querySelector(s); if (!b) return 'sem ' + s; const r = b.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2, el = document.elementFromPoint(x, y);
+      return JSON.stringify({ r: [r.left, r.top, r.right, r.bottom], vp: [innerWidth, innerHeight], sy: scrollY, sx: scrollX,
+        topo: el ? (el.id || el.className || el.tagName) + ' / ' + (el.outerHTML || '').slice(0, 120) : null,
+        bodyOv: document.body.style.overflow, ativo: document.activeElement && (document.activeElement.id || document.activeElement.tagName) }); }, sel);
+    throw new Error('toque em ' + sel + ' não chegou: ' + d + ' · ' + String(err.message).split('\n')[0]);
+  }
+}
 
 (async () => {
   const browser = await chromium.launch({ executablePath: CAMINHOS.CHROMIUM });
@@ -93,30 +105,30 @@ const aba = page => page.evaluate(() => state.tab);
         // Digitar o bruto da terça: o número grande acompanha e o selo some.
         await page.click('#bruto-1');
         await page.fill('#bruto-1', '500');
-        await page.click('#gjm-hero');
+        await toque(page, '#gjm-hero');
         await page.waitForTimeout(200);
         t = await texto(page);
         const selo = await page.locator('#gjm-menu button[data-gjm="semana"] i').count();
         check(L + 'bruto digitado: número grande e selo atualizam', /1\.300,00/.test(t) && /3 de 7 dias/.test(t) && selo === 0, t.slice(0, 160));
       }
 
-      await page.click('#gjm-menu button[data-gjm="funcs"]');
+      await toque(page, '#gjm-menu button[data-gjm="funcs"]');
       t = await texto(page);
       check(L + 'toque em Equipe abre Funcionários com o líquido', (await aba(page)) === 'funcs' && /líquido da equipe/.test(t) && /de 3 no rateio/.test(t) && /1 com falta/.test(t), t.slice(0, 200));
-      await page.click('#gjm-menu button[data-gjm="pool"]');
+      await toque(page, '#gjm-menu button[data-gjm="pool"]');
       t = await texto(page);
       check(L + 'toque em Pool abre o pool com o número grande', (await aba(page)) === 'pool' && /pool de rateio/.test(t) && /Distribuir: SIM/.test(t), t.slice(0, 200));
-      await page.click('#gjm-menu button[data-gjm="relatorio"]');
+      await toque(page, '#gjm-menu button[data-gjm="relatorio"]');
       check(L + 'toque em Relatório abre o relatório de sempre', (await aba(page)) === 'relatorio' && (await page.locator('#gjm-hero').count()) === 0);
-      await page.click('#gjm-menu button[data-gjm="mais"]');
+      await toque(page, '#gjm-menu button[data-gjm="mais"]');
       const folha = await page.locator('#gjm-veu.on').isVisible();
       const nMais = await page.locator('#gjm-veu button[data-gjm-mais]').count();
       check(L + 'Mais abre a folha com 7 abas', folha && nMais === 7, nMais);
-      await page.click('#gjm-veu button[data-gjm-mais="whatsapp"]');
+      await toque(page, '#gjm-veu button[data-gjm-mais="whatsapp"]');
       check(L + 'Mais › WhatsApp abre a aba e fecha a folha', (await aba(page)) === 'whatsapp' && !(await page.locator('#gjm-veu.on').count())
         && (await page.locator('#gjm-menu button[data-gjm="mais"].on').count()) === 1);
-      await page.click('#gjm-menu button[data-gjm="mais"]');
-      await page.click('#gjm-veu button[data-gjm-mais="guia"]');
+      await toque(page, '#gjm-menu button[data-gjm="mais"]');
+      await toque(page, '#gjm-veu button[data-gjm-mais="guia"]');
       check(L + 'Mais › Guia abre o guia', (await aba(page)) === 'guia');
 
       if (largura === 360) {
@@ -125,7 +137,7 @@ const aba = page => page.evaluate(() => state.tab);
         check(L + 'semana passada: pool retido aparece', /Distribuir: NÃO/.test(t), t.slice(0, 160));
         await page.evaluate(() => { abasPermitidas = ['semana', 'funcs']; setTab('semana'); });
         const vis = await page.evaluate(() => [...document.querySelectorAll('#gjm-menu button')].map(b => b.dataset.gjm).join(','));
-        await page.click('#gjm-menu button[data-gjm="mais"]');
+        await toque(page, '#gjm-menu button[data-gjm="mais"]');
         const mais = await page.evaluate(() => [...document.querySelectorAll('#gjm-veu button')].map(b => b.dataset.gjmMais).join(','));
         check(L + 'permissão: só abas liberadas no menu e no Mais', vis === 'semana,funcs,mais' && mais === 'guia', vis + ' / ' + mais);
         try { require('fs').mkdirSync(CAMINHOS.TMP, { recursive: true }); } catch (x) {}
@@ -151,7 +163,7 @@ const aba = page => page.evaluate(() => state.tab);
       check('computador: sem erro', !erros.length, erros.join(' | '));
       await ctx.close();
     }
-  } catch (err) { check('suíte rodou até o fim', false, err && err.stack); }
+  } catch (err) { check('suíte rodou até o fim', false, String(err && err.message).replace(/\s+/g, ' ')); }
   await browser.close();
   console.log(`\n${ok} OK, ${falhou} falhou`);
   process.exit(falhou ? 1 : 0);
