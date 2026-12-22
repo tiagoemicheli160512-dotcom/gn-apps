@@ -121,7 +121,7 @@ const BH = [
   check('tocar em Venda abre OS DOIS cards de venda (rede e mês passado), e só eles',
     e.vis['vendas-rede-home-card'] && e.vis['venda-mes-home-card'] && !e.vis['cancel-rede-home-card'] && !e.vis['banco-home-card'], JSON.stringify(e.vis));
   // Desde 22/12/2026 o detalhe abre por cima (#home-num): pra ir a outro número, fecha antes.
-  const fechar = async () => { await page.click('#home-num .cab button'); await page.waitForFunction(() => !_homeTileAberto); await espera(); };
+  const fechar = async () => { await page.click('#home-num [aria-label="Fechar"]'); await page.waitForFunction(() => !_homeTileAberto); await espera(); };
   await fechar();
   await page.click('.home-tile[data-tile="banco"]'); await espera();
   e = await estado();

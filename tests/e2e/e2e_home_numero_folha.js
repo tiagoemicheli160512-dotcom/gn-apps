@@ -55,7 +55,7 @@ const TILES = [
     const est = () => page.evaluate(() => {
       const f = document.getElementById('home-num'), w = innerWidth, h = innerHeight;
       if (!f) return { semFolha: true };
-      const fl = f.querySelector('.fl').getBoundingClientRect(), x = f.querySelector('.cab button').getBoundingClientRect();
+      const fl = f.querySelector('.fl').getBoundingClientRect(), x = f.querySelector('[aria-label="Fechar"]').getBoundingClientRect();
       const aberta = f.getClientRects().length > 0;
       const topo = (a, b) => { const e = document.elementFromPoint(a, b); return !!e && !!e.closest('#home-num'); };
       return { aberta, tit: f.querySelector('.tit').textContent,
@@ -67,7 +67,7 @@ const TILES = [
     });
     const tocar = async k => { await page.locator(`.home-tile[data-tile="${k}"]`).click(); await page.waitForTimeout(40); };
     const fechou = () => page.waitForFunction(() => !_homeTileAberto && !document.getElementById('home-num').getClientRects().length, null, { timeout: 3000 }).then(() => true, () => false);
-    const x = () => page.click('#home-num .cab button');
+    const x = () => page.click('#home-num [aria-label="Fechar"]');
 
     let e = await est();
     if (e.semFolha) { check(T + 'o número abre numa folha por cima', false); await ctx.close(); continue; }
@@ -109,6 +109,30 @@ const TILES = [
     check(T + 'tocar fora fecha', await fechou());
     await tocar('sem10'); await page.keyboard.press('Escape');
     check(T + 'Esc fecha', await fechou());
+
+    // Setas ‹ › (22/12/2026, "Pode colocar as setas também"): andam na ordem dos quadradinhos.
+    if (!await page.locator('#home-num [aria-label="Próximo número"]').count()) check(T + 'tem as setas ‹ ›', false);
+    else {
+      const seta = async n => { await page.click(`#home-num [aria-label="${n}"]`); await page.waitForTimeout(30); };
+      const pontas = () => page.evaluate(() => [...document.querySelectorAll('#home-num .cab button')].slice(0, 2).map(b => b.disabled).join());
+      await tocar('venda');
+      const hist = await page.evaluate(() => history.length);
+      check(T + 'no primeiro número a seta ‹ fica apagada', await pontas() === 'true,false', await pontas());
+      const cab = await page.evaluate(() => { const r = [...document.querySelectorAll('#home-num .cab > *')].map(x => x.getBoundingClientRect());
+        return r.every((x, i) => x.left >= 0 && x.right <= innerWidth && (!i || x.left >= r[i - 1].right - 1)) && r.filter((x, i) => i !== 2).every(x => x.width >= 40 && x.height >= 40) && r[2].width >= 100; });
+      check(T + 'setas, título e ✕ cabem sem encostar, com tamanho de dedo', cab);
+      await page.evaluate(() => { document.querySelector('#home-num .home-tiles-gaveta').scrollTop = 99; });
+      const visto = ['venda'];
+      for (let i = 0; i < 12 && await pontas() !== 'false,true'; i++) { await seta('Próximo número'); visto.push(await page.evaluate(() => _homeTileAberto)); if (visto[visto.length - 1] === 'banco') await page.evaluate(() => { document.querySelector('#home-num .home-tiles-gaveta').scrollTop = 400; }); }
+      check(T + '› passa por todos na ordem dos quadradinhos, pulando o Google', visto.join() === 'venda,meta,cancel,sem10,couvert,banco,ocorr,acomp,anual', visto);
+      e = await est();
+      check(T + 'no último: só o card dele, do começo, título certo e › apagada', e.cards.join() === 'anual-home-card' && /Ano × ano/.test(e.tit) && await page.evaluate(() => document.querySelector('#home-num .home-tiles-gaveta').scrollTop) === 0, e);
+      await seta('Número anterior');
+      check(T + '‹ volta um', await page.evaluate(() => _homeTileAberto) === 'acomp');
+      check(T + 'andar não enche o histórico: um voltar só já fecha', await page.evaluate(() => history.length) === hist);
+      await page.goBack().catch(() => {});
+      check(T + '… e fecha mesmo', await fechou());
+    }
 
     // Google continua indo direto pro Maps.
     await page.evaluate(() => { window._g = 0; window.gnGoogleNota = { abrir: () => { window._g++; } }; _googleHomeLoja = 'Bangu'; });
