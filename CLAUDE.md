@@ -968,7 +968,8 @@ Mesma escolha do dono do Painel A, pra Home da loja: "Home B · menu embaixo", c
 loja está" abre a folha `#home-num` (celular e computador) em vez de abrir depois de todos. É a mesma
 `.home-tiles-gaveta` com os cards vivos, dentro da seção; `_homeNumFolha` refaz só o título (não perde
 rolagem nem foco). ✕, toque fora, Esc e o voltar do celular fecham por `_registrarTelaSobreposta(el,
-fechar)`. Google segue direto pro Maps. Teste: `e2e_home_numero_folha.js`.
+fechar)`. ‹ › passam ao número vizinho sem fechar (`_homeTileMover`: só os que a senha vê, sem o
+Google, que segue direto pro Maps). Teste: `e2e_home_numero_folha.js`.
 
 ## Check-list — menu de baixo (layout 2027, escolhido em 19/12/2026)
 
