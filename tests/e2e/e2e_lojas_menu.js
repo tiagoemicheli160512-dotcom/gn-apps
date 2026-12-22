@@ -39,6 +39,7 @@ const entrar = (page, cargo, abas, menu) => page.evaluate(([cargo, abas, menu]) 
   localStorage.setItem('gn_session_v1', JSON.stringify({ nome: 'Renata', cargo, loja: 'PEDREIRA', ts: Date.now(), permissoes: abas ? { lojas_abas: abas } : {} }));
   usuarioAtual = { nome: 'Renata', cargo, loja: 'PEDREIRA', id: 1, validado: true };
   loja = 'PEDREIRA'; tab = abas ? 'pedido' : 'home';
+  const lo = document.getElementById('loginOverlay'); if (lo) lo.style.display = 'none';   // entrou: a tela de login sai, como no app
   carregarPermissaoAbas(); render(); _ljMenuAtualizar();
 }, [cargo, abas, menu]);
 const aba = page => page.evaluate(() => tab);
