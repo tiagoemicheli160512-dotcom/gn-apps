@@ -5,7 +5,8 @@
 //  - a fila de 11 botões que corria para o lado (#nav) some e entra Início · Pedido · Entrega ·
 //    Notas · Mais; cabe em 360 e 320 px, preso no pé, e o conteúdo não fica atrás dele;
 //  - cada botão abre a aba pelo goTab() de sempre; o Mais abre a folha com as outras abas;
-//  - o pontinho de aviso da aba (dot-*) aparece no botão dela;
+//  - o pontinho de aviso da aba (dot-*) aparece no botão dela, com a mesma cor de hoje (o âmbar
+//    do Pedido quer dizer "já preenchido", não pendência);
 //  - estoquista ([pedido, entrega] → + notas e hortifruti) vê só o que já via;
 //  - gn_lj_menu = 'antigo' fica como antes — e a escolha sobrevive à limpeza de versão nova
 //    (o Lojas apaga as chaves gn_ do aparelho quando muda de versão);
@@ -95,10 +96,18 @@ async function toque(page, sel) {
       if (largura === 360) {
         await page.evaluate(() => { document.getElementById('dot-pedido').classList.remove('hidden'); });
         await page.waitForTimeout(200);
-        check(L + 'pontinho de aviso do Pedido aparece no botão', (await page.locator('#ljm-menu button[data-ljm="pedido"] i').count()) === 1);
+        const cor = await page.evaluate(() => { const i = document.querySelector('#ljm-menu button[data-ljm="pedido"] i'); return { menu: i ? getComputedStyle(i).backgroundColor : null, nav: getComputedStyle(document.getElementById('dot-pedido')).backgroundColor }; });
+        // O do Pedido é âmbar e quer dizer "já tem item preenchido" — não pode virar vermelho de pendência.
+        check(L + 'pontinho do Pedido aparece no botão com a mesma cor âmbar de hoje', !!cor.menu && cor.menu === cor.nav && cor.menu === 'rgb(217, 119, 6)', cor);
         await page.evaluate(() => { document.getElementById('dot-barris').classList.remove('hidden'); });
         await page.waitForTimeout(200);
-        check(L + 'pontinho de uma aba do Mais aparece no Mais', (await page.locator('#ljm-menu button[data-ljm="mais"] i').count()) === 1);
+        const corMais = await page.evaluate(() => { const i = document.querySelector('#ljm-menu button[data-ljm="mais"] i'); return i ? getComputedStyle(i).backgroundColor : null; });
+        check(L + 'pontinho vermelho dos Barris aparece no Mais com a cor dele', corMais === 'rgb(220, 38, 38)', corMais);
+        await page.evaluate(() => { document.getElementById('dot-barris').classList.add('hidden'); document.getElementById('dot-hortifruti').classList.remove('hidden'); });
+        await page.waitForTimeout(200);
+        const corMais2 = await page.evaluate(() => { const i = document.querySelector('#ljm-menu button[data-ljm="mais"] i'); return i ? getComputedStyle(i).backgroundColor : null; });
+        check(L + 'só o Hortifruti com aviso: o Mais fica verde, como o pontinho dele', corMais2 === 'rgb(22, 163, 74)', corMais2);
+        await page.evaluate(() => document.getElementById('dot-hortifruti').classList.add('hidden'));
 
         // Estoquista: só o que já via (pedido, entrega + notas e hortifruti que vêm junto).
         await entrar(page, 'estoquista', ['pedido', 'entrega'], true);

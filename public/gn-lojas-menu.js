@@ -8,7 +8,8 @@
        menu de 5 botões fixos: 🏠 Início · 📋 Pedido · ✅ Entrega · 🧾 Notas · ☰ Mais;
      • o Mais abre uma folha com as outras abas (Entradas, Estoque, Hortifruti, Vínculos,
        Transferências, Barris, Avarias, Guia e, para o mestre, as abas só dele);
-     • o pontinho de aviso de cada aba (dot-*) continua aparecendo, no botão dela ou no Mais.
+     • o pontinho de aviso de cada aba (dot-*) continua aparecendo, com a MESMA cor de hoje
+       (âmbar no Pedido = já tem item preenchido; verde, roxo, vermelho...), no botão dela ou no Mais.
 
    Nada é apagado nem copiado. Os botões chamam o goTab() de sempre — e é ele quem decide
    as travas (nota fiscal, entrega vencida, empréstimo, barris). Quem vê cada aba continua
@@ -48,7 +49,7 @@
     #ljm-menu button.on{color:var(--t1)}
     #ljm-menu button.on b{background:color-mix(in srgb,#E8580A 24%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,#E8580A 50%,transparent)}
     #ljm-menu button:active b{transform:scale(.93)}
-    #ljm-menu button i{position:absolute;top:2px;right:calc(50% - 26px);width:9px;height:9px;border-radius:50%;background:#ef4444;box-shadow:0 0 0 2px var(--s2)}
+    #ljm-menu button i{position:absolute;top:2px;right:calc(50% - 26px);width:9px;height:9px;border-radius:50%;box-shadow:0 0 0 2px var(--s2)}
     body.ljm-on #content{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
     body.ljm-on #gn-vendahist-faixa{bottom:calc(80px + env(safe-area-inset-bottom,0px))!important}
     body.ljm-on #gn-deploy-update-banner{bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
@@ -64,7 +65,7 @@
     #ljm-veu button .t{flex:1;min-width:0}
     #ljm-veu button .t b{display:block;font-size:14.5px}
     #ljm-veu button .t span{display:block;font-size:12px;color:var(--t3)}
-    #ljm-veu button i{width:9px;height:9px;border-radius:50%;background:#ef4444}
+    #ljm-veu button i{width:9px;height:9px;border-radius:50%}
   }
   @media (prefers-reduced-motion:reduce){ #ljm-menu button b{transition:none} }
   `;
@@ -94,6 +95,14 @@
     try { return getComputedStyle(b).display !== 'none'; } catch (e) { return true; }
   }
   function temAviso(k) { var d = document.getElementById('dot-' + k); return !!d && !d.classList.contains('hidden'); }
+  // Cada pontinho do #nav tem a cor do que ele quer dizer, e nem todo é pendência: o do Pedido
+  // (âmbar) acende quando já há item preenchido; Hortifruti é verde; Estoque e Barris vermelhos.
+  // O menu repete a MESMA cor. No Mais vale a do aviso mais forte entre as abas de dentro.
+  var PESO = { '#dc2626': 0, '#d97706': 1, '#8b5cf6': 2, '#16a34a': 3 };
+  function corAviso(k) { var d = document.getElementById('dot-' + k); return d ? (d.style.background || d.style.backgroundColor || '#ef4444') : '#ef4444'; }
+  function hex(c) { var m = String(c).match(/rgb\((\d+),\s*(\d+),\s*(\d+)/); return m ? '#' + [m[1], m[2], m[3]].map(function (n) { return ('0' + (+n).toString(16)).slice(-2); }).join('') : String(c).toLowerCase(); }
+  function peso(c) { var h = hex(c); return h in PESO ? PESO[h] : 0; }
+  function bolinha(cor) { return '<i style="background:' + esc(cor) + '"></i>'; }
 
   function garantir() {
     var menu = document.getElementById('ljm-menu');
@@ -124,17 +133,18 @@
     var aba = abaAtual();
     var mais = MAIS.filter(function (m) { return visivel(m[0]); });
     var naMais = mais.some(function (m) { return m[0] === aba; });
-    var avisoMais = mais.some(function (m) { return temAviso(m[0]); });
+    var coresMais = mais.filter(function (m) { return temAviso(m[0]); }).map(function (m) { return corAviso(m[0]); })
+      .sort(function (a, b) { return peso(a) - peso(b); });
     var itens = MENU.filter(function (m) { return visivel(m[0]); });
     menu.style.setProperty('--ljm-n', String(itens.length));
     html(menu, itens.map(function (m) {
       var on2 = m[0] === aba || (m[0] === 'mais' && naMais);
-      var dot = (m[0] === 'mais' ? avisoMais : temAviso(m[0])) ? '<i></i>' : '';
+      var dot = m[0] === 'mais' ? (coresMais.length ? bolinha(coresMais[0]) : '') : (temAviso(m[0]) ? bolinha(corAviso(m[0])) : '');
       return '<button type="button" data-ljm="' + m[0] + '" class="' + (on2 ? 'on' : '') + '"' + (on2 ? ' aria-current="page"' : '') + '><b>' + m[1] + '</b>' + m[2] + dot + '</button>';
     }).join(''));
     html(document.getElementById('ljm-veu'), '<div class="ljm-folha" role="dialog" aria-label="Mais abas"><div class="ljm-pega"></div><h3>Mais</h3>' +
       mais.map(function (m) {
-        return '<button type="button" data-ljm-mais="' + m[0] + '" class="' + (m[0] === aba ? 'on' : '') + '"><span class="e">' + m[1] + '</span><span class="t"><b>' + esc(m[2]) + '</b><span>' + esc(m[3]) + '</span></span>' + (temAviso(m[0]) ? '<i></i>' : '') + '<span>›</span></button>';
+        return '<button type="button" data-ljm-mais="' + m[0] + '" class="' + (m[0] === aba ? 'on' : '') + '"><span class="e">' + m[1] + '</span><span class="t"><b>' + esc(m[2]) + '</b><span>' + esc(m[3]) + '</span></span>' + (temAviso(m[0]) ? bolinha(corAviso(m[0])) : '') + '<span>›</span></button>';
       }).join('') + '</div>');
   }
 
