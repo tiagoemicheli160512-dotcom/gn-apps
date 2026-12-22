@@ -1063,6 +1063,12 @@ do 🏠 Hoje) viram uma linha "📋 Acompanhamento · N" que abre no lugar. Liga
 e `gn_painel_idx = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam como antes. Aba nova em
 `DASH_GRUPOS` entra na folha sozinha. Teste: `tests/e2e/e2e_painel_indice_abas.js`.
 
+## Lojas › Menu de baixo de 5 (layout 2027, escolhido em 22/12/2026)
+- `public/gn-lojas-menu.js`, carregado no `<head>` de `gn-lojas.html`. Só celular (< 768 px) com `usuarioAtual`; `gn_lj_menu = 'antigo'` desliga (padrão das suítes).
+- Esconde o `#nav` (fila que corria para o lado) e põe `#ljm-menu` fixo: Início · Pedido · Entrega · Notas · Mais (folha). Botões chamam `goTab()` (travas iguais). Uma aba só aparece se o botão dela no `#nav` estiver visível (permissão, fluxo antigo, Fichas/Gestão); Avarias segue `abasPermitidas`. Pontinhos `dot-*` repetidos no botão ou no Mais.
+- A limpeza de versão nova do Lojas (apaga chaves `gn_`) preserva `gn_lj_menu` (`KEYS_PREFERENCIA_APARELHO`).
+- Teste: `tests/e2e/e2e_lojas_menu.js` (toque de verdade, 320/360 px, estoquista igual à fila de sempre; esconde `#loginOverlay` porque a sessão do teste não é validada).
+
 ## Gorjetas › Menu de baixo (layout 2027, escolhido em 22/12/2026)
 - `public/gn-gorjeta-menu.js`, carregado no fim de `gn-comissoes.html`. Só celular (< 768 px) com o app à vista; `gn_gj_menu = 'antigo'` desliga (padrão das suítes em `tests/_env.js`).
 - Tira de 11 abas some; menu no pé (filho de `#app`, não fixo): Caixa (semana) · Equipe (funcs) · Pool · Relatório · Mais (folha com Resumo Mensal, WhatsApp, Saldo Pool, Dados, Log, Auditoria, Guia). Botões chamam `setTab()`; aba fora de `abasPermitidas` não aparece.
