@@ -18,7 +18,9 @@ const HOJE = '2026-12-10';
     const x = await browser.newContext({ viewport: { width: largura || 390, height: 800 }, timezoneId: 'America/Sao_Paulo' });
     await x.addInitScript(a => { try { if (a) localStorage.setItem('gn_rh_atencao', 'antigo'); else localStorage.removeItem('gn_rh_atencao'); } catch (e) {} }, !!antigo);
     const p = await x.newPage(); p.on('pageerror', e => erros.push(String(e)));
-    await p.setContent('<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body></body></html>');
+    // Uma página http de mentira (localStorage precisa de origem; about:blank não tem).
+    await x.route('http://gn.teste/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body></body></html>' }));
+    await p.goto('http://gn.teste/rh.html');
     for (const f of ['gn-comissoes-calendario.js', 'gn-avaliacoes-pesos.js', 'gn-rh-loja.js']) await p.addScriptTag({ path: CAMINHOS.pub(f) });
     await p.evaluate(async ({ hoje, cracha }) => {
       const jan = gnRhLoja.janela(window.COMISSOES_CAL, hoje);

@@ -632,10 +632,10 @@
      das suítes, tests/_env.js). Teste: tests/e2e/e2e_rh_atencao.js. */
   const CHAVE_ATENCAO = 'gn_rh_atencao';
   function atencaoLigado() {
-    try {
-      if (G.localStorage && G.localStorage.getItem(CHAVE_ATENCAO) === 'antigo') return false;
-      return !!(G.matchMedia && G.matchMedia('(max-width: 767px)').matches);
-    } catch (e) { return false; }
+    let chave = null;
+    try { chave = G.localStorage ? G.localStorage.getItem(CHAVE_ATENCAO) : null; } catch (e) {}
+    if (chave === 'antigo') return false;
+    try { return !!(G.matchMedia && G.matchMedia('(max-width: 767px)').matches); } catch (e) { return false; }
   }
   function linhaAtencao(p, i, o) {
     const aberto = o.abertos && o.abertos.has(p.nome);
