@@ -4247,7 +4247,7 @@ function abrirModalMatchNF(itens, nfNum, fornecedor, dataNF, vencBoletoArr) {
         <div style="font-size:12.5px;font-weight:800;color:#fca5a5;margin-bottom:4px">⚠️ Esta nota já foi lançada${lotesJa.length > 1 ? ' ' + lotesJa.length + ' vezes' : ''}</div>
         ${lotesJa.map(l => `<div style="font-size:11px;color:#fecaca;line-height:1.45">• ${_quandoLancado(l.seg)} — ${l.itens.length} item(ns), ${rsJa(l.valor)}${l.fornecedor ? ' · ' + escapeHtml(l.fornecedor) : ''}</div>`).join('')}
         <div style="font-size:11px;color:#fecaca;margin-top:5px;line-height:1.45">${nJa === linhas.length
-          ? 'Todos os itens desta nota já estão lançados. <b>Importar de novo duplica o estoque e o valor da nota.</b>'
+          ? 'Todos os itens desta nota já estão lançados. <b>Importar de novo duplica o estoque e o valor da nota — só com a senha do mestre.</b>'
           : nJa ? 'Os ' + nJa + ' item(ns) já lançados vieram <b>desmarcados</b>. Importe só o que falta.'
                 : 'Confira antes de importar: importar de novo duplica o estoque e o valor da nota.'}</div>
       </div>`;
@@ -4291,7 +4291,7 @@ function abrirModalMatchNF(itens, nfNum, fornecedor, dataNF, vencBoletoArr) {
       <button onclick="confirmarMatchNF()" style="width:100%;background:linear-gradient(135deg,#059669,#047857);border:none;border-radius:13px;padding:14px 0;color:#fff;font-weight:800;font-size:13px;margin-top:6px;cursor:pointer">✅ Confirmar e Adicionar Entradas</button>
       <button onclick="document.getElementById('modalMatchNF').remove()" style="width:100%;background:rgba(255,255,255,.06);border:none;border-radius:13px;padding:12px 0;color:var(--t4);font-weight:700;font-size:12px;margin-top:8px;cursor:pointer">Cancelar</button>
     </div>`;
-  overlay._nfData = { linhas, nfNum, fornecedor, dataNF, lotesJa };
+  overlay._nfData = { linhas, nfNum, fornecedor, dataNF };
   const dl = document.createElement('datalist'); dl.id = 'dlNfSugInsumos';
   dl.innerHTML = _insumosCadastrados().sort().map(n => '<option value="' + String(n).replace(/"/g, '&quot;') + '">').join('');
   overlay.appendChild(dl);
@@ -4347,18 +4347,26 @@ function _preencherVencimentosForm(vencimentos) {
     </div>`).join('');
 }
 
-function confirmarMatchNF() {
+function confirmarMatchNF(autorizado) {
   const modal = document.getElementById('modalMatchNF');
   if (!modal || !modal._nfData) return;
   const { linhas, nfNum, fornecedor, dataNF } = modal._nfData;
 
   const vencimentos = Array.from(modal.querySelectorAll('.modal-venc-input')).map(i => i.value).filter(Boolean);
   if (!vencimentos.length) { showToast('⚠️ Informe pelo menos um vencimento de boleto.'); return; }
-  // Item já lançado nesta nota e marcado de novo: pergunta (o modal fica aberto se cancelar).
-  const lotesJa = modal._nfData.lotesJa || [];
-  const repetidos = linhas.filter(({ idx, jaLancado }) => jaLancado && (document.getElementById('nfChk_' + idx) || {}).checked);
-  if (repetidos.length && !confirm('⚠️ ' + repetidos.length + ' item(ns) marcados já foram lançados nesta nota:\n\n' + _textoLancamentosNF(lotesJa) +
-      '\n\nImportar de novo DUPLICA o estoque e o valor da nota.\n\nImportar mesmo assim?')) return;
+  // Item já lançado nesta nota e marcado de novo: pergunta e, desde 22/12/2026, só grava com a
+  // senha do mestre (_nfRepetidaAutorizar). O modal fica aberto se cancelar. Os lançamentos são
+  // relidos aqui: outro aparelho pode ter lançado a nota com este modal aberto.
+  const lotesJa = _lancamentosDaNota(nfNum, fornecedor);
+  const descJa = new Set();
+  lotesJa.forEach(l => l.itens.forEach(e => { if (e.nfDesc) descJa.add(String(e.nfDesc).trim().toUpperCase()); }));
+  const marcados = linhas.filter(({ idx }) => (document.getElementById('nfChk_' + idx) || {}).checked);
+  const repetidos = marcados.filter(({ it, fator, mapeado }) => descJa.has(String(it.xProd || '').trim().toUpperCase()) ||
+    _nfItemJaNaNota(lotesJa, mapeado || it.xProd, it.qCom * (fator || 1)));
+  if (repetidos.length && !autorizado) {
+    _nfRepetidaAutorizar(nfNum, repetidos.length, lotesJa, u => { if (document.getElementById('modalMatchNF') === modal) confirmarMatchNF(u); });
+    return;
+  }
 
   const nfNumFinal = (nfNum || (document.getElementById('entNF') || {}).value || 'S/N').toString().trim() || 'S/N';
   const fornFinal  = ((fornecedor || (document.getElementById('entFornecedor') || {}).value || '').trim().toUpperCase()) || 'NF-e XML';
@@ -4406,6 +4414,7 @@ function confirmarMatchNF() {
       vencimentos
     };
     if (fator > 1) entry.fator = fator;
+    if (autorizado) entry.repetidaPor = autorizado.nome;
     entradasAll[k].push(entry);
     adicionados++;
     carnesLancadas.push(entry);
@@ -4843,6 +4852,22 @@ function _textoLancamentosNF(lotes) {
   const rs = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return lotes.map(l => '• Lançada ' + _quandoLancado(l.seg) + ' — ' + l.itens.length + ' item(ns), ' + rs(l.valor) +
     ' (semana de ' + _ddmm(l.k.split('|')[1]) + (l.fornecedor ? ', ' + l.fornecedor : '') + ')').join('\n');
+}
+// Nota repetida só entra com a senha do mestre (22/12/2026): o aviso sozinho não segurou — a
+// Norte lançou 11 notas 2 ou 3 vezes (R$ 26,4 mil a mais no estoque, na NF da semana e nos
+// boletos do RH). Item repetido = mesmo nome da nota, ou mesmo insumo com a mesma quantidade.
+function _nfItemJaNaNota(lotes, insumo, qtd) {
+  const nome = _nomeChaveAcento(insumo);
+  return lotes.some(l => l.itens.some(e => _nomeChaveAcento(e.insumo) === nome && Math.abs((parseFloat(e.qtd) || 0) - qtd) < 0.001));
+}
+function _nfRepetidaAutorizar(nf, n, lotes, gravar) {
+  if (!confirm('⚠️ ' + n + ' item(ns) já foram lançados nesta nota' + (nf ? ' (NF ' + nf + ')' : '') + ':\n\n' + _textoLancamentosNF(lotes) +
+      '\n\nLançar de novo DUPLICA o estoque, o valor da nota e o boleto.\n\nSó dá pra continuar com a senha do MESTRE. Pedir a senha agora?')) return;
+  pedirSenhaMestre(u => {
+    sbRequest('gn_chk_auditoria', { method: 'POST', headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({ loja, usuario: u.nome, acao: 'NOTA_REPETIDA_LIBERADA', detalhes: { nf: nf || '', itens: n, logado: usuarioAtual ? usuarioAtual.nome : null } }) }).catch(() => {});
+    gravar(u);
+  }, { soMestre: true, texto: 'Esta nota já foi lançada. Só o mestre libera lançar de novo.' });
 }
 // Cópias idênticas dentro de um grupo de itens (Histórico): ids dos itens das cópias
 // posteriores à primeira, e quantas vezes a mesma nota foi lançada.
@@ -9513,22 +9538,32 @@ function _continuarSalvarNota(dataNF, nf, fornecedor, vencimentos, itensValidos)
   // que tem que olhar a semana onde a nota vai entrar de fato.
   const kAlvo = _confirmarSemanaDaNota(dataNF);
   if (!kAlvo) return;
-  const outraSemana = kAlvo !== lojaKey();
 
   // NF repetida: o número é procurado em TODAS as semanas da loja (antes só na semana da
   // data, e com o fornecedor escrito igual). Só pelo número: o nome digitado aqui é curto e
   // o da nota importada é a razão social.
   const lotesNF = _lancamentosDaNota(nf, '');
+  // Mesmo item com a mesma quantidade já nesta nota = é a mesma nota: só com a senha do mestre.
+  const nRep = itensValidos.filter(i => _nfItemJaNaNota(lotesNF, i.insumo, i.qtd * (i.unidade === 'CX' ? i.fatorLin : 1))).length;
+  if (nRep) {
+    _nfRepetidaAutorizar(nf, nRep, lotesNF, u => _gravarNotaManual(dataNF, nf, fornecedor, vencimentos, itensValidos, kAlvo, u));
+    return;
+  }
   if (lotesNF.length && !confirm('⚠️ Já existe uma entrada com a NF "' + nf.trim() + '" nesta loja:\n\n' + _textoLancamentosNF(lotesNF) +
       '\n\nLançar de novo DUPLICA o estoque e o valor da nota. Só salve se for outra nota com o mesmo número (de outro fornecedor).\n\nDeseja salvar mesmo assim?')) {
     return;
   }
+  _gravarNotaManual(dataNF, nf, fornecedor, vencimentos, itensValidos, kAlvo, null);
+}
 
+function _gravarNotaManual(dataNF, nf, fornecedor, vencimentos, itensValidos, kAlvo, autorizado) {
+  const outraSemana = kAlvo !== lojaKey();
   let salvos = 0, mapeamentosNovos = false;
   itensValidos.forEach(item => {
     const fator = item.unidade === 'CX' ? item.fatorLin : 1;
     const qtdTotal = item.qtd * fator;
     addEntrada(item.insumo, dataNF, nf || 'S/N', fornecedor.trim().toUpperCase(), qtdTotal, item.custo, notaFotoBase64, notaFotoName, vencimentos, fator, kAlvo);
+    if (autorizado) { const arr = entradasAll[kAlvo] || []; if (arr.length) arr[arr.length - 1].repetidaPor = autorizado.nome; }
     if (item.unidade === 'CX' && fator !== (getFator(item.insumo) || 1)) {
       fatoresConversao[item.insumo] = fator;
     }
@@ -16112,9 +16147,12 @@ function _renderEntradaItemHTML(e, copia) {
 }
 
 let _masterAcao = null;
+let _masterSoMestre = false; // true = só cargo mestre (nota repetida); as outras ações aceitam a gestão
 
-function pedirSenhaMestre(acao) {
+function pedirSenhaMestre(acao, opts) {
   _masterAcao = acao;
+  _masterSoMestre = !!(opts && opts.soMestre);
+  document.getElementById('masterLockTexto').textContent = (opts && opts.texto) || 'Necessário para corrigir ou remover entradas';
   document.getElementById('masterLockErro').textContent = '';
   document.getElementById('masterLockNome').value = '';
   document.getElementById('masterLockSenha').value = '';
@@ -16144,6 +16182,7 @@ async function confirmarSenhaMestre() {
     const masterFlag = !!(u.permissoes && u.permissoes.master);
     const podeMaster = CARGOS_GESTAO.includes(u.cargo)
                     || u.loja === 'GERAL' || masterFlag;
+    if (_masterSoMestre && String(u.cargo || '').toLowerCase() !== 'mestre') { erroEl.textContent = '🚫 Só o mestre pode liberar.'; return; }
     if (!podeMaster) { erroEl.textContent = '🚫 Usuário sem permissão para correção.'; return; }
     fecharMasterModal();
     // Passa quem digitou a senha: quem autorizou (ex.: reabrir a urgência) é essa pessoa, não
@@ -16269,14 +16308,14 @@ function pedirDelEntrada(id) {
 </script>
 
 <!-- Modal Senha Mestre -->
-<div id="masterLockModal" style="display:none;position:fixed;inset:0;z-index:9000;
+<div id="masterLockModal" style="display:none;position:fixed;inset:0;z-index:10050;
   background:rgba(0,0,0,0.75);backdrop-filter:blur(6px);align-items:center;justify-content:center;padding:20px;">
   <div style="background:var(--s2);border:1px solid rgba(0,0,0,.12);border-radius:20px;
     width:100%;max-width:340px;padding:28px 24px;">
     <div style="text-align:center;margin-bottom:20px;">
       <div style="font-size:28px;margin-bottom:8px;">🔐</div>
       <div style="font-size:15px;font-weight:800;color:var(--t1);">Confirmar com Senha Mestre</div>
-      <div style="font-size:11px;color:var(--t3);margin-top:4px;">Necessário para corrigir ou remover entradas</div>
+      <div id="masterLockTexto" style="font-size:11px;color:var(--t3);margin-top:4px;">Necessário para corrigir ou remover entradas</div>
     </div>
     <div style="display:flex;flex-direction:column;gap:10px;">
       <input id="masterLockNome" type="text" placeholder="Nome do usuário"

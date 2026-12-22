@@ -20,6 +20,12 @@ const TS_1 = Date.parse('2026-11-24T13:58:25-03:00');
   const ctx = await browser.newContext({ viewport: { width: 390, height: 900 }, timezoneId: 'America/Sao_Paulo' });
   await CAMINHOS.fixarRelogio(ctx, '2026-12-02T10:00:00-03:00');   // semana aberta: 30/11 a 06/12
   await ctx.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  // Senha: só o "Chefe" é mestre; a "Supervisora" passa nas outras ações da senha, nesta não.
+  await ctx.route('**/rest/v1/rpc/verificar_login', r => {
+    const b = JSON.parse(r.request().postData() || '{}');
+    const u = b.p_senha !== '1234' ? null : b.p_nome === 'Chefe' ? { nome: 'Chefe', cargo: 'mestre', loja: 'GERAL' } : b.p_nome === 'Supervisora' ? { nome: 'Supervisora', cargo: 'supervisor', loja: 'GERAL' } : { nome: b.p_nome, cargo: 'gerente', loja: 'BANGU' };
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(u ? [u] : []) });
+  });
   await ctx.route('https://cdn.jsdelivr.net/**', r => r.abort());
   const page = await ctx.newPage();
   const erros = []; page.on('pageerror', e => erros.push(String(e.message)));
@@ -33,7 +39,7 @@ const TS_1 = Date.parse('2026-11-24T13:58:25-03:00');
     semana = getMonday(new Date());
     _entregasVencidasAtivas = []; _notaFiscalPendenciasAtivas = []; _barrisSemPendente = false;
     autoSave = () => {}; _atualizarTravaNotaFiscal = async () => {}; _sugerirEntregaCarne = () => {}; _syncUlPedidoAposNota = () => {};
-    sbRequest = async () => []; sbPushMasterConfig = () => {};
+    window.__audit = []; sbRequest = async (p, o) => { if (/gn_chk_auditoria/.test(p) && o && o.body) window.__audit.push(JSON.parse(o.body)); return []; }; sbPushMasterConfig = () => {};
     confirm = (m) => { window.__confirms.push(String(m)); return window.__resp.length ? window.__resp.shift() : true; };
     const t0 = showToast; showToast = (m, ty, ms) => { window.__toasts.push(String(m)); try { t0(m, ty, ms); } catch (e) {} };
   });
@@ -77,9 +83,37 @@ const TS_1 = Date.parse('2026-11-24T13:58:25-03:00');
   await abrir();
   c = await confirmar([false], [0]);
   check('marcou de novo um item já lançado e cancelou na pergunta: nada gravado e a tela continua aberta',
-    c.total === 9 && c.aberto && c.confirms.length === 1 && /1 item\(ns\) marcados já foram lançados nesta nota/.test(c.confirms[0]) && /DUPLICA o estoque/.test(c.confirms[0]), c);
+    c.total === 9 && c.aberto && c.confirms.length === 1 && /1 item\(ns\) já foram lançados nesta nota/.test(c.confirms[0]) && /DUPLICA o estoque/.test(c.confirms[0]), c);
+  // Senha do mestre (22/12/2026): o "OK" da pergunta não grava mais sozinho.
+  const senha = async (nome, sen) => {
+    await page.fill('#masterLockNome', nome); await page.fill('#masterLockSenha', sen);
+    await page.click('#masterLockModal button:has-text("Confirmar")');   // clique real: falha se a janela ficar atrás do XML
+    await page.waitForFunction(() => document.getElementById('masterLockErro').textContent !== 'Verificando...' || document.getElementById('masterLockModal').style.display === 'none');
+    return page.evaluate(() => ({ total: Object.values(entradasAll).reduce((s, a) => s + a.length, 0), erro: document.getElementById('masterLockErro').textContent,
+      aberta: document.getElementById('masterLockModal').style.display !== 'none', xml: !!document.getElementById('modalMatchNF'),
+      por: Object.values(entradasAll).flat().filter(e => e.repetidaPor).map(e => e.repetidaPor), audit: window.__audit.slice(), texto: document.getElementById('masterLockTexto').textContent }));
+  };
   c = await confirmar([true], [0]);
-  check('…confirmou ("importar mesmo assim"): grava só o item marcado', c.total === 10 && !c.aberto, c);
+  check('…OK na pergunta: ainda não grava, pede a senha do mestre', c.total === 9 && c.aberto && /senha do MESTRE/.test(c.confirms[0]), c);
+  let s = await senha('Neto', '1234');
+  check('senha do gerente: recusa e não grava', s.total === 9 && s.aberta && /Só o mestre/.test(s.erro), s);
+  s = await senha('Supervisora', '1234');
+  check('senha da supervisão: também recusa (só mestre)', s.total === 9 && s.aberta && /Só o mestre/.test(s.erro), s);
+  s = await senha('Chefe', 'errada');
+  check('senha errada: não grava', s.total === 9 && s.aberta && /incorretos/.test(s.erro), s);
+  s = await senha('Chefe', '1234');
+  check('senha do mestre: grava só o item marcado, com quem liberou e na auditoria',
+    s.total === 10 && !s.aberta && !s.xml && s.por.join() === 'Chefe' && s.audit.length === 1 && s.audit[0].acao === 'NOTA_REPETIDA_LIBERADA' && s.audit[0].usuario === 'Chefe' && s.audit[0].detalhes.nf === '3818042' && s.audit[0].detalhes.logado === 'Neto', s);
+  c = await page.evaluate(() => { let u = null; pedirSenhaMestre(x => { u = x; }); window.__u = () => u; return document.getElementById('masterLockTexto').textContent; });
+  s = await senha('Supervisora', '1234');
+  check('as outras ações da senha continuam aceitando a supervisão', !s.aberta && /corrigir ou remover/.test(c) && await page.evaluate(() => (window.__u() || {}).nome === 'Supervisora'), { c, s });
+
+  // Nota aberta em dois aparelhos: o outro lançou enquanto este modal estava aberto.
+  await preparar([]);
+  await abrir();
+  await page.evaluate(([its, ts]) => { entradasAll['BANGU|2026-11-30'] = its.map((x, i) => ({ id: ts + '_' + i + '_z', insumo: x.xProd, nfDesc: x.xProd, qtd: x.qCom, custoUnit: x.vUnCom, nf: '3818042', dataNF: '2026-12-01', fornecedor: 'J.ARAUJO DISTR.IMPOR.E EXPORTACAO S.A.' })); }, [ITENS, TS_1]);
+  c = await confirmar([false]);
+  check('outro aparelho lançou com esta tela aberta: pega na hora de confirmar', c.total === 9 && c.aberto && c.confirms.length === 1 && /9 item/.test(c.confirms[0]), c);
 
   // ── XML: nota importada em duas partes ──
   await preparar([lancXml('BANGU|2026-11-30', TS_1, ITENS.slice(0, 4))]);
@@ -123,6 +157,13 @@ const TS_1 = Date.parse('2026-11-24T13:58:25-03:00');
   check('…com zero na frente do número (03818042) também acha', m.confirms.length === 1 && /3818042/.test(m.confirms[0]), m);
   m = await manual('2026-12-01', '3818042', 'J ARAUJO', [true]);
   check('…"salvar mesmo assim" grava', m.total === 10, m);
+  // Manual com o MESMO item e a mesma quantidade = a mesma nota: senha do mestre.
+  const INS0 = await page.evaluate(() => _insumosCadastrados()[0]);
+  await preparar([{ k: 'BANGU|2026-11-30', ts: TS_1, nf: '3818042', forn: 'J ARAUJO', dataNF: '2026-12-01', itens: [{ insumo: INS0, qtd: 5, custo: 10 }] }]);
+  m = await manual('2026-12-01', '3818042', 'J ARAUJO', [true]);
+  check('manual com item e quantidade iguais: OK não basta, pede a senha', m.total === 1 && /senha do MESTRE/.test(m.confirms[0]), m);
+  s = await senha('Chefe', '1234');
+  check('…com a senha do mestre grava uma vez, marcado', s.total === 2 && s.por.join() === 'Chefe', s);
   await preparar([lancXml('BANGU|2026-11-30', TS_1, ITENS)]);
   m = await manual('2026-12-01', 'S/N', 'FEIRA');
   check('nota S/N: nunca pergunta', m.confirms.length === 0 && m.total === 10, m);
