@@ -4069,8 +4069,13 @@ function abrirImportXMLNF() {
           xProd:  _nfLimparDesc(det.querySelector('xProd')?.textContent || ''),
           qCom:   parseFloat(det.querySelector('qCom')?.textContent || '0'),
           uCom:   det.querySelector('uCom')?.textContent?.trim() || '',
-          vUnCom: parseFloat(det.querySelector('vUnCom')?.textContent || '0')
+          vUnCom: parseFloat(det.querySelector('vUnCom')?.textContent || '0'),
+          uTrib:  det.querySelector('uTrib')?.textContent?.trim() || '',
+          qTrib:  parseFloat(det.querySelector('qTrib')?.textContent || '0')
         })).filter(i => i.xProd && i.qCom > 0);
+        // Peso líquido da nota inteira: só diz o peso do item quando a nota tem um item só.
+        const pesoL = Array.from(xml.querySelectorAll('transp vol pesoL')).reduce((t, e) => t + (parseFloat(e.textContent) || 0), 0);
+        if (itens.length === 1 && dets.length === 1 && pesoL > 0) itens[0].pesoNota = pesoL;
         if (!itens.length) { showToast('⚠️ Nenhum item com quantidade válida no XML.'); return; }
         abrirModalMatchNF(itens, nfNum, xNome, dataNF, vencBoletoArr);
       } catch(err) {
@@ -4226,6 +4231,68 @@ function _sugerirItensCatalogo(linhas, recPorNota) {
   return out;
 }
 
+// ── Carne em caixa → quilos (22/12/2026) ─────────────────────────────────────────────────
+// A BRF manda o coxão mole em CX e a nota entrava "2 kg" por 2 caixas (10 notas, 26 "kg" que
+// eram 636). Estas carnes são contadas em KG. Quem diz que veio em caixa é o PREÇO, não a
+// unidade escrita: de set a dez/2026 nenhuma passou de R$ 86/kg e a caixa custa R$ 1.000.
+// teto = maior preço por quilo que faz sentido; abaixo de 1/5 dele o peso digitado é erro.
+const NF_CARNE_KG = [
+  { teto: 90,  re: /^COXAO MOLE|^CARNE DE SOL/,  nomes: ['CARNE DE SOL', 'COXAO MOLE RESF', 'COXAO MOLE BOVINO CONGELADO FRIBOI 1953'] },
+  { teto: 90,  re: /^COXAO DURO|^CARNE SECA/,    nomes: ['CARNE SECA'] },
+  { teto: 160, re: /^PICANHA/,                   nomes: ['PICANHA MATURATA / PICANHA DO CHEFF', 'PICANHA MATU. DE SOL PROD', 'PICANHA MATURATA'] },
+  { teto: 140, re: /^CAMARAO/,                   nomes: ['CAMARAO LIMPO DRENADO 61X70 CRU, S/ VICERA IQF CX 20 KG', 'CAMARAO SEM CABECA 61/70'] },
+  { teto: 80,  re: /^(Q\.?|QUEIJO)\s*COALHO/,    nomes: ['QUEIJO COALHO FARDO C/ 46 KG', 'QUEIJO COALHO'] },
+];
+// Regra da carne quando o preço da linha NÃO é por quilo; null = lança como veio. O nome solto
+// da nota (regex) só vale pra item sem vínculo; vinculado a outro insumo, vale o vínculo.
+function _nfCarneEmCaixa(insumo, precoUnit, semVinculo) {
+  if (!(precoUnit > 0)) return null;
+  const n = _nomeChaveAcento(insumo);
+  const g = NF_CARNE_KG.find(c => c.nomes.includes(n) || (semVinculo && c.re.test(n.replace(/^[^A-Z]+/, ''))));
+  return g && precoUnit > g.teto ? g : null;
+}
+// Peso que o próprio XML traz: quantidade tributável em KG, ou o peso líquido (nota de 1 item).
+function _nfPesoDoXml(it, regra) {
+  const total = it.qCom * it.vUnCom;
+  return [/^(KG|KGS|KGM|QUILO)/i.test(it.uTrib || '') ? it.qTrib : 0, it.pesoNota || 0]
+    .find(p => p > 0 && _nfPesoOk(total, p, regra)) || 0;
+}
+function _nfPesoOk(total, peso, regra) { const p = total / peso; return p <= regra.teto && p >= regra.teto / 5; }
+// Item que a linha do modal vai gravar: vínculo > item escolhido/sugerido > nome da nota.
+function _nfInsumoDaLinha(modal, it, idx) {
+  if (nfMapeamentos[it.xProd]) return { insumo: nfMapeamentos[it.xProd], solto: false };
+  const inp = modal.querySelector('.nf-sug-inp[data-idx="' + idx + '"]');
+  const esc = inp ? (inp.value || '').trim().toUpperCase() : '';
+  if (esc && _insumosCadastrados().includes(esc)) return { insumo: esc, solto: false };
+  return { insumo: it.xProd.trim().toUpperCase(), solto: true };
+}
+function _nfRegraDaLinha(modal, it, idx) {
+  const l = _nfInsumoDaLinha(modal, it, idx);
+  return _nfCarneEmCaixa(l.insumo, it.vUnCom, l.solto);
+}
+function _nfPesoLer(v) {
+  const t = String(v || '').trim().replace(/\s|kg/gi, '');
+  return parseFloat(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t) || 0;
+}
+// Mostra/esconde o campo de quilos da linha (muda quando a pessoa troca o item escolhido).
+function _nfPesoAtualizar(idx) {
+  const modal = document.getElementById('modalMatchNF');
+  const box = modal && modal.querySelector('.nf-peso[data-idx="' + idx + '"]');
+  const linha = box && modal._nfData.linhas.find(l => l.idx === Number(idx));
+  if (!linha) return;
+  const it = linha.it, regra = _nfRegraDaLinha(modal, it, idx);
+  box.style.display = regra ? '' : 'none';
+  if (!regra) return;
+  const inp = box.querySelector('.nf-peso-inp'), txt = box.querySelector('.nf-peso-txt'), total = it.qCom * it.vUnCom;
+  const doXml = _nfPesoDoXml(it, regra);
+  if (doXml && !inp.dataset.editado && !inp.value) inp.value = String(doXml).replace('.', ',');
+  const peso = _nfPesoLer(inp.value);
+  const rk = v => 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' por quilo';
+  txt.innerHTML = !peso ? '⚖️ Esta carne veio em caixa. <b>Digite o peso líquido em quilos</b> que está na nota.'
+    : !_nfPesoOk(total, peso, regra) ? '<span style="color:#fca5a5">⚠️ Dá ' + rk(total / peso) + ' — confira o peso na nota.</span>'
+    : '<span style="color:#34d399">✅ ' + rk(total / peso) + (doXml && !inp.dataset.editado ? ' · peso lido do XML, confira' : '') + '</span>';
+}
+
 function abrirModalMatchNF(itens, nfNum, fornecedor, dataNF, vencBoletoArr) {
   const linhas = itens.map((it, idx) => {
     const mapeado = nfMapeamentos[it.xProd] || '';
@@ -4273,7 +4340,12 @@ function abrirModalMatchNF(itens, nfNum, fornecedor, dataNF, vencBoletoArr) {
               ${mapeado
                 ? '<div style="font-size:10px;color:#818cf8;font-weight:700">⇄ Vinculado a: ' + mapeado + '</div>'
                 : '<div class="nf-sug" data-idx="' + idx + '"><div class="nf-sug-txt" style="font-size:10px;color:#f59e0b;font-weight:700">⚠️ Ainda não vinculado — procurando o item no catálogo do Pedido…</div>'
-                  + '<input class="nf-sug-inp inp-full" list="dlNfSugInsumos" data-idx="' + idx + '" placeholder="Item do Pedido (deixe vazio pra entrar com o nome da nota)" oninput="this.dataset.editado=1" style="font-size:11px;padding:5px 8px;margin-top:4px;background:#2b2b2b;color:#e2e8f0;border:1px solid rgba(245,158,11,.35);border-radius:8px;width:100%;box-sizing:border-box"/></div>'}
+                  + '<input class="nf-sug-inp inp-full" list="dlNfSugInsumos" data-idx="' + idx + '" placeholder="Item do Pedido (deixe vazio pra entrar com o nome da nota)" oninput="this.dataset.editado=1;_nfPesoAtualizar(' + idx + ')" style="font-size:11px;padding:5px 8px;margin-top:4px;background:#2b2b2b;color:#e2e8f0;border:1px solid rgba(245,158,11,.35);border-radius:8px;width:100%;box-sizing:border-box"/></div>'}
+              <div class="nf-peso" data-idx="${idx}" style="display:none;margin-top:7px;padding:8px 10px;background:rgba(56,189,248,.1);border:1px solid rgba(56,189,248,.4);border-radius:9px">
+                <div class="nf-peso-txt" style="font-size:11px;color:#e2e8f0;line-height:1.4"></div>
+                <input class="nf-peso-inp" data-idx="${idx}" type="text" inputmode="decimal" placeholder="Peso em kg (ex.: 47,358)" aria-label="Peso em quilos"
+                  oninput="this.dataset.editado=1;_nfPesoAtualizar(${idx})" style="font-size:15px;font-weight:700;padding:8px 10px;margin-top:6px;background:#2b2b2b;color:#fff;border:1px solid rgba(56,189,248,.5);border-radius:8px;width:100%;box-sizing:border-box"/>
+              </div>
             </div>
           </div>
         </div>`).join('')}
@@ -4296,6 +4368,7 @@ function abrirModalMatchNF(itens, nfNum, fornecedor, dataNF, vencBoletoArr) {
   dl.innerHTML = _insumosCadastrados().sort().map(n => '<option value="' + String(n).replace(/"/g, '&quot;') + '">').join('');
   overlay.appendChild(dl);
   document.body.appendChild(overlay);
+  linhas.forEach(l => _nfPesoAtualizar(l.idx));
   _preencherSugestoesModalNF(overlay);
 }
 async function _preencherSugestoesModalNF(overlay) {
@@ -4309,7 +4382,7 @@ async function _preencherSugestoesModalNF(overlay) {
     if (!box) return;
     const inp = box.querySelector('.nf-sug-inp'), txt = box.querySelector('.nf-sug-txt'), s = sug[l.idx];
     // A fraca (mesma nota, nome diferente) não é preenchida: só aparece como "talvez".
-    if (s && s.origem !== 'nota_fraca' && inp && !inp.dataset.editado) { inp.value = s.nome; inp.dataset.origem = s.origem; }
+    if (s && s.origem !== 'nota_fraca' && inp && !inp.dataset.editado) { inp.value = s.nome; inp.dataset.origem = s.origem; _nfPesoAtualizar(l.idx); }
     if (txt) txt.innerHTML = !s ? '⚠️ Não achei no Pedido — escolha o item abaixo ou deixe vazio (entra com o nome da nota)'
       : s.origem === 'nota' ? '<span style="color:#34d399">📦 Pela entrega desta nota: é este item do Pedido</span>'
       : s.origem === 'nota_fraca' ? '<span style="color:#fbbf24">🤔 Talvez: ' + escapeHtml(s.nome) + ' (está nesta nota, mas o nome é diferente — confira e escolha abaixo)</span>'
@@ -4363,6 +4436,20 @@ function confirmarMatchNF(autorizado) {
   const marcados = linhas.filter(({ idx }) => (document.getElementById('nfChk_' + idx) || {}).checked);
   const repetidos = marcados.filter(({ it, fator, mapeado }) => descJa.has(String(it.xProd || '').trim().toUpperCase()) ||
     _nfItemJaNaNota(lotesJa, mapeado || it.xProd, it.qCom * (fator || 1)));
+  // Carne em caixa: só grava com o peso em quilos (ver NF_CARNE_KG).
+  const pesos = {};
+  for (const { it, idx } of marcados) {
+    const regra = _nfRegraDaLinha(modal, it, idx);
+    if (!regra) continue;
+    const inp = modal.querySelector('.nf-peso-inp[data-idx="' + idx + '"]'), peso = _nfPesoLer(inp && inp.value);
+    _nfPesoAtualizar(idx);
+    if (!peso || !_nfPesoOk(it.qCom * it.vUnCom, peso, regra)) {
+      showToast(peso ? '⚖️ O peso de "' + it.xProd + '" não bate com o valor da nota. Confira os quilos.' : '⚖️ Digite o peso em quilos de "' + it.xProd + '".', 'err', 5000);
+      if (inp) { inp.scrollIntoView({ block: 'center' }); inp.focus(); }
+      return;
+    }
+    pesos[idx] = peso;
+  }
   if (repetidos.length && !autorizado) {
     _nfRepetidaAutorizar(nfNum, repetidos.length, lotesJa, u => { if (document.getElementById('modalMatchNF') === modal) confirmarMatchNF(u); });
     return;
@@ -4403,8 +4490,9 @@ function confirmarMatchNF(autorizado) {
     // real, não na quantidade comercial da nota
     insumo = _nomeCanonicoInsumo(insumo, k);
     const fator = getFator(insumo);
-    const qtdTotal = it.qCom * fator;
-    const custoUnitReal = fator > 1 ? it.vUnCom / fator : it.vUnCom;
+    const peso = pesos[idx] || 0;
+    const qtdTotal = peso || it.qCom * fator;
+    const custoUnitReal = peso ? it.qCom * it.vUnCom / peso : fator > 1 ? it.vUnCom / fator : it.vUnCom;
     estIniAll[k][insumo] = (estIniAll[k][insumo] || 0) + qtdTotal;
     const entry = {
       id: Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 5),
@@ -4413,7 +4501,7 @@ function confirmarMatchNF(autorizado) {
       vencimento: vencimentos[0],
       vencimentos
     };
-    if (fator > 1) entry.fator = fator;
+    if (peso) entry.pesoDe = it.qCom + ' ' + (it.uCom || 'CX'); else if (fator > 1) entry.fator = fator;
     if (autorizado) entry.repetidaPor = autorizado.nome;
     entradasAll[k].push(entry);
     adicionados++;
@@ -9500,6 +9588,13 @@ function salvarNota() {
   if (temNegativo) { showToast('⚠️ Quantidades e custo não podem ser negativos.'); return; }
   if (semFator) { showToast('⚠️ Informe quantas unidades tem em cada caixa (CX) nos itens marcados.'); return; }
   if (!itensValidos.length) { showToast('⚠️ Nenhum item preenchido.'); return; }
+
+  // Lançada à mão em caixa: o preço por unidade denuncia (ver NF_CARNE_KG).
+  const emCaixa = itensValidos.find(i => _nfCarneEmCaixa(i.insumo, i.custo, false));
+  if (emCaixa) {
+    showToast('⚖️ "' + emCaixa.insumo + '" é lançada em quilos: ponha o peso da nota na quantidade e o preço por quilo.', 'err', 7000);
+    return;
+  }
 
   // Item digitado livremente sem bater com nenhum insumo cadastrado — bloqueia o
   // salvamento (não dá mais pra "salvar sem olhar") a não ser que quem esteja
