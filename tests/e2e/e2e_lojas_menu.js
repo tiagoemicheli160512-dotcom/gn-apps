@@ -42,6 +42,16 @@ const entrar = (page, cargo, abas, menu) => page.evaluate(([cargo, abas, menu]) 
   carregarPermissaoAbas(); render(); _ljMenuAtualizar();
 }, [cargo, abas, menu]);
 const aba = page => page.evaluate(() => tab);
+async function toque(page, sel) {
+  try { await page.click(sel, { timeout: 6000 }); }
+  catch (err) {
+    const d = await page.evaluate(s => { const b = document.querySelector(s); if (!b) return 'sem ' + s; const r = b.getBoundingClientRect();
+      const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return JSON.stringify({ r: [r.left, r.top, r.right, r.bottom], vp: [innerWidth, innerHeight], topo: el ? (el.id || el.className || el.tagName) + ' / ' + (el.outerHTML || '').slice(0, 160) : null,
+        pai: el && el.closest('[id]') ? el.closest('[id]').id : null }); }, sel);
+    throw new Error('toque em ' + sel + ' não chegou: ' + d);
+  }
+}
 
 (async () => {
   const browser = await chromium.launch({ executablePath: CAMINHOS.CHROMIUM });
@@ -63,22 +73,22 @@ const aba = page => page.evaluate(() => tab);
       check(L + 'cabe na largura (nenhum botão fora, sem rolar para o lado)', e.fora === 0 && e.dir <= e.vw + 0.5 && e.rol <= e.vw + 1, e);
       check(L + 'preso no pé e o conteúdo não fica atrás dele', Math.abs(e.baixo - e.vh) <= 2 && e.pad >= e.alt, e);
 
-      await page.click('#ljm-menu button[data-ljm="pedido"]');
+      await toque(page, '#ljm-menu button[data-ljm="pedido"]');
       check(L + 'toque em Pedido abre o Pedido', (await aba(page)) === 'pedido' && (await page.locator('#ljm-menu button[data-ljm="pedido"].on').count()) === 1);
-      await page.click('#ljm-menu button[data-ljm="entrega"]');
+      await toque(page, '#ljm-menu button[data-ljm="entrega"]');
       check(L + 'toque em Entrega abre a Entrega', (await aba(page)) === 'entrega');
-      await page.click('#ljm-menu button[data-ljm="notas"]');
+      await toque(page, '#ljm-menu button[data-ljm="notas"]');
       check(L + 'toque em Notas abre as Notas', (await aba(page)) === 'notas');
-      await page.click('#ljm-menu button[data-ljm="mais"]');
+      await toque(page, '#ljm-menu button[data-ljm="mais"]');
       const mais = await page.evaluate(() => [...document.querySelectorAll('#ljm-veu.on button')].map(b => b.dataset.ljmMais).join(','));
       check(L + 'Mais abre a folha com as outras 8 abas do gerente', mais === 'entradas,estoque,hortifruti,vinculos,transf,barris,avarias,guia', mais);
-      await page.click('#ljm-veu button[data-ljm-mais="barris"]');
+      await toque(page, '#ljm-veu button[data-ljm-mais="barris"]');
       check(L + 'Mais › Barris abre os Barris e fecha a folha', (await aba(page)) === 'barris' && !(await page.locator('#ljm-veu.on').count())
         && (await page.locator('#ljm-menu button[data-ljm="mais"].on').count()) === 1);
-      await page.click('#ljm-menu button[data-ljm="mais"]');
-      await page.click('#ljm-veu button[data-ljm-mais="entradas"]');
+      await toque(page, '#ljm-menu button[data-ljm="mais"]');
+      await toque(page, '#ljm-veu button[data-ljm-mais="entradas"]');
       check(L + 'Mais › Entradas abre as Entradas', (await aba(page)) === 'entradas');
-      await page.click('#ljm-menu button[data-ljm="home"]');
+      await toque(page, '#ljm-menu button[data-ljm="home"]');
       check(L + 'Início volta ao Fluxo da semana', (await aba(page)) === 'home' && /Fluxo da semana/.test(await page.locator('#content').innerText()));
 
       if (largura === 360) {
@@ -92,10 +102,10 @@ const aba = page => page.evaluate(() => tab);
         // Estoquista: só o que já via (pedido, entrega + notas e hortifruti que vêm junto).
         await entrar(page, 'estoquista', ['pedido', 'entrega'], true);
         const ids = await page.evaluate(() => [...document.querySelectorAll('#ljm-menu button')].map(b => b.dataset.ljm).join(','));
-        await page.click('#ljm-menu button[data-ljm="mais"]');
+        await toque(page, '#ljm-menu button[data-ljm="mais"]');
         const m2 = await page.evaluate(() => [...document.querySelectorAll('#ljm-veu.on button')].map(b => b.dataset.ljmMais).join(','));
         check(L + 'estoquista: Pedido, Entrega, Notas e Mais (Hortifruti e Guia)', ids === 'pedido,entrega,notas,mais' && m2 === 'hortifruti,guia', ids + ' / ' + m2);
-        await page.click('#ljm-veu button[data-ljm-mais="hortifruti"]');
+        await toque(page, '#ljm-veu button[data-ljm-mais="hortifruti"]');
         check(L + 'estoquista: Mais › Hortifruti abre', (await aba(page)) === 'hortifruti');
       }
       try { await page.screenshot({ path: require('path').join(CAMINHOS.TMP, 'lojas-menu-' + largura + '.png') }); } catch (x) {}
