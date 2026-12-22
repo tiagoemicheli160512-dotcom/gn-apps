@@ -15,13 +15,15 @@ const ARQ = process.env.ARQ_MANUT || CAMINHOS.pub('gn-manutencao.html');
 let ok = 0, falhou = 0;
 const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ : falhou++;
   if (!c && extra !== undefined) console.log('      ' + String(typeof extra === 'string' ? extra : JSON.stringify(extra)).slice(0, 1500)); };
-const ESCONDE = `#login,#gate-presenca,[id^="gn-"][id$="-bloqueio"],#gn-desp-overlay,#gn-vend-overlay,#gn-validade-aviso,#gn-senha-curta-aviso,#gn-cracha-aviso{display:none!important}`;
+const ESCONDE = `#login,#gate-presenca,[id^="gn-"][id$="-bloqueio"],#gn-desp-overlay,#gn-vend-overlay,#gn-validade-aviso,#gn-senha-curta-aviso,#gn-cracha-aviso,#gn-cracha-senha{display:none!important}`;
 
-async function abrir(browser, largura) {
+async function abrir(browser, largura, menu) {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: largura, height: 760 }, hasTouch: largura < 768 });
   await ctx.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   const page = await ctx.newPage();
   const erros = []; page.on('pageerror', e => erros.push(String(e.message || e)));
+  // Aparelho de verdade não tem a chave 'antigo' que tests/_env.js põe: tira antes de abrir, para o app abrir como no celular.
+  if (menu) await page.addInitScript(() => { try { localStorage.removeItem('gn_mn_menu'); } catch (e) {} });
   await page.addInitScript(css => { document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s); }); }, ESCONDE);
   for (let t = 1; ; t++) {
     await page.goto('file://' + ARQ);
@@ -62,7 +64,7 @@ async function toque(page, sel) {
   const browser = await chromium.launch({ executablePath: CAMINHOS.CHROMIUM });
   try {
     for (const largura of [360, 320]) {
-      const { ctx, page, erros } = await abrir(browser, largura);
+      const { ctx, page, erros } = await abrir(browser, largura, true);
       const L = largura + 'px: ';
       const n = await entrar(page, false, true);
       check(L + 'chamados inventados carregados', n === 5, n);
@@ -123,7 +125,7 @@ async function toque(page, sel) {
       await ctx.close();
     }
     { // computador
-      const { ctx, page, erros } = await abrir(browser, 1024);
+      const { ctx, page, erros } = await abrir(browser, 1024, true);
       await entrar(page, false, true);
       const e = await page.evaluate(() => ({ on: document.body.classList.contains('mnm-on'), f: S.filtro }));
       check('computador (1024 px): igual, sem menu novo e sem "Todos"', !e.on && e.f === 'Estrutura', e);
