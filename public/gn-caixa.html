@@ -5630,10 +5630,25 @@ function _arrPorTabela(tabela){
   if(tabela==='gn_caixa_cancelamento') return 'cancel';
   return null;
 }
-async function flushPending(){
+// Um envio da fila por vez: a internet voltando e o botão Salvar podem chamar quase juntos, e
+// cada um lia a fila inteira e lançava tudo de novo. Quem chega no meio espera o mesmo envio.
+let _pfEnviando = null;
+function flushPending(){
+  if(!_pfEnviando) _pfEnviando=_pfEnviarFila().finally(()=>{ _pfEnviando=null; });
+  return _pfEnviando;
+}
+async function _pfEnviarFila(){
   if(!S.fech?.id) return;
   const q=_pfLoad(); if(!q.length) return;
-  let rem=[...q];
+  // Lançamento guardado pelo app antigo não tem id. Ganha um AGORA, gravado na fila antes de
+  // enviar: se a resposta se perder, o próximo envio leva o mesmo id e o banco não duplica.
+  if(q.some(i=>i.method==='POST'&&i.body&&!i.body.id)){
+    q.forEach(i=>{ if(i.method==='POST'&&i.body&&!i.body.id) i.body.id=uuid(); });
+    _pfSave(q);
+  }
+  // No fim tira da fila só o que subiu: lançamento feito DURANTE o envio (ou outro caixa aberto
+  // no meio) não pode ser sobrescrito pela lista lida lá no começo.
+  const chave=_pfKey(), subiu=new Set();
   for(const item of q){
     try{
       if(item.method==='DELETE'){
@@ -5657,10 +5672,11 @@ async function flushPending(){
           else S[arrKey].push(row[0]);
         }
       }
-      rem=rem.filter(i=>i.tempId!==item.tempId);
+      subiu.add(item.tempId);
     } catch(e){ break; }
   }
-  _pfSave(rem);
+  let rem=[];
+  try{ rem=JSON.parse(localStorage.getItem(chave)||'[]').filter(i=>!subiu.has(i.tempId)); localStorage.setItem(chave,JSON.stringify(rem)); }catch(_){}
   if(!rem.length){ renderTudo(); toast('✓ Lançamentos sincronizados!'); }
   _pfBadge();
 }

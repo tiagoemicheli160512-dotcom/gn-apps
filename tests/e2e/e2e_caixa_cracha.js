@@ -290,6 +290,21 @@ async function diaInteiro(browser, fechado) {
   check('lançamento que ficou na fila do app antigo sobe pelo app novo', b.t.gn_caixa_comprovante.length === 1 && b.t.gn_caixa_comprovante[0].valor === 77 && await p.evaluate(() => _pfLoad().length) === 0, b.t.gn_caixa_comprovante);
   await a.ctx.close();
 
+  // A internet voltando e o botão Salvar chamam o envio juntos; e a resposta se perde no meio
+  const filaAntiga = () => p.evaluate(() => localStorage.setItem('gn_cx_pend_' + S.fech.id, JSON.stringify([{ tempId: 'antigo-2', tabela: 'gn_caixa_comprovante', method: 'POST', body: { fechamento_id: S.fech.id, bandeira: 'Pix', valor: 88 } }])));
+  b = banco(true); a = await abrirApp(browser, b, GENTE.ana, true); p = a.page;
+  await abrirTurno(p); await filaAntiga();
+  await p.evaluate(() => Promise.all([flushPending(), forcarSalvarTudo(), flushPending()]));
+  check('dois envios da fila ao mesmo tempo: lança uma vez só', b.t.gn_caixa_comprovante.length === 1, b.t.gn_caixa_comprovante);
+  b.t.gn_caixa_comprovante.length = 0; await filaAntiga();
+  await p.evaluate(async () => { const env = flushPending(); _pfEnqueue({ tempId: 'novo-1', tabela: 'gn_caixa_comprovante', method: 'POST', body: { fechamento_id: S.fech.id, bandeira: 'Pix', valor: 5 } }); await env; });
+  check('lançamento guardado durante o envio não se perde', await p.evaluate(() => _pfLoad().map(i => i.tempId).join()) === 'novo-1' && b.t.gn_caixa_comprovante.length === 1, b.t.gn_caixa_comprovante);
+  b.t.gn_caixa_comprovante.length = 0; await filaAntiga();
+  b.rede = 'sem-resposta'; await p.evaluate(() => flushPending());
+  b.rede = 'ok'; await p.evaluate(() => flushPending());
+  check('fila do app antigo com a resposta perdida: lança uma vez só', b.t.gn_caixa_comprovante.length === 1 && await p.evaluate(() => _pfLoad().length) === 0, b.t.gn_caixa_comprovante);
+  await a.ctx.close();
+
   // ── Supervisão escolhe a loja ──────────────────────────────────────────────────────────
   b = banco(true); a = await abrirApp(browser, b, GENTE.sup, true); p = a.page;
   await p.evaluate(() => escolherLojaCaixa('CAXIAS')); ab = await abrirTurno(p); await lancar(p, 'Pix', '9,00');

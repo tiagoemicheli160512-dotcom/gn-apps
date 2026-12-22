@@ -256,7 +256,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
 
   // A fila offline tem que saber que PATCH é PATCH.
   check('um PATCH enfileirado é reenviado como PATCH, não como POST (senão duplicaria o fechamento)',
-    await page.evaluate(() => flushPending.toString().includes("item.method==='PATCH'")));
+    await page.evaluate(() => _pfEnviarFila.toString().includes("item.method==='PATCH'")));
 
   // ── Foto do cupom cancelado trava o fechamento ──────────────────────────────
   // Decisão do dono: obrigatória, mesma régua de valor, motivo e quem autorizou. O
