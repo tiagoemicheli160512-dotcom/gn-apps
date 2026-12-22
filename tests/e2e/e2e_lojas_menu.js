@@ -16,7 +16,7 @@ const LOJAS = process.env.ARQ_LOJAS || CAMINHOS.pub('gn-lojas.html');
 let ok = 0, falhou = 0;
 const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ : falhou++;
   if (!c && extra !== undefined) console.log('      ' + String(typeof extra === 'string' ? extra : JSON.stringify(extra)).slice(0, 1500)); };
-const ESCONDE = `#gate-presenca,[id^="gn-"][id$="-bloqueio"],#gn-desp-overlay,#gn-vend-overlay,#gn-validade-aviso,#gn-senha-curta-aviso{display:none!important}`;
+const ESCONDE = `#loginOverlay,#gate-presenca,[id^="gn-"][id$="-bloqueio"],#gn-desp-overlay,#gn-vend-overlay,#gn-validade-aviso,#gn-senha-curta-aviso{display:none!important}`;
 
 async function abrir(browser, largura) {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: largura, height: 760 }, hasTouch: largura < 768 });
