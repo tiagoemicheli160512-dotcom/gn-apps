@@ -245,8 +245,21 @@ try {
   });
 } catch (e) { /* sem playwright instalado (ex.: só listando as suítes): nada a fazer */ }
 
+/* Caixa com crachá (22/12/2026). As 7 tabelas do caixa gravam por rpc/gn_caixa_gravar. Suíte que
+   já imitava a tabela (POST/PATCH/DELETE em /rest/v1/gn_caixa_...) chama isto DEPOIS das rotas
+   dela: quem está logado passa a ter crachá, e a chamada da função chega às rotas da suíte com a
+   tabela, a ação, o id e o corpo que ela já esperava — e a resposta volta como a função daria. */
+async function caixaComCracha(ctx) {
+  await ctx.addInitScript(() => Object.defineProperty(window, 'gnCrachaDe', { get: () => () => 'cracha-de-teste', set() {}, configurable: true }));
+  await ctx.route('**/rest/v1/rpc/gn_caixa_gravar', r => {
+    const q = r.request(), p = JSON.parse(q.postData() || '{}');
+    return r.fallback({ url: q.url().replace(/rpc\/gn_caixa_gravar.*$/, p.p_tabela + (p.p_id ? '?id=eq.' + p.p_id : '')),
+      method: p.p_acao, postData: p.p_dados ? JSON.stringify(p.p_dados) : undefined });
+  });
+}
+
 module.exports = {
-  RAIZ, PUBLICO, FIXTURES, CHROMIUM, TMP, BASE_CHK, BASE_HOME, esperarApp, fixarRelogio,
+  RAIZ, PUBLICO, FIXTURES, CHROMIUM, TMP, BASE_CHK, BASE_HOME, esperarApp, caixaComCracha, fixarRelogio,
   recarregarPreservando, levarArmazenamento, gravarAoSair, lerGravadoAoSair,
   pub: n => path.join(PUBLICO, n),
   fix: n => path.join(FIXTURES, n),

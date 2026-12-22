@@ -263,6 +263,22 @@ tela compara o total do caixa que absorveu com a média dos dias fechados das 2 
 (`_cxjAvaliar`: 1,5×+ "bate com dois dias", menos é só atenção). Casos: Nova América 16+17/09,
 Boulevard 16+17/12. Maglia fora. Teste: `e2e_caixa_dias_juntos.js`.
 
+## Caixa grava com crachá (preparado em 22/12/2026)
+
+As 7 tabelas do caixa (`gn_caixa_fechamento`, `_comprovante`, `_despesa`, `_suprimento`, `_gorjeta`,
+`_cancelamento`, `_transferencia`) gravam por `rpc gn_caixa_gravar(p_token, p_tabela, p_acao, p_id,
+p_dados)` (migração `20261222200000`), que confere o crachá, a permissão "caixa" e a loja (quem é de
+uma loja só mexe na dela). No app nada muda nas telas: `sb()` do `gn-caixa.html` desvia toda
+gravação nessas tabelas (`_CX_GRAVA` → `_cxGravar`). **Gravação nova tem que ter a forma
+`sb('gn_caixa_x', POST)` ou `sb('gn_caixa_x?id=eq.<id>', PATCH/DELETE)`**, senão vai direto e o banco
+recusa depois de fechado. Coluna nova funciona sem mexer na função. O `id` do lançamento nasce no
+aparelho e vai junto pra fila offline: reenvio não duplica. Sem crachá, pede a senha uma vez; enquanto
+a gravação direta estiver aberta no banco, senha cancelada ou recusa inesperada caem no caminho antigo
+(a loja não para). O RH tira os links das fotos ao confirmar a conferência por `gn_rh_caixa_fotos_limpar`
+e só apaga os arquivos que a função devolver. A parte 2 (`20261222200100`) tira a gravação da chave
+pública e só entra depois do app no ar e com o ok do dono; a leitura continua aberta. Correção pelo
+painel do Supabase continua livre. Testes: `e2e_caixa_cracha.js`, `tests/sql/caixa_cracha_teste.sql`.
+
 ## Caixa da NOITE depois da meia-noite (desde 20/12/2026)
 
 Norte Shopping abriu o caixa da noite de sábado às 00:39 de domingo, com a data de domingo: a
