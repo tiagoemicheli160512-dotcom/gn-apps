@@ -187,6 +187,26 @@ conta, sem renomear histórico (decisão do dono): carne de sol, queijo coalho F
 que contagem e nota são em KG. Limite: nota lançada em CAIXA (coxão mole da BRF) entra como kg — o
 saldo fica menor que o real. Teste: `e2e_lojas_saldo_mesmo_item.js`.
 
+## Nota repetida só com a senha do mestre (desde 22/12/2026)
+
+O aviso "Esta nota já foi lançada" não segurou: a Norte lançou 11 notas 2 ou 3 vezes (14 cópias,
+R$ 26,4 mil a mais no estoque, na NF da semana e nos Boletos do RH — removidas com backup 108,
+auditoria `NF_COPIA_REMOVIDA`). Agora, item já lançado na mesma nota (mesmo nome da nota no XML, ou
+mesmo insumo e mesma quantidade — `_nfItemJaNaNota`, `gn-lojas.html`) só entra com senha de cargo
+**mestre** (`_nfRepetidaAutorizar`; supervisão não libera), no XML e no manual. A entrada ganha
+`repetidaPor` e vai pra auditoria `NOTA_REPETIDA_LIBERADA`. Nota em duas partes (itens que faltam) e
+mesmo número com itens diferentes seguem como antes. Teste: `e2e_nf_repetida.js`.
+
+**Carne da BRF em caixa**: o XML traz o coxão mole em CX e entrava "2 kg" por 2 caixas. As 10 notas
+de 25/11 a 12/12 foram corrigidas pelo valor ÷ R$ 43,90/kg (backup 107, `NF_PESO_CORRIGIDO`; Bangu,
+Nova América e 2 de Guarulhos só pelo preço). **O app pede os quilos** (`NF_CARNE_KG`,
+`gn-lojas.html`): em carne de sol/coxão mole, carne seca, picanha, camarão e queijo coalho, preço da
+linha acima do teto por quilo (90/90/160/140/80) = veio em caixa — decide o preço, não a unidade
+escrita (set–dez/2026: máximo R$ 86/kg). O peso vem do XML (`uTrib` em KG → `qTrib`; senão `pesoL`, só
+em nota de 1 item) ou é digitado; só grava se valor ÷ peso ficar entre teto/5 e o teto. A entrada
+ganha `pesoDe` ("2 CX"). À mão, preço acima do teto é recusado. Preço da carne passar do teto =
+subir o número na lista. Teste: `e2e_nf_carne_peso.js`.
+
 ## Feriado trabalhado (estoque)
 
 No feriado (nacional, ou estadual/municipal da loja — `gnFeriadosLocais`) o app fecha pro
