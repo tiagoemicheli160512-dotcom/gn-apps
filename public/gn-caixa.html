@@ -1670,7 +1670,77 @@ async function lancaChecklistManual() {
 
 function $(id) { return document.getElementById(id); }
 
+// ── GRAVAÇÃO COM CRACHÁ (22/12/2026) ────────────────────────────────────────────────
+// As 7 tabelas do caixa gravam pela função gn_caixa_gravar, que confere o crachá de sessão
+// (gn-lojas-config.js) de quem está logado. As telas não mudam: continuam chamando
+// sb('gn_caixa_...', { method, body }) e recebem a mesma resposta; é aqui que a gravação é
+// desviada. Leitura (GET) e o resto (checklist_diario, gn_lojas, rpc) seguem direto.
+// ⚠ Gravação nova numa dessas tabelas tem que ter esta forma: tabela pura no POST, e
+// tabela?id=eq.<id> no PATCH/DELETE. Outra forma cai no caminho direto e o banco recusa.
+const _CX_GRAVA = /^(gn_caixa_(?:fechamento|comprovante|despesa|suprimento|gorjeta|cancelamento|transferencia))(?:\?id=eq\.([^&]+))?$/;
 async function sb(path, opts = {}) {
+  const alvo = opts.method && opts.method !== 'GET' ? _CX_GRAVA.exec(path) : null;
+  return alvo ? _cxGravar(path, alvo[1], alvo[2] || null, opts) : _sbDireto(path, opts);
+}
+
+let _cxPedindo = null;        // um quadro de senha por vez, mesmo com várias gravações juntas
+let _cxSemSenha = false;      // cancelou a senha: não insiste enquanto o caminho direto funciona
+let _cxDiretoFechado = false; // o banco já recusou a gravação direta neste aparelho
+async function _cxCracha() {
+  const u = S.user;
+  if (!u || u.id == null || !window.gnCrachaGarantir) return null;
+  const t = window.gnCrachaDe(u.id);
+  if (t) return t;
+  // Sem internet não dá pra conferir senha: cai na fila offline, como sempre.
+  if (navigator.onLine === false) throw new Error('Sem conexão.');
+  if (_cxSemSenha && !_cxDiretoFechado) return null;
+  if (!_cxPedindo) {
+    _cxPedindo = window.gnCrachaGarantir({ usuarioId: u.id, nome: u.nome, app: 'gn-caixa' })
+      .finally(() => { _cxPedindo = null; });
+  }
+  const novo = await _cxPedindo;
+  _cxSemSenha = !novo;
+  return novo;
+}
+
+async function _cxGravar(path, tabela, id, opts) {
+  // O id nasce no aparelho, no MESMO objeto que o lançamento põe na fila offline. Se a internet
+  // cair depois de o banco gravar e antes da resposta, o reenvio leva o mesmo id e o banco
+  // devolve a linha que já existe, em vez de lançar duas vezes.
+  if (opts.method === 'POST' && opts.body && !opts.body.id) opts.body.id = uuid();
+  let recusa = null;
+  for (let i = 0; i < 2; i++) {
+    const token = await _cxCracha();
+    if (!token) { recusa = recusa || new Error('Senha não confirmada — nada foi salvo.'); break; }
+    try {
+      return await _sbDireto('rpc/gn_caixa_gravar', { method: 'POST',
+        body: { p_token: token, p_tabela: tabela, p_acao: opts.method, p_id: id, p_dados: opts.body || null } });
+    } catch (e) {
+      recusa = e.codigo && e.texto ? Object.assign(new Error(e.texto), { codigo: e.codigo }) : e;
+      if (e.codigo === '28000') { window.gnCrachaLimpar(); continue; }   // crachá vencido: pede a senha
+      // Queda de rede e recusa de propósito (caixa fechado, caixa repetido) voltam pra tela.
+      if (!e.codigo || !(e.status >= 400 && e.status < 500) || e.codigo === 'P0001' || e.codigo === '23505') throw recusa;
+      break;
+    }
+  }
+  // Transição: enquanto a gravação direta estiver aberta no banco, a loja não para por falta de
+  // crachá nem por recusa inesperada da função (que não gravou nada). Depois que o banco fechar,
+  // este caminho é recusado sozinho e a pessoa vê o motivo da função.
+  try {
+    const r = await _sbDireto(path, opts);
+    if (window.gnLogError) window.gnLogError('caixa:gravou-sem-cracha', recusa);
+    return r;
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) { _cxDiretoFechado = true; throw recusa; }
+    if (opts.method === 'POST' && e.codigo === '23505') {   // reenvio do que já tinha gravado
+      const ja = await _sbDireto(`${tabela}?id=eq.${opts.body.id}&select=*`);
+      if (ja && ja.length) return ja;
+    }
+    throw e;
+  }
+}
+
+async function _sbDireto(path, opts = {}) {
   const url = `${SB_URL}/rest/v1/${path}`;
   const headers = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' };
   if (opts.prefer) headers['Prefer'] = opts.prefer;
@@ -1687,7 +1757,12 @@ async function sb(path, opts = {}) {
   } finally {
     clearTimeout(timeoutId);
   }
-  if (!res.ok) { const t = await res.text(); throw new Error(t); }
+  if (!res.ok) {
+    const t = await res.text(), e = new Error(t);
+    e.status = res.status;
+    try { const j = JSON.parse(t); e.codigo = j.code || null; e.texto = j.message || null; } catch (_) {}
+    throw e;
+  }
   if (res.status === 204) return [];
   const text = await res.text();
   return text ? JSON.parse(text) : [];
@@ -1793,6 +1868,8 @@ async function fazerLogin() {
     if (!perm.caixa && u.cargo !== 'admin' && u.cargo !== 'gerente' && u.cargo !== 'mestre') {
       $('loginErro').textContent = 'Sem acesso ao GN Caixa.'; return;
     }
+    // Crachá de sessão: é com ele que o caixa grava. Pegar no login evita pedir a senha depois.
+    if (window.gnCrachaAbrir) await window.gnCrachaAbrir(nome, senha, 'gn-caixa');
     S.user = u;
     const nav2 = JSON.parse(localStorage.getItem('gn_nav_loja') || 'null');
     const last2 = JSON.parse(localStorage.getItem('gn_last_loja') || 'null');
@@ -5572,6 +5649,9 @@ async function flushPending(){
         const row=await sb(item.tabela,{method:'POST',prefer:'return=representation',body:item.body});
         const arrKey=_arrPorTabela(item.tabela);
         if(arrKey&&row[0]){
+          // Se o lançamento já tinha gravado (só a resposta se perdeu), a atualização de 30 s
+          // pode ter trazido a linha: tira a repetida antes de trocar a pendente por ela.
+          S[arrKey]=S[arrKey].filter(r=>String(r.id)!==String(row[0].id));
           const idx=S[arrKey].findIndex(r=>r.id===item.tempId);
           if(idx>=0) S[arrKey][idx]={...row[0]};
           else S[arrKey].push(row[0]);
