@@ -100,6 +100,12 @@ async function toque(page, sel) {
       check(L + 'Caixa: número grande do bruto', /800,00/.test(t) && /bruto da semana/.test(t) && /2 de 7 dias/.test(t), t.slice(0, 200));
       check(L + 'Caixa: selo "!" com dia passado sem bruto', e.selo && /1 dia passado sem bruto/.test(t));
       check(L + 'Caixa: tela de sempre embaixo', await page.locator('#bruto-0').isVisible());
+      // Faixas de outros arquivos presas no pé (ex.: venda de 2026 pro comparativo) não podem cobrir o menu.
+      await page.waitForTimeout(1500);
+      const cobre = await page.evaluate(() => { const m = document.getElementById('gjm-menu').getBoundingClientRect();
+        return ['gn-vendahist-faixa', 'gn-deploy-update-banner'].map(id => document.getElementById(id)).filter(Boolean)
+          .filter(el => getComputedStyle(el).display !== 'none').map(el => { const r = el.getBoundingClientRect(); return { id: el.id, sobrepoe: r.bottom > m.top + 1 }; }); });
+      check(L + 'faixas do pé ficam acima do menu', cobre.every(x => !x.sobrepoe), JSON.stringify(cobre));
 
       if (largura === 360) {
         // Digitar o bruto da terça: o número grande acompanha e o selo some.

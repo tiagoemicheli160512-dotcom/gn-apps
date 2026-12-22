@@ -50,6 +50,10 @@
     #gjm-menu button i{position:absolute;top:-2px;right:calc(50% - 30px);background:#ef4444;color:#fff;font-style:normal;font-size:10px;font-weight:800;
       border-radius:999px;padding:1px 5px;min-width:16px;text-align:center}
     body.gjm-on #toast{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+    /* Faixas presas no pé da tela por outros arquivos (venda de 2026 pro comparativo, versão nova)
+       sobem para cima do menu, senão cobrem os botões. */
+    body.gjm-on #gn-vendahist-faixa{bottom:calc(80px + env(safe-area-inset-bottom,0px))!important}
+    body.gjm-on #gn-deploy-update-banner{bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
 
     body.gjm-on #gjm-veu.on{display:flex;position:fixed;inset:0;z-index:300;background:rgba(0,0,0,.45);align-items:flex-end;justify-content:center}
     #gjm-veu .gjm-folha{background:var(--bg);width:100%;max-width:520px;border-radius:22px 22px 0 0;padding:8px 14px calc(18px + env(safe-area-inset-bottom,0px));max-height:85vh;overflow-y:auto;box-sizing:border-box}
