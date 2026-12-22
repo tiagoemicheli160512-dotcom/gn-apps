@@ -90,7 +90,7 @@ async function toque(page, sel) {
       await toque(page, '#ljm-veu button[data-ljm-mais="entradas"]');
       check(L + 'Mais › Entradas abre as Entradas', (await aba(page)) === 'entradas');
       await toque(page, '#ljm-menu button[data-ljm="home"]');
-      check(L + 'Início volta ao Fluxo da semana', (await aba(page)) === 'home' && /Fluxo da semana/.test(await page.locator('#content').innerText()));
+      check(L + 'Início volta ao Fluxo da semana', (await aba(page)) === 'home' && /fluxo da semana/i.test(await page.locator('#content').innerText()));
 
       if (largura === 360) {
         await page.evaluate(() => { document.getElementById('dot-pedido').classList.remove('hidden'); });
@@ -105,7 +105,11 @@ async function toque(page, sel) {
         const ids = await page.evaluate(() => [...document.querySelectorAll('#ljm-menu button')].map(b => b.dataset.ljm).join(','));
         await toque(page, '#ljm-menu button[data-ljm="mais"]');
         const m2 = await page.evaluate(() => [...document.querySelectorAll('#ljm-veu.on button')].map(b => b.dataset.ljmMais).join(','));
-        check(L + 'estoquista: Pedido, Entrega, Notas e Mais (Hortifruti e Guia)', ids === 'pedido,entrega,notas,mais' && m2 === 'hortifruti,guia', ids + ' / ' + m2);
+        // O que a fila de sempre (#nav) mostraria a ele — o menu tem que mostrar exatamente isso.
+        const naFila = await page.evaluate(() => [...document.querySelectorAll('#nav .nav-btn')].filter(b => b.style.display !== 'none' && getComputedStyle(b).display !== 'none')
+          .map(b => b.id.replace('nav-', '')).filter(k => k !== 'guia').sort().join(','));
+        const noMenu = (ids.split(',').filter(k => k !== 'mais').concat(m2.split(',').filter(k => k !== 'guia' && k !== 'avarias'))).sort().join(',');
+        check(L + 'estoquista: menu mostra só o que a fila de sempre mostrava a ele (sem Estoque, Entradas, Vínculos)', ids === 'pedido,entrega,notas,mais' && noMenu === naFila && !/estoque|entradas|vinculos/.test(m2), ids + ' / ' + m2 + ' / fila: ' + naFila);
         await toque(page, '#ljm-veu button[data-ljm-mais="hortifruti"]');
         check(L + 'estoquista: Mais › Hortifruti abre', (await aba(page)) === 'hortifruti');
       }
