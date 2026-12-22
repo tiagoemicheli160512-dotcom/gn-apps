@@ -964,6 +964,12 @@ Mesma escolha do dono do Painel A, pra Home da loja: "Home B · menu embaixo", c
   lojas (lá é o menu do Painel), outros cargos e `gn_home_aba = 'todas'` (padrão das suítes).
 - Teste: `e2e_home_menu.js`.
 
+**O número abre por cima** (desde 22/12/2026, pedido do dono): tocar num quadradinho de "📈 Como a
+loja está" abre a folha `#home-num` (celular e computador) em vez de abrir depois de todos. É a mesma
+`.home-tiles-gaveta` com os cards vivos, dentro da seção; `_homeNumFolha` refaz só o título (não perde
+rolagem nem foco). ✕, toque fora, Esc e o voltar do celular fecham por `_registrarTelaSobreposta(el,
+fechar)`. Google segue direto pro Maps. Teste: `e2e_home_numero_folha.js`.
+
 ## Check-list — menu de baixo (layout 2027, escolhido em 19/12/2026)
 
 Entre 3 prévias (menu embaixo, passo a passo, grade de botões) o dono escolheu o **menu
