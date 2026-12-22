@@ -213,6 +213,7 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_cl_menu')) localStorage.setItem('gn_cl_menu', 'todas');     // idem, menu de baixo do Check-list (gn-checklist-menu.js)
   if (!localStorage.getItem('gn_cx_menu')) localStorage.setItem('gn_cx_menu', 'todas');     // idem, menu de baixo do Caixa (gn-caixa-menu.js)
   if (!localStorage.getItem('gn_gj_menu')) localStorage.setItem('gn_gj_menu', 'antigo');     // idem, menu de baixo do Gorjetas (gn-gorjeta-menu.js)
+  if (!localStorage.getItem('gn_lj_menu')) localStorage.setItem('gn_lj_menu', 'antigo');     // idem, menu de baixo do Lojas (gn-lojas-menu.js)
   if (!localStorage.getItem('gn_painel_sel')) localStorage.setItem('gn_painel_sel', 'antigo'); // idem, seletor de lojas em cartões (gn-painel-seletor.js)
   if (!localStorage.getItem('gn_painel_idx')) localStorage.setItem('gn_painel_idx', 'antigo'); // idem, índice de abas do "🗂 Abas" (gn-painel-abas.js)
   if (!localStorage.getItem('gn_ut_partes')) localStorage.setItem('gn_ut_partes', 'antigo'); // idem, Utensílios em três partes (gn-utens-partes.js)
