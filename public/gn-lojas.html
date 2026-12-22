@@ -9927,9 +9927,36 @@ function _nomeUnicoInsumo(nome) {
   const u = String(nome || '').trim().toUpperCase();
   if (!u) return u;
   const vinc = nfMapeamentos[nome] || nfMapeamentos[u];
-  if (vinc) return String(vinc).trim().toUpperCase();
+  if (vinc) return _saldoNomeContado(String(vinc).trim().toUpperCase());
   const p = getProdutosPedidoOrdenados().find(x => (x.produto || '').trim().toUpperCase() === u);
-  return p ? _nomeInsumoDoProduto(p) : u;
+  return _saldoNomeContado(p ? _nomeInsumoDoProduto(p) : u);
+}
+
+// Mesmo item, dois nomes (22/12/2026): a loja CONTA com o nome do catálogo e a nota ENTRA com
+// outro ("COXAO MOLE RESF" é a carne de sol). O saldo casava só pelo nome igual e ignorava tudo
+// que chegou depois da contagem. Cada linha: o nome contado primeiro, depois os nomes da nota.
+// Vale só pra conta do saldo — nada é renomeado no histórico. Só entra aqui item em que contagem
+// e nota são em KG: caixa × unidade precisaria de conversão. Camarão sujo e 31/35 são outro produto.
+const SALDO_MESMO_ITEM = [
+  ['CARNE DE SOL', 'COXAO MOLE RESF', 'COXAO MOLE BOVINO CONGELADO FRIBOI 1953'],
+  ['QUEIJO COALHO FARDO C/ 46 KG', 'QUEIJO COALHO'],
+  ['CAMARÃO LIMPO DRENADO 61X70 CRU, S/ VICERA IQF CX 20 KG', 'CAMARÃO SEM CABEÇA 61/70'],
+  ['PICANHA MATURATA / PICANHA DO CHEFF', 'PICANHA MATU. DE SOL PROD', 'PICANHA MATURATA'],
+];
+// Sem acento e com um espaço só: o catálogo tem "IQF  CX" com dois.
+function _saldoChave(nome) {
+  return String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+}
+function _saldoGrupo(nome) {
+  const c = _saldoChave(nome);
+  return SALDO_MESMO_ITEM.find(g => g.some(n => _saldoChave(n) === c)) || null;
+}
+// Nome da nota → nome contado, quando a loja tem contagem dele; senão devolve o mesmo nome.
+function _saldoNomeContado(nome) {
+  const g = _saldoGrupo(nome);
+  if (!g || !_contagemPedidoSaldo || _contagemPedidoSaldo[nome]) return nome;
+  const c = _saldoChave(g[0]);
+  return Object.keys(_contagemPedidoSaldo).find(k => _saldoChave(k) === c) || nome;
 }
 
 // Redesenha o rótulo "Saldo: X UN" com o valor atual, sem a pessoa precisar redigitar o
@@ -9996,8 +10023,11 @@ function _depoisDaContagem(dataMov, dataContagem) {
 // Saldo disponível pra saída. Devolve também as parcelas, pra tela poder explicar o número
 // em vez de só mostrar um total que a loja não reconhece.
 function saldoDisponivelInsumo(nomeInsumo) {
-  const nome = (nomeInsumo || '').trim().toUpperCase();
+  const nome = _saldoNomeContado((nomeInsumo || '').trim().toUpperCase());
   const cont = _contagemPedidoSaldo && _contagemPedidoSaldo[nome];
+  const grupo = _saldoGrupo(nome);
+  const chaves = grupo ? new Set(grupo.map(_saldoChave)) : null;
+  const ehItem = x => (x || '').trim().toUpperCase() === nome || (!!chaves && chaves.has(_saldoChave(x)));
   if (!cont) {
     // Sem contagem no Pedido pra esse insumo (item que a loja não conta por lá, ou cache
     // ainda não carregado): mantém o comportamento antigo em vez de travar tudo em zero.
@@ -10011,7 +10041,7 @@ function saldoDisponivelInsumo(nomeInsumo) {
   Object.keys(entradasAll).forEach(k => {
     if (k.indexOf(loja + '|') !== 0) return;
     (entradasAll[k] || []).forEach(e => {
-      if ((e.insumo || '').trim().toUpperCase() !== nome) return;
+      if (!ehItem(e.insumo)) return;
       if (_depoisDaContagem(e.dataNF, dc)) entradas += parseFloat(e.qtd) || 0;
     });
   });
@@ -10021,7 +10051,7 @@ function saldoDisponivelInsumo(nomeInsumo) {
   Object.values(transferAll).forEach(lista => {
     (lista || []).forEach(t => {
       if (!t || !t.id || vistos.has(t.id)) return;
-      if ((t.insumo || '').trim().toUpperCase() !== nome) return;
+      if (!ehItem(t.insumo)) return;
       if (!_depoisDaContagem(t.data, dc)) return;
       vistos.add(t.id);
       if (t.origem === loja) saidas += parseFloat(t.qtd) || 0;
@@ -10031,7 +10061,7 @@ function saldoDisponivelInsumo(nomeInsumo) {
 
   // Avarias e saídas pra terceiro depois da contagem.
   (avariasAll[loja] || []).forEach(a => {
-    if (!a || a.status === 'cancelado' || a.tipo === 'transferencia_dinheiro' || (a.insumo || '').trim().toUpperCase() !== nome) return;
+    if (!a || a.status === 'cancelado' || a.tipo === 'transferencia_dinheiro' || !ehItem(a.insumo)) return;
     if (_depoisDaContagem(a.ts, dc)) saidas += parseFloat(a.qtd) || 0;
   });
 

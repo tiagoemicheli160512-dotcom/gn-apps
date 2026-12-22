@@ -177,6 +177,16 @@ mesmo nome sem acento/espaço sobrando = a grafia do cadastro, senão a mais lan
 (PIMENTAO × PIMENTÃO VERDE, TOMATE  CARMEM). Só vale pro que entra daqui pra frente — os
 lançamentos antigos com grafia dupla continuam como estão. Teste: `e2e_nf_chopp_acento.js`.
 
+## Saldo: nome contado × nome da nota (desde 22/12/2026)
+
+O saldo do empréstimo e da saída pra terceiro (`saldoDisponivelInsumo`, Lojas) é contagem do Pedido +
+o que se moveu depois, e casava só por nome igual: a loja conta "CARNE DE SOL" e a nota entra como
+"COXAO MOLE RESF" (~1.800 kg na semana de 14/12 fora da conta). `SALDO_MESMO_ITEM` junta os nomes só na
+conta, sem renomear histórico (decisão do dono): carne de sol, queijo coalho Fardo, camarão limpo
+61x70 e picanha. O nome digitado vira o da contagem (`_nomeUnicoInsumo`). Só entra na lista item em
+que contagem e nota são em KG. Limite: nota lançada em CAIXA (coxão mole da BRF) entra como kg — o
+saldo fica menor que o real. Teste: `e2e_lojas_saldo_mesmo_item.js`.
+
 ## Feriado trabalhado (estoque)
 
 No feriado (nacional, ou estadual/municipal da loja — `gnFeriadosLocais`) o app fecha pro
