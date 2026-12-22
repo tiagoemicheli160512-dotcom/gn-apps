@@ -100,10 +100,10 @@
   function emChamados() { return FORA_CHAMADOS.indexOf(filtro()) < 0; }
   function curto(k) { return k === 'Utensílio / Louça' ? 'Louça' : k === 'Ar Condicionado' ? 'Ar Cond.' : k === 'Fogão/Fritadeira' ? 'Fogão' : k; }
 
-  // Pendentes da loja/período escolhidos — a mesma base da fila antiga (só leitura).
+  // Pendentes da loja escolhida, de qualquer data (getItensChamados) — a mesma base da lista (só leitura).
   function contas() {
     try {
-      var base = getItensFiltradosPorLojaEPeriodo().filter(function (m) { return m.status !== 'Resolvido'; });
+      var base = (typeof getItensChamados === 'function' ? getItensChamados() : getItensFiltradosPorLojaEPeriodo()).filter(function (m) { return m.status !== 'Resolvido'; });
       var porTipo = {};
       base.forEach(function (m) { var t = m.tipo || 'Estrutura'; porTipo[t] = (porTipo[t] || 0) + 1; });
       var urg = base.filter(function (m) { return m.prioridade === 'Urgente'; }).length;
