@@ -16,7 +16,7 @@ const COM = process.env.ARQ_COM || CAMINHOS.pub('gn-comissoes.html');
 const SB_LIB = require('fs').readFileSync(CAMINHOS.fix('supabase.min.js'), 'utf8');
 let ok = 0, falhou = 0;
 const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ : falhou++;
-  if (!c && extra !== undefined) console.log('      ' + String(extra).slice(0, 400)); };
+  if (!c && extra !== undefined) console.log('      ' + String(extra).slice(0, 1500)); };
 
 const mk = (nome, i, dias) => ({ id: i, nome, tipo: 'CLT / MENSALISTA', setor: 'Salão',
   turno: 'NOITE', horario: '16:00-00:00', dias: dias || Array(7).fill('PRESENTE'), turnos: Array(7).fill(null) });
@@ -27,7 +27,7 @@ const ALL = {
   '42': { funcs: [mk('ANA PAULA', 0), mk('BRUNO LIMA', 1, ['PRESENTE','FALTA','PRESENTE','PRESENTE','PRESENTE','PRESENTE','PRESENTE']), mk('CARLA DIAS', 2)],
           brutos: [400, 0, 400, 0, 0, 0, 0], dist: 'SIM', saidas: [], _lastEdit: 1793213249951 },
 };
-const ESCONDE_TRAVAS = `[id^="gn-"][id$="-bloqueio"],#gn-desp-overlay,#gn-vend-overlay,#gn-validade-aviso,#gn-senha-curta-aviso,#gn-cracha-aviso{display:none!important}`;
+const ESCONDE_TRAVAS = `[id^="gn-"][id$="-bloqueio"],#gn-desp-overlay,#gn-vend-overlay,#gn-validade-aviso,#gn-senha-curta-aviso,#gn-cracha-aviso,#gate-presenca{display:none!important}`;
 
 async function abrir(browser, largura, menu) {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: largura, height: 760 }, hasTouch: largura < 768 });
@@ -153,6 +153,6 @@ const aba = page => page.evaluate(() => state.tab);
     }
   } catch (err) { check('suíte rodou até o fim', false, err && err.stack); }
   await browser.close();
-  console.log(`\n${ok} OK, ${falhou} falhas`);
+  console.log(`\n${ok} OK, ${falhou} falhou`);
   process.exit(falhou ? 1 : 0);
 })();
