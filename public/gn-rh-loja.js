@@ -591,6 +591,7 @@
   function html(r, o) {
     o = o || {};
     if (!r) return '<div class="rhl-vazio">Não deu pra montar o calendário das semanas.</div>';
+    if (atencaoLigado()) return htmlAtencao(r, o);
     const t = r.totais;
     const idx = new Map(r.pessoas.map((p, i) => [p, i]));
     const outros = r.pessoas.filter(p => !p.motivos.length);
@@ -617,6 +618,108 @@
         ${outros.map(p => linhaPessoa(p, idx.get(p), o)).join('')}
       </details>` : ''}
       <div class="rhl-rodape">Toque no nome pra ver a ficha. Atestado mostra só os dias, sem motivo. Pede atenção: 3 faltas ou mais em 8 semanas (ou 2 nas últimas 2), suspensão, atestado em 3 ocasiões, 3 atrasos ou avaliação vermelha.</div>`;
+  }
+
+  /* ── ATENÇÃO PRIMEIRO (layout 2027, escolhido em 22/12/2026) ──────────────────────────
+     Entre 3 prévias (atenção primeiro, ficha por pessoa, painel de números) o dono escolheu
+     "Atenção primeiro". Prévia: https://claude.ai/artifact/NF577ZpNaKYEytHhu2Z6qJ
+     No celular (< 768 px) a folha abre num número grande ("N pessoas pedem atenção" e quantas
+     sem nada registrado pela gerência) e numa chave Atenção / Equipe / Números. Cada pessoa
+     que pede atenção tem o motivo numa linha e o botão Registrar à vista (abre o formulário de
+     sempre dentro da ficha; sem crachá, pede a senha uma vez antes). A regra, as fichas, o
+     formulário, os relatórios e quem vê são os mesmos; só muda a arrumação.
+     Fica como antes: computador (≥ 768 px), visão da rede e gn_rh_atencao = 'antigo' (padrão
+     das suítes, tests/_env.js). Teste: tests/e2e/e2e_rh_atencao.js. */
+  const CHAVE_ATENCAO = 'gn_rh_atencao';
+  function atencaoLigado() {
+    try {
+      if (G.localStorage && G.localStorage.getItem(CHAVE_ATENCAO) === 'antigo') return false;
+      return !!(G.matchMedia && G.matchMedia('(max-width: 767px)').matches);
+    } catch (e) { return false; }
+  }
+  function linhaAtencao(p, i, o) {
+    const aberto = o.abertos && o.abertos.has(p.nome);
+    const podeReg = o.ocorr === 'ok' || o.ocorr === 'senha';
+    const acao = o.ocorr === 'ok'
+      ? (p.semAcao ? '<div class="rhl-semacao">Nada registrado pela gerência</div>' : '<div class="rhl-comacao">Com ação registrada</div>')
+      : '';
+    return `<div class="rhl-pessoa rhl-at" data-i="${i}">
+      <div class="rhl-atlin">
+        <div class="rhl-cab" onclick="gnRhLoja.alternar(this)">
+          <div class="rhl-nome">${esc(p.nome)}<span class="rhl-setor">${esc(p.setor)}</span></div>
+          <div class="rhl-motivos">${esc(p.motivos.join(' · '))}</div>${acao}
+        </div>
+        ${podeReg ? `<button type="button" class="rhl-reg" onclick="gnRhLoja.registrar(${i})">Registrar</button>` : ''}
+      </div>
+      <div class="rhl-ficha" style="${aberto ? '' : 'display:none'}">${ficha(p, { ocorr: o.ocorr, i })}</div>
+    </div>`;
+  }
+  function listaEquipeHtml(r, o) {
+    const b = norm(E && E.busca || '');
+    const l = r.pessoas.map((p, i) => [p, i]).filter(([p]) => !b || norm(p.nome).indexOf(b) >= 0);
+    return l.length ? l.map(([p, i]) => linhaPessoa(p, i, o)).join('') : '<div class="rhl-vazio">Ninguém com esse nome.</div>';
+  }
+  function htmlAtencao(r, o) {
+    const t = r.totais;
+    const parte = (E && E.parte) || 'atencao';
+    const n = r.atencao.length;
+    const sem = r.atencao.filter(p => p.semAcao).length;
+    let sub = '';
+    if (t.pessoas && o.ocorr === 'ok') {
+      if (!n) sub = '<b class="rhl-vd">Ninguém pede atenção nas 8 semanas</b>';
+      else if (!sem) sub = '<b class="rhl-vd">Todas com ação registrada</b>';
+      else if (sem === n) sub = `<b class="rhl-am">${n === 1 ? 'Sem nada registrado pela gerência' : 'Nenhuma tem nada registrado pela gerência'}</b>`;
+      else sub = `<b class="rhl-am">${sem} sem nada registrado pela gerência</b>`;
+    } else if (t.pessoas && o.ocorr === 'senha') {
+      sub = '<button type="button" class="rhl-novo rhl-senha" onclick="gnRhLoja.liberarOcorrencias()">🔒 Confirmar senha para ver o que já foi registrado</button>';
+    } else if (t.pessoas && o.ocorr === 'erro') sub = 'As ocorrências não carregaram agora; o resto está certo.';
+    const seg = [['atencao', n, 'Atenção'], ['equipe', t.pessoas, 'Equipe'], ['numeros', t.faltas, 'Números']]
+      .map(([k, v, rot]) => `<button type="button" data-rh-parte="${k}" class="${parte === k ? 'on' : ''}" aria-pressed="${parte === k}" onclick="gnRhLoja.parte('${k}')"><i>${v}</i>${rot}</button>`).join('');
+    let corpo;
+    if (!t.pessoas) corpo = '<div class="rhl-vazio">A Escala desta loja não tem ninguém nas últimas 8 semanas.</div>';
+    else if (parte === 'equipe') {
+      corpo = `<input type="search" class="rhl-busca" placeholder="Buscar pessoa…" aria-label="Buscar pessoa" value="${esc(E && E.busca || '')}" oninput="gnRhLoja.buscar(this.value)">
+        <div class="rhl-lista">${listaEquipeHtml(r, o)}</div>`;
+    } else if (parte === 'numeros') {
+      corpo = `<div class="rhl-numeros rhl-numeros2">
+        <div><b>${t.faltas}</b><span>faltas</span></div>
+        <div><b>${t.atestDias}</b><span>dias de atestado</span></div>
+        <div><b>${t.suspDias}</b><span>dias de suspensão</span></div>
+        <div><b>${t.avaliados}/${t.pessoas}</b><span>já avaliados</span></div></div>
+        <div class="rhl-rodape" style="margin-top:2px">${t.avalEmDia} avaliados nos últimos 90 dias${o.ocorr === 'ok' ? ' · ' + plural(t.atrasos, 'atraso registrado', 'atrasos registrados') : ''}. Os números somam as 8 semanas da Escala.</div>`;
+    } else {
+      corpo = (n ? r.atencao.map(p => linhaAtencao(p, r.pessoas.indexOf(p), o)).join('') : '<div class="rhl-vazio">Ninguém pede atenção nas 8 semanas.</div>') +
+        barraRel(ac => `gnRhLoja.relatorio('criticos','${ac}')`, 'Relatório dos casos críticos:') +
+        '<div class="rhl-rodape">Toque no nome pra ver a ficha. Atestado mostra só os dias, sem motivo. Pede atenção: 3 faltas ou mais em 8 semanas (ou 2 nas últimas 2), suspensão, atestado em 3 ocasiões, 3 atrasos ou avaliação vermelha.</div>';
+    }
+    return `
+      <div class="rhl-periodo">Últimas 8 semanas · ${ddmm(r.janela.de)} a ${ddmm(r.janela.ate)}</div>
+      ${t.pessoas ? `<div class="rhl-hero" id="rhl-hero"><b class="${n ? 'rhl-vm' : 'rhl-vd'}">${n}</b><div class="rhl-hl">${n === 1 ? 'pessoa pede atenção' : 'pessoas pedem atenção'}</div><div class="rhl-hs">${sub}</div></div>` : ''}
+      ${t.semMarcacao ? `<div class="rhl-aviso">Nenhuma falta, atestado ou suspensão marcada na Escala em 8 semanas, com ${t.pessoas} pessoas. Vale conferir se a Escala está sendo marcada todo dia.</div>` : ''}
+      ${t.pessoas ? `<div class="rhl-seg" id="rhl-seg">${seg}</div>` : ''}
+      ${corpo}`;
+  }
+  function parte(k) { if (!E) return; E.parte = k; redesenhar(); }
+  function buscar(v) {
+    if (!E) return;
+    E.busca = v;
+    const l = document.querySelector('#' + ID + ' .rhl-lista');
+    if (l && E.r) l.innerHTML = listaEquipeHtml(E.r, { ocorr: E.ocorrStatus, abertos: E.abertos });
+  }
+  // Registrar à vista: abre a ficha da pessoa com o formulário de sempre. Sem crachá, pede a
+  // senha uma vez (o mesmo botão "Confirmar senha" de hoje) e segue se liberou.
+  async function registrar(i) {
+    if (!E) return;
+    if (E.ocorrStatus !== 'ok') {
+      await liberarOcorrencias();
+      if (!E || E.ocorrStatus !== 'ok') return;
+    }
+    const p = pessoaDe(i); if (!p) return;
+    E.abertos.add(p.nome);
+    redesenhar();
+    formNovo(i);
+    const box = document.querySelector(`#${ID} .rhl-form[data-i="${Number(i)}"]`);
+    try { box && box.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
   }
 
   const CSS = `
@@ -664,7 +767,27 @@
     #${ID} .rhl-rel{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
     #${ID} .rhl-rel span{font-size:11px;font-weight:700;color:var(--t3,#6B7280)}
     #${ID} .rhl-rel-btn{border-radius:8px;padding:7px 10px;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer;min-height:36px}
-    #${ID} .rhl-rodape{font-size:11px;color:var(--t3,#6B7280);margin-top:12px;line-height:1.45}`;
+    #${ID} .rhl-rodape{font-size:11px;color:var(--t3,#6B7280);margin-top:12px;line-height:1.45}
+    #${ID} .rhl-hero{background:var(--s2,#fff);border:1px solid var(--s5,#E1E4E9);border-radius:18px;text-align:center;padding:14px 12px 12px;margin-bottom:10px}
+    #${ID} .rhl-hero>b{display:block;font-size:44px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
+    #${ID} .rhl-hl{font-size:15px;font-weight:800;margin-top:6px}
+    #${ID} .rhl-hs{font-size:12.5px;margin-top:4px;line-height:1.4}
+    #${ID} .rhl-vm{color:#b91c1c}#${ID} .rhl-vd{color:#15803d}#${ID} .rhl-am{color:#b45309}
+    #${ID} .rhl-senha{margin-top:6px;font-size:12.5px;min-height:40px}
+    #${ID} .rhl-seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--s4,#EEF1F4);border-radius:999px;padding:4px;margin:0 0 10px}
+    #${ID} .rhl-seg button{border:0;background:none;border-radius:999px;min-height:46px;font:inherit;font-weight:800;font-size:12.5px;line-height:1.1;color:var(--t3,#6B7280);cursor:pointer;padding:3px 2px;min-width:0}
+    #${ID} .rhl-seg button i{display:block;font-style:normal;font-size:17px;font-weight:900}
+    #${ID} .rhl-seg button.on{background:var(--s2,#fff);color:var(--t1,#1A1D23);box-shadow:0 2px 0 var(--s5,#E1E4E9),inset 0 0 0 1.5px #E8580A}
+    #${ID} .rhl-atlin{display:flex;align-items:center;gap:8px;padding-right:9px}
+    #${ID} .rhl-atlin .rhl-cab{flex:1;min-width:0}
+    #${ID} .rhl-reg{flex:none;border:0;border-radius:999px;background:#E8580A;color:#fff;font:inherit;font-weight:800;font-size:13px;min-height:42px;padding:0 14px;cursor:pointer;box-shadow:0 3px 0 #B8430A}
+    #${ID} .rhl-reg:active{transform:translateY(2px);box-shadow:none}
+    #${ID} .rhl-comacao{font-size:12px;color:#15803d;font-weight:700;margin-top:2px}
+    #${ID} .rhl-busca{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border-radius:12px;border:1px solid var(--s5,#E1E4E9);background:var(--s2,#fff);color:var(--t1,#1A1D23);margin-bottom:8px}
+    #${ID} .rhl-numeros2{grid-template-columns:repeat(2,minmax(0,1fr))}
+    #${ID} .rhl-numeros2 div{padding:14px 6px}
+    #${ID} .rhl-numeros2 b{font-size:30px}
+    #${ID} .rhl-numeros2 span{font-size:12px}`;
 
   function montarFolha(titulo, corpo, voltar) {
     fechar();
@@ -961,6 +1084,6 @@
   }
 
   G.gnRhLoja = { calcular, casarAvaliacoes, relPessoa, relCriticos, relRede, relatorio, janela, podeVer, html, abrir, fechar, alternar, norm, validar, SEMANAS, TIPOS,
-    liberarOcorrencias, formNovo, formTipo, formFechar, formSalvar, apagar,
+    liberarOcorrencias, formNovo, formTipo, formFechar, formSalvar, apagar, parte, buscar, registrar, atencaoLigado,
     podeVerRede, resumoLoja, ordenarRede, htmlRede, abrirRede, liberarRede, abrirDaRede, voltarRede };
 })(typeof window !== 'undefined' ? window : globalThis);

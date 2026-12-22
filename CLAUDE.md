@@ -1026,6 +1026,20 @@ do 🏠 Hoje) viram uma linha "📋 Acompanhamento · N" que abre no lugar. Liga
 e `gn_painel_idx = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam como antes. Aba nova em
 `DASH_GRUPOS` entra na folha sozinha. Teste: `tests/e2e/e2e_painel_indice_abas.js`.
 
+## RH da loja › Atenção primeiro (layout 2027, escolhido em 22/12/2026)
+
+No celular (< 768 px) a folha do 👥 RH da loja abre em "N pessoas pedem atenção" + quantas sem
+nada registrado pela gerência (`htmlAtencao` em public/gn-rh-loja.js), e numa chave Atenção /
+Equipe / Números (`gnRhLoja.parte`, estado em `E.parte`). Cada pessoa que pede atenção tem o
+motivo numa linha e **Registrar** à vista (`gnRhLoja.registrar`: sem crachá, pede a senha uma vez
+pelo `liberarOcorrencias` de sempre; depois abre o `formNovo` dentro da ficha). Equipe = busca
+(`gnRhLoja.buscar`, redesenha só a lista) + as fichas de sempre. Números = os 4 totais grandes.
+- Regra de "pede atenção", fichas, formulário, funções do banco, relatórios e quem vê: iguais.
+- Fica como antes: computador (≥ 768 px), visão da rede e `gn_rh_atencao = 'antigo'` (padrão das
+  suítes em tests/_env.js).
+- Teste: tests/e2e/e2e_rh_atencao.js (página em branco + módulo, toques reais, 320/360 px).
+  Prévia: https://claude.ai/artifact/NF577ZpNaKYEytHhu2Z6qJ
+
 ## Meta no ritmo do período (desde 17/12/2026)
 
 Período em andamento: o "esperado até aqui" é `_dashRitmoDe(k)` / `_dashRitmoRede()`
