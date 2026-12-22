@@ -298,6 +298,13 @@ sem mudança no que cada um faz). As telas antigas continuam com o mesmo nome em
 abertas, sem nome de colega. Busca própria (`_visAgoraData`, com `hora_saida`), refeita a cada vez
 que Agora/Lojas abre. Teste: `e2e_visitas_tres_abas.js`.
 
+**Calendário: o dia abre por cima** (desde 22/12/2026, pedido do dono): tocar no dia abre a folha
+`#vs-dia` (`_visDiaFolha`, no `<body>`, como a ficha da loja) em vez de ir pro fim da aba. Conteúdo e
+gravações são os de sempre (`_visCalDetalheHtml`); quem manda é `_visCalDiaSel`, e a folha é refeita
+em todo `_renderVisitasSupContent` sem perder a rolagem. Dia livre de hoje em diante já vem com as
+lojas abertas; folga/férias/viagem logo abaixo; ‹ › andam dentro do mês. Teste:
+`e2e_visitas_dia_folha.js`.
+
 ## Horário do funcionário — base e diário divergem de propósito
 
 Cada funcionário tem dois campos de horário no cadastro da escala, e eles **não** são a
