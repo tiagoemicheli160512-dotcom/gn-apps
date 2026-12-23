@@ -290,7 +290,7 @@
     });
     // Itens que alguma venda PODERIA consumir (cobertos pelas fichas), pra saber se "consumo 0"
     // é zero de verdade ou "não calculado".
-    var cob = novoAcc(); cob.est = true; cob.fora = {}; (e.cad || []).forEach(function (c) { if (c.ativo !== false) consumoVenda(fd, c, 1, cob); });
+    var cob = novoAcc(); cob.est = true; cob.fora = {}; (e.cad || []).forEach(function (c) { if (c.ativo !== false || Object.keys(c.por_loja || {}).length) consumoVenda(fd, c, 1, cob); });
     // Rodízio (fechamento de caixa): cada rodízio consome RODIZIO_KG de carne de sol pronta,
     // convertida pelo vínculo do insumo (CARNE DE SOL PROD → carne de sol in natura, com a
     // perda da salga) — a mesma conta das fichas. e.rod já vem sem os dias travados pelo

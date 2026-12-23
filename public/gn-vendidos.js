@@ -58,7 +58,17 @@
   var ORDEM_FORM = ['prato', 'cardapio', 'coca', 'chopp', 'bebida'];
   function _grupoDef(k) { return GRUPOS.concat(GRUPOS_EXTRA).filter(function (g) { return g.key === k; })[0]; }
   // `ate` (cardápio novo, 17/12/2026): o item que saiu do cardápio segue nos dias de antes.
-  function itensDoDia(cad, dataISO) { return (cad || []).filter(function (c) { return (!c.desde || String(c.desde).slice(0, 10) <= dataISO) && (!c.ate || dataISO <= String(c.ate).slice(0, 10)); }); }
+  // `loja` (23/12/2026): o cardápio novo vira loja por loja (por_loja, gn_cardapio_ativar). Na loja
+  // que virou, o prato novo aparece e o que sai some a partir do `inicio` DELA; nas outras nada
+  // muda. Prato novo nasce ativo=false e só abre pra todas quando a última loja vira.
+  function itemNoDia(c, dataISO, loja) {
+    var e = loja && c.por_loja ? c.por_loja[loja] : null;
+    if (e && e.acao === 'sai' && dataISO >= e.inicio) return false;
+    if (e && e.acao === 'novo') return dataISO >= e.inicio && (!e.fim || c.ativo !== false || !!c.ate) && (!c.ate || dataISO <= String(c.ate).slice(0, 10));
+    if (c.ativo === false && !c.ate) return false;
+    return (!c.desde || String(c.desde).slice(0, 10) <= dataISO) && (!c.ate || dataISO <= String(c.ate).slice(0, 10));
+  }
+  function itensDoDia(cad, dataISO, loja) { return (cad || []).filter(function (c) { return itemNoDia(c, dataISO, loja); }); }
 
   function _log(t, e) { try { window.gnLogError && window.gnLogError(t, e); } catch (_) {} }
   function _esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -169,7 +179,7 @@
   function _json(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
 
   function buscarCadastro(todos) {
-    return _fetch(SB_URL + '/rest/v1/gn_vendidos_itens?select=*' + (todos ? '' : '&or=(ativo.eq.true,ate.not.is.null)') + '&order=grupo.asc,ordem.asc,nome.asc').then(_json);
+    return _fetch(SB_URL + '/rest/v1/gn_vendidos_itens?select=*' + (todos ? '' : '&or=(ativo.eq.true,ate.not.is.null,por_loja.neq.%7B%7D)') + '&order=grupo.asc,ordem.asc,nome.asc').then(_json);
   }
   function buscarLancamentos(lojaKey, desde, ate) {
     return _fetch(SB_URL + '/rest/v1/gn_vendidos_diario?select=*&data=gte.' + desde + '&data=lte.' + ate +
@@ -373,7 +383,10 @@
 
   function _telaForm(dataISO, cad, qtds, libera, lanc, qtdsD) {
     qtdsD = qtdsD || {};
-    cad = itensDoDia(cad, dataISO);
+    // O que já foi lançado no dia fica na tela mesmo que o cardápio da loja tenha virado depois:
+    // sumir com a linha apagaria a venda ao salvar de novo.
+    var doDia = {}; itensDoDia(cad, dataISO, _estado.loja).forEach(function (c) { doDia[c.id] = 1; });
+    cad = (cad || []).filter(function (c) { return doDia[c.id] || qtds[c.id] > 0 || qtdsD[c.id] > 0; });
     var porGrupo = {};
     cad.forEach(function (c) { (porGrupo[c.grupo] = porGrupo[c.grupo] || []).push(c); });
     var desc = function (c) {
@@ -597,7 +610,7 @@
       // 19/11). Mostra o que a gerência vai lançar, pra ela já conhecer o formulário.
       var boxItens = el.querySelector('.gv-aba-itens');
       if (boxItens) buscarCadastro(false).then(function (cad) {
-        cad = (cad || []).filter(function (c) { return c.ativo !== false; });
+        cad = itensDoDia(cad, _iso(new Date()), lojaKey);
         var porG = {}; (cad || []).forEach(function (c) { (porG[c.grupo] = porG[c.grupo] || []).push(c); });
         boxItens.innerHTML = GRUPOS.map(function (g) {
           var arr = porG[g.key] || []; if (!arr.length) return '';

@@ -37,26 +37,28 @@
   // A conta inteira, sem tela (o teste chama direto).
   // e = { cad (gn_vendidos_itens), rows (gn_vendidos_diario), d (gnFichas.carregar), lojas, ini, fim }
   function calcular(e) {
-    var IDEAL = ideal(), lojas = {}, q = {}, venda = {}, cadPor = {};
+    var IDEAL = ideal(), lojas = {}, q = {}, qLoja = {}, venda = {}, cadPor = {};
     (e.lojas || []).forEach(function (l) { lojas[l] = 1; });
     (e.cad || []).forEach(function (c) { cadPor[c.id] = c; });
     var ini = e.ini < INICIO ? INICIO : e.ini;
     // Venda de cada dia com o preço DAQUELE dia (cardápio novo, 17/12/2026: preco_hist).
-    var precoEm = function (c, iso) { return window.gnFichas && window.gnFichas.precoEm ? window.gnFichas.precoEm(c, iso) : num(c.preco); };
+    var precoEm = function (c, iso, loja) { return window.gnFichas && window.gnFichas.precoEm ? window.gnFichas.precoEm(c, iso, loja) : num(c.preco); };
+    var precoFim = function (c) { return window.gnFichas && window.gnFichas.precoMedio ? window.gnFichas.precoMedio(c, e.fim, qLoja[c.id]) : precoEm(c, e.fim); };
     (e.rows || []).forEach(function (r) {
       if (!lojas[r.loja] || r.data < ini || r.data > e.fim) return;
       Object.keys(r.itens || {}).forEach(function (id) {
         var n = Number((r.itens[id] || {}).q) || 0; if (!n) return;
-        q[id] = (q[id] || 0) + n;
-        var p = cadPor[id] ? precoEm(cadPor[id], String(r.data).slice(0, 10)) : null;
+        q[id] = (q[id] || 0) + n; (qLoja[id] = qLoja[id] || {})[r.loja] = (qLoja[id][r.loja] || 0) + n;
+        var p = cadPor[id] ? precoEm(cadPor[id], String(r.data).slice(0, 10), r.loja) : null;
         if (p != null) venda[id] = (venda[id] || 0) + p * n;
       });
     });
     var R = { itens: [], semPreco: [], semCusto: [], cortesia: [], grupos: {}, comVenda: e.fim >= INICIO };
     (e.cad || []).forEach(function (c) {
       // Item que saiu do cardápio (ativo=false com `ate`) continua no período em que vendia.
-      if (c.ativo === false && !(c.ate && String(c.ate).slice(0, 10) >= ini)) return;
-      var u = window.gnCmvTeorico.custoItem(c, e.d), preco = precoEm(c, e.fim), x = { id: c.id, nome: c.nome, g: grupoDe(c, u), q: q[c.id] || 0, preco: preco };
+      // Prato novo que só parte das lojas já tem (por_loja) entra também.
+      if (c.ativo === false && !(c.ate && String(c.ate).slice(0, 10) >= ini) && !Object.keys(c.por_loja || {}).length) return;
+      var u = window.gnCmvTeorico.custoItem(c, e.d), preco = precoFim(c), x = { id: c.id, nome: c.nome, g: grupoDe(c, u), q: q[c.id] || 0, preco: preco };
       if (!u) { R.semCusto.push(x); return; }
       x.unit = u.unit;
       if (preco == null) { R.semPreco.push(x); return; }

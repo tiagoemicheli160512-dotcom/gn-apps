@@ -558,15 +558,26 @@ semana ainda não tem nomes, usa até 2 anteriores) contra as avaliações **fin
 - Em 17/12 só São Gonçalo estava em dia (93%); as outras 10 estavam entre 0% e 40%.
   Teste: `e2e_aval_ciclo.js`.
 
-## 📖 Cardápio novo — rascunho e botão Começar (desde 17/12/2026)
+## 📖 Cardápio novo — rascunho e botão Começar, loja por loja (desde 17/12/2026)
 
 Cardápio novo (PDF interno v11: 47 preços, 11 pratos novos, 3 saem — Acarajé do Gigante, Deu
 Cupim P/2, Pastel de Cupim) fica como **rascunho** em `gn_cardapio_versoes` (`itens`: `preco
 {de, para}` / `novo {grupo, categoria, ficha_num, gramas, ordem}` / `sai`). Nada muda nas lojas
-até o mestre apertar **✅ Começar cardápio novo** em Painel › 📒 Fichas (`gn-cardapio-novo.js`,
+até o mestre apertar **✅ Começar numa loja** em Painel › 📒 Fichas (`gn-cardapio-novo.js`,
 card em cima da lista), no dia em que começa (início = hoje ou até 7 dias pra trás, nunca futuro).
 
-- `rpc gn_cardapio_ativar(p_id, nome, senha, p_inicio)` (só mestre): backup em `gn_backup_ajustes`,
+- **Loja por loja** (desde 23/12/2026, pedido do dono: "não vão virar todas as lojas ao mesmo tempo"):
+  o mestre escolhe a loja e só ela vira, com a data dela; ↩ Desfazer também é por loja. A linha de
+  `gn_vendidos_itens` continua sendo o cardápio **antigo** enquanto faltar loja; a loja que virou tem
+  entrada em `por_loja {userKey: {versao, acao, inicio, preco?, fim?}}` (e em `gn_cardapio_versoes.lojas`,
+  status `parcial`). Prato novo nasce `ativo=false` — não marcar "ativo" no cadastro, abriria pra todas.
+  Quando a **última** das lojas que operam vira (11 menos inativas, sem Maglia —
+  `_gn_cardapio_lojas()`), a base e as fichas passam pro novo e as entradas ganham `fim`. Quem lê
+  preço ou item do Vendidos passa a loja: `gnFichas.precoEm(c, dia, loja)`,
+  `gnVendidos.itensDoDia(cad, dia, loja)`; rede dividida = `precoMedio` (pesado pela venda). Filtro por
+  `ativo` precisa aceitar `por_loja`. Preço nas 📒 Fichas só muda com a última loja. Teste SQL:
+  `tests/sql/cardapio_por_loja_teste.sql`.
+- `rpc gn_cardapio_ativar(p_id, nome, senha, p_inicio, p_loja)` (só mestre; o que segue é a virada da base, na última loja): backup em `gn_backup_ajustes`,
   o preço antigo vai pro `gn_vendidos_itens.preco_hist [{ate, preco}]` (`ate` = véspera), cria os
   novos com `desde` = início, os que saem ficam `ativo=false` + `ate` = véspera (nunca apagados);
   fichas: preço do `cardapio`, novas ligadas, as que saem ficam com `cardapio` vazio e motivo.
