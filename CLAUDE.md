@@ -1082,6 +1082,15 @@ máximo 1 a cada 10 min), porque `_dashCancelPer` segue o período navegado. Mag
 (`gnCancelamentoLiberado`). Falha de leitura aparece escrita, não vira "nada pedindo você". Teste:
 `e2e_painel_cancel_alto.js`.
 
+## Painel — recado sem confirmar há mais de 2 dias (desde 23/12/2026)
+
+`public/gn-painel-recados.js`. Recado = alerta urgente (`gn_alertas_urgentes`) não encerrado, mandado
+há mais de 48h (até 60 dias) e sem a leitura de alguém da **gerência** destinatária. Caixa e estoquista
+não contam: não passam pela Home, onde se confirma, e deixariam as 10 lojas na linha para sempre. A
+linha entra **no lugar** de "N alertas urgentes em aberto" e diz o nome de quem falta; o toque abre a
+lista. Consulta própria (o `_dashAlertasUrgentes` só traz os 50 últimos). Teste:
+`e2e_painel_recado_atrasado.js`.
+
 ## Painel de Gestão — menu de baixo (Painel A, layout 2027, desde 18/12/2026)
 
 O dono escolheu o "Painel A · menu embaixo" entre 3 prévias, com as cores de hoje e botões
