@@ -11,6 +11,16 @@
      👥 Equipe   — grade com Equipe (cartões da semana, onde se marca a folga), Escala,
                    Férias, Banda, Histórico, Gestão, Simular 5x2, Loja e Guia.
 
+   UMA PARTE DE CADA VEZ (pedido do Tiago, 23/12/2026: "quando eu clicar em equipe aparecer
+   só a equipe"). Metade das abas (Escala, Férias, Banda, Histórico, Gestão, Simular, Guia,
+   Vendidos, Caixa, Fichas, Banco) mora FORA do .page-content, e a grade só escondia as de
+   dentro: com a Escala aberta, tocar em Equipe punha a grade em cima e a Escala continuava
+   inteira embaixo. E Equipe › Equipe / Loja abriam a aba Dados toda, rolada até o grupo.
+   Agora a grade esconde qualquer aba, Equipe e Loja mostram só o grupo delas, e um botão no
+   topo volta pra grade. É só CSS (classe no <body>): os campos continuam na página, com o
+   que foi digitado, e quem grava é o mesmo código de sempre. Um caminho que não é do menu
+   (trava, "Resolver", "Marcar a folga") e pede a aba Dados continua abrindo ela inteira.
+
    Nada é apagado nem copiado. Os botões chamam o switchTab() de sempre, então as TRAVAS
    (pendências essenciais, "folga primeiro", validade, utensílios…), as permissões por aba
    (permissoes.checklist_abas), a regra da Maglia (ABAS_FORA_MAGLIA) e os relatórios
@@ -42,7 +52,7 @@
   var GRUPO_DADOS = { equipe: 'dados-grupo-equipe', loja: 'dados-grupo-loja' };
 
   var css = `
-  .clm-menu,#clm-seg,#clm-grade,#clm-espaco{display:none}
+  .clm-menu,#clm-seg,#clm-grade,#clm-espaco,#clm-voltar{display:none}
   @media (max-width:767px){
     body.clm-on .chk-header .tabs-wrap,body.clm-on #tabsCollapsedBar,body.clm-on #tabs-recentes{display:none!important}
     body.clm-on #clm-espaco{display:block;height:calc(88px + env(safe-area-inset-bottom,0px))}
@@ -70,7 +80,7 @@
 
     /* Operação / Equipe: grade de botões no lugar das abas */
     body.clm-on.clm-grade-on #clm-grade{display:block}
-    body.clm-on.clm-grade-on .page-content > .tab-content{display:none!important}
+    body.clm-on.clm-grade-on .tab-content{display:none!important}
     #clm-grade .clm-tit{font-size:13px;font-weight:800;color:var(--t2);margin:2px 2px 10px}
     #clm-grade .clm-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
     #clm-grade button{border:1px solid var(--b2,rgba(0,0,0,.12));text-align:left;background:var(--s1,#fff);border-radius:18px;padding:12px 12px 11px;
@@ -83,6 +93,19 @@
     #clm-grade button .q{display:block;font-size:11.5px;color:var(--t3);font-weight:600}
     #clm-grade button.alerta{border-color:rgba(185,28,28,.35)}
     #clm-grade button.alerta .q{color:#b91c1c;font-weight:800}
+    /* Uma parte de cada vez: só o grupo escolhido da aba Dados, e o botão de voltar */
+    body.clm-on.clm-so-equipe #tab-dados > *:not(#dados-grupo-equipe),
+    body.clm-on.clm-so-loja #tab-dados > *:not(#dados-grupo-loja){display:none!important}
+    body.clm-on.clm-so-equipe #dados-grupo-equipe > summary,body.clm-on.clm-so-loja #dados-grupo-loja > summary{pointer-events:none}
+    body.clm-on.clm-so-equipe #dados-grupo-equipe .dados-grupo-seta,body.clm-on.clm-so-loja #dados-grupo-loja .dados-grupo-seta{display:none}
+    body.clm-on.clm-parte #clm-voltar{display:inline-flex}
+    #clm-voltar{align-items:center;gap:6px;border:1px solid var(--b2,rgba(0,0,0,.12));background:var(--s1,#fff);color:var(--t1);border-radius:999px;
+      min-height:44px;padding:0 18px 0 14px;margin:0 0 12px;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;
+      box-shadow:0 2px 0 rgba(0,0,0,.08)}
+    :root[data-tema="escuro"] #clm-voltar{box-shadow:0 2px 0 rgba(0,0,0,.55)}
+    #clm-voltar:active{transform:translateY(1px)}
+    /* Aba de fora do .page-content: sem o vão de 80 px que sobrava antes dela */
+    body.clm-on.clm-fora .page-content{padding-bottom:0}
     #clm-grade .clm-nota{font-size:11.5px;color:var(--t3);margin:10px 2px 0;line-height:1.4}
   }
   @media (prefers-reduced-motion:reduce){ .clm-menu button b{transition:none} }
@@ -147,6 +170,23 @@
 
   var grade = null;      // 'operacao' | 'equipe' quando a grade está na tela
   var vistaEquipe = false; // aba Dados aberta pelo botão Equipe (grupo da equipe/loja)
+  var grupoSo = '';        // 'equipe' | 'loja': qual grupo da aba Dados está sozinho na tela
+  var grupoAberto = false; // como o grupo estava antes de ser aberto pelo menu
+  var peloMenu = false;    // a troca de aba em curso veio do menu
+  function classeSo(g) { return 'clm-so-' + g; }
+  // Fecha a vista de um grupo só. Voltando pra aba Dados pelo menu (Hoje) ou indo pra outra
+  // aba, o grupo fica como estava; quem chegou por outro caminho (trava) encontra ele aberto.
+  function sairDoGrupo(devolver) {
+    if (!grupoSo) return;
+    var d = document.getElementById(GRUPO_DADOS[grupoSo]);
+    if (devolver && d && !grupoAberto) d.open = false;
+    grupoSo = ''; vistaEquipe = false;
+  }
+  // Campo com algo digitado: confirma antes de esconder. No iPhone tocar num botão não tira
+  // o foco do campo, e o que grava no "change" só gravaria no próximo toque.
+  function confirmarDigitado() {
+    try { var a = document.activeElement; if (a && a.matches('input,textarea,select') && a.closest('.tab-content')) a.blur(); } catch (e) {}
+  }
 
   function parteDaAba(tab) {
     if (ROTINA.some(function (r) { return r[0] === tab; })) return 'rotina';
@@ -191,19 +231,29 @@
     var seg = pc ? el('clm-seg', 'div', pc, pc.firstChild) : null;
     if (seg && !seg.dataset.pronto) {
       seg.dataset.pronto = '1'; seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Abertura, Check-list e Fechamento');
-      seg.addEventListener('click', function (e) { var b = e.target.closest('button[data-clm-fase]'); if (b) irAba(b.getAttribute('data-clm-fase'), false); });
+      seg.addEventListener('click', function (e) { var b = e.target.closest('button[data-clm-fase]'); if (b) irAba(b.getAttribute('data-clm-fase')); });
     }
     var gr = pc ? el('clm-grade', 'div', pc, seg ? seg.nextSibling : pc.firstChild) : null;
     if (gr && !gr.dataset.pronto) {
       gr.dataset.pronto = '1';
-      gr.addEventListener('click', function (e) { var b = e.target.closest('button[data-clm-aba]'); if (b) irAba(b.getAttribute('data-clm-aba'), true); });
+      gr.addEventListener('click', function (e) { var b = e.target.closest('button[data-clm-aba]'); if (b) irAba(b.getAttribute('data-clm-aba')); });
     }
-    if (app) el('clm-espaco', 'div', app, null);
+    // Botão de voltar pra grade: fica no topo de qualquer parte de Operação ou Equipe.
+    var volta = pc ? el('clm-voltar', 'button', pc, seg ? seg.nextSibling : pc.firstChild) : null;
+    if (volta && !volta.dataset.pronto) {
+      volta.dataset.pronto = '1'; volta.type = 'button'; volta.textContent = '‹ Voltar';
+      volta.addEventListener('click', function () { var p = volta.dataset.parte; if (p) window._chkMenuIr(p); });
+    }
+    // Espaço do menu no fim da página: depois da última aba, porque várias ficam fora do #app
+    // (dentro dele, o espaço sobrava em cima da Escala e o fim dela ficava atrás do menu).
+    var fim = document.getElementById('tab-guia');
+    if (fim && fim.parentNode) el('clm-espaco', 'div', fim.parentNode, fim.nextSibling); else if (app) el('clm-espaco', 'div', app, null);
 
     if (!ok) {
       classe(body, 'clm-on', false); classe(body, 'clm-rotina', false); classe(body, 'clm-grade-on', false);
+      ['clm-so-equipe', 'clm-so-loja', 'clm-parte', 'clm-fora'].forEach(function (c) { classe(body, c, false); });
       if (menu && menu.innerHTML) menu.innerHTML = '';
-      grade = null;
+      grade = null; sairDoGrupo(true);
       return;
     }
     classe(body, 'clm-on', true);
@@ -212,6 +262,15 @@
     classe(body, 'clm-grade-on', !!grade);
     classe(body, 'clm-rotina', !grade && parte === 'rotina');
     if (grade) desenharGrade(grade);
+    Object.keys(GRUPO_DADOS).forEach(function (g) { classe(body, classeSo(g), !grade && ativa === 'dados' && grupoSo === g); });
+    var naParte = !grade && (parte === 'operacao' || parte === 'equipe');
+    classe(body, 'clm-parte', naParte);
+    var tela = document.getElementById('tab-' + ativa);
+    classe(body, 'clm-fora', !grade && !!tela && !!pc && !pc.contains(tela));
+    if (volta && naParte && volta.dataset.parte !== parte) {
+      volta.dataset.parte = parte;
+      volta.setAttribute('aria-label', 'Voltar para ' + (parte === 'operacao' ? 'Operação' : 'Equipe'));
+    }
 
     // Menu: some o botão que não tem nenhuma aba liberada pra esta sessão.
     var agora = faseDeAgora();
@@ -243,34 +302,33 @@
 
   function topo() { try { window.scrollTo({ top: 0 }); } catch (e) { try { window.scrollTo(0, 0); } catch (_) {} } }
 
+  function trocar(tab) { peloMenu = true; try { window.switchTab(tab, botaoDaAba(tab)); } finally { peloMenu = false; } }
+
   // Abre uma aba pelo switchTab de sempre (é ele que aplica as travas).
-  function irAba(tab, daGrade) {
+  function irAba(tab) {
     var grupo = GRUPO_DADOS[tab];
     var alvo = grupo ? 'dados' : tab;
-    var eraGrade = grade;
-    grade = null;
-    vistaEquipe = !!grupo;
-    window.switchTab(alvo, botaoDaAba(alvo));
-    if (abaAtiva() !== alvo) {
-      // Travou (pendência aberta): a trava já está na tela; volta pro que estava.
-      grade = eraGrade; vistaEquipe = false; atualizar(); return;
-    }
+    confirmarDigitado();
+    trocar(alvo);
+    if (abaAtiva() !== alvo) { atualizar(); return; }   // travou (pendência aberta): a trava já está na tela; fica como estava
     if (grupo) {
       var d = document.getElementById(grupo);
-      if (d) { d.open = true; setTimeout(function () { try { d.scrollIntoView({ block: 'start' }); } catch (e) {} }, 30); return; }
+      if (d) { grupoAberto = d.open; d.open = true; grupoSo = tab; vistaEquipe = true; }
     }
+    atualizar();
     topo();
   }
 
   window._chkMenuIr = function (parte) {
-    if (parte === 'hoje') { grade = null; vistaEquipe = false; window.switchTab('dados', botaoDaAba('dados')); topo(); atualizar(); return; }
+    confirmarDigitado();
+    if (parte === 'hoje') { trocar('dados'); topo(); atualizar(); return; }
     if (parte === 'rotina') {
       var ativa = abaAtiva();
       var f = ROTINA.some(function (r) { return r[0] === ativa; }) && !grade ? ativa : (faseDeAgora() || {}).aba;
-      if (f) irAba(f, false);
+      if (f) irAba(f);
       atualizar(); return;
     }
-    if (parte === 'operacao' || parte === 'equipe') { grade = parte; vistaEquipe = false; topo(); atualizar(); }
+    if (parte === 'operacao' || parte === 'equipe') { grade = parte; topo(); atualizar(); }
   };
   window._chkMenuAtualizar = atualizar;
   window._chkMenuParte = function () { return document.body.classList.contains('clm-on') ? (grade || parteDaAba(abaAtiva())) : 'todas'; };
@@ -281,12 +339,21 @@
     if (typeof orig !== 'function' || orig.__clm) return typeof orig === 'function';
     var novo = function (tab) {
       var r = orig.apply(this, arguments);
-      if (abaAtiva() === tab) { grade = null; if (tab !== 'dados') vistaEquipe = false; }
+      if (abaAtiva() === tab) { grade = null; sairDoGrupo(peloMenu || tab !== 'dados'); }
       atualizar();
       return r;
     };
     novo.__clm = true;
     window.switchTab = novo;
+    // Rolar até um cartão da aba Dados que não é do grupo na tela: mostra a aba inteira antes,
+    // senão a rolagem iria até algo escondido.
+    var abrirPara = window._dadosGrupoAbrirPara;
+    if (typeof abrirPara === 'function') window._dadosGrupoAbrirPara = function (alvo) {
+      try {
+        if (grupoSo && alvo.closest('#tab-dados') && !alvo.closest('#' + GRUPO_DADOS[grupoSo])) { sairDoGrupo(false); atualizar(); }
+      } catch (e) {}
+      return abrirPara.apply(this, arguments);
+    };
     return true;
   }
 

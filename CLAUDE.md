@@ -1000,7 +1000,18 @@ botões que abrem as abas de sempre). Não apaga nem copia nada: todo toque pass
 `switchTab()` de sempre (o módulo o embrulha só pra redesenhar o menu), então **travas,
 "folga primeiro", permissões por aba e a regra da Maglia continuam iguais** — a grade só mostra a
 aba cujo botão da tira está visível. Equipe › Equipe e Equipe › Loja abrem a aba Dados com o grupo
-aberto. Números do menu: Rotina = itens que faltam da primeira fase incompleta (mesma conta do
+aberto, e só ele na tela.
+
+**Uma parte de cada vez** (23/12/2026, pedido do dono: "quando eu clicar em equipe aparecer só a
+equipe"). 11 abas (Escala, Férias, Banda, Histórico, Gestão, Simular, Guia, Vendidos, Caixa, Fichas,
+Banco) moram FORA do `.page-content`; a grade só escondia as de dentro, e a última aberta ficava
+inteira embaixo dela. Agora a grade esconde toda `.tab-content`, Equipe e Loja escondem o resto da
+aba Dados (`body.clm-so-equipe` / `clm-so-loja`), e `#clm-voltar` volta pra grade. É só CSS no
+`<body>`: a classe `active`, os campos e a gravação não mudam. `switchTab('dados')` que não veio do
+menu (trava, "Resolver", "Marcar a folga") abre a aba inteira. Antes de esconder, o campo em foco leva
+`blur()` — no iPhone o toque no botão não tira o foco, e o que grava no `change`/`blur` ficaria pra
+depois. Teste: `tests/e2e/e2e_checklist_uma_parte.js` (tela e gravação de cada parte, com e sem rede).
+ Números do menu: Rotina = itens que faltam da primeira fase incompleta (mesma conta do
 `updateSummary`), Operação = manutenção não resolvida de `state.manutencao`. Computador e
 `gn_cl_menu = 'todas'` (padrão das suítes, `tests/_env.js`) ficam com a tira de antes. Teste:
 `tests/e2e/e2e_checklist_menu.js`.
