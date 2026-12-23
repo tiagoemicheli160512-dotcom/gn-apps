@@ -1011,7 +1011,7 @@ aba Dados (`body.clm-so-equipe` / `clm-so-loja`), e `#clm-voltar` volta pra grad
 menu (trava, "Resolver", "Marcar a folga") abre a aba inteira. Antes de esconder, o campo em foco leva
 `blur()` — no iPhone o toque no botão não tira o foco, e o que grava no `change`/`blur` ficaria pra
 depois. Teste: `tests/e2e/e2e_checklist_uma_parte.js` (tela e gravação de cada parte, com e sem rede).
- Números do menu: Rotina = itens que faltam da primeira fase incompleta (mesma conta do
+Números do menu: Rotina = itens que faltam da primeira fase incompleta (mesma conta do
 `updateSummary`), Operação = manutenção não resolvida de `state.manutencao`. Computador e
 `gn_cl_menu = 'todas'` (padrão das suítes, `tests/_env.js`) ficam com a tira de antes. Teste:
 `tests/e2e/e2e_checklist_menu.js`.

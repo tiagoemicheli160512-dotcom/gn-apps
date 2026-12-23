@@ -259,7 +259,7 @@ const abaDe = a => (a === 'equipe' || a === 'loja') ? 'dados' : a;
 
   // Carnes: contagem.
   await abrirParte(page, 'operacao', 'carnes');
-  await page.evaluate(() => setCarneTab('contagem')); await page.waitForTimeout(80);
+  await page.evaluate(() => setCarneTab('diario')); await page.waitForTimeout(80);
   const carne = await page.evaluate(() => { const i = document.querySelector('#carnes-container input[oninput^="updateCarne"]:not([readonly]):not([disabled])'); if (!i) return null; i.id = 'carne-teste'; return i.getAttribute('oninput'); });
   if (carne) { await page.fill('#carne-teste', '12.5'); await semSairDoCampo(page, '#clm-menu button[data-clm="equipe"]'); }
   check('Carnes: há campo de contagem na tela', !!carne);
