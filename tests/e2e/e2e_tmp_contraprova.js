@@ -12,9 +12,17 @@ console.log('--- suíte nova no app de antes:\n' + r.stdout.slice(0, 6000));
   const { page } = await abrir(b, 360, true);
   await page.evaluate(() => setTab('pool')); await page.waitForTimeout(300);
   await foto(page, 'antes-pool-360');
+  await page.evaluate(() => setTab('saldo')); await page.waitForTimeout(900); await foto(page, 'antes-saldo-360');
+  await page.evaluate(() => setTab('pool'));
   await page.tap('#pool-vdist'); await page.fill('#pool-vdist', '200');
   await page.evaluate(x => setSemIdx(x, true), B); await page.waitForTimeout(300);
   console.log('ANTES, campo em edição e troca de semana:', JSON.stringify(await est(page)));
+  const v = await (await b.newContext()).newPage();
+  for (const n of ['antes-pool-360', 'antes-saldo-360', 'gorjeta-semana-atual-360', 'gorjeta-semana-pergunta-360', 'gorjeta-semana-passada-360', 'gorjeta-semana-passada-320', 'gorjeta-semana-saldo-360']) {
+    const f = path.join(CAMINHOS.TMP, n + '.png'); if (!fs.existsSync(f)) { console.log('FOTO-FALTA ' + n); continue; }
+    const t = fs.readFileSync(f).toString('base64');
+    for (let i = 0; i < t.length; i += 3000) console.log('FOTO ' + n + ' ' + String(i / 3000).padStart(4, '0') + ' ' + t.slice(i, i + 3000));
+  }
   await b.close();
   console.log('\n0 OK, 1 falhou'); process.exit(1);
 })().catch(e => { console.log(String(e.stack)); console.log('\n0 OK, 1 falhou'); process.exit(1); });
