@@ -1035,6 +1035,17 @@ a aba. Venda da rede e % da meta usam `_lojasFatConsolidado()` (sem Maglia); a M
 só na lista de lojas. As suítes começam em "aba a aba" (ver `tests/_env.js`); a da visão
 geral é `e2e_painel_visao_geral.js`.
 
+## Painel — cancelamento alto em "Precisa de você hoje" (desde 23/12/2026)
+
+`public/gn-painel-cancel.js`. Avisa quando uma loja tem **um cancelamento acima de R$ 1.000** (hoje ou
+nos 7 dias antes) ou quando **a semana dá o dobro da média**: soma dos 7 dias até ontem contra a soma
+dos 28 dias anteriores ÷ 4 (loja com caixa em menos de 21 desses 28 dias não é comparada). Uma linha
+só, com a foto do cupom, qualquer que seja o número de lojas; o toque abre a lista. "Já conferi" é por
+aparelho (`localStorage gn_painel_canc_visto`), sem gravar no banco. Consulta própria (35 dias, no
+máximo 1 a cada 10 min), porque `_dashCancelPer` segue o período navegado. Maglia fora
+(`gnCancelamentoLiberado`). Falha de leitura aparece escrita, não vira "nada pedindo você". Teste:
+`e2e_painel_cancel_alto.js`.
+
 ## Painel de Gestão — menu de baixo (Painel A, layout 2027, desde 18/12/2026)
 
 O dono escolheu o "Painel A · menu embaixo" entre 3 prévias, com as cores de hoje e botões
