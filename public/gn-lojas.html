@@ -1560,6 +1560,24 @@ async function _patchSeAtual(lojaKey, rev, corpo) {
   });
   return !cond || !Array.isArray(res) || res.length > 0;
 }
+// O envio não traz nada diferente da nuvem? Ordem das chaves não conta (o jsonb reordena), nem
+// a ordem das listas que são conjuntos — senão dois aparelhos regravariam um ao outro pra sempre.
+const SB_LISTAS_CONJUNTO = ['pedidoCustom', 'pedidoRemovidos', 'pedidoRestaurados'];
+function _sbIgual(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => _sbIgual(x === undefined ? null : x, b[i]));
+  const ka = Object.keys(a).filter(k => a[k] !== undefined), kb = Object.keys(b).filter(k => b[k] !== undefined);
+  return ka.length === kb.length && ka.every(k => Object.prototype.hasOwnProperty.call(b, k) && _sbIgual(a[k], b[k]));
+}
+function _sbNadaMudou(base, payload) {
+  const texto = x => JSON.stringify(x, x && typeof x === 'object' ? Object.keys(x).sort() : undefined);
+  const ordenada = l => (Array.isArray(l) ? l.slice() : []).sort((x, y) => texto(x) < texto(y) ? -1 : 1);
+  return Object.keys(payload).every(k => SB_LISTAS_CONJUNTO.includes(k)
+    ? Array.isArray(base[k]) && _sbIgual(ordenada(payload[k]), ordenada(base[k]))
+    : _sbIgual(payload[k], base[k]));
+}
 const SB_TENTATIVAS = 8;
 const _sbEsperaConflito = i => {
   if (i >= SB_TENTATIVAS - 1) throw new Error("Outro aparelho está gravando ao mesmo tempo.");
@@ -1620,7 +1638,10 @@ async function _sbPushAgora(loja) {
       pedidoAll:   _mergeMapaAninhadoPorLoja(filterByLoja(pedidoAll, loja), baseAllData.pedidoAll),
       minAll: { [loja]: { ...((baseAllData.minAll||{})[loja]), ...(minAll[loja] || {}) } },
       fatoresConversao, mapeamentoPedido,
-      pedidoCustom, pedidoRemovidos, pedidoRestaurados, pedidoConfs: filterByLoja(pedidoConfs, loja),
+      pedidoCustom, pedidoRemovidos, pedidoRestaurados,
+      // Também mescla (23/12/2026): quem abria o app e enviava antes da 1ª puxada trocava o
+      // histórico de confirmações da nuvem por um vazio (Boulevard, Nova América e São Gonçalo).
+      pedidoConfs: _mergeListaPorLojaSemana(filterByLoja(pedidoConfs, loja), baseAllData.pedidoConfs),
       avariasAll: { [loja]: (avariasAll[loja] = _mergeAvariasPorId(avariasAll[loja], (baseAllData.avariasAll||{})[loja], _pendingDelIds.avariasAll)) },
       devolucoesAll: { [loja]: _mergeArrPorId(devolucoesAll[loja], (baseAllData.devolucoesAll||{})[loja], _pendingDelIds.devolucoesAll) },
       // urgenciaTemplate NÃO entra aqui de propósito — é só espelho do que o app Estoque e
@@ -1630,7 +1651,14 @@ async function _sbPushAgora(loja) {
       // minutos antes no outro app.
     };
     const mergedAllData = { ...baseAllData, ...payload };
-    if (await _patchSeAtual(loja, rev, { all_data: mergedAllData, updated_at: new Date().toISOString(), updated_by: loja + (usuarioAtual ? '/' + usuarioAtual.nome : '') })) break;
+    if (rev != null && _sbNadaMudou(baseAllData, payload)) break;   // igual ao que está na nuvem
+    const revVisto = _sbRevVisto[loja];
+    if (await _patchSeAtual(loja, rev, { all_data: mergedAllData, updated_at: new Date().toISOString(), updated_by: loja + (usuarioAtual ? '/' + usuarioAtual.nome : '') })) {
+      // Ninguém gravou entre a última puxada e este envio: a linha nova é a que está aqui. Se
+      // gravou, o rev visto fica velho e a próxima puxada traz o que o outro aparelho lançou.
+      if (rev != null && revVisto === rev && _sbRevVisto[loja] === rev) _sbRevVisto[loja] = rev + 1;
+      break;
+    }
     await _sbEsperaConflito(tent);
     }
     sbStatus = "online"; sbLastError = "";
@@ -1681,7 +1709,8 @@ async function _sbPushLojaAgora(lojaAlvo) {
     pedidoAll:   _mergeMapaAninhadoPorLoja(filterByLoja(pedidoAll, lojaAlvo), baseAllData.pedidoAll),
     minAll: { [lojaAlvo]: { ...((baseAllData.minAll||{})[lojaAlvo]), ...(minAll[lojaAlvo] || {}) } },
     fatoresConversao, mapeamentoPedido,
-    pedidoCustom, pedidoRemovidos, pedidoRestaurados, pedidoConfs: filterByLoja(pedidoConfs, lojaAlvo),
+    pedidoCustom, pedidoRemovidos, pedidoRestaurados,
+    pedidoConfs: _mergeListaPorLojaSemana(filterByLoja(pedidoConfs, lojaAlvo), baseAllData.pedidoConfs),
     // Necessário pro pagamento de transferência em dinheiro: quando a loja que NÃO é a
     // sessão atual recebe o registro de avaria (pagamento pro Financeiro validar), ele só
     // existe em memória local — sem isso aqui, sbPushLoja nunca levava esse registro pro
@@ -1695,18 +1724,52 @@ async function _sbPushLojaAgora(lojaAlvo) {
   _aplicarEstEnviado(estIniAllMergedAlvo, estFoto);
 }
 
-/* Busca dados de TODAS as lojas da nuvem e mescla no estado local */
+// Puxada leve (23/12/2026). A cada 20 s cada aparelho baixava o all_data de TODAS as lojas
+// (≈15 MB) e, no fim, regravava a própria linha inteira mesmo sem mudança — o banco reiniciou
+// 3 vezes nesse dia. Agora a puxada automática lê só o `rev` de cada linha (sobe 1 a cada
+// gravação) e baixa as que mudaram desde a última vez que ESTE aparelho aplicou. A da abertura
+// e a do botão Sincronizar continuam completas.
+let _sbRevVisto = {};          // linha -> rev já aplicado por inteiro neste aparelho
+let _sbPuxadaNoAr = 0;         // início da puxada automática em andamento
+let _sbSalvouNaPuxada = 0;
+const SB_SALVAR_SEM_NOVIDADE_MS = 120000;
+async function _sbLinhasPraPuxar(silent) {
+  const completa = () => sbRequest("gn_lojas?select=loja,all_data,updated_at,rev", { method: "GET" });
+  if (!silent || !Object.keys(_sbRevVisto).length) return completa();
+  const revs = await sbRequest("gn_lojas?select=loja,rev", { method: "GET" });
+  if (!Array.isArray(revs) || revs.some(x => x.rev == null)) return completa();
+  const mudou = revs.filter(x => _sbRevVisto[x.loja] !== x.rev).map(x => x.loja);
+  if (!mudou.length) return [];
+  if (mudou.length > 20) return completa();
+  const lista = mudou.map(l => '"' + String(l).replace(/["\\]/g, '\\$&') + '"').join(',');
+  // Mais nova por último: nas configurações repetidas em cada linha, vale a última gravada.
+  return sbRequest("gn_lojas?select=loja,all_data,updated_at,rev&loja=in.(" + encodeURIComponent(lista) + ")&order=updated_at", { method: "GET" });
+}
+// Linha de uma loja pode guardar cópia antiga de outra (a de São Gonçalo tem semanas da Caxias).
+// Dado de loja só vem da linha da própria loja: a cópia cobria o certo e, com a Caxias aberta,
+// subia pra nuvem misturada com ele. Em 23/12/2026 nenhuma cópia tinha algo que a dona não tem.
+const _sbCopiaDeOutra = (chave, dona) => { const l = chave.split('|')[0]; return l !== dona && LOJAS.includes(l); };
+function _sbJuntar(alvo, dados, dona) {
+  Object.keys(dados || {}).forEach(k => { if (!_sbCopiaDeOutra(k, dona)) alvo[k] = dados[k]; });
+}
+
+/* Busca na nuvem as lojas que mudaram (todas, na abertura) e mescla no estado local */
 async function sbPull(silent) {
+  if (silent && _sbPuxadaNoAr && Date.now() - _sbPuxadaNoAr < 60000) return;   // internet lenta: não empilha
+  const inicio = Date.now(); if (silent) _sbPuxadaNoAr = inicio;
   try {
     if (!silent) { sbStatus = "conectando"; updateSyncIndicator(); }
     const enviosAntes = _sbEnviosComEdicao;
-    const rows = await sbRequest("gn_lojas?select=loja,all_data,updated_at", { method: "GET" });
+    const rows = await _sbLinhasPraPuxar(silent);
     // Um envio confirmou enquanto esta puxada estava no ar: a resposta pode ser de antes dele, e
     // aplicá-la voltava a contagem recém-digitada (e o autoSave do fim regravava a velha).
     const respostaVelha = _sbEnviosComEdicao !== enviosAntes;
     if (Array.isArray(rows)) {
       rows.forEach(row => {
         const d = row.all_data || {};
+        // Aplicada pela metade (edição pendente ou envio no ar): não conta como vista, volta na próxima.
+        if (row.rev != null && !_sbFilaEnvio[row.loja] && !(row.loja === loja && (sbTemPendente() || respostaVelha))) _sbRevVisto[row.loja] = row.rev;
+        else delete _sbRevVisto[row.loja];
         // MASTER_CONFIG: fichas e insumos customizados
         if (row.loja === "MASTER_CONFIG") {
           if (d.fichasCustom)  Object.assign(fichasCustom,  d.fichasCustom);
@@ -1732,6 +1795,7 @@ async function sbPull(silent) {
           const hoje = getMonday(new Date());
           Object.entries(d.estIniAll).forEach(([key, val]) => {
             const [lojaK, wk] = key.split('|');
+            if (_sbCopiaDeOutra(key, row.loja)) return;
             // Envio desta loja no ar (empréstimo): ele acerta o estoque na resposta, comparando
             // com a foto que tirou — trocar o valor no meio contaria a diferença de novo.
             if (_sbFilaEnvio[lojaK]) return;
@@ -1748,14 +1812,14 @@ async function sbPull(silent) {
           });
         }
         if (!pulaMeusCamposPendentes) {
-          if (d.vendasAll)   Object.assign(vendasAll,   d.vendasAll);
-          if (d.contAll)     Object.assign(contAll,     d.contAll);
-          if (d.entradasAll) Object.assign(entradasAll, d.entradasAll);
-          if (d.transferAll) Object.assign(transferAll, d.transferAll);
-          if (d.pedidoAll)   Object.assign(pedidoAll,   d.pedidoAll);
-          if (d.pedidoConfs) Object.assign(pedidoConfs, d.pedidoConfs);
-          if (d.avariasAll)  Object.assign(avariasAll,  d.avariasAll);
-          if (d.devolucoesAll) Object.assign(devolucoesAll, d.devolucoesAll);
+          if (d.vendasAll)   _sbJuntar(vendasAll, d.vendasAll, row.loja);
+          if (d.contAll)     _sbJuntar(contAll, d.contAll, row.loja);
+          if (d.entradasAll) _sbJuntar(entradasAll, d.entradasAll, row.loja);
+          if (d.transferAll) _sbJuntar(transferAll, d.transferAll, row.loja);
+          if (d.pedidoAll)   _sbJuntar(pedidoAll, d.pedidoAll, row.loja);
+          if (d.pedidoConfs) _sbJuntar(pedidoConfs, d.pedidoConfs, row.loja);
+          if (d.avariasAll)  _sbJuntar(avariasAll, d.avariasAll, row.loja);
+          if (d.devolucoesAll) _sbJuntar(devolucoesAll, d.devolucoesAll, row.loja);
         }
         if (d.urgenciaTemplate) Object.assign(urgenciaTemplate, d.urgenciaTemplate);
         // Lista única de urgência (ver urgenciaGlobal). Linha própria de propósito: o
@@ -1789,14 +1853,20 @@ async function sbPull(silent) {
     // As cópias que acabaram de chegar das várias linhas podem discordar entre si — alinha
     // antes de qualquer render ou cálculo (ver reconciliarTransferAll).
     reconciliarTransferAll();
-    _reaplicarVinculosEntradas();
+    const trocouNome = _reaplicarVinculosEntradas();
     const semEdicao = !sbTemPendente();
-    autoSave();
-    if (semEdicao) _sbVersaoDaPuxada = sbEditVersion;
+    // Nada novo na nuvem: não há o que guardar nem reenviar (de 2 em 2 min salva por garantia).
+    if (!Array.isArray(rows) || rows.length || trocouNome || Date.now() - _sbSalvouNaPuxada >= SB_SALVAR_SEM_NOVIDADE_MS) {
+      _sbSalvouNaPuxada = Date.now();
+      autoSave();
+      if (semEdicao) _sbVersaoDaPuxada = sbEditVersion;
+    }
     if (!silent) render();
   } catch(e) {
     sbStatus = "erro"; sbLastError = e.message || String(e);
     updateSyncIndicator();
+  } finally {
+    if (silent && _sbPuxadaNoAr === inicio) _sbPuxadaNoAr = 0;
   }
 }
 
@@ -1826,6 +1896,7 @@ function _reaplicarVinculosEntradas() {
     });
   });
   if (mudou) showToast('✅ Alguns itens da Entrada foram atualizados com o vínculo já confirmado pelo Compras.');
+  return mudou;
 }
 
 /* Agenda envio (debounce) após qualquer alteração local */
@@ -1896,7 +1967,7 @@ async function loadChecklistFat() {
 }
 
 /* Liga o polling automático para captar mudanças de outras lojas.
-   Cada puxada traz o all_data de TODAS as linhas de gn_lojas (≈14 MB de JSON em 12/2026).
+   Desde 23/12/2026 cada puxada baixa só as linhas que mudaram (ver _sbLinhasPraPuxar).
    Com o app em segundo plano (outro app na frente, tela apagada) ninguém está olhando:
    pula a puxada (11/12/2026). Ao voltar pra frente, puxa na hora se a última foi há mais
    de 20 s — quem volta vê o mesmo dado fresco de antes. Gravação (sbPush) não muda: o que
