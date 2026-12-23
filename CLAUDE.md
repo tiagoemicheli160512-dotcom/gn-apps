@@ -300,6 +300,12 @@ sem "No sistema" na Conferência por Bandeira não deixa fechar (`confBandeirasF
 mostrada, não impede fechar. Maglia fora. Em dezembro só 38 de 233 caixas tinham todas; nas 98
 completas desde 01/11, a soma bateu com o Total do Sistema em 91. Teste: `e2e_caixa_sistema_por_bandeira.js`.
 
+**Aviso no Painel › Atenção** (💳, 23/12/2026, só aviso): `rpc gn_caixa_bandeiras_dif(p_dias)` dá, por caixa
+fechado dos últimos 14 dias, as bandeiras em que o app ≠ sistema e o saldo do caixa (app − sistema, só
+as bandeiras com os dois valores). `_bandAgrupar` separa **troca** (saldo < R$ 5: valor na bandeira errada,
+o total fecha) de diferença de verdade; esta é urgente a partir de R$ 50. Até R$ 5 por bandeira não
+conta. Botão abre bandeira por bandeira. Teste: `e2e_painel_bandeiras_dif.js`.
+
 ## Caixa — dois dias num caixa só (desde 18/12/2026)
 
 Quando a loja lança o movimento de dois dias num caixa só, o dia sem caixa travaria o Caixa

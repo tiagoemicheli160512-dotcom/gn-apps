@@ -15492,6 +15492,7 @@ async function _loadDashAll() {
     _dashNaoChegou = await _loadNaoChegou().catch(() => null);
     _dashDevol = await _loadDevolvidas().catch(() => null);
     _dashDevQueda = await _loadDevQueda().catch(() => null);
+    _dashBand = await _loadBandeirasDif().catch(() => null);
     _dashEstMin = window.gnEstoqueMinimo ? await window.gnEstoqueMinimo.carregar(LOJAS_LISTA).catch(() => null) : null;
     // Mesma trava 3 dias seguidos (registro dos bloqueios) — também complemento.
     _dashBloqSeguidos = await _loadBloqSeguidos();
@@ -23628,6 +23629,70 @@ function _devQuedaAlertas(k, nome) {
     msg: `${nome}: "não chegou" subiu pra ${f(a.depois)}% depois da regra da devolução (antes ${f(a.antes)}%) · ${r.depois_falta} itens · ${_fmtBRLs(Number(r.depois_valor) || 0)}`,
     sub: `Desde ${DEVQ_CORTE.slice(8, 10)}/${DEVQ_CORTE.slice(5, 7)} (${_dashDevQueda._dias} dias) contra os ${DEVQ_ANTES} dias antes${dv ? ` (que já somam ${dv} devoluç${dv > 1 ? 'ões' : 'ão'} de "não veio")` : ''} · marcado por ${r.quem || '—'} · ${nv} devoluç${nv === 1 ? 'ão' : 'ões'} pela regra nova · conferir com compras se não veio mesmo ou se chegou e voltou (aí é ✅ Confirmar + ↩️ Devolução)` }];
 }
+/* 💳 Bandeira do Caixa que não bate com o sistema (pedido do dono, 23/12/2026): o que a loja lançou
+   no app × o que o sistema mostra (Conferência por Bandeira), caixas FECHADOS dos últimos 14 dias.
+   Duas coisas diferentes, e o aviso separa: TROCA (o total do caixa fecha: valor lançado na
+   bandeira errada, Elo Crédito × Débito) e diferença de verdade (o total não fecha).
+   Diferença até R$ 5 por bandeira não conta. rpc gn_caixa_bandeiras_dif. Só aviso. Maglia fora. */
+const BAND_DIAS = 14, BAND_TOL = 5, BAND_FORTE = 50;
+let _dashBand = null;
+// Pura: linhas do rpc → { loja: [{ data, turno, saldo, tipo, difs:[{b,sis,app,d}] }] }
+function _bandAgrupar(rows) {
+  const por = {};
+  (rows || []).forEach(r => {
+    const difs = (r.difs || []).map(x => ({ b: x.b, sis: Number(x.sis) || 0, app: Number(x.app) || 0, d: Math.round((Number(x.app) - Number(x.sis)) * 100) / 100 }))
+      .filter(x => Math.abs(x.d) >= BAND_TOL);
+    if (!difs.length) return;
+    const k = _normLoja(r.loja), saldo = Number(r.saldo) || 0;
+    if (k === 'MAGLIA') return;
+    (por[k] = por[k] || []).push({ data: String(r.data).slice(0, 10), turno: r.turno || '', saldo, difs, tipo: Math.abs(saldo) < BAND_TOL ? 'troca' : saldo < 0 ? 'menos' : 'mais' });
+  });
+  return por;
+}
+async function _loadBandeirasDif() {
+  const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/rpc/gn_caixa_bandeiras_dif`,
+    { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' }, 'dash:bandeirasDif', null,
+    { method: 'POST', body: JSON.stringify({ p_dias: BAND_DIAS }) });
+  return Array.isArray(rows) ? _bandAgrupar(rows) : null;
+}
+const _bandBr = v => 'R$ ' + Math.abs(Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const _bandTxtCaixa = c => c.tipo === 'troca' ? 'troca de bandeira, o total fecha' : `${_bandBr(c.saldo)} a ${c.tipo === 'menos' ? 'menos' : 'mais'} no app`;
+function _bandAlertas(k, nome) {
+  const cs = _dashBand && _dashBand[k];
+  if (!cs || !cs.length) return [];
+  const real = cs.filter(c => c.tipo !== 'troca').sort((a, b) => Math.abs(b.saldo) - Math.abs(a.saldo));
+  const troca = cs.length - real.length, forte = real.some(c => Math.abs(c.saldo) >= BAND_FORTE);
+  const n = cs.length, dm = c => c.data.slice(8, 10) + '/' + c.data.slice(5, 7);
+  return [{ sev: forte ? 1 : 2, cor: forte ? '#ef4444' : '#f59e0b', ico: '💳', loja: k, tipo: 'bandeira',
+    msg: `${nome}: ${n} caixa${n > 1 ? 's' : ''} com bandeira que não bate com o sistema`,
+    sub: `Últimos ${BAND_DIAS} dias · ` + [
+      ...real.slice(0, 3).map(c => `${dm(c)}: ${_bandTxtCaixa(c)} (${c.difs[0].b})`),
+      real.length > 3 ? `+${real.length - 3}` : '',
+      troca ? `${troca} só com troca de bandeira (o total fecha)` : ''].filter(Boolean).join(' · '),
+    acao: `_bandAbrir('${k}')`, acaoRot: 'Ver bandeira por bandeira' }];
+}
+function _bandAbrir(k) {
+  const cs = (_dashBand && _dashBand[k]) || [], esc = s => window.escapeHtml ? window.escapeHtml(String(s)) : String(s);
+  document.getElementById('band-modal')?.remove();
+  const m = document.createElement('div');
+  m.id = 'band-modal';
+  m.style.cssText = 'position:fixed;inset:0;z-index:9990;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center';
+  const fechar = () => { m.remove(); };
+  m.innerHTML = `<div role="dialog" aria-label="Bandeiras que não batem" style="background:var(--s1,#fff);color:var(--t1);border-radius:18px 18px 0 0;width:100%;max-width:520px;max-height:85vh;overflow:auto;padding:16px 16px 24px;box-sizing:border-box">
+    <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:16px;font-weight:800">💳 Bandeiras — ${esc(LOJA_DISPLAY[k] || k)}</div>
+      <button id="band-x" aria-label="Fechar" style="background:none;border:none;font-size:22px;color:var(--t2);cursor:pointer;min-width:44px;min-height:44px">✕</button></div>
+    <div style="font-size:12px;color:var(--t2);margin:2px 0 12px;line-height:1.45">O que a loja lançou no app × o que o sistema mostra, nos caixas fechados dos últimos ${BAND_DIAS} dias. Até ${_bandBr(BAND_TOL)} de diferença não aparece.</div>
+    ${cs.map(c => `<div class="band-cx" style="border:1px solid var(--bd,rgba(0,0,0,.12));border-radius:12px;padding:10px 12px;margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px"><b style="font-size:14px">${c.data.slice(8, 10)}/${c.data.slice(5, 7)} · ${esc(c.turno)}</b>
+        <span style="font-size:12px;font-weight:700;color:${c.tipo === 'troca' ? 'var(--t2)' : 'var(--txt-red)'}">${c.tipo === 'troca' ? '🔁' : '⚠️'} ${_bandTxtCaixa(c)}</span></div>
+      <table style="width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums"><tr style="color:var(--t2);text-align:right"><th style="text-align:left;font-weight:600">Bandeira</th><th style="font-weight:600">App</th><th style="font-weight:600">Sistema</th><th style="font-weight:600">Dif.</th></tr>
+      ${c.difs.map(x => `<tr style="text-align:right"><td style="text-align:left;padding:4px 4px 4px 0">${esc(x.b)}</td><td>${_bandBr(x.app).slice(3)}</td><td>${_bandBr(x.sis).slice(3)}</td><td style="font-weight:700">${x.d > 0 ? '+' : '−'}${_bandBr(x.d).slice(3)}</td></tr>`).join('')}</table></div>`).join('') || '<div style="font-size:13px;color:var(--t2)">Nada pendente.</div>'}
+  </div>`;
+  m.addEventListener('click', e => { if (e.target === m) fecharTelaSobreposta(); });
+  document.body.appendChild(m);
+  _registrarTelaSobreposta(m, fechar);
+  m.querySelector('#band-x').onclick = () => fecharTelaSobreposta();
+}
 /* 📉 Estoque abaixo do mínimo (23/12/2026): uma linha por loja no Atenção; a lista fica em
    DRE › 📦 Estoque › 📉 Mínimo. Só avisa quem tem item zerado ou que não dura até a entrega
    (estar só na margem é o uso normal dela). Contagem velha não acusa. */
@@ -23676,6 +23741,7 @@ function _computeAlertas() {
     alerts.push(..._devolAlertas(k, nome));
     alerts.push(..._devQuedaAlertas(k, nome));
     alerts.push(..._estMinAlertas(k, nome));
+    alerts.push(..._bandAlertas(k, nome));
     alerts.push(..._bloqSeguidosAlertas(k, nome));
     alerts.push(..._divAlertas(k, nome));
     alerts.push(..._dinheiroParadoAlertas(k));
