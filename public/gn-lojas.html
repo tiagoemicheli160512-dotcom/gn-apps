@@ -1496,6 +1496,49 @@ function _mergeListaPorLojaSemana(localFiltrado, cloudMapa, deletedIds) {
   return r;
 }
 
+// Estoque mexido ENQUANTO o envio estava no ar (23/12/2026). O valor reconciliado foi
+// calculado antes do PATCH; trocar o local por ele na resposta apagava, sem aviso, a avaria,
+// a entrada ou o empréstimo lançado nesse intervalo — do aparelho e da nuvem, porque o
+// baseline avançava junto. Aqui entra o reconciliado + o que mudou desde a foto do envio; o
+// baseline fica no que a nuvem recebeu, então essa diferença sobe no envio seguinte.
+function _fotoEst(mapa) {
+  const r = {};
+  Object.keys(mapa || {}).forEach(k => { r[k] = { ...(mapa[k] || {}) }; });
+  return r;
+}
+function _aplicarEstEnviado(merged, foto) {
+  Object.keys(merged).forEach(k => {
+    const agora = estIniAll[k] || {}, antes = foto[k] || {}, novo = { ...merged[k] };
+    new Set([...Object.keys(agora), ...Object.keys(antes)]).forEach(i => {
+      const d = (agora[i] || 0) - (antes[i] || 0);
+      if (d) novo[i] = Math.max(0, (novo[i] || 0) + d);
+    });
+    estIniAll[k] = novo;
+    _estIniAllSync[k] = { ...merged[k] };
+  });
+}
+
+// Um envio por vez em cada loja. Dois juntos (ex.: trocar de app com o envio no ar) partiam do
+// mesmo baseline e o segundo aplicava a mesma diferença de novo: desconto em dobro. O limite de
+// 65 s é a folga das duas chamadas de 30 s — envio preso não segura os próximos pra sempre.
+const _sbFilaEnvio = {};
+function _sbUmPorVez(lojaKey, fn) {
+  const antes = _sbFilaEnvio[lojaKey];
+  const p = antes
+    ? Promise.race([antes, new Promise(ok => setTimeout(ok, 65000))]).then(fn)
+    : fn();
+  const fim = p.then(() => {}, () => {}).then(() => { if (_sbFilaEnvio[lojaKey] === fim) delete _sbFilaEnvio[lojaKey]; });
+  _sbFilaEnvio[lojaKey] = fim;
+  return p;
+}
+
+// Quantos envios com edição de verdade já confirmaram. O sbPull compara o número do começo com
+// o do fim: se subiu, a resposta pode ser de antes do envio e não vale pros campos desta loja.
+// O envio que a própria puxada agenda (sem edição nenhuma) não conta — senão, em internet
+// lenta, uma puxada bloquearia a seguinte.
+let _sbEnviosComEdicao = 0;
+let _sbVersaoDaPuxada = -1;
+
 /* Envia (upsert) os dados desta loja para a nuvem */
 // Busca o all_data mais recente de uma loja direto da nuvem. Usado por sbPush/sbPushLoja
 // pra mesclar antes de gravar — ver comentário em sbPush(). Lança erro se falhar (quem
@@ -1505,7 +1548,7 @@ async function _fetchAllDataAtual(lojaKey) {
   return (rows && rows[0] && rows[0].all_data) || {};
 }
 
-async function sbPush() {
+function sbPush() {
   if (sbRetryTimer) { clearTimeout(sbRetryTimer); sbRetryTimer = null; }
   // Marca uma edição pendente aqui dentro (não só em sbScheduleSync) porque várias ações
   // (Saída pra Terceiros, Empréstimo, quitação, pagamento em dinheiro) chamam sbPush()
@@ -1515,7 +1558,14 @@ async function sbPush() {
   // da nuvem enquanto o push ainda estava em voo — apagando silenciosamente o que acabou
   // de ser registrado (ex.: Saída pra Terceiros sumindo minutos depois de criada).
   sbEditVersion++;
+  const lojaDoEnvio = loja;
+  return _sbUmPorVez(lojaDoEnvio, () => _sbPushAgora(lojaDoEnvio));
+}
+// `loja` aqui é a do pedido de envio, não a da tela: na fila (ou no meio das chamadas) quem
+// troca de loja não pode levar o envio de uma pra linha da outra.
+async function _sbPushAgora(loja) {
   const versionAoIniciar = sbEditVersion;
+  const soDaPuxada = versionAoIniciar === _sbVersaoDaPuxada + 1;
   const statusAntes = sbStatus;
   try {
     sbStatus = "conectando"; updateSyncIndicator();
@@ -1525,6 +1575,7 @@ async function sbPush() {
     // Sobrescrever sem mesclar apagava esses campos silenciosamente a cada autosave —
     // era o motivo do card "Enviar XML do mês" no painel voltar mesmo já confirmado.
     const baseAllData = await _fetchAllDataAtual(loja);
+    const estFoto = _fotoEst(estIniAll);
     const estIniAllMerged = _mergeEstIniAllPorDelta(filterByLoja(estIniAll, loja), baseAllData.estIniAll);
     const payload = {
       // estIniAll: mescla por delta, não por chave (ver _mergeEstIniAllPorDelta). vendasAll/
@@ -1565,8 +1616,8 @@ async function sbPush() {
     // fresca) e marca essa cópia como o novo baseline conhecido — só depois do PATCH
     // confirmar, senão uma falha de rede deixaria o baseline avançado sem o dado ter
     // realmente chegado na nuvem, incorrendo o próximo cálculo de delta.
-    Object.assign(estIniAll, estIniAllMerged);
-    Object.keys(estIniAllMerged).forEach(k => { _estIniAllSync[k] = { ...estIniAllMerged[k] }; });
+    _aplicarEstEnviado(estIniAllMerged, estFoto);
+    if (!soDaPuxada) _sbEnviosComEdicao++;
     if (statusAntes === 'erro') showToast('✅ Sincronizado com a nuvem novamente.', '', 2500);
     // Só marca como sincronizado até a versão que existia quando este push começou —
     // se o usuário editou de novo enquanto a requisição estava em voo, sbEditVersion já
@@ -1588,12 +1639,14 @@ async function sbPush() {
 
 /* Push de uma loja específica — usado em transferências para enviar crédito/débito
    diretamente na linha da loja destino/origem no Supabase */
-async function sbPushLoja(lojaAlvo) {
+function sbPushLoja(lojaAlvo) { return _sbUmPorVez(lojaAlvo, () => _sbPushLojaAgora(lojaAlvo)); }
+async function _sbPushLojaAgora(lojaAlvo) {
   // Mesma mesclagem de sbPush() — essa função grava na linha de OUTRA loja (destino da
   // transferência), que pode ter campos próprios (xml_enviado_mes etc.) gravados por
   // outros apps, além de avariasAll/transferAll próprios dela que este aparelho não tem
   // como saber sem buscar antes.
   const baseAllData = await _fetchAllDataAtual(lojaAlvo);
+  const estFoto = _fotoEst(estIniAll);
   const estIniAllMergedAlvo = _mergeEstIniAllPorDelta(filterByLoja(estIniAll, lojaAlvo), baseAllData.estIniAll);
   const payload = {
     estIniAll:   estIniAllMergedAlvo,
@@ -1617,15 +1670,18 @@ async function sbPushLoja(lojaAlvo) {
     headers: { "Prefer": "return=minimal" },
     body: JSON.stringify({ all_data: mergedAllData, updated_at: new Date().toISOString(), updated_by: loja + "→" + lojaAlvo })
   });
-  Object.assign(estIniAll, estIniAllMergedAlvo);
-  Object.keys(estIniAllMergedAlvo).forEach(k => { _estIniAllSync[k] = { ...estIniAllMergedAlvo[k] }; });
+  _aplicarEstEnviado(estIniAllMergedAlvo, estFoto);
 }
 
 /* Busca dados de TODAS as lojas da nuvem e mescla no estado local */
 async function sbPull(silent) {
   try {
     if (!silent) { sbStatus = "conectando"; updateSyncIndicator(); }
+    const enviosAntes = _sbEnviosComEdicao;
     const rows = await sbRequest("gn_lojas?select=loja,all_data,updated_at", { method: "GET" });
+    // Um envio confirmou enquanto esta puxada estava no ar: a resposta pode ser de antes dele, e
+    // aplicá-la voltava a contagem recém-digitada (e o autoSave do fim regravava a velha).
+    const respostaVelha = _sbEnviosComEdicao !== enviosAntes;
     if (Array.isArray(rows)) {
       rows.forEach(row => {
         const d = row.all_data || {};
@@ -1648,12 +1704,15 @@ async function sbPull(silent) {
         // nuvem (sbTemPendente), pula o merge dos campos desta mesma loja — senão o
         // polling de 20s (ou um pull manual) sobrescrevia contagem/pedido digitados há
         // poucos segundos com a versão antiga que ainda estava na nuvem.
-        const pulaMeusCamposPendentes = row.loja === loja && sbTemPendente();
+        const pulaMeusCamposPendentes = row.loja === loja && (sbTemPendente() || respostaVelha);
         if (d.estIniAll && !pulaMeusCamposPendentes) {
           // Só aplicar semanas da semana atual em diante (evita valores fantasma de semanas passadas)
           const hoje = getMonday(new Date());
           Object.entries(d.estIniAll).forEach(([key, val]) => {
             const [lojaK, wk] = key.split('|');
+            // Envio desta loja no ar (empréstimo): ele acerta o estoque na resposta, comparando
+            // com a foto que tirou — trocar o valor no meio contaria a diferença de novo.
+            if (_sbFilaEnvio[lojaK]) return;
             if (!wk) { Object.assign(estIniAll, {[key]: val}); _estIniAllSync[key] = { ...val }; return; }
             // wk format: YYYY-MM-DD
             const wkDate = new Date(wk + 'T00:00:00');
@@ -1709,7 +1768,9 @@ async function sbPull(silent) {
     // antes de qualquer render ou cálculo (ver reconciliarTransferAll).
     reconciliarTransferAll();
     _reaplicarVinculosEntradas();
+    const semEdicao = !sbTemPendente();
     autoSave();
+    if (semEdicao) _sbVersaoDaPuxada = sbEditVersion;
     if (!silent) render();
   } catch(e) {
     sbStatus = "erro"; sbLastError = e.message || String(e);

@@ -187,6 +187,20 @@ conta, sem renomear histórico (decisão do dono): carne de sol, queijo coalho F
 que contagem e nota são em KG. Limite: nota lançada em CAIXA (coxão mole da BRF) entra como kg — o
 saldo fica menor que o real. Teste: `e2e_lojas_saldo_mesmo_item.js`.
 
+## Lojas: envio e puxada não atropelam o que a loja lança (desde 23/12/2026)
+
+Cada envio do Lojas regrava 1–2 MB (`gn_lojas.all_data`) e leva segundos. O que era lançado nesse
+intervalo se perdia sem aviso (achado por um teste de avaria que falhava às vezes: a avaria ficava,
+o desconto do estoque não). Regras em `gn-lojas.html`:
+- na resposta do envio, `_aplicarEstEnviado(merged, foto)` soma o que mudou em `estIniAll` desde a foto
+  (`_fotoEst`); nunca `Object.assign(estIniAll, merged)`. O baseline fica no que a nuvem recebeu;
+- **um envio por vez em cada loja** (`_sbUmPorVez`): dois juntos (trocar de app com o envio no ar)
+  aplicavam a mesma diferença duas vezes. `_sbPushAgora(loja)` usa a loja do pedido, não a da tela;
+- puxada (`sbPull`) que saiu antes de um envio com edição confirmar não vale pros campos da própria loja
+  (voltava a contagem digitada), nem mexe no estoque de loja com envio no ar. O envio que a própria
+  puxada agenda não conta (`_sbVersaoDaPuxada`).
+Teste: `e2e_lojas_estoque_durante_envio.js` (nuvem de mentira com demora).
+
 ## Nota repetida só com a senha do mestre (desde 22/12/2026)
 
 O aviso "Esta nota já foi lançada" não segurou: a Norte lançou 11 notas 2 ou 3 vezes (14 cópias,

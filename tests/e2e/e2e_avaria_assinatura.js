@@ -48,8 +48,12 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
     });
     const modal = await page.evaluate(() => !!document.getElementById('avarAssinaModal'));
     if (modal) {
+      // O modal põe o foco no nome 100 ms depois de abrir; digitar antes disso mandava a senha
+      // pro campo errado quando a máquina estava ocupada.
+      await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'avarAssNome');
       await page.fill('#avarAssNome', 'Rayanne'); await page.fill('#avarAssSenha', '1234');
-      await page.click('#avarAssOk'); await page.waitForTimeout(300);
+      await page.click('#avarAssOk');
+      await page.waitForFunction(() => { const e = document.getElementById('avarAssErro'); return !e || !!e.textContent; });
     }
     return page.evaluate(() => ({ lista: avariasAll['NORTE SHOPPING'] || [], est: estIniAll[lojaKey()]['BASE NATA'],
       erro: (document.getElementById('avarAssErro') || {}).textContent || '', aberto: !!document.getElementById('avarAssinaModal') }));
