@@ -40,7 +40,7 @@
     ['Lançamentos', 'receb'], ['Valor encontrado', '#valorEncontrado'], ['Repique', '#repiqueInput'],
     ['Total do sistema', '#totalSistema'], ['Foto do caixa', '#fotoSistemaBox'], ['Fotos dos comprovantes', 'saidas'],
     ['Cancelamentos', '#secCancel'], ['Transferências', '#secTransf'], ['Notas sem 10%', 'dez'],
-    ['Delivery', '#semDeliveryBox'], ['Justificativa', 'saidas'], ['Feijoada', '#secBuffet'], ['Rodízio', '#secBuffet']];
+    ['Delivery', '#semDeliveryBox'], ['Sistema por bandeira', '#secConfBandeiras'], ['Justificativa', 'saidas'], ['Feijoada', '#secBuffet'], ['Rodízio', '#secBuffet']];
 
   var css = `
   #cxm-menu,#cxm-falta,#cxm-hero,#cxm-veu,#cxm-espaco{display:none}

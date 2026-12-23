@@ -262,6 +262,28 @@ chaves)`: sem acento, palavra inteira, nome/chkKey/userKey e apelidos `ALERTA_LO
 ("Norte" = Norte Shopping, "Rancho" = Nova Iguaçu); "Nova" sozinho não casa. Teste:
 `e2e_alerta_loja_citada.js`.
 
+## Internet lenta: nada dobra, nada some (Caixa e Pedidos, desde 23/12/2026)
+
+Nova Iguaçu, 04/11: 7 comprovantes em dobro (R$ 3.987,28; removidos, backup 112) — a internet caiu
+depois de o banco gravar e a fila mandou de novo. Regras:
+- **Caixa**: o `id` do lançamento nasce no aparelho (`uuid()`, vai no POST). `_cxInserir` trata "id já
+  existe" como gravado. Lançamento novo tem que passar por `_cxInserir`/`_cxPor`/`_pfGuardar`; nunca POST
+  sem `id`. Um reenvio por vez, relendo a fila item a item; pendente continua na tela
+  (`_pfJuntarPendentes`); a leitura de 30 s que saiu antes de uma gravação é jogada fora
+  (`_cxGravacoes`). Cancelamento e transferência seguem sem fila (`_cxMesmaTentativa`). A anotação por
+  bandeira relê o banco e troca só a dela.
+- **Pedidos**: `_pedEnviar` = um envio por vez em cada item × loja, sempre com o último número; a fila
+  passa por ele. `carregarItensPedido` mantém o que foi digitado durante a leitura.
+Testes: `e2e_caixa_internet_lenta.js`, `e2e_pedido_internet_lenta.js`.
+
+## Caixa — valor do sistema por bandeira é obrigatório (caixas a partir de 26/12/2026)
+
+Pedido do dono (23/12), pra sempre dar pra confrontar com o sistema: bandeira com lançamento no app e
+sem "No sistema" na Conferência por Bandeira não deixa fechar (`confBandeirasFaltando`; data em
+`GN_CONF_BANDEIRA_DESDE`, `gn-lojas-config.js`). **0 digitado é resposta** (vazio não é). Diferença é
+mostrada, não impede fechar. Maglia fora. Em dezembro só 38 de 233 caixas tinham todas; nas 98
+completas desde 01/11, a soma bateu com o Total do Sistema em 91. Teste: `e2e_caixa_sistema_por_bandeira.js`.
+
 ## Caixa — dois dias num caixa só (desde 18/12/2026)
 
 Quando a loja lança o movimento de dois dias num caixa só, o dia sem caixa travaria o Caixa
