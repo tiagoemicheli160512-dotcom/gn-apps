@@ -104,11 +104,29 @@
 
   // Preço do item do Vendidos NAQUELE dia (17/12/2026, cardápio novo): preco_hist guarda
   // [{ate, preco}] — o preço que valeu até aquela data. Sem histórico, o preço de hoje.
-  function precoEm(c, iso) {
+  // `loja` (userKey, 23/12/2026): o cardápio vira loja por loja (por_loja). A entrada da loja vale
+  // do `inicio` dela até o `fim` (véspera da última virada; sem `fim` = ainda falta loja); fora
+  // disso, e sem loja, vale a linha do item.
+  function precoEm(c, iso, loja) {
     if (!c) return null;
+    var e = loja && c.por_loja ? c.por_loja[loja] : null, dia = iso ? String(iso).slice(0, 10) : null;
+    if (e && e.acao === 'preco' && e.preco != null && (!dia || dia >= e.inicio) && (!e.fim || (dia && dia <= e.fim))) return num(e.preco);
     var h = (c.preco_hist || []).filter(function (x) { return x && x.ate; }).slice().sort(function (a, z) { return a.ate < z.ate ? -1 : 1; });
     for (var k = 0; k < h.length; k++) if (iso && String(iso).slice(0, 10) <= h[k].ate) return num(h[k].preco);
     return num(c.preco);
+  }
+
+  // Item que alguma loja usa ou usou: ativo, saiu com data (`ate`), ou já é do cardápio novo de
+  // alguma loja (por_loja) enquanto a rede não virou inteira.
+  function emUso(c) { return !!c && (c.ativo !== false || !!c.ate || Object.keys(c.por_loja || {}).length > 0); }
+
+  // Preço do item num grupo de lojas (qtdPorLoja {loja: q}): com lojas no cardápio novo e outras no
+  // antigo, a média pesada pelo que cada uma vendeu. Preço igual em todas = o próprio preço.
+  function precoMedio(c, iso, qtdPorLoja) {
+    var ls = Object.keys(qtdPorLoja || {}).filter(function (l) { return qtdPorLoja[l] > 0; }), s = 0, q = 0, vistos = {}, falta = false;
+    ls.forEach(function (l) { var p = precoEm(c, iso, l); if (p == null) { falta = true; return; } vistos[p] = 1; s += p * qtdPorLoja[l]; q += qtdPorLoja[l]; });
+    var k = Object.keys(vistos);
+    return !ls.length || falta || !q ? precoEm(c, iso) : k.length === 1 ? num(k[0]) : s / q;
   }
 
   function carregar() {
@@ -350,5 +368,5 @@
       .catch(function (e) { st.erro = 'Não salvou o vínculo: ' + e.message; desenhar(el); });
   }
 
-  window.gnFichas = { relatorio: relatorio, carregar: carregar, custoFicha: custoFicha, precoUnit: precoUnit, cmvDe: cmvDe, render: render, precoEm: precoEm, CMV_IDEAL: CMV_IDEAL };
+  window.gnFichas = { relatorio: relatorio, carregar: carregar, custoFicha: custoFicha, precoUnit: precoUnit, cmvDe: cmvDe, render: render, precoEm: precoEm, precoMedio: precoMedio, emUso: emUso, CMV_IDEAL: CMV_IDEAL };
 })();
