@@ -1679,6 +1679,7 @@ async function carregarItensPedido() {
   // em ~1000 linhas por página não importa o .limit() pedido pelo cliente, então
   // isso precisa paginar de verdade (ver _fetchTodasPaginas) pra não sumir com
   // quantidades reais de várias lojas mesmo já gravadas no banco.
+  const pid = S.pedidoAtual.id, edicoesAntes = _pedEdicoes, itensAntes = S.pedidoItens;
   const data = await _fetchTodasPaginas(() => db.from('gn_pedido_itens')
     .select('*, gn_catalogo(id,produto,grupo,fornecedor,und,custo)')
     .eq('pedido_id', S.pedidoAtual.id)
@@ -1706,6 +1707,18 @@ async function carregarItensPedido() {
       // _confirmarFornecedoresSelecionados().
       entregaSemana: item.entrega_semana || false
     };
+  });
+  // O que foi digitado enquanto esta leitura vinha (ou ainda não subiu) é mais novo que ela.
+  const fila = _ppLoad(pid);
+  Object.keys(_pedEdicao).forEach(k => {
+    const [p, cid, slug] = k.split('|');
+    if (p !== String(pid)) return;
+    if (_pedEdicao[k] <= edicoesAntes && !_pedEnviando[k] && !fila[cid]?.[slug]) return;
+    const meu = itensAntes[cid]?.[slug];
+    if (!meu) return;
+    if (!S.pedidoItens[cid]) S.pedidoItens[cid] = {};
+    const doBanco = S.pedidoItens[cid][slug];
+    S.pedidoItens[cid][slug] = doBanco ? { ...doBanco, qtd: meu.qtd, custo: meu.custo, qtdCx: meu.qtdCx, qtdUnd: meu.qtdUnd } : meu;
   });
   calcularTotais();
 }
@@ -2315,17 +2328,17 @@ async function _tentarComRetry(fn, tentativas=3, esperaMs=1500) {
 }
 
 // ─── FILA OFFLINE ─────────────────────────────────────────────
-function _ppKey(){ return 'gn_ped_pend_'+(S.pedidoAtual?.id||''); }
-function _ppLoad(){ try{ return JSON.parse(localStorage.getItem(_ppKey())||'{}'); }catch(_){ return {}; } }
-function _ppSave(q){ try{ localStorage.setItem(_ppKey(),JSON.stringify(q)); }catch(_){} }
-function _ppSet(catalogoId, lojaSlug, qtd, custo, cxUnd){
-  const q=_ppLoad(); if(!q[catalogoId]) q[catalogoId]={};
-  q[catalogoId][lojaSlug]={qtd,custo,cxUnd:cxUnd||null}; _ppSave(q); _ppBadge();
+function _ppKey(pid){ return 'gn_ped_pend_'+(pid||S.pedidoAtual?.id||''); }
+function _ppLoad(pid){ try{ return JSON.parse(localStorage.getItem(_ppKey(pid))||'{}'); }catch(_){ return {}; } }
+function _ppSave(q,pid){ try{ localStorage.setItem(_ppKey(pid),JSON.stringify(q)); }catch(_){} }
+function _ppSet(catalogoId, lojaSlug, qtd, custo, cxUnd, pid){
+  const q=_ppLoad(pid); if(!q[catalogoId]) q[catalogoId]={};
+  q[catalogoId][lojaSlug]={qtd,custo,cxUnd:cxUnd||null}; _ppSave(q,pid); _ppBadge();
 }
-function _ppDel(catalogoId, lojaSlug){
-  const q=_ppLoad(); if(q[catalogoId]) delete q[catalogoId][lojaSlug];
+function _ppDel(catalogoId, lojaSlug, pid){
+  const q=_ppLoad(pid); if(q[catalogoId]) delete q[catalogoId][lojaSlug];
   if(q[catalogoId]&&!Object.keys(q[catalogoId]).length) delete q[catalogoId];
-  _ppSave(q); _ppBadge();
+  _ppSave(q,pid); _ppBadge();
 }
 function _ppCount(){ const q=_ppLoad(); return Object.values(q).reduce((n,ls)=>n+Object.keys(ls).length,0); }
 // Quantos itens da fila offline pertencem a estes fornecedores. Usado pra barrar a
@@ -2349,9 +2362,57 @@ function _ppBadge(){
     b.style.display='none'; if(btn) btn.style.display='none';
   }
 }
-async function flushPendingItems(manual){
-  if(!S.pedidoAtual?.id) return;
-  const q=_ppLoad();
+// ── UM ENVIO POR VEZ EM CADA ITEM × LOJA, SEMPRE COM O ÚLTIMO NÚMERO ──────────
+// Digitar 5 e corrigir pra 8 mandava os dois ao mesmo tempo. Com a internet ruim o 5 chegava
+// depois (ou falhava, ia pra fila e era reenviado depois do 8): a tela mostrava 8 e o banco
+// ficava com 5. Agora quem digita durante um envio só troca o número que vai em seguida.
+const _pedAlvo = {}, _pedEnviando = {}, _pedEdicao = {};
+let _pedEdicoes = 0;
+const PED_ENVIO_LIMITE_MS = 30000;
+const _pedChave = (pid, catalogoId, lojaSlug) => pid + '|' + catalogoId + '|' + lojaSlug;
+// Devolve o erro do último envio (null = gravou).
+function _pedEnviar(pid, catalogoId, lojaSlug, qtd, custo, cxUnd) {
+  const k = _pedChave(pid, catalogoId, lojaSlug);
+  _pedAlvo[k] = { qtd, custo, cxUnd };
+  if (!_pedEnviando[k]) _pedEnviando[k] = _pedEnviarAgora(k, pid, catalogoId, lojaSlug).finally(() => { delete _pedEnviando[k]; delete _pedAlvo[k]; });
+  return _pedEnviando[k];
+}
+async function _pedEnviarAgora(k, pid, catalogoId, lojaSlug) {
+  for (;;) {
+    const alvo = _pedAlvo[k];
+    let erro = null;
+    try {
+      // Upsert (não insert/update condicionados ao id): o estado local pode ficar
+      // desatualizado sobre se a linha já existe (mesmo item salvo por outro dispositivo, ou
+      // reenvio de uma fila antiga) — um "insert" batia num "duplicate key" pra sempre.
+      const payload = { pedido_id: pid, catalogo_id: catalogoId, loja_slug: lojaSlug,
+        qtd_pedida: alvo.qtd, custo_unitario: alvo.custo };
+      if (alvo.cxUnd) { payload.qtd_cx = alvo.cxUnd.cx; payload.qtd_und = alvo.cxUnd.und; }
+      let relogio;
+      const { data, error } = await Promise.race([
+        db.from('gn_pedido_itens').upsert(payload, { onConflict: 'pedido_id,catalogo_id,loja_slug' }).select('id').single(),
+        new Promise((_, rej) => { relogio = setTimeout(() => rej(new Error('Tempo de conexão esgotado')), PED_ENVIO_LIMITE_MS); }),
+      ]).finally(() => clearTimeout(relogio));
+      if (error) throw error;
+      const it = S.pedidoAtual?.id === pid && S.pedidoItens[catalogoId]?.[lojaSlug];
+      if (data && it) it.id = data.id;
+    } catch (e) { erro = e; }
+    if (_pedAlvo[k] !== alvo) continue;          // corrigiram enquanto ia: manda o novo
+    if (erro) _ppSet(catalogoId, lojaSlug, alvo.qtd, alvo.custo, alvo.cxUnd, pid);
+    else _ppDel(catalogoId, lojaSlug, pid);
+    return erro;
+  }
+}
+let _ppRodando = null;
+function flushPendingItems(manual){
+  if(!S.pedidoAtual?.id) return Promise.resolve();
+  if(_ppRodando) return _ppRodando;
+  _ppRodando=_flushPendingItemsAgora(manual).finally(()=>{ _ppRodando=null; });
+  return _ppRodando;
+}
+async function _flushPendingItemsAgora(manual){
+  const pid=S.pedidoAtual.id;
+  const q=_ppLoad(pid);
   if(!Object.keys(q).length){
     if(manual) toast('✓ Tudo já está salvo!','ok');
     return;
@@ -2363,26 +2424,16 @@ async function flushPendingItems(manual){
   // foi exatamente isso que deixava o banner "alterações offline" preso indefinidamente.
   for(const catalogoId of Object.keys(q)){
     for(const lojaSlug of Object.keys(q[catalogoId])){
-      const {qtd,custo,cxUnd}=q[catalogoId][lojaSlug];
-      try{
-        // Upsert (não insert/update por idExistente) — a fila offline pode ser antiga
-        // e o item já ter sido salvo nesse meio-tempo (outro dispositivo, ou uma
-        // tentativa anterior que na verdade deu certo mas não limpou a fila local);
-        // um "insert" nesse caso batia num "duplicate key" e falhava pra sempre.
-        const payload={
-          pedido_id:S.pedidoAtual.id, catalogo_id:catalogoId, loja_slug:lojaSlug,
-          qtd_pedida:qtd, custo_unitario:custo
-        };
-        if(cxUnd){ payload.qtd_cx=cxUnd.cx; payload.qtd_und=cxUnd.und; }
-        const {data,error}=await db.from('gn_pedido_itens')
-          .upsert(payload, { onConflict:'pedido_id,catalogo_id,loja_slug' })
-          .select('id').single();
-        if(error) throw error;
-        if(data&&S.pedidoItens[catalogoId]?.[lojaSlug]) S.pedidoItens[catalogoId][lojaSlug].id=data.id;
-        _ppDel(catalogoId,lojaSlug);
-      } catch(e){
-        ultimoErro=e;
-        console.error('Erro ao sincronizar item pendente:', catalogoId, lojaSlug, e.message||e);
+      // Já tem envio desse item no ar: ele leva o número novo e resolve a fila sozinho.
+      const noAr=_pedEnviando[_pedChave(pid,catalogoId,lojaSlug)];
+      if(noAr){ await noAr; continue; }
+      // Relê: o item pode ter sido corrigido e salvo enquanto os anteriores subiam.
+      const it=_ppLoad(pid)[catalogoId]?.[lojaSlug];
+      if(!it) continue;
+      const erro=await _pedEnviar(pid,catalogoId,lojaSlug,it.qtd,it.custo,it.cxUnd);
+      if(erro){
+        ultimoErro=erro;
+        console.error('Erro ao sincronizar item pendente:', catalogoId, lojaSlug, erro.message||erro);
       }
     }
   }
@@ -2525,28 +2576,11 @@ async function salvarItem(catalogoId, lojaSlug, qtd, custo, cxUnd) {
   calcularTotais();
   renderTotalLoja();
 
-  try {
-    // Upsert (não insert/update condicionados a idExistente): o estado local pode ficar
-    // desatualizado sobre se a linha já existe (ex.: mesmo item salvo por outro
-    // dispositivo/aba, ou reenvio de uma fila offline antiga) — nesse caso um "insert"
-    // batia num "duplicate key value violates unique constraint" e falhava pra sempre.
-    const payload = {
-      pedido_id: S.pedidoAtual.id,
-      catalogo_id: catalogoId,
-      loja_slug: lojaSlug,
-      qtd_pedida: qtd,
-      custo_unitario: custo
-    };
-    if (cxUnd) { payload.qtd_cx = cxUnd.cx; payload.qtd_und = cxUnd.und; }
-    const { data, error } = await db.from('gn_pedido_itens')
-      .upsert(payload, { onConflict: 'pedido_id,catalogo_id,loja_slug' })
-      .select('id').single();
-    if (error) throw error;
-    if (data) S.pedidoItens[catalogoId][lojaSlug].id = data.id;
-    _ppDel(catalogoId, lojaSlug);
-  } catch (e) {
-    console.error('Erro salvarItem:', e.message);
-    _ppSet(catalogoId, lojaSlug, qtd, custo, cxUnd);
+  const pid = S.pedidoAtual.id;
+  _pedEdicao[_pedChave(pid, catalogoId, lojaSlug)] = ++_pedEdicoes;
+  const erro = await _pedEnviar(pid, catalogoId, lojaSlug, qtd, custo, cxUnd);
+  if (erro) {
+    console.error('Erro salvarItem:', erro.message);
     toast('⚠️ Offline — salvo localmente', 'err');
   }
 }
@@ -3363,6 +3397,8 @@ async function _confirmarELimparFornecedores(forns, label, msgTitulo, msgRodape)
     Object.values(S.pedidoItens[cid] || {}).forEach(item => {
       item.qtd = 0; item.qtdCx = null; item.qtdUnd = null; item.diverg = false;
     });
+    // Zerou no banco: número velho parado na fila não pode voltar depois.
+    Object.keys(_ppLoad()[cid] || {}).forEach(slug => _ppDel(cid, slug));
   });
 
   calcularTotais();

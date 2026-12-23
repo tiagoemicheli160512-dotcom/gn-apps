@@ -976,6 +976,15 @@ window.gnSemDeliveryExigido = function (loja, turno, data) {
   return true;
 };
 
+// Valor do SISTEMA por bandeira obrigatório pra fechar o caixa (pedido do dono, 23/12/2026: em
+// dezembro só 38 de 233 caixas tinham todas). Vale pra caixa com data a partir daqui — depois
+// do Natal, pra não mudar o fechamento no movimento da véspera. Maglia fora (não foi citada).
+window.GN_CONF_BANDEIRA_DESDE = '2026-12-26';
+window.gnConfBandeiraExigida = function (loja, data) {
+  if (!data || String(data).slice(0, 10) < window.GN_CONF_BANDEIRA_DESDE) return false;
+  return String(loja || '').trim().toUpperCase() !== 'MAGLIA';
+};
+
 // ── PRESENÇA NA LOJA ────────────────────────────────────────────────────────────────
 // Quem confirma, ao entrar no app, que está na loja. Até aqui o plantão da Home apenas
 // DEDUZIA quem estava lá a partir da escala — ninguém confirmava nada, e escala não é
