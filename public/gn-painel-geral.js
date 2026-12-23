@@ -138,7 +138,12 @@
   function avisos(N) {
     var out = [];
     var alertas = (_dashAlertasUrgentes || []).filter(function (a) { return !a.resolvido; });
-    if (alertas.length) out.push({ g: 1, i: '🚨', t: alertas.length + ' alerta' + (alertas.length > 1 ? 's' : '') + ' urgente' + (alertas.length > 1 ? 's' : '') + ' em aberto',
+    // Recado sem confirmar há mais de 2 dias (23/12/2026, gn-painel-recados.js): é o mesmo assunto
+    // dos alertas em aberto, então entra no lugar desta linha, dizendo a loja e quem falta.
+    var rec = null;
+    try { rec = window.gnPainelRecados && window.gnPainelRecados.aviso(); } catch (e) { window.gnLogError && window.gnLogError('dash:recados', e); }
+    if (rec) out.push(rec);
+    else if (alertas.length) out.push({ g: 1, i: '🚨', t: alertas.length + ' alerta' + (alertas.length > 1 ? 's' : '') + ' urgente' + (alertas.length > 1 ? 's' : '') + ' em aberto',
       d: alertas.slice(0, 2).map(function (a) { return nomeLoja(a.loja) + ': ' + (a.motivo || 'sem motivo'); }).join(' · '), ir: { topo: '🚨' } });
     if (N.travadas.length) {
       var porTipo = {};
@@ -366,6 +371,7 @@
   window._vgIr = function (ir) {
     if (!ir) return;
     if (ir.loja) { try { selecionarLojaMestre(ir.loja); } catch (e) {} return; }
+    if (ir.recados) { try { window.gnPainelRecados.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:recados', e); } return; }
     if (ir.cancel) { try { window.gnPainelCancel.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:cancelAlto', e); } return; }
     if (ir.chip) { try { _openChipDetail(ir.chip); } catch (e) {} return; }
     gravar(CHAVE_MODO, 'abas');
