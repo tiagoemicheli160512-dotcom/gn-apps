@@ -24,6 +24,8 @@
 
   var ULTIMAS = 8;   // quantas semanas aparecem antes do "ver semanas anteriores"
   var css = `
+  /* Folga no fim: a faixa azul das vendas de 2026 fica presa ali e cobria o último botão. */
+  .pad.gjs{padding-bottom:130px}
   #saldo-kpi .n.rd{color:var(--rd2)}
   .gjs .card{background:var(--bg2);border:1px solid var(--bd);border-radius:18px;padding:10px 14px;margin-bottom:10px}
   .gjs .tit{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:46px;background:none;border:none;padding:0;text-align:left;font-family:inherit;color:var(--txt);cursor:pointer;-webkit-tap-highlight-color:transparent}
