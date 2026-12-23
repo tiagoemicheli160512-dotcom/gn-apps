@@ -14,14 +14,17 @@ begin
     raise exception 'Só mestre vê as tentativas de login.' using errcode = '42501';
   end if;
   return query
-    select (array_agg(t.nome order by t.criado_em desc))[1], t.motivo, t.app,
-           (select min(u.loja) from gn_usuarios u where lower(u.nome) = lower(btrim(t.nome)) having count(*) = 1),
-           count(*), max(t.criado_em)
-      from gn_login_tentativas t
-     where t.criado_em > now() - interval '30 days'
-     group by lower(btrim(t.nome)), t.motivo, t.app, (t.criado_em at time zone 'America/Sao_Paulo')::date
-     order by max(t.criado_em) desc
-     limit 40;
+    select g.nome, g.motivo, g.app,
+           (select min(u.loja) from gn_usuarios u where lower(u.nome) = g.chave having count(*) = 1),
+           g.vezes, g.ultima
+      from (select lower(btrim(t.nome)) as chave, (array_agg(t.nome order by t.criado_em desc))[1] as nome,
+                   t.motivo, t.app, count(*) as vezes, max(t.criado_em) as ultima
+              from gn_login_tentativas t
+             where t.criado_em > now() - interval '30 days'
+             group by lower(btrim(t.nome)), t.motivo, t.app, (t.criado_em at time zone 'America/Sao_Paulo')::date
+             order by max(t.criado_em) desc
+             limit 40) g
+     order by g.ultima desc;
 end $function$;
 revoke all on function public.gn_login_tentativas_listar(uuid) from public;
 grant execute on function public.gn_login_tentativas_listar(uuid) to anon, authenticated;
