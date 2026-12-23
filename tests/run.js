@@ -186,7 +186,7 @@ function rodar(nome, guardar = true) {
       // do CI nem sempre é alcançável de fora; o log é.
       if (process.env.GN_SAIDA_COMPLETA) {
         console.log('      ┌── saída completa de ' + r.nome);
-        r.saida.split('\n').slice(-150).forEach(l => console.log('      │ ' + l.slice(0, 400)));
+        r.saida.split('\n').slice(-600).forEach(l => console.log('      │ ' + l.slice(0, 400)));
         console.log('      └──');
       }
       if (r.semResumo) r.saida.split('\n').filter(Boolean).slice(-3).forEach(l => console.log('      ' + l.slice(0, 160)));

@@ -163,9 +163,8 @@
     for (var i = 0; i < vis.length; i++) { var c = contaFase(vis[i][0]); if (c && c.feito < c.total) return { aba: vis[i][0], falta: c.total - c.feito }; }
     return vis.length ? { aba: vis[vis.length - 1][0], falta: 0 } : null;
   }
-  function manutPendentes() {
-    try { return (state.manutencao || []).filter(function (m) { return m && m.status !== 'Resolvido'; }).length; } catch (e) { return 0; }
-  }
+  // Só conserto em Manutenção; a louça é de Utensílios (_manutContagem, gn-checklist.html).
+  function manutConta() { try { return _manutContagem(); } catch (e) { return { conserto: 0, confirmar: 0, louca: 0 }; } }
   function faltasDoDia() { try { return (state.faltas || []).length; } catch (e) { return 0; } }
 
   var grade = null;      // 'operacao' | 'equipe' quando a grade está na tela
@@ -205,11 +204,13 @@
   function desenharGrade(qual) {
     var g = document.getElementById('clm-grade'); if (!g) return;
     var lista = (qual === 'operacao' ? OPER : GEST).filter(function (r) { return abaVisivel(r[0]); });
-    var mp = manutPendentes(), fl = faltasDoDia();
+    var mc = manutConta(), mp = mc.conserto, fl = faltasDoDia();
     var html = '<div class="clm-tit">' + (qual === 'operacao' ? 'Operação da loja' : 'Equipe e gestão') + '</div><div class="clm-g">' +
       lista.map(function (r) {
         var q = r[3], cls = '';
         if (r[0] === 'manutencao' && mp > 0) { q = mp + (mp === 1 ? ' pendente' : ' pendentes'); cls = 'alerta'; }
+        else if (r[0] === 'manutencao' && mc.confirmar > 0) q = mc.confirmar + ' para confirmar';
+        if (r[0] === 'utensilios' && mc.louca > 0) q = mc.louca + ' esperando';
         if (r[0] === 'faltas' && fl > 0) { q = fl + (fl === 1 ? ' falta lançada' : ' faltas lançadas'); }
         return '<button type="button" data-clm-aba="' + r[0] + '" class="' + cls + '"><span class="e">' + r[1] + '</span><span><span class="nm">' + esc(r[2]) +
           '</span><span class="q">' + esc(q) + '</span></span></button>';
@@ -274,7 +275,7 @@
 
     // Menu: some o botão que não tem nenhuma aba liberada pra esta sessão.
     var agora = faseDeAgora();
-    var mp = manutPendentes();
+    var mp = manutConta().conserto;
     var itens = MENU.filter(function (m) {
       if (m[0] === 'hoje') return abaVisivel('dados');
       if (m[0] === 'rotina') return ROTINA.some(function (r) { return abaVisivel(r[0]); });
