@@ -1,0 +1,310 @@
+/* ── Check-list: MENU DE BAIXO (layout 2027) ────────────────────────────────────────────
+   Pedido do Tiago (19/12/2026): entre 3 prévias do Check-list, escolheu a "Menu embaixo" —
+   o mesmo jeito da Página Inicial (gn-home-menu.js) e do Painel (gn-painel-menu.js).
+
+   O que muda: no celular (< 768 px), a tira de 19 abas do topo some e entra um menu fixo
+   no pé com 4 botões:
+     ☀️ Hoje     — a aba Dados de sempre (O que falta hoje, progresso, venda do dia…);
+     ✅ Rotina   — Abertura, Check-list e Fechamento, com uma chave de três no topo;
+     🧰 Operação — grade com Carnes, Vendidos, Insumos, Utensílios, Manutenção, Caixa,
+                   Fichas e Banco;
+     👥 Equipe   — grade com Equipe (cartões da semana, onde se marca a folga), Escala,
+                   Férias, Banda, Histórico, Gestão, Simular 5x2, Loja e Guia.
+
+   Nada é apagado nem copiado. Os botões chamam o switchTab() de sempre, então as TRAVAS
+   (pendências essenciais, "folga primeiro", validade, utensílios…), as permissões por aba
+   (permissoes.checklist_abas), a regra da Maglia (ABAS_FORA_MAGLIA) e os relatórios
+   continuam exatamente iguais: uma aba que a tira escondia, a grade também esconde (ela lê
+   o display do botão da tira). As travas ficam no <body>, por cima de tudo (z-index 9000),
+   e o menu fica embaixo delas (z-index 80).
+
+   Onde NÃO vale: computador (≥ 768 px, lá é a barra lateral) e quando o aparelho tem
+   gn_cl_menu = 'todas' — é o padrão das suítes (tests/_env.js), que foram escritas com a
+   tira de abas à vista. Teste: tests/e2e/e2e_checklist_menu.js. */
+(function () {
+  'use strict';
+  if (window.__gnChecklistMenu) return;
+  window.__gnChecklistMenu = true;
+
+  var CHAVE = 'gn_cl_menu';   // 'todas' desliga
+  var MENU = [['hoje', '☀️', 'Hoje'], ['rotina', '✅', 'Rotina'], ['operacao', '🧰', 'Operação'], ['equipe', '👥', 'Equipe']];
+  var ROTINA = [['abertura', '🌅', 'Abertura'], ['checklist', '✅', 'Check-list'], ['fechamento', '🌙', 'Fechamento']];
+  // [aba, ícone, nome, linha de baixo]. 'equipe' e 'loja' abrem um grupo da aba Dados.
+  var OPER = [['carnes', '🥩', 'Carnes', 'contagem do dia'], ['vendas', '🧾', 'Vendidos', 'pratos vendidos'],
+    ['faltas', '🍎', 'Insumos', 'faltas do dia'], ['utensilios', '🍽️', 'Utensílios', 'quebras e contagem'],
+    ['manutencao', '🔧', 'Manutenção', 'consertos e reposição'], ['caixa', '💵', 'Caixa', 'livro caixa do mês'],
+    ['fichas', '📋', 'Fichas', 'fichas técnicas'], ['banco', '⏱', 'Banco', 'banco de horas']];
+  var GEST = [['equipe', '👥', 'Equipe', 'status da semana e folgas'], ['escala', '📅', 'Escala', 'escala da semana'],
+    ['ferias', '🏖', 'Férias', 'férias da equipe'], ['banda', '🎸', 'Banda', 'agenda e couvert'],
+    ['historico', '📅', 'Histórico', 'dias anteriores'], ['gestao', '📊', 'Gestão', 'resumo da semana'],
+    ['sim5x2', '🧪', 'Simular 5x2', 'rascunho da escala'], ['loja', '🗂', 'Loja', 'documentos e meta'],
+    ['guia', '📖', 'Guia', 'passo a passo do app']];
+  var GRUPO_DADOS = { equipe: 'dados-grupo-equipe', loja: 'dados-grupo-loja' };
+
+  var css = `
+  .clm-menu,#clm-seg,#clm-grade,#clm-espaco{display:none}
+  @media (max-width:767px){
+    body.clm-on .chk-header .tabs-wrap,body.clm-on #tabsCollapsedBar,body.clm-on #tabs-recentes{display:none!important}
+    body.clm-on #clm-espaco{display:block;height:calc(88px + env(safe-area-inset-bottom,0px))}
+    body.clm-on .clm-menu{display:grid;grid-template-columns:repeat(var(--clm-n,4),minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:80;
+      background:var(--s1,#fff);border-top:1px solid var(--b2,rgba(0,0,0,.12));box-shadow:0 -4px 16px rgba(0,0,0,.06);
+      padding:7px 6px calc(8px + env(safe-area-inset-bottom,0px))}
+    .clm-menu button{border:none;background:none;font-family:inherit;color:var(--t3);display:flex;flex-direction:column;align-items:center;gap:3px;
+      font-size:11.5px;font-weight:800;min-height:54px;cursor:pointer;position:relative;-webkit-tap-highlight-color:transparent;padding:0}
+    .clm-menu button b{width:58px;height:32px;border-radius:16px;display:grid;place-items:center;font-size:19px;line-height:1;transition:background .15s,transform .08s}
+    .clm-menu button.on{color:var(--t1)}
+    .clm-menu button.on b{background:color-mix(in srgb,var(--gn,#E8580A) 24%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gn,#E8580A) 50%,transparent)}
+    .clm-menu button:active b{transform:scale(.93)}
+    .clm-menu button i{position:absolute;top:-2px;right:calc(50% - 32px);background:#ef4444;color:#fff;font-style:normal;font-size:10px;font-weight:800;
+      border-radius:999px;padding:1px 5px;min-width:16px;text-align:center}
+    body.clm-on #gn-deploy-update-banner{bottom:calc(92px + env(safe-area-inset-bottom,0px))!important}
+
+    /* Rotina: chave de três no topo */
+    body.clm-on.clm-rotina #clm-seg{display:grid;grid-template-columns:repeat(var(--clm-sn,3),minmax(0,1fr));gap:4px;background:var(--s2);border-radius:999px;
+      padding:4px;margin:0 0 12px;box-shadow:inset 0 0 0 1px var(--b2,rgba(0,0,0,.12))}
+    #clm-seg button{border:none;background:none;border-radius:999px;min-height:44px;font-family:inherit;font-weight:800;font-size:12.5px;color:var(--t2);
+      line-height:1.15;cursor:pointer;padding:4px 2px}
+    #clm-seg button small{display:block;font-size:10.5px;font-weight:700;color:var(--t3)}
+    #clm-seg button.on{background:var(--s1,#fff);color:var(--t1);box-shadow:0 1px 0 rgba(0,0,0,.08),0 0 0 1px var(--b2,rgba(0,0,0,.12))}
+    #clm-seg button.ok small{color:#15803d}
+
+    /* Operação / Equipe: grade de botões no lugar das abas */
+    body.clm-on.clm-grade-on #clm-grade{display:block}
+    body.clm-on.clm-grade-on .page-content > .tab-content{display:none!important}
+    #clm-grade .clm-tit{font-size:13px;font-weight:800;color:var(--t2);margin:2px 2px 10px}
+    #clm-grade .clm-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+    #clm-grade button{border:1px solid var(--b2,rgba(0,0,0,.12));text-align:left;background:var(--s1,#fff);border-radius:18px;padding:12px 12px 11px;
+      min-height:92px;display:flex;flex-direction:column;justify-content:space-between;gap:6px;position:relative;cursor:pointer;font-family:inherit;color:var(--t1);
+      box-shadow:0 3px 0 rgba(0,0,0,.08),0 5px 12px rgba(0,0,0,.05)}
+    :root[data-tema="escuro"] #clm-grade button{box-shadow:0 3px 0 rgba(0,0,0,.55),0 5px 12px rgba(0,0,0,.3)}
+    #clm-grade button:active{transform:translateY(2px)}
+    #clm-grade button .e{font-size:22px;line-height:1}
+    #clm-grade button .nm{display:block;font-size:13.5px;font-weight:800}
+    #clm-grade button .q{display:block;font-size:11.5px;color:var(--t3);font-weight:600}
+    #clm-grade button.alerta{border-color:rgba(185,28,28,.35)}
+    #clm-grade button.alerta .q{color:#b91c1c;font-weight:800}
+    #clm-grade .clm-nota{font-size:11.5px;color:var(--t3);margin:10px 2px 0;line-height:1.4}
+  }
+  @media (prefers-reduced-motion:reduce){ .clm-menu button b{transition:none} }
+  `;
+  (function () {
+    if (document.getElementById('gn-checklist-menu-css')) return;
+    var st = document.createElement('style'); st.id = 'gn-checklist-menu-css'; st.textContent = css;
+    (document.head || document.documentElement).appendChild(st);
+  })();
+
+  function ler(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function celular() { try { return window.matchMedia('(max-width: 767px)').matches; } catch (e) { return window.innerWidth < 768; } }
+  function ligado() { return ler(CHAVE) !== 'todas' && celular(); }
+  function abaAtiva() { try { return _activeTab; } catch (e) { return 'dados'; } }
+  // Só mexe na classe quando muda: classList.remove/toggle reescrevem o atributo class mesmo
+  // sem mudança, e cada escrita no <body> conta como uma troca (e2e_colapso_abas mede isso).
+  function classe(e, nome, sim) { if (e && e.classList.contains(nome) !== !!sim) e.classList.toggle(nome, !!sim); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  // O botão da tira de abas de cada aba: é ele que diz se a aba existe pra esta sessão
+  // (aplicarPermissaoAbas e aplicarRestricaoAbasMaglia escondem o botão).
+  function botaoDaAba(tab) {
+    var bs = document.querySelectorAll('.tabs-wrap .tab-btn');
+    for (var i = 0; i < bs.length; i++) {
+      var m = (bs[i].getAttribute('onclick') || '').match(/switchTab\('([^']+)'/);
+      if (m && m[1] === tab) return bs[i];
+    }
+    return null;
+  }
+  function abaVisivel(tab) {
+    if (GRUPO_DADOS[tab]) tab = 'dados';
+    var b = botaoDaAba(tab);
+    if (!b || b.style.display === 'none') return false;
+    if (!document.getElementById('tab-' + tab)) return false;
+    // O Guia fica sempre à mão, como na tira (aplicarPermissaoAbas não esconde o Guia).
+    try { if (tab !== 'guia' && typeof _temAcessoAbaChecklist === 'function' && !_temAcessoAbaChecklist(tab)) return false; } catch (e) {}
+    return true;
+  }
+
+  // Mesma conta do updateSummary(): marcado ou não conforme conta como feito.
+  function contaFase(f) {
+    var mapa = null;
+    try { mapa = f === 'abertura' ? SETORES_ABERTURA : f === 'checklist' ? SETORES_CHECKLIST : SETORES_FECHAMENTO; } catch (e) { return null; }
+    var st = null; try { st = state; } catch (e) { return null; }
+    var feito = 0, total = 0;
+    Object.keys(mapa).forEach(function (s) {
+      total += mapa[s].items.length;
+      var lista = (st[f] && st[f][s]) || {};
+      Object.keys(lista).forEach(function (k) { var v = lista[k]; if (v && (v.checked || v.naoConforme)) feito++; });
+    });
+    return { feito: Math.min(feito, total), total: total };
+  }
+  function faseDeAgora() {
+    var vis = ROTINA.filter(function (r) { return abaVisivel(r[0]); });
+    for (var i = 0; i < vis.length; i++) { var c = contaFase(vis[i][0]); if (c && c.feito < c.total) return { aba: vis[i][0], falta: c.total - c.feito }; }
+    return vis.length ? { aba: vis[vis.length - 1][0], falta: 0 } : null;
+  }
+  function manutPendentes() {
+    try { return (state.manutencao || []).filter(function (m) { return m && m.status !== 'Resolvido'; }).length; } catch (e) { return 0; }
+  }
+  function faltasDoDia() { try { return (state.faltas || []).length; } catch (e) { return 0; } }
+
+  var grade = null;      // 'operacao' | 'equipe' quando a grade está na tela
+  var vistaEquipe = false; // aba Dados aberta pelo botão Equipe (grupo da equipe/loja)
+
+  function parteDaAba(tab) {
+    if (ROTINA.some(function (r) { return r[0] === tab; })) return 'rotina';
+    if (OPER.some(function (r) { return r[0] === tab; })) return 'operacao';
+    if (GEST.some(function (r) { return r[0] === tab; })) return 'equipe';
+    if (tab === 'dados') return vistaEquipe ? 'equipe' : 'hoje';
+    return 'hoje';
+  }
+
+  function el(id, tag, pai, antes) {
+    var e = document.getElementById(id);
+    if (!e && pai) { e = document.createElement(tag); e.id = id; pai.insertBefore(e, antes || null); }
+    return e;
+  }
+
+  function desenharGrade(qual) {
+    var g = document.getElementById('clm-grade'); if (!g) return;
+    var lista = (qual === 'operacao' ? OPER : GEST).filter(function (r) { return abaVisivel(r[0]); });
+    var mp = manutPendentes(), fl = faltasDoDia();
+    var html = '<div class="clm-tit">' + (qual === 'operacao' ? 'Operação da loja' : 'Equipe e gestão') + '</div><div class="clm-g">' +
+      lista.map(function (r) {
+        var q = r[3], cls = '';
+        if (r[0] === 'manutencao' && mp > 0) { q = mp + (mp === 1 ? ' pendente' : ' pendentes'); cls = 'alerta'; }
+        if (r[0] === 'faltas' && fl > 0) { q = fl + (fl === 1 ? ' falta lançada' : ' faltas lançadas'); }
+        return '<button type="button" data-clm-aba="' + r[0] + '" class="' + cls + '"><span class="e">' + r[1] + '</span><span><span class="nm">' + esc(r[2]) +
+          '</span><span class="q">' + esc(q) + '</span></span></button>';
+      }).join('') + '</div>' + (lista.length ? '' : '<div class="clm-nota">Nenhuma parte liberada para o seu acesso aqui.</div>');
+    if (g.innerHTML !== html) g.innerHTML = html;
+  }
+
+  function atualizar() {
+    var ok = ligado();
+    var body = document.body;
+    if (!body) return;
+    var pc = document.querySelector('.page-content');
+    var app = document.getElementById('app');
+    var menu = el('clm-menu', 'nav', body, null);
+    if (menu && !menu.dataset.pronto) {
+      menu.dataset.pronto = '1'; menu.className = 'clm-menu'; menu.setAttribute('aria-label', 'Partes do Check-list');
+      menu.addEventListener('click', function (e) { var b = e.target.closest('button[data-clm]'); if (b) window._chkMenuIr(b.getAttribute('data-clm')); });
+    }
+    var seg = pc ? el('clm-seg', 'div', pc, pc.firstChild) : null;
+    if (seg && !seg.dataset.pronto) {
+      seg.dataset.pronto = '1'; seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Abertura, Check-list e Fechamento');
+      seg.addEventListener('click', function (e) { var b = e.target.closest('button[data-clm-fase]'); if (b) irAba(b.getAttribute('data-clm-fase'), false); });
+    }
+    var gr = pc ? el('clm-grade', 'div', pc, seg ? seg.nextSibling : pc.firstChild) : null;
+    if (gr && !gr.dataset.pronto) {
+      gr.dataset.pronto = '1';
+      gr.addEventListener('click', function (e) { var b = e.target.closest('button[data-clm-aba]'); if (b) irAba(b.getAttribute('data-clm-aba'), true); });
+    }
+    if (app) el('clm-espaco', 'div', app, null);
+
+    if (!ok) {
+      classe(body, 'clm-on', false); classe(body, 'clm-rotina', false); classe(body, 'clm-grade-on', false);
+      if (menu && menu.innerHTML) menu.innerHTML = '';
+      grade = null;
+      return;
+    }
+    classe(body, 'clm-on', true);
+    var ativa = abaAtiva();
+    var parte = grade || parteDaAba(ativa);
+    classe(body, 'clm-grade-on', !!grade);
+    classe(body, 'clm-rotina', !grade && parte === 'rotina');
+    if (grade) desenharGrade(grade);
+
+    // Menu: some o botão que não tem nenhuma aba liberada pra esta sessão.
+    var agora = faseDeAgora();
+    var mp = manutPendentes();
+    var itens = MENU.filter(function (m) {
+      if (m[0] === 'hoje') return abaVisivel('dados');
+      if (m[0] === 'rotina') return ROTINA.some(function (r) { return abaVisivel(r[0]); });
+      return (m[0] === 'operacao' ? OPER : GEST).some(function (r) { return abaVisivel(r[0]); });
+    });
+    menu.style.setProperty('--clm-n', String(itens.length || 1));
+    var html = itens.map(function (m) {
+      var n = m[0] === 'rotina' && agora ? agora.falta : m[0] === 'operacao' && abaVisivel('manutencao') ? mp : 0;
+      return '<button type="button" data-clm="' + m[0] + '" class="' + (parte === m[0] ? 'on' : '') + '"' + (parte === m[0] ? ' aria-current="page"' : '') +
+        '><b>' + m[1] + '</b>' + m[2] + (n > 0 ? '<i>' + n + '</i>' : '') + '</button>';
+    }).join('');
+    if (menu.innerHTML !== html) menu.innerHTML = html;
+
+    if (seg) {
+      var vis = ROTINA.filter(function (r) { return abaVisivel(r[0]); });
+      seg.style.setProperty('--clm-sn', String(vis.length || 1));
+      var sh = vis.map(function (r) {
+        var c = contaFase(r[0]) || { feito: 0, total: 0 };
+        var cls = (ativa === r[0] ? 'on' : '') + (c.total && c.feito >= c.total ? ' ok' : '');
+        return '<button type="button" data-clm-fase="' + r[0] + '" class="' + cls.trim() + '">' + r[1] + ' ' + r[2] + '<small>' + c.feito + '/' + c.total + '</small></button>';
+      }).join('');
+      if (seg.innerHTML !== sh) seg.innerHTML = sh;
+    }
+  }
+
+  function topo() { try { window.scrollTo({ top: 0 }); } catch (e) { try { window.scrollTo(0, 0); } catch (_) {} } }
+
+  // Abre uma aba pelo switchTab de sempre (é ele que aplica as travas).
+  function irAba(tab, daGrade) {
+    var grupo = GRUPO_DADOS[tab];
+    var alvo = grupo ? 'dados' : tab;
+    var eraGrade = grade;
+    grade = null;
+    vistaEquipe = !!grupo;
+    window.switchTab(alvo, botaoDaAba(alvo));
+    if (abaAtiva() !== alvo) {
+      // Travou (pendência aberta): a trava já está na tela; volta pro que estava.
+      grade = eraGrade; vistaEquipe = false; atualizar(); return;
+    }
+    if (grupo) {
+      var d = document.getElementById(grupo);
+      if (d) { d.open = true; setTimeout(function () { try { d.scrollIntoView({ block: 'start' }); } catch (e) {} }, 30); return; }
+    }
+    topo();
+  }
+
+  window._chkMenuIr = function (parte) {
+    if (parte === 'hoje') { grade = null; vistaEquipe = false; window.switchTab('dados', botaoDaAba('dados')); topo(); atualizar(); return; }
+    if (parte === 'rotina') {
+      var ativa = abaAtiva();
+      var f = ROTINA.some(function (r) { return r[0] === ativa; }) && !grade ? ativa : (faseDeAgora() || {}).aba;
+      if (f) irAba(f, false);
+      atualizar(); return;
+    }
+    if (parte === 'operacao' || parte === 'equipe') { grade = parte; vistaEquipe = false; topo(); atualizar(); }
+  };
+  window._chkMenuAtualizar = atualizar;
+  window._chkMenuParte = function () { return document.body.classList.contains('clm-on') ? (grade || parteDaAba(abaAtiva())) : 'todas'; };
+
+  // Toda troca de aba (do menu, da trava, de um link "Resolver", do Guia) passa por aqui.
+  function embrulhar() {
+    var orig = window.switchTab;
+    if (typeof orig !== 'function' || orig.__clm) return typeof orig === 'function';
+    var novo = function (tab) {
+      var r = orig.apply(this, arguments);
+      if (abaAtiva() === tab) { grade = null; if (tab !== 'dados') vistaEquipe = false; }
+      atualizar();
+      return r;
+    };
+    novo.__clm = true;
+    window.switchTab = novo;
+    return true;
+  }
+
+  function iniciar() {
+    embrulhar();
+    atualizar();
+    // O resumo do dia (updateSummary) é redesenhado a cada item marcado: aproveita pra
+    // atualizar os números do menu e da chave da Rotina.
+    var resumo = document.getElementById('checklist-summary');
+    if (resumo && window.MutationObserver && !resumo.__clm) {
+      resumo.__clm = true;
+      new MutationObserver(function () { atualizar(); }).observe(resumo, { childList: true, subtree: true, characterData: true });
+    }
+    try { window.matchMedia('(max-width: 767px)').addEventListener('change', atualizar); } catch (e) { window.addEventListener('resize', atualizar); }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
+  // A sessão e as permissões chegam depois (login, aplicarPermissaoAbas): confere de novo.
+  window.addEventListener('load', function () { embrulhar(); atualizar(); });
+  setTimeout(atualizar, 1500);
+  setTimeout(atualizar, 5000);
+})();
