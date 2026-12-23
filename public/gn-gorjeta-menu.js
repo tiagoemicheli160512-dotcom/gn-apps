@@ -177,30 +177,32 @@
     var a = document.activeElement, ct = document.getElementById('content');
     if (a && ct && ct.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName)) a.blur();
   }
-  // Saldo Pool: valor, motivo e obs. da saída só gravam no "+ Registrar saída". Cada campo tem o
-  // número da própria semana no id, então o que estava digitado volta para o mesmo lugar.
+  // Saldo Pool: valor, motivo e obs. da saída só gravam no "+ Registrar saída", e qualquer
+  // redesenho (troca de semana, sincronização de 25 s que esperava a pessoa sair do campo)
+  // apagava o que estava digitado. Cada campo tem o número da própria semana no id, então volta
+  // para o mesmo lugar. Registrar a saída limpa o formulário pelo renderSaldo(), que não passa aqui.
+  var lojaDesenhada = null;
   function guardarSaidas() {
-    if (abaAtual() !== 'saldo') return null;
+    if (!ligado() || abaAtual() !== 'saldo' || lojaDesenhada !== LOJA) return null;
     return Array.prototype.filter.call(document.querySelectorAll('#content .saida-form input[id]'), function (i) { return i.value; })
       .map(function (i) { return [i.id, i.value]; });
   }
   function devolverSaidas(l) {
     if (l && abaAtual() === 'saldo') l.forEach(function (x) { var i = document.getElementById(x[0]); if (i && !i.value) i.value = x[1]; });
   }
-  function embrulharTroca(nome) {
-    var orig = window[nome];
+  function embrulharTroca() {
+    var orig = window.setSemIdx;
     if (typeof orig !== 'function' || orig.__gjm) return;
     var novo = function () {
       if (!ligado()) return orig.apply(this, arguments);
       gravarCampoAberto();
-      var antes = state.semIdx, digitado = guardarSaidas();
+      var antes = state.semIdx;
       var r = orig.apply(this, arguments);
-      devolverSaidas(digitado);
       if (state.semIdx !== antes && abaAtual() === 'pool') document.getElementById('content').scrollTop = 0;
       return r;
     };
     novo.__gjm = true;
-    window[nome] = novo;
+    window.setSemIdx = novo;
   }
 
   function garantirMenu() {
@@ -265,11 +267,15 @@
 
   // Todo redesenho passa pelo render() de sempre; o menu vem logo depois.
   function embrulhar() {
-    embrulharTroca('setSemIdx');
-    embrulharTroca('cancelarTrocaSemana');
+    embrulharTroca();
     var orig = window.render;
     if (typeof orig !== 'function' || orig.__gjm) return;
-    var novo = function () { var r = orig.apply(this, arguments); try { atualizar(); } catch (e) {} return r; };
+    var novo = function () {
+      var digitado = null; try { digitado = guardarSaidas(); } catch (e) {}
+      var r = orig.apply(this, arguments);
+      try { devolverSaidas(digitado); lojaDesenhada = LOJA; atualizar(); } catch (e) {}
+      return r;
+    };
     novo.__gjm = true;
     window.render = novo;
   }

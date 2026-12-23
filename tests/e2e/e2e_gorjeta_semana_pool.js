@@ -9,7 +9,8 @@
 //  - só navegar não grava nada;
 //  - digitar o valor e trocar de semana: grava na semana em que foi digitado, uma vez só, com UM
 //    toque, sem mexer na outra — também quando o toque não tira o foco do campo (iPhone);
-//  - Saldo Pool: valor e motivo ainda não registrados não somem ao trocar de semana;
+//  - Saldo Pool: valor e motivo ainda não registrados não somem ao trocar de semana nem quando a
+//    sincronização redesenha a tela;
 //  - computador e gn_gj_menu = 'antigo' ficam como antes.
 // Loja e nomes inventados. Semana atual = S48 (relógio em 27/11/2026).
 const CAMINHOS = require('../_env');
@@ -162,10 +163,17 @@ const irPool = page => page.evaluate(() => { document.activeElement && document.
       const vis = await page.evaluate(b => { const r = document.getElementById('saldo-row-' + b).getBoundingClientRect(), c = document.getElementById('content').getBoundingClientRect(); return r.bottom > c.top && r.top < c.bottom; }, B);
       check(L + 'Saldo Pool: trocar leva até a semana, com o valor e o motivo no lugar e nada registrado', vis && JSON.stringify(await lido()) === '["10","Vale",0]', [vis, await lido()]);
       await foto(page, 'gorjeta-semana-saldo-' + largura);
+      // Sincronização que chegou no meio da digitação: espera sair do campo e redesenha.
+      await page.tap('#sm-' + B); await page.evaluate(() => _renderNoFundo());
+      await toque(page, '#content .saldo-kpi-bar').catch(() => {}); await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(200);
+      check(L + 'Saldo Pool: sincronizar no meio da digitação não apaga o valor nem o motivo', JSON.stringify(await lido()) === '["10","Vale",0]', await lido());
       await page.evaluate(b => confirmarSaida(b), B); await page.waitForTimeout(150);
       const reg = await page.evaluate(b => [getSaidasWD(getWD(b)).map(x => [x.valor, x.motivo]), document.getElementById('sv-' + b).value], B);
       await toque(page, PRO); await toque(page, ANT); await toque(page, '#avisoTrocaSemana .sem-ok');
       check(L + 'registrar a saída grava uma vez, limpa o campo e trocar de semana não repete', JSON.stringify(reg) === '[[[10,"Vale"]],""]' && JSON.stringify(await lido()) === '["","",1]', [reg, await lido()]);
+
+      await page.evaluate(() => _renderNoFundo()); await page.waitForTimeout(1300);
+      check(L + 'depois de sincronizar, a saída continua uma só, na semana dela', JSON.stringify(await lido()) === '["","",1]' && (srv.all[B].saidas || []).length === 1 && !(srv.all[A].saidas || []).length, [await lido(), srv.all[B].saidas, srv.all[A].saidas]);
 
       // Pontas do calendário e permissão.
       await page.evaluate(() => { setTab('pool'); setSemIdx(0, true); });
