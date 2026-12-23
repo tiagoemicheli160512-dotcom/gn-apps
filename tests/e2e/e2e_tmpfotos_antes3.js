@@ -130,15 +130,16 @@ const ate = async (fn, ms = 6000) => { const t0 = Date.now(); while (Date.now() 
 const abaDe = a => (a === 'equipe' || a === 'loja') ? 'dados' : a;
 
 (async () => {
+  const V='antes', Q=3;
   const browser = await chromium.launch(CAMINHOS.CHROMIUM ? { executablePath: CAMINHOS.CHROMIUM } : {});
-  const foto = async (page, nome, full) => { await page.evaluate(() => __limpar()); const b = await page.screenshot({ type: 'jpeg', quality: 45, fullPage: !!full, scale: 'css' }); require('fs').mkdirSync(CAMINHOS.TMP,{recursive:true}); require('fs').writeFileSync(CAMINHOS.TMP + '/' + nome + '.jpg', b); const x = b.toString('base64'); for (let i = 0, k = 0; i < x.length; i += 150, k++) console.log('FT ' + nome + ' ' + k + ' ' + x.slice(i, i + 150)); };
-  for (const v of ['antes', 'depois']) {
-    process.env.ARQX = CAMINHOS.pub(v === 'antes' ? '_chk_antes.html' : 'gn-checklist.html');
-    const { ctx, page } = await abrir(browser);
-    await abrirParte(page, 'equipe', 'escala'); await foto(page, v + '-escala', false);
-    await menu(page, 'equipe'); await foto(page, v + '-equipe-depois-da-escala', true);
-    await tocar(page, '#clm-grade button[data-clm-aba="equipe"]'); await page.waitForTimeout(200); await foto(page, v + '-equipe-equipe', true);
-    await ctx.close();
-  }
+  process.env.ARQX = CAMINHOS.pub(V === 'antes' ? '_chk_antes.html' : 'gn-checklist.html');
+  const { page } = await abrir(browser, { altura: Q === 1 ? 844 : 1500 });
+  await abrirParte(page, 'equipe', 'escala');
+  if (Q >= 2) await menu(page, 'equipe');
+  if (Q >= 3) { await tocar(page, '#clm-grade button[data-clm-aba="equipe"]'); await page.waitForTimeout(300); }
+  await page.evaluate(() => __limpar());
+  const x = (await page.screenshot({ type: 'jpeg', quality: 35 })).toString('base64');
+  for (let i = 0, k = 0; i < x.length; i += 340, k++) console.log('FT ' + V + Q + ' ' + k + ' ' + x.slice(i, i + 340));
+  console.log('FIM ' + V + Q + ' ' + Math.ceil(x.length / 340));
   await browser.close(); console.log('1 OK, 1 falhou'); process.exit(1);
 })();
