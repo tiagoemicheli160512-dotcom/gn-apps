@@ -662,18 +662,26 @@ criadas com o ok do dono. Para dois aparelhos não se apagarem (o parado regrava
 foi mexida (`_chkObsAntesDaCarga` / `_chkObsDepoisDaCarga`). Sem retrato, nunca sobe o vazio.
 Continuam fora de `CHK_COLS_REBASE` e do SELECT de `saveAll`. Teste: `e2e_chk_obs_dois_aparelhos.js`.
 
-## Lembrete das 23h do Check-list (push, desde 23/12/2026)
+## Lembrete das 22h30 do Check-list (push, desde 23/12/2026)
 
-Às 23h (e 23h10, só o que falhou) o `pg_cron` do banco (`gn-chk-lembrete-23h`) monta a fila e chama
-`/api/gn-push-lote` só com o número do lote. Recebe **gerente/sub da loja com o Check-list do dia
-aberto, que confirmou presença hoje** (`gn_presenca_loja`, folga não é incomodada) e tem aparelho em
-`gn_push_lembrete_aparelhos`. Fora: Maglia, loja inativa, loja fechada no dia, dia sem Check-list
-começado. Migração `20261223200000_lembrete_checklist_23h.sql`; tabelas fechadas à chave pública.
+Às 22h30 (e 22h40, só o que falhou) o `pg_cron` do banco (`gn-chk-lembrete-2230`) monta a fila e chama
+a Edge Function `gn-push-lote` só com o número do lote. Recebe **gerente/sub da loja com o Check-list
+do dia aberto, que confirmou presença hoje e está dentro do horário da escala** (`escala_entrada` /
+`escala_saida` de `gn_presenca_loja`; saída menor que a entrada = vira a noite; sem horário, não
+avisa), com aparelho em `gn_push_lembrete_aparelhos`. O dono pediu: ninguém é avisado fora do turno.
+Fora: Maglia, loja inativa, loja fechada no dia, dia sem Check-list começado. O aviso vale 30 min.
+Migrações `20261223200000` e `20261223210000`; tabelas fechadas à chave pública.
+
+**Chave de envio:** a Edge Function cria o par sozinha e guarda em `gn_push_chave` (só `service_role`
+lê; a privada nunca vai para código, resposta nem conversa). O app pergunta a pública por
+`gn_push_chave_publica()`. Os avisos gerais das 9h e 19h (`api/gn-push.js`) usam outra chave, que o
+Vercel não tem: **não saem, e é para continuar assim** até o dono decidir (iriam para todos os
+aparelhos de `gn_push_subscriptions`, inclusive de quem está de folga).
+
 A Home inscreve o aparelho sozinha quando já há permissão (`public/gn-push-lembrete.js`, com crachá,
-1× por dia) ou no "Ativar" da faixa 🔔. É separado de `gn_push_subscriptions` de propósito: quem se
-inscreve aqui não passa a receber os avisos gerais das 9h e 19h (`gn-push.js` manda para todos).
-Histórico de envio: `gn_push_fila` (60 dias). Desligar: `select cron.unschedule('gn-chk-lembrete-23h')`.
-Não alcança: permissão bloqueada, iPhone sem o app na tela de início, celular desligado por mais de 2h.
+1× por dia) ou no "Ativar" da faixa 🔔. O mestre registra o celular só para teste; não entra na fila.
+Histórico de envio: `gn_push_fila` (60 dias). Desligar: `select cron.unschedule('gn-chk-lembrete-2230')`.
+Não alcança: permissão bloqueada, iPhone sem o app na tela de início, celular desligado às 22h30.
 Testes: `e2e_lembrete_chk_inscricao.js` e `tests/sql/lembrete_chk_teste.sql`.
 
 ## Fotos de despesa apagadas na conferência (desde 17/12/2026)
