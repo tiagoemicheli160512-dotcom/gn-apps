@@ -15,7 +15,7 @@
 -- Desligar na hora: select cron.unschedule('gn-chk-lembrete-23h');
 
 create extension if not exists pg_cron;
-create extension if not exists pg_net;
+create extension if not exists pg_net with schema extensions;
 
 create table public.gn_push_lembrete_aparelhos (
   endpoint      text primary key,
