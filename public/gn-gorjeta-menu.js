@@ -62,6 +62,8 @@
        sobem para cima do menu, senão cobrem os botões. */
     body.gjm-on #gn-vendahist-faixa{bottom:calc(80px + env(safe-area-inset-bottom,0px))!important}
     body.gjm-on #gn-deploy-update-banner{bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
+    /* A pergunta "Sair da semana atual?" fica por cima dessas faixas, que tapavam o aviso dela. */
+    body.gjm-on .sem-overlay{z-index:2147483001}
 
     body.gjm-on #gjm-veu.on{display:flex;position:fixed;inset:0;z-index:300;background:rgba(0,0,0,.45);align-items:flex-end;justify-content:center}
     #gjm-veu .gjm-folha{background:var(--bg);width:100%;max-width:520px;border-radius:22px 22px 0 0;padding:8px 14px calc(18px + env(safe-area-inset-bottom,0px));max-height:85vh;overflow-y:auto;box-sizing:border-box}

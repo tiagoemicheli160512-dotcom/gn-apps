@@ -101,6 +101,9 @@ const irPool = page => page.evaluate(() => { document.activeElement && document.
 
       await toque(page, ANT); e = await est(page);
       check(L + '‹ na semana atual pergunta antes de sair', e.pergunta && e.sem === A, e);
+      const tapado = await page.evaluate(() => ['.sem-tit', '.sem-txt', '.sem-aviso', '.sem-cancel', '.sem-ok'].filter(c => { const x = document.querySelector('#avisoTrocaSemana ' + c), r = x.getBoundingClientRect();
+        return [0.15, 0.5, 0.85].some(f => { const q = document.elementFromPoint(r.left + r.width / 2, r.top + r.height * f); return !q || !x.contains(q); }); }));
+      check(L + 'nada tapa a pergunta (nem a faixa das vendas de 2026)', tapado.length === 0, tapado);
       await foto(page, 'gorjeta-semana-pergunta-' + largura);
       await toque(page, '#avisoTrocaSemana .sem-cancel'); e = await est(page);
       check(L + '"Ficar na semana atual" mantém a semana e o seletor', !e.pergunta && e.sem === A && e.sel === A, e);
