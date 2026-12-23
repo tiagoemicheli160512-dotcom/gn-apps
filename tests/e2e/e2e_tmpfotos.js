@@ -131,7 +131,7 @@ const abaDe = a => (a === 'equipe' || a === 'loja') ? 'dados' : a;
 
 (async () => {
   const browser = await chromium.launch(CAMINHOS.CHROMIUM ? { executablePath: CAMINHOS.CHROMIUM } : {});
-  const foto = async (page, nome, full) => { await page.evaluate(() => __limpar()); const b = await page.screenshot({ type: 'jpeg', quality: 45, fullPage: !!full, scale: 'css' }); console.log('FOTO ' + nome + ' ' + b.toString('base64')); };
+  const foto = async (page, nome, full) => { await page.evaluate(() => __limpar()); const b = await page.screenshot({ type: 'jpeg', quality: 45, fullPage: !!full, scale: 'css' }); require('fs').mkdirSync(CAMINHOS.TMP,{recursive:true}); require('fs').writeFileSync(CAMINHOS.TMP + '/' + nome + '.jpg', b); const x = b.toString('base64'); for (let i = 0, k = 0; i < x.length; i += 150, k++) console.log('FT ' + nome + ' ' + k + ' ' + x.slice(i, i + 150)); };
   for (const v of ['antes', 'depois']) {
     process.env.ARQX = CAMINHOS.pub(v === 'antes' ? '_chk_antes.html' : 'gn-checklist.html');
     const { ctx, page } = await abrir(browser);
