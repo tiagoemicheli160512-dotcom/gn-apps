@@ -785,6 +785,26 @@ em pacotes). Massa de Aipim (bolinho do rodízio) sai da lista — fica sem baix
 As abas DRE, 📒 Fichas, 🍽️ CMV teórico e 🏷️ Custo e CMV têm a barra "Relatório:" (`_dreRelBarra`
 / `_DRE_REL` em `gn-home.html`; cada módulo exporta `relatorio(el)` e gera do que está na tela).
 
+## 📉 Estoque mínimo por loja (desde 23/12/2026)
+
+Pedido do dono: margem de segurança por item (saída da semana, dia da entrega, ruptura) com aviso por
+loja. **Só aviso**: não trava, não mexe no Pedido, nada é gravado. `public/gn-estoque-minimo.js`
+(conta pura `calcular`) + `rpc gn_estoque_minimo_dados(p_lojas {userKey: slug}, p_hoje)` (7 contagens
+oficiais e o que entrou entre elas: Entrega ± transferência − devolução, na unidade da conversão).
+
+- Saída da semana = contagem + entradas − contagem seguinte; vale a **mediana** de 6 semanas. Menos de 4
+  semanas válidas, 2+ negativas ou `entrada_lojas` = **sem base** (não inventa mínimo).
+- Mínimo = saída × fatia da semana que vende de segunda até o dia da entrega (8 em 10 entregas do
+  fornecedor; 7+ dias = pedido da semana anterior → resto por 7) + margem (1 dia de venda ou a oscilação,
+  o maior). A fatia vem dos vendidos das 4 últimas semanas **completas** (a aberta distorce).
+- "Tem" = contagem + o que entrou depois; o que vendeu desde a contagem **não** é descontado (a tela diz).
+  0,01 digitado = zerado. Papelões e guaraná+Pepsi somados (`JUNTOS`, igual ao `AGRUPADOS` do gn-estoque.js).
+- Onde: Home da loja (linha em "Precisa de você hoje"), Painel › Atenção (só loja com item zerado ou que
+  não dura até a entrega; não toca o sino) e DRE › 📦 Estoque › **📉 Mínimo** (ranking, busca, WhatsApp).
+- Só RJ que opera; SP fica fora até a Entrega ser confirmada no app; Maglia fora. Contagem com 9+ dias
+  não acusa. Limite: em semana de data especial a venda passa da mediana (seg 21/12/2026: ~2× a normal).
+  Teste: `e2e_estoque_minimo.js`.
+
 ## 🚨 Pedido urgente (app Pedidos, desde 10/12/2026)
 
 O Matheus pede na segunda alguns itens pra chegar na terça, e o pedido principal só sai na terça

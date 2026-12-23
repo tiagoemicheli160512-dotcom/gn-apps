@@ -568,6 +568,7 @@
 <script src="gn-custo-pratos.js"></script>
 <script src="gn-custo-merc.js"></script>
 <script src="gn-estoque.js"></script>
+<script src="gn-estoque-minimo.js"></script>
 <script src="gn-semlanc-acesso.js"></script>
 <script src="gn-nf-acesso.js"></script>
 <script src="gn-entrega-acesso.js"></script>
@@ -785,6 +786,8 @@
   <div id="entregas-conf-home-card"></div>
 
   <div id="contagem-segunda-home-card"></div>
+
+  <div id="estoque-minimo-home-card"></div>
 
   <div id="carnes-auto-aviso-home-card"></div>
 
@@ -1695,6 +1698,28 @@ async function _renderEntregasConfHome(mostrar, sess, isMasterAtivo) {
       O estoque só conta o que foi confirmado: mercadoria que chegou sem confirmação aparece na contagem de segunda como sobra que não existe.${antigas ? ` <b>${antigas === 1 ? '1 já passou' : antigas + ' já passaram'} por uma contagem.</b>` : ''} Toque aqui pra abrir a aba Entrega.${_entregaTravaAviso(hoje)}</div>
     <div style="font-size:10.5px;color:var(--t3);margin-top:6px">${forn.slice(0, 6).map(([f, q]) => esc(f) + ' (' + q + ')').join(' · ')}${forn.length > 6 ? ' · +' + (forn.length - 6) : ''}</div>
   </div>`;
+}
+
+// 📉 Itens abaixo do estoque mínimo (23/12/2026, pedido do dono): contas em
+// gn-estoque-minimo.js. Só aviso, não trava. Só loja do RJ (o módulo decide quais); contagem com
+// mais de uma semana não acusa nada (a cobrança da contagem é do card de cima). Qualquer cargo
+// que já vê os cards da loja — quem conta e confere entrega é o estoquista.
+let _estMinVez = 0;
+async function _renderEstoqueMinimoHome(mostrar, sess, isMasterAtivo) {
+  const el = document.getElementById('estoque-minimo-home-card'), M = window.gnEstoqueMinimo;
+  if (!el) return;
+  const vez = ++_estMinVez, limpa = () => { el.innerHTML = ''; _homeMarcar(el, '', {}); };
+  const loja = sess ? ((isMasterAtivo && masterLoja) ? masterLoja : sess.loja) : null;
+  const info = loja && window.gnLojaPorChave ? window.gnLojaPorChave(loja) : null;
+  if (!mostrar || !M || !info || !M.lojas().some(l => l.userKey === info.userKey)) { limpa(); return; }
+  if (el.dataset.loja !== info.userKey) { limpa(); el.dataset.loja = info.userKey; }   // nunca deixa a lista da outra loja
+  const D = await M.carregar([info.userKey]);
+  if (vez !== _estMinVez) return;
+  const R = D && D.lojas[info.userKey];
+  if (!R || R.velha || !R.abaixo) { limpa(); return; }
+  _homeMarcar(el, 'acao', { icone: '📉', titulo: R.abaixo === 1 ? '1 item abaixo do mínimo' : R.abaixo + ' itens abaixo do mínimo', urgente: R.zero + R.curto > 0, n: R.abaixo, resumo: M.resumo(R) });
+  const html = M.cardHtml(R, D.hoje);
+  if (el._emHtml !== html || !el.innerHTML) { el.innerHTML = html; el._emHtml = html; }   // não fecha o item que a pessoa abriu
 }
 
 // Aviso temporário: a partir de agora, a Contagem de 2ª e as Entradas da aba Carnes (app
@@ -4202,7 +4227,7 @@ const HOME_ORG_IDS = [   // ordem das linhas em "Precisa de você hoje"
   'pra-hoje-card', 'visita-critico-home-card', 'validades-home-card', 'cancel-ontem-home-card',
   'avarias-semana-home-card', 'utensilios-semana-home-card', 'pendencias-loja-home-card',
   'xml-mes-home-card', 'carnes-docs-home-card', 'avaliacoes-aviso-home-card',
-  'entregas-conf-home-card', 'contagem-segunda-home-card', 'barris-semanal-home-card', 'banco-horas-fecha-home-card',
+  'entregas-conf-home-card', 'contagem-segunda-home-card', 'estoque-minimo-home-card', 'barris-semanal-home-card', 'banco-horas-fecha-home-card',
   'foco-confirmar-home-card',
 ];
 const _homeOrgAbertos = new Set();
@@ -9895,6 +9920,7 @@ function _refreshPermUI(sess) {
   _renderDataComemorativaHome(_mostrarCards, sess, isMaster);
   _renderEntregasConfHome(_mostrarCards, sess, isMaster);
   _renderContagemSegundaHome(_mostrarCards, sess, isMaster);
+  _renderEstoqueMinimoHome(_mostrarCards, sess, isMaster);
   _renderCarnesAutoAvisoHome(_mostrarCards, sess, isMaster);
   _renderBancoHorasFechaHome(_mostrarCards, sess, isMaster);
   _renderDatasEspeciaisHome(_mostrarCards, sess, isMaster);
@@ -10195,6 +10221,7 @@ function showHome(sess) {
   _renderDataComemorativaHome(_mostrarCards, sess, isMaster);
   _renderEntregasConfHome(_mostrarCards, sess, isMaster);
   _renderContagemSegundaHome(_mostrarCards, sess, isMaster);
+  _renderEstoqueMinimoHome(_mostrarCards, sess, isMaster);
   _renderCarnesAutoAvisoHome(_mostrarCards, sess, isMaster);
   _renderBancoHorasFechaHome(_mostrarCards, sess, isMaster);
   _renderDatasEspeciaisHome(_mostrarCards, sess, isMaster);
@@ -15464,6 +15491,7 @@ async function _loadDashAll() {
     _dashNaoChegou = await _loadNaoChegou().catch(() => null);
     _dashDevol = await _loadDevolvidas().catch(() => null);
     _dashDevQueda = await _loadDevQueda().catch(() => null);
+    _dashEstMin = window.gnEstoqueMinimo ? await window.gnEstoqueMinimo.carregar(LOJAS_LISTA).catch(() => null) : null;
     // Mesma trava 3 dias seguidos (registro dos bloqueios) — também complemento.
     _dashBloqSeguidos = await _loadBloqSeguidos();
     // Divergência de caixa parada há mais de 7 dias (Caixa › 🚨 Divergências) — complemento.
@@ -23602,6 +23630,23 @@ function _devQuedaAlertas(k, nome) {
     msg: `${nome}: "não chegou" subiu pra ${f(a.depois)}% depois da regra da devolução (antes ${f(a.antes)}%) · ${r.depois_falta} itens · ${_fmtBRLs(Number(r.depois_valor) || 0)}`,
     sub: `Desde ${DEVQ_CORTE.slice(8, 10)}/${DEVQ_CORTE.slice(5, 7)} (${_dashDevQueda._dias} dias) contra os ${DEVQ_ANTES} dias antes${dv ? ` (que já somam ${dv} devoluç${dv > 1 ? 'ões' : 'ão'} de "não veio")` : ''} · marcado por ${r.quem || '—'} · ${nv} devoluç${nv === 1 ? 'ão' : 'ões'} pela regra nova · conferir com compras se não veio mesmo ou se chegou e voltou (aí é ✅ Confirmar + ↩️ Devolução)` }];
 }
+/* 📉 Estoque abaixo do mínimo (23/12/2026): uma linha por loja no Atenção; a lista fica em
+   DRE › 📦 Estoque › 📉 Mínimo. Só avisa quem tem item zerado ou que não dura até a entrega
+   (estar só na margem é o uso normal dela). Contagem velha não acusa. */
+let _dashEstMin = null;
+function _estMinAlertas(k, nome) {
+  const R = _dashEstMin && _dashEstMin.lojas[k];
+  if (!R || R.velha || !(R.zero + R.curto)) return [];
+  return [{ sev: 2, cor: '#f59e0b', ico: '📉', loja: k, tipo: 'estoque_min',
+    msg: `${nome}: ${R.abaixo} ${R.abaixo === 1 ? 'item' : 'itens'} abaixo do mínimo`,
+    sub: `${window.gnEstoqueMinimo.resumo(R)} · contagem de ${R.contagem.slice(8, 10)}/${R.contagem.slice(5, 7)}${R.semPedido ? ` · ${R.semPedido} sem entrega a caminho` : ''}${R.semConfirmar ? ` · ${R.semConfirmar} com entrega sem confirmar` : ''}`,
+    acao: `_estMinAbrir('${k}')`, acaoRot: 'Ver a lista' }];
+}
+function _estMinAbrir(k) {
+  window.gnEstoqueMinimo.abrirLoja(k);
+  _setDashTab('estoque');
+  if (window.gnEstoque) window.gnEstoque.ver(_estoqueNode, 'minimo');
+}
 function _computeAlertas() {
   const fat=_dashFat, fatP=_dashFatPrev, metas=_dashMetas;
   const alerts=[];
@@ -23632,6 +23677,7 @@ function _computeAlertas() {
     alerts.push(..._naoChegouAlertas(k, nome));
     alerts.push(..._devolAlertas(k, nome));
     alerts.push(..._devQuedaAlertas(k, nome));
+    alerts.push(..._estMinAlertas(k, nome));
     alerts.push(..._bloqSeguidosAlertas(k, nome));
     alerts.push(..._divAlertas(k, nome));
     alerts.push(..._dinheiroParadoAlertas(k));
@@ -23721,7 +23767,7 @@ function _buildAlertsFeed() {
   const chips = grupos.map(g=>`<span onclick="document.getElementById('att-loja-${g.loja}')?.scrollIntoView({behavior:'smooth',block:'start'})" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:700;color:var(--t1);background:${g.cor}18;border:1px solid ${g.cor}40;border-radius:999px;padding:3px 9px">${g.nome} <b>${g.items.length}</b></span>`).join('');
   const linha = a => `<div class="alrt" style="border-left-color:${a.cor}">
         <span class="alrt-ico">${a.ico}</span>
-        <div><div class="alrt-msg">${a.msg}</div><div class="alrt-sub">${a.sub}</div>${a.acao?`<button class="alrt-acao" onclick="${a.acao}" style="margin-top:5px;background:none;border:1px solid var(--t3);border-radius:8px;color:var(--t1);font-size:11px;font-weight:700;padding:4px 9px;cursor:pointer;font-family:inherit">🧾 Ver notas / liberar</button>`:''}</div>
+        <div><div class="alrt-msg">${a.msg}</div><div class="alrt-sub">${a.sub}</div>${a.acao?`<button class="alrt-acao" onclick="${a.acao}" style="margin-top:5px;background:none;border:1px solid var(--t3);border-radius:8px;color:var(--t1);font-size:11px;font-weight:700;padding:4px 9px;cursor:pointer;font-family:inherit">${a.acaoRot||'🧾 Ver notas / liberar'}</button>`:''}</div>
       </div>`;
   const grupoHtml = grupos.map(g=>{
     const aberto=_attLojasAbertas.has(g.loja), resto=g.items.length-ATT_TOP_POR_LOJA;
