@@ -1,5 +1,5 @@
 -- Lembrete das 22h30 do Check-list. Num Postgres DESCARTÁVEL: foco_base.sql, lembrete_chk_base.sql,
--- as migrações 20261223200000 (sem as 2 linhas create extension) e 20261223210000, e este arquivo.
+-- as migrações 20261223200000 (sem as 2 linhas create extension), 20261223210000 e 20261223220000, e este arquivo.
 \set ON_ERROR_STOP on
 create function falha(q text) returns text language plpgsql as $$ begin execute q; return 'PASSOU'; exception when others then return sqlerrm; end $$;
 create function ck(n text, b boolean) returns void language plpgsql as $$ begin if b is distinct from true then raise exception 'FALHOU: %', n; end if; raise notice 'ok %', n; end $$;
@@ -50,7 +50,7 @@ create function turno(e text, s text, h timestamptz) returns text[] language plp
   update gn_presenca_loja set escala_entrada=e, escala_saida=s where nome='Ana' and data='2026-12-23'; delete from gn_push_fila; perform _gn_chk_lembrete_fila(h);
   select array_agg(nome order by nome) into v from gn_push_fila; delete from gn_push_fila; update gn_presenca_loja set escala_entrada='14:00', escala_saida='23:00' where nome='Ana' and data='2026-12-23'; return v; end $$;
 select ck('turno '||coalesce(e,'-')||' a '||coalesce(sa,'-'), (turno(e, sa, :h) = array['Ana','Sá']) = recebe and turno(e, sa, :h) @> array['Sá'])
-  from (values ('08:00','17:00',false),('09:36','17:24',false),('14:00','22:00',false),('14:00','22:29',false),('14:00','22:30',true),('14:00','23:00',true),('16:00','00:00',true),('18:00','02:00',true),('23:00','07:00',false),(null,null,false),('','',false),('14:00','folga',false),('8:00','23:59',true)) t(e,sa,recebe);
+  from (values ('08:00','17:00',false),('09:36','17:24',false),('14:00','22:00',false),('14:00','22:29',false),('14:00','22:30',true),('14:00','23:00',true),('16:00','00:00',true),('18:00','02:00',true),('23:00','07:00',false),(null,null,false),('','',false),('14:00','folga',false),('00:00','00:00',false),('14:00','14:00',false),('8:00','23:59',true)) t(e,sa,recebe);
 begin; select _gn_chk_lembrete_fila(:h) lote \gset
 commit;
 select ck('só quem está no turno, em loja aberta com o Check-list aberto (mestre nunca)', array_agg(nome order by nome) = array['Ana','Sá']) from gn_push_fila;   -- Bia de folga, Bangu fechou, Rancho fechada no dia, Nova América inativa
