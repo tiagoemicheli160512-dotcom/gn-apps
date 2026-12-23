@@ -169,8 +169,10 @@ const iso = n => { const d = new Date(Date.now() - n * 864e5); return d.getFullY
 
   // A cópia do dia seguinte passa a levar orig_id (identidade certa daqui pra frente).
   const src = require('fs').readFileSync(CHK, 'utf8');
-  check('a cópia das pendências pro dia seguinte grava orig_id (3 caminhos)',
-    (src.match(/orig_id: ?m\.orig_id ?\|\| ?m\.id/g) || []).length >= 3, (src.match(/orig_id: ?m\.orig_id ?\|\| ?m\.id/g) || []).length);
+  // Abertura e virada do dia (pelo aparelho) + a herança do servidor, que serve às duas (23/12/2026).
+  const doAparelho = (src.match(/state\.manutencao = _dedupPorOrigChk\(carryManut(Init)?, 'manutencao'\)\.map\([^\n]*orig_id: ?m\.orig_id ?\|\| ?m\.id/g) || []).length;
+  const doServidor = /_pendenciasQueFaltam\(g, state\[g\][\s\S]{0,120}\.map\(x => \(\{\.\.\.x, id: novoIdLocalChk\(\), orig_id: x\.orig_id \|\| x\.id\}\)\)/.test(src);
+  check('a cópia das pendências pro dia seguinte grava orig_id (3 caminhos)', doAparelho === 2 && doServidor, { doAparelho, doServidor });
 
   // ══ 3. O Painel de Gestão › Utensílios ═══════════════════════════════════════════════════
   const ctxH = await browser.newContext({ viewport: { width: 390, height: 900 } });
