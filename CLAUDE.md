@@ -297,6 +297,20 @@ avisa que o resolvido sai sozinho, motivo obrigatório (`MANUT_EXCLUIR_MOTIVOS` 
 "Manter na lista" desiste; o motivo e o status vão na auditoria `EXCLUIR_MANUTENCAO` e no histórico.
 Com `motivo` já passado não pergunta. Teste: `e2e_manut_excluir_motivo.js`.
 
+## Pendência da véspera sempre vem pro dia novo; conserto não é louça (desde 23/12/2026)
+
+Nova América, 01/11: à 00h13 lançaram louça quebrada no dia novo e 10 consertos em aberto sumiram
+sem baixa — a herança só rodava com a lista de hoje **vazia**. Agora (`_herdarPendenciasVespera`,
+`gn-checklist.html`, na abertura e na virada do dia) o que decide é se hoje **já herdou**: algum item
+de hoje com a mesma origem (`_chaveOrigChk`) de um item da lista anterior → não mexe; senão soma o que
+estava aberto (`_pendenciasQueFaltam`, pura). Vale pra manutenção e insumos em falta. Excluído/recebido
+depois daquela lista (auditoria `EXCLUIR_MANUTENCAO` / `RECEBER_INSUMO`) não volta, um por um; sem
+ler a auditoria, não mexe em dia já começado (tenta na próxima abertura). Véspera com manutenção
+vazia: vale a mais nova com itens entre os 7 registros anteriores.
+Contagem: aviso do topo e menu de baixo usam `_manutContagem()` — conserto (com o oficial do RH),
+a confirmar e louça **separados**; antes diziam "34 de manutenção" com a aba vazia (eram utensílios).
+Os 10 consertos antigos não foram devolvidos (a loja confirma). Teste: `e2e_chk_pendencia_vespera.js`.
+
 ## Visita: chegada longe da loja (desde 18/12/2026)
 
 Anderson abriu a visita em Bangu estando na Nova América (GPS em Del Castilho, 20 km) e a foto
