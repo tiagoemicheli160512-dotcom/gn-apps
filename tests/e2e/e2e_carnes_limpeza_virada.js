@@ -172,7 +172,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
       if (t === 'gn_provisoes') return { select: () => resp([ { catalogo_id: CAT, data_entrega: '2026-10-27',
         // conferida na QUARTA: é validado_em que decide o dia real
         gn_recebimentos: [ { qtd_recebida: 120, nota_numero: '3668018', validado_em: '2026-10-28T18:17:09Z' } ] } ]) };
-      if (t === 'checklist_carnes') return { upsert: async () => ({ error:null }), select: () => resp(null) };
+      if (t === 'checklist_carnes') return { insert: async () => ({ error:null }), upsert: async () => ({ error:null }), select: () => resp(null) };
       if (t === 'checklist_diario') return { upsert: async () => ({ error:null }),
         select: () => ({ eq: function(){ return this; }, maybeSingle: async () => ({ data:{ dinheiro_caixa:0 } }) }) };
       if (t === 'gn_lojas') return { select: () => resp([{ all_data: {} }]) };
@@ -221,6 +221,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
       if (t === 'gn_provisoes') return { select: () => resp([ { catalogo_id: CAT, data_entrega: '2026-10-21',
         gn_recebimentos: [ { qtd_recebida: 60, nota_numero: '1225680', validado_em: '2026-10-22T11:22:51Z' } ] } ]) };
       if (t === 'checklist_carnes') return {
+        insert: async p2 => { ups.push(JSON.parse(JSON.stringify(p2))); return { error:null }; },
         upsert: async p2 => { ups.push(JSON.parse(JSON.stringify(p2))); return { error:null }; },
         select: () => resp(null) };
       if (t === 'checklist_diario') return { upsert: async () => ({ error:null }),
@@ -262,7 +263,8 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
       if (t === 'checklist_carnes') return {
         upsert: async p => { upserts.push(JSON.parse(JSON.stringify(p))); return { error:null }; },
         select: () => ({ eq: function(){ return this; },
-          single: async () => ({ data: { carnes: { carne_sol: { inicial:'300', contagem_final:'' } }, semana_fim:'2026-10-18' } }) }),
+          single: async () => ({ data: { carnes: { carne_sol: { inicial:'300', contagem_final:'' } }, semana_fim:'2026-10-18' } }),
+          maybeSingle: async () => ({ data: { carnes: { carne_sol: { inicial:'300', contagem_final:'' } }, semana_fim:'2026-10-18' } }) }),
       };
       if (t === 'checklist_diario') return {
         upsert: async () => ({ error:null }),

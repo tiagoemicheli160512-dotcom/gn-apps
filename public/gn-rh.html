@@ -2118,14 +2118,8 @@ async function marcarOkComp(lojaChkKey, ini) {
   const lojaObj = LOJAS.find(l => l.chkKey === lojaChkKey);
   if (!lojaObj) return;
   try {
-    const { data: rows, error: errSel } = await db.from('gn_lojas').select('loja,all_data').eq('loja', lojaObj.comKey);
-    if (errSel) throw errSel;
-    const row = (rows || [])[0];
-    const allData = JSON.parse(JSON.stringify(row?.all_data || {}));
-    if (!allData.compOk) allData.compOk = {};
-    allData.compOk[ini] = true;
-    const { error: errUpd } = await db.from('gn_lojas').upsert({ loja: lojaObj.comKey, all_data: allData }, { onConflict: 'loja' });
-    if (errUpd) throw errUpd;
+    await gnAllDataMudar({ url: SUPA_URL, key: SUPA_KEY, loja: lojaObj.comKey, criar: true,
+      mudar: allData => ({ ...allData, compOk: { ...(allData.compOk || {}), [ini]: true } }) });
     _logAuditoriaRH('MARCAR_OK_COMPARATIVO', lojaObj.comKey, { ini });
     toast('✅ Marcado como OK!', 'ok');
   } catch(e) {
@@ -2982,64 +2976,46 @@ function renderAvarias() {
 async function confirmarAvariaRH(lojaKey, avId) {
   if (!confirm('Confirmar o pagamento desta avaria pelo RH/Financeiro?')) return;
   try {
-    // Lê o registro atual da loja
-    const { data: rows, error } = await db.from('gn_lojas')
-      .select('loja,all_data').eq('loja', lojaKey);
-    if (error) throw error;
-    const row = (rows || [])[0];
-    if (!row) throw new Error('Loja não encontrada');
-
-    const allData = JSON.parse(JSON.stringify(row.all_data || {}));
-    const avarias = (allData.avariasAll || {})[lojaKey] || [];
-    const idx = avarias.findIndex(a => a.id === avId);
-    if (idx < 0) throw new Error('Avaria não encontrada');
-    if (avarias[idx].status !== 'loja_confirmou') { toast('Loja precisa confirmar antes', 'err'); return; }
-
-    const av = avarias[idx];
-    av.status = 'finalizado';
-    av.rh_conf_por = S.usuario?.nome || 'RH';
-    av.rh_conf_ts = new Date().toISOString();
-    if (!allData.avariasAll) allData.avariasAll = {};
-    allData.avariasAll[lojaKey] = avarias;
-
+    const extra = { updated_at: new Date().toISOString(), updated_by: S.usuario?.nome || 'RH' };
+    const base = { url: SUPA_URL, key: SUPA_KEY, extra };
     // Pagamento em dinheiro de transferência entre lojas (app Lojas, aba Transferência) —
     // substitui a devolução física de um empréstimo. Além de finalizar esta avaria, precisa
     // fechar o empréstimo original (transferAll) nas DUAS lojas — sem mexer no estoque, já
     // que a saída/entrada de mercadoria já ficou valendo desde o empréstimo em si.
-    if (av.tipo === 'transferencia_dinheiro' && av.transferId) {
-      const fecharTransfer = allDataAlvo => {
-        Object.values(allDataAlvo.transferAll || {}).forEach(lista => {
-          (lista || []).forEach(t => {
-            if (t.id === av.transferId) {
-              t.quitado = true;
-              t.formaQuitacao = 'dinheiro';
-              t.dataQuitacao = new Date().toISOString();
-            }
-          });
+    const fecharTransfer = (allDataAlvo, transferId) => {
+      Object.values(allDataAlvo.transferAll || {}).forEach(lista => {
+        (lista || []).forEach(t => {
+          if (t.id === transferId) {
+            t.quitado = true;
+            t.formaQuitacao = 'dinheiro';
+            t.dataQuitacao = new Date().toISOString();
+          }
         });
-      };
-      fecharTransfer(allData); // cópia da própria loja (destino), gravada junto abaixo
-
-      if (av.transferOrigemLoja && av.transferOrigemLoja !== lojaKey) {
-        const { data: rowsOrig, error: errOrig } = await db.from('gn_lojas')
-          .select('loja,all_data').eq('loja', av.transferOrigemLoja);
-        if (errOrig) throw errOrig;
-        const rowOrig = (rowsOrig || [])[0];
-        if (rowOrig) {
-          const allDataOrig = JSON.parse(JSON.stringify(rowOrig.all_data || {}));
-          fecharTransfer(allDataOrig);
-          const { error: e3 } = await db.from('gn_lojas')
-            .update({ all_data: allDataOrig, updated_at: new Date().toISOString(), updated_by: S.usuario?.nome || 'RH' })
-            .eq('loja', av.transferOrigemLoja);
-          if (e3) throw e3;
-        }
-      }
-    }
-
-    const { error: e2 } = await db.from('gn_lojas')
-      .update({ all_data: allData, updated_at: new Date().toISOString(), updated_by: S.usuario?.nome || 'RH' })
-      .eq('loja', lojaKey);
-    if (e2) throw e2;
+      });
+      return allDataAlvo;
+    };
+    const achar = ad => ((ad.avariasAll || {})[lojaKey] || []).find(a => a.id === avId);
+    // Confere antes, pra não fechar o empréstimo na outra loja se esta não puder ser paga.
+    const { data: rows, error } = await db.from('gn_lojas').select('loja,all_data').eq('loja', lojaKey);
+    if (error) throw error;
+    if (!(rows || [])[0]) throw new Error('Loja não encontrada');
+    let av = achar(rows[0].all_data || {});
+    if (!av) throw new Error('Avaria não encontrada');
+    if (av.status !== 'loja_confirmou') { toast('Loja precisa confirmar antes', 'err'); return; }
+    const emDinheiro = av.tipo === 'transferencia_dinheiro' && av.transferId;
+    if (emDinheiro && av.transferOrigemLoja && av.transferOrigemLoja !== lojaKey)
+      await gnAllDataMudar({ ...base, loja: av.transferOrigemLoja, mudar: ad => fecharTransfer(ad, av.transferId) });
+    const ok = await gnAllDataMudar({ ...base, loja: lojaKey, mudar: allData => {
+      const a = achar(allData);
+      if (!a || a.status !== 'loja_confirmou') return null;
+      av = a;
+      a.status = 'finalizado';
+      a.rh_conf_por = S.usuario?.nome || 'RH';
+      a.rh_conf_ts = new Date().toISOString();
+      if (emDinheiro) fecharTransfer(allData, a.transferId);
+      return allData;
+    } });
+    if (!ok) throw new Error('A avaria mudou enquanto era paga — atualize e confira.');
 
     _logAuditoriaRH('CONFIRMAR_AVARIA', lojaKey, { insumo: av.insumo, valor: av.valorTotal });
     toast('✅ Pagamento confirmado pelo RH!', 'ok');
@@ -4633,16 +4609,11 @@ async function salvarConferencia(fechId, lojaUserKey) {
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Salvando...'; }
 
   try {
-    var resLoja = await db.from('gn_lojas').select('all_data').eq('loja', comKey);
-    if (resLoja.error) throw resLoja.error;
-    var allData = (resLoja.data && resLoja.data[0] ? resLoja.data[0].all_data : null) || {};
-    var conferencias = allData.caixa_conferencias || {};
-    conferencias[fechId] = conferencia;
-    var resUpd = await db.from('gn_lojas').upsert(
-      { loja: comKey, all_data: Object.assign({}, allData, { caixa_conferencias: conferencias }) },
-      { onConflict: 'loja' }
-    );
-    if (resUpd.error) throw resUpd.error;
+    await gnAllDataMudar({ url: SUPA_URL, key: SUPA_KEY, loja: comKey, criar: true, mudar: function (allData) {
+      var conferencias = Object.assign({}, allData.caixa_conferencias);
+      conferencias[fechId] = conferencia;
+      return Object.assign({}, allData, { caixa_conferencias: conferencias });
+    } });
 
     if (!S.caixaConferencias) S.caixaConferencias = {};
     S.caixaConferencias[fechId] = conferencia;
@@ -5311,13 +5282,20 @@ async function updDossContrato(nome, campo, valor) {
     }
   }
   if (!targetKey) { toast('Funcionário não encontrado', 'err'); return; }
-  const newAllData = JSON.parse(JSON.stringify(allData));
-  const idx = newAllData[targetKey].funcs.findIndex(f => f.nome?.trim() === nome);
-  if (idx < 0) { toast('Funcionário não encontrado', 'err'); return; }
-  const valorAntigo = newAllData[targetKey].funcs[idx][campo];
-  newAllData[targetKey].funcs[idx][campo] = valor;
-  const { error } = await db.from('gn_comissoes').update({ all_data: newAllData }).eq('loja', S.dossLoja.comKey);
-  if (error) { toast('Erro ao salvar: ' + error.message, 'err'); return; }
+  // Em cima do que está no banco AGORA: gravar a cópia da tela (de quando o dossiê abriu)
+  // desfazia toda falta, folga e repique lançados desde então.
+  let newAllData = null, valorAntigo;
+  try {
+    await gnAllDataMudar({ url: SUPA_URL, key: SUPA_KEY, tabela: 'gn_comissoes', loja: S.dossLoja.comKey, mudar: ad => {
+      const f = ((ad[targetKey] || {}).funcs || []).find(x => x.nome?.trim() === nome);
+      newAllData = null;
+      if (!f) return null;
+      valorAntigo = f[campo];
+      f[campo] = valor;
+      return (newAllData = ad);
+    } });
+  } catch (error) { toast('Erro ao salvar: ' + error.message, 'err'); return; }
+  if (!newAllData) { toast('Funcionário não encontrado', 'err'); return; }
   S.dossComData = newAllData;
   _logAuditoriaRH('EDITAR_CONTRATO_DOSSIE', S.dossLoja.comKey, { nome, campo, valor, valorAntigo });
   renderDossie();
