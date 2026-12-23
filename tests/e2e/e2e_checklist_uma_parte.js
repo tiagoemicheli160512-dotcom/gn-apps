@@ -113,6 +113,7 @@ const tela = page => page.evaluate(() => {
 });
 // No fim da rolagem, o fim da parte aberta fica acima do menu; e no topo ela começa perto do botão.
 const bordas = page => page.evaluate(async () => {
+  if (!document.getElementById('clm-voltar')) return { topo: 999, sobra: -999 };   // app de antes
   const t = document.getElementById('tab-' + _activeTab), menu = document.getElementById('clm-menu').getBoundingClientRect();
   window.scrollTo(0, 0); await new Promise(r => requestAnimationFrame(() => r()));
   const v = document.getElementById('clm-voltar').getBoundingClientRect(), topo = t.getBoundingClientRect().top - v.bottom;
@@ -121,7 +122,7 @@ const bordas = page => page.evaluate(async () => {
   window.scrollTo(0, 0);
   return { topo: Math.round(topo), sobra: Math.round(sobra) };
 });
-const tocar = (page, sel) => page.click(sel);
+const tocar = (page, sel) => page.click(sel, { timeout: 5000 });
 const menu = (page, p) => tocar(page, `#clm-menu button[data-clm="${p}"]`);
 const abrirParte = async (page, parte, aba) => { await menu(page, parte); await tocar(page, `#clm-grade button[data-clm-aba="${aba}"]`); await page.waitForTimeout(80); };
 // Toque que NÃO tira o foco do campo, como no iPhone: o clique chega sem o "mousedown".
@@ -149,6 +150,7 @@ const abaDe = a => (a === 'equipe' || a === 'loja') ? 'dados' : a;
         const bo = await bordas(page);
         if (bo.sobra < 0 || bo.topo > 40) bord.push(b + ' ' + JSON.stringify(bo));
         // Volta pelo botão de cima e, na outra ida, pelo menu de baixo.
+        if (!e.voltar) { volta.push('sem botão em ' + b); continue; }
         await tocar(page, '#clm-voltar'); e = await tela(page);
         if (!e.grade || e.abas.length || e.voltar || e.on !== parte) volta.push('botão ' + b + ' ' + JSON.stringify(e));
         await tocar(page, `#clm-grade button[data-clm-aba="${b}"]`); await page.evaluate(() => __limpar());

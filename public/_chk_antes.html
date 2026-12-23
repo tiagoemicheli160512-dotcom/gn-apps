@@ -753,9 +753,9 @@
     backdrop-filter: blur(8px);
   }
   #toast.show { transform: translateY(0) scale(1); opacity: 1; }
-  #toast.success { background: rgba(13,30,13,0.95); border: 1px solid rgba(61,214,140,0.3); color:var(--t1); }
-  #toast.error   { background: rgba(30,10,10,0.95); border: 1px solid rgba(224,82,82,0.3);  color:var(--t1); }
-  #toast.info    { background: rgba(10,14,28,0.95); border: 1px solid rgba(91,141,239,0.3); color:var(--t1); }
+  #toast.success { background: rgba(13,30,13,0.95); border: 1px solid rgba(61,214,140,0.3); color:#fff; }
+  #toast.error   { background: rgba(30,10,10,0.95); border: 1px solid rgba(224,82,82,0.3);  color:#fff; }
+  #toast.info    { background: rgba(10,14,28,0.95); border: 1px solid rgba(91,141,239,0.3); color:#fff; }
 
   /* ===================== SYNC ===================== */
   #sync-dot {
@@ -6295,6 +6295,77 @@ function _semExcluidosOrigChk(lista, grupo){
   return lista.filter(x => !(x && typeof x === 'object' && del.has(_chaveOrigChk(x))));
 }
 
+// ── A PENDÊNCIA DA VÉSPERA SEMPRE VEM PRO DIA NOVO ───────────────────────────────────
+// Nova América, 01/11/2026: à 00h13 lançaram louça quebrada no dia novo; a herança só rodava
+// com a lista de hoje VAZIA, então 10 consertos em aberto (gesso do teto, puxador da porta…)
+// sumiram sem baixa nem exclusão. Agora o que decide é se HOJE JÁ HERDOU: algum item de hoje
+// tem a mesma chave de origem (_chaveOrigChk) de um item da lista anterior. Se tem, não mexe
+// (o que falta foi tirado hoje); se não tem, soma o que estava em aberto ao que já foi lançado.
+// `retirados` = textos excluídos/recebidos depois daquela lista (auditoria): cada um tira UM
+// item igual — dois "Copo" abertos e um excluído continua sendo um.
+const _textoPendChk = (x, grupo) => (grupo === 'faltas' ? String(x.nome||'') : String(x.setor||'') + '|' + String(x.descricao||''))
+  .trim().toLowerCase().replace(/\s+/g,' ');
+function _pendenciaAbertaChk(x, grupo){
+  if(!x || typeof x !== 'object') return false;
+  return grupo === 'faltas' ? !!(x.nome && String(x.nome).trim()) : !(x.status === 'Resolvido' && x.confirmado_loja);
+}
+function _pendenciasQueFaltam(grupo, hojeLista, anterior, retirados){
+  const ant = (anterior||[]).filter(x => x && typeof x === 'object');
+  const chavesHoje = new Set((hojeLista||[]).map(_chaveOrigChk));
+  if(ant.some(x => chavesHoje.has(_chaveOrigChk(x)))) return [];
+  const tirar = new Map();
+  (retirados||[]).forEach(d => { const k = _textoPendChk(d||{}, grupo); tirar.set(k, (tirar.get(k)||0) + 1); });
+  const abertas = _semExcluidosOrigChk(_dedupPorOrigChk(ant.filter(x => _pendenciaAbertaChk(x, grupo)), grupo), grupo);
+  return abertas.filter(x => {
+    const k = _textoPendChk(x, grupo), n = tirar.get(k)||0;
+    if(n > 0){ tirar.set(k, n - 1); return false; }
+    return true;
+  });
+}
+// Lê o dia anterior e traz o que falta. Devolve true se trouxe alguma coisa. Lista de
+// manutenção vazia não prova nada (o dia pode ter sido criado antes da herança): aí vale a
+// mais nova com itens entre os 7 dias anteriores registrados.
+async function _herdarPendenciasVespera(hoje){
+  const loja = LOJA;
+  const mudou = () => LOJA !== loja || state.data !== hoje;
+  const buscar = n => sb.from('checklist_diario').select('data_operacao,faltas,manutencao')
+    .eq('loja', loja).lt('data_operacao', hoje).order('data_operacao', {ascending:false}).limit(n);
+  let trouxe = false;
+  try{
+    const {data:ontem, error} = await buscar(1).single();
+    if(error || !ontem || mudou()) return false;
+    let fonteManut = ontem;
+    if(!(Array.isArray(ontem.manutencao) && ontem.manutencao.length)){
+      const {data:dias, error:e7} = await buscar(7);
+      if(mudou()) return false;
+      fonteManut = (!e7 && Array.isArray(dias) && dias.find(d => Array.isArray(d.manutencao) && d.manutencao.length)) || ontem;
+    }
+    const grupos = [
+      { g:'faltas', fonte:ontem, acao:'RECEBER_INSUMO', pasta:'checklist-faltas', render:renderFaltas },
+      { g:'manutencao', fonte:fonteManut, acao:'EXCLUIR_MANUTENCAO', pasta:'checklist-manutencao', render:renderManutencao }];
+    for(const {g, fonte, acao, pasta, render} of grupos){
+      if(!_pendenciasQueFaltam(g, state[g], fonte[g], []).length) continue;
+      // O que a loja já tirou depois daquela lista não volta.
+      const desde = new Date(fonte.data_operacao + 'T00:00:00'); desde.setDate(desde.getDate() + 1);
+      const {data:aud, error:eAud} = await sb.from('gn_chk_auditoria').select('detalhes')
+        .eq('loja', loja).eq('acao', acao).gte('criado_em', desde.toISOString()).limit(500);
+      if(mudou()) return trouxe;
+      // Sem saber o que foi tirado, não arrisca devolver item excluído por cima de um dia já
+      // começado: tenta de novo na próxima abertura.
+      if((eAud || !Array.isArray(aud)) && state[g].length) continue;
+      const faltam = _pendenciasQueFaltam(g, state[g], fonte[g], (aud||[]).map(a => a && a.detalhes))
+        .map(x => ({...x, id: novoIdLocalChk(), orig_id: x.orig_id || x.id}));
+      if(!faltam.length) continue;
+      state[g] = [...state[g], ...faltam];
+      trouxe = true;
+      render();
+      if(g === 'manutencao') renderUtensilios();
+      if(await _migrarFotosLegadas(faltam, 'fotoBase64', pasta)) render();
+    }
+  }catch(e){ console.error('Herança das pendências:', e && e.message || e); }
+  return trouxe;
+}
+
 async function _mergeManutFromDb(){
   try{
     const {data:dbRow}=await sb.from('checklist_diario')
@@ -6329,8 +6400,10 @@ async function refreshManutStatus(){
   if(!_manutEmEdicao()) renderManutencao();
   if(_chkManutFirstRefresh){
     _chkManutFirstRefresh=false;
-    const pend=state.manutencao.filter(m=>!(m.status==='Resolvido'&&m.confirmado_loja)).length;
-    if(pend>0) showToast(`🔧 ${pend} item${pend>1?'s':''} pendente${pend>1?'s':''} de manutenção`,'info');
+    const c=_manutContagem(), partes=[];
+    if(c.conserto) partes.push(`🔧 ${c.conserto} conserto${c.conserto>1?'s':''} pendente${c.conserto>1?'s':''}`);
+    if(c.louca) partes.push(`🍽️ ${c.louca} ${c.louca>1?'utensílios':'utensílio'} esperando reposição`);
+    if(partes.length) showToast(partes.join(' · '),'info');
     return;
   }
   const resolvidos = state.manutencao.filter(m=>m.status==='Resolvido'&&antes[String(m.id)]&&antes[String(m.id)]!=='Resolvido');
@@ -7505,6 +7578,7 @@ async function onDataChange(val){
     renderManutencao();
     autoSave();
   }
+  if(val === hojeLocal() && await _herdarPendenciasVespera(val)) autoSave();
   _atualizarFaltaHoje();
 }
 
@@ -12513,6 +12587,16 @@ function _manutCardHtml(m){
 // A louça saiu da aba Manutenção: cada aba mostra só o que é dela, sem item repetido em
 // dois lugares (foi o pedido — "achei confuso, vai ter gente sem conseguir achar").
 function _manutItensEquipamento(){ return (state.manutencao||[]).filter(m=>m.tipo!==MANUT_TIPO_UTENSILIO); }
+// Conserto e louça são contas separadas em todo lugar (aviso do topo e menu de baixo): a louça
+// tem aba própria, e somar as duas dizia "34 de manutenção" com a aba vazia (23/12/2026).
+// conserto inclui o registrado pelo RH/Manutenção; confirmar = resolvido, falta a loja confirmar.
+function _manutContagem(){
+  const aberto = m => m && m.status !== 'Resolvido';
+  const consertos = _manutItensEquipamento().concat(state.manutOficial||[]);
+  return { conserto: consertos.filter(aberto).length,
+    confirmar: consertos.filter(m => m && m.status === 'Resolvido' && !m.confirmado_loja).length,
+    louca: _manutItensUtensilio().filter(aberto).length };
+}
 function _manutItensUtensilio(){  return (state.manutencao||[]).filter(m=>m.tipo===MANUT_TIPO_UTENSILIO); }
 
 /* ── ABA UTENSÍLIOS ────────────────────────────────────────────────────────────────────
@@ -18803,40 +18887,9 @@ async function initAppWithLoja(){
     state.manutencao = _dedupPorOrigChk(carryManutInit, 'manutencao').map((m,i) => ({...m, id: novoIdLocalChk(), orig_id: m.orig_id||m.id}));   // orig_id: a quebra herdada é a MESMA (gn-utensilios-quebras.js)
     renderManutencao();
   }
-  // Fallback Supabase: busca o registro anterior sempre que faltas ou manutenção de
-  // hoje ainda estiverem vazios — independente de já existir registro hoje (outra aba
-  // pode ter salvo o dia antes de a loja abrir Faltas/Manutenção, e a pendência não
-  // pode "sumir" da tela só por isso). Falta some da lista só quando marcada "✓
-  // Recebido" (removeFalta apaga o item); o mesmo vale pra manutenção "Resolvido".
-  if(!state.faltas.length || !state.manutencao.length){
-    try{
-      const {data:ontem,error} = await sb.from('checklist_diario')
-        .select('faltas,manutencao')
-        .eq('loja', LOJA)
-        .lt('data_operacao', hoje)
-        .order('data_operacao', {ascending: false})
-        .limit(1)
-        .single();
-      if(ontem && !error){
-        if(!state.faltas.length && Array.isArray(ontem.faltas)){
-          const carry = ontem.faltas.filter(f => f.nome && f.nome.trim());
-          if(carry.length){
-            state.faltas = _dedupPorOrigChk(carry, 'faltas').map((f,i)=>({...f,id:novoIdLocalChk(),orig_id:f.orig_id||f.id}));
-            await _migrarFotosLegadas(state.faltas, 'fotoBase64', 'checklist-faltas');
-            renderFaltas();
-          }
-        }
-        if(!state.manutencao.length && Array.isArray(ontem.manutencao)){
-          const carry = ontem.manutencao.filter(m => !(m.status === 'Resolvido' && m.confirmado_loja));
-          if(carry.length){
-            state.manutencao = _dedupPorOrigChk(carry, 'manutencao').map((m,i)=>({...m,id:novoIdLocalChk(),orig_id:m.orig_id||m.id}));
-            await _migrarFotosLegadas(state.manutencao, 'fotoBase64', 'checklist-manutencao');
-            renderManutencao();
-          }
-        }
-      }
-    }catch(e){}
-  }
+  // E confere com o servidor, MESMO com a lista de hoje já começada: alguém lançar um prato
+  // quebrado antes desta herança não pode apagar as pendências da véspera.
+  await _herdarPendenciasVespera(hoje);
   if(state.faltas.length || state.manutencao.length) autoSave();
 
   // Garante que todos os dias da semana apareçam no resumo (fonte: checklist_diario)
@@ -23165,7 +23218,7 @@ function _gestaoNavDia(delta){
 <script src="gn-deploy-update.js"></script>
 <script src="gn-presenca.js"></script>
 <!-- Menu de baixo no celular (layout 2027, escolhido pelo Tiago em 19/12/2026). -->
-<script src="_menu_antes.js"></script>
+<script src="gn-checklist-menu.js"></script>
 <!-- Utensílios em três partes no celular (layout 2027, escolhido pelo Tiago em 20/12/2026). -->
 <script src="gn-utens-partes.js"></script>
 <script>
