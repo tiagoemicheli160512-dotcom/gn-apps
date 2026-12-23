@@ -685,9 +685,9 @@ Continuam fora de `CHK_COLS_REBASE` e do SELECT de `saveAll`. Teste: `e2e_chk_ob
 a Edge Function `gn-push-lote` só com o número do lote. Recebe **gerente/sub da loja com o Check-list
 do dia aberto, que confirmou presença hoje e está dentro do horário da escala** (`escala_entrada` /
 `escala_saida` de `gn_presenca_loja`; saída menor que a entrada = vira a noite; sem horário, não
-avisa), com aparelho em `gn_push_lembrete_aparelhos`. O dono pediu: ninguém é avisado fora do turno.
+avisa; `00:00` a `00:00` é sem horário), com aparelho em `gn_push_lembrete_aparelhos`. O dono pediu: ninguém é avisado fora do turno.
 Fora: Maglia, loja inativa, loja fechada no dia, dia sem Check-list começado. O aviso vale 30 min.
-Migrações `20261223200000` e `20261223210000`; tabelas fechadas à chave pública.
+Migrações `20261223200000`, `20261223210000` e `20261223220000`; tabelas fechadas à chave pública.
 
 **Chave de envio:** a Edge Function cria o par sozinha e guarda em `gn_push_chave` (só `service_role`
 lê; a privada nunca vai para código, resposta nem conversa). O app pergunta a pública por
