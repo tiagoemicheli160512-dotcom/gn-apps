@@ -201,6 +201,17 @@ o desconto do estoque não). Regras em `gn-lojas.html`:
   puxada agenda não conta (`_sbVersaoDaPuxada`).
 Teste: `e2e_lojas_estoque_durante_envio.js` (nuvem de mentira com demora).
 
+**Puxada leve** (23/12/2026, dia em que o banco reiniciou 3 vezes — causa não provada): a cada 20 s cada
+aparelho baixava as linhas de todas as lojas (~15 MB) e regravava a própria. Agora (`_sbLinhasPraPuxar`):
+- abertura e botão Sincronizar baixam tudo; a puxada automática lê só `loja,rev` e baixa o que mudou.
+  O `rev` só conta como visto (`_sbRevVisto`) quando a linha foi aplicada inteira — com edição pendente
+  ou envio no ar ela volta na próxima. Coluna `rev` faltando = baixa tudo;
+- envio igual ao que está na nuvem não grava (`_sbNadaMudou`; ordem das chaves não conta);
+- dado de loja só vem da linha da própria loja (`_sbCopiaDeOutra`): a de São Gonçalo guarda semanas
+  antigas da Caxias, que cobriam as certas;
+- `pedidoConfs` agora é mesclado no envio, como o resto (abrir o app apagava o histórico da nuvem).
+Teste: `e2e_lojas_puxada_leve.js` (dois aparelhos, nuvem de mentira).
+
 ## Nota repetida só com a senha do mestre (desde 22/12/2026)
 
 O aviso "Esta nota já foi lançada" não segurou: a Norte lançou 11 notas 2 ou 3 vezes (14 cópias,
@@ -477,6 +488,12 @@ escala agora" abria a Escala e quem ia pra Dados via a trava voltar em 4 s (não
 Agora abre Dados com a Equipe aberta, e Dados, Escala e Simular 5x2 ficam livres no caminho da
 folga (`ABAS_FOLGA` em `gn-escala-acesso.js`, `_folgaPrimeiro` no Check-list). Teste:
 `e2e_escala_sem_folga.js`.
+
+## Tentativas de login com falha (app Usuários)
+
+`gn_login_tentativas` é fechada pra chave pública (18/12/2026); a tela lê por `rpc
+gn_login_tentativas_listar(p_token)` com o crachá, só mestre, 30 dias. Repetições do mesmo nome, motivo,
+app e dia viram uma linha com "N vezes". Não reabrir a tabela. Teste: `e2e_login_acessos.js`.
 
 ## Permissão de abas (app Usuários)
 
