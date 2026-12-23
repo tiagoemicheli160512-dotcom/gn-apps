@@ -10,8 +10,8 @@
 //  - digitar o valor e trocar de semana: grava na semana em que foi digitado, uma vez só, com UM
 //    toque, sem mexer na outra — também quando o toque não tira o foco do campo (iPhone);
 //  - Saldo Pool: valor e motivo ainda não registrados não somem ao trocar de semana nem quando a
-//    sincronização redesenha a tela;
-//  - computador e gn_gj_menu = 'antigo' ficam como antes.
+//    sincronização redesenha a tela (também no computador, onde um clique só registra a saída);
+//  - no resto, computador e gn_gj_menu = 'antigo' ficam como antes.
 // Loja e nomes inventados. Semana atual = S48 (relógio em 27/11/2026).
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
@@ -187,10 +187,40 @@ const irPool = page => page.evaluate(() => { document.activeElement && document.
       await ctx.close();
     }
     for (const [nome, larg, menu] of [["gn_gj_menu = 'antigo'", 360, false], ['computador (1024 px)', 1024, true]]) {
-      const { ctx, page, erros } = await abrir(browser, larg, menu);
+      const { ctx, page, erros, srv } = await abrir(browser, larg, menu);
       const r = await page.evaluate(b => { const n = {}; ['semana', 'pool', 'saldo'].forEach(t => { setTab(t); n[t] = [document.querySelectorAll('#gjm-semana').length, document.querySelectorAll('.wnav').length]; });
         setTab('pool'); setSemIdx(b, true); return { n, sem: state.semIdx }; }, B);
       check(nome + ': igual a antes, seletor só no Caixa', JSON.stringify(r.n) === '{"semana":[0,1],"pool":[0,0],"saldo":[0,0]}' && r.sem === B, r);
+
+      // Saída em digitação no Saldo Pool: a sincronização não apaga (pedido do dono, 23/12/2026).
+      await page.evaluate(() => { voltarSemanaAtual(); setTab('saldo'); }); await page.waitForTimeout(700);
+      const campos = () => page.evaluate(b => ['sv-', 'sm-', 'sob-'].map(p => document.getElementById(p + b).value).concat(getSaidasWD(getWD(b)).length), B);
+      const digitar = async v => { await page.fill('#sv-' + B, v); await page.fill('#sm-' + B, 'Vale'); await page.fill('#sob-' + B, 'Recibo 7'); };
+      const igual = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+      await digitar('10');
+      await page.evaluate(() => _renderNoFundo()); await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(200);
+      check(nome + ': sincronizar no meio da digitação não apaga valor, motivo nem obs.', igual(await campos(), ['10', 'Vale', 'Recibo 7', 0]), await campos());
+      await page.evaluate(() => carregarDaNuvem(true)); await page.waitForTimeout(300);
+      check(nome + ': recarga da nuvem com o campo já solto também não', igual(await campos(), ['10', 'Vale', 'Recibo 7', 0]), await campos());
+      // Botão apertado com um redesenho esperando a pessoa sair do campo: um clique só tem que valer.
+      const apertar = async () => {
+        await page.focus('#sob-' + B); await page.waitForTimeout(150);
+        await page.locator('#saldo-row-' + B + ' .btn-add-saida').scrollIntoViewIfNeeded(); await page.waitForTimeout(700);
+        await page.evaluate(() => _renderNoFundo());
+        const q = await page.locator('#saldo-row-' + B + ' .btn-add-saida').boundingBox();
+        await page.mouse.move(q.x + q.width / 2, q.y + q.height / 2); await page.mouse.down(); await page.waitForTimeout(70); await page.mouse.up(); await page.waitForTimeout(250);
+      };
+      await page.fill('#sv-' + B, '999999'); await apertar();
+      check(nome + ': saída acima do disponível é recusada e o digitado fica para corrigir', igual(await campos(), ['999999', 'Vale', 'Recibo 7', 0]), await campos());
+      await page.fill('#sv-' + B, '10'); await apertar();
+      const gravada = await page.evaluate(b => getSaidasWD(getWD(b)).map(x => [x.valor, x.motivo, x.obs]), B);
+      check(nome + ': um clique registra a saída uma vez e limpa os campos', igual(gravada, [[10, 'Vale', 'Recibo 7']]) && igual(await campos(), ['', '', '', 1]), [gravada, await campos()]);
+      await page.evaluate(() => _syncNow()); await page.evaluate(() => carregarDaNuvem(true)); await page.waitForTimeout(400);
+      check(nome + ': depois de sincronizar continua uma saída só, aqui e no servidor', igual(await campos(), ['', '', '', 1]) && (srv.all[B].saidas || []).length === 1 && !(srv.all[A].saidas || []).length, [await campos(), srv.all[B].saidas]);
+      await digitar('5'); await page.evaluate(() => { setTab('pool'); setTab('saldo'); });
+      check(nome + ': sair da aba e voltar abre o formulário vazio, como antes', igual(await campos(), ['', '', '', 1]), await campos());
+      await digitar('5'); await page.evaluate(() => { LOJA = 'LOJA B'; render(); });
+      check(nome + ': o digitado de uma loja não aparece na outra', igual((await campos()).slice(0, 3), ['', '', '']), await campos());
       check(nome + ': sem erro', !erros.length, erros.join(' | '));
       await ctx.close();
     }
