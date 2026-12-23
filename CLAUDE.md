@@ -276,6 +276,22 @@ depois de o banco gravar e a fila mandou de novo. Regras:
   passa por ele. `carregarItensPedido` mantém o que foi digitado durante a leitura.
 Testes: `e2e_caixa_internet_lenta.js`, `e2e_pedido_internet_lenta.js`.
 
+## Linha inteira só se grava com o `rev` que foi lido (desde 23/12/2026)
+
+`gn_lojas`, `gn_comissoes`, `checklist_diario` e `checklist_carnes` guardam tudo da loja numa linha só.
+Ler → mudar → gravar inteira apagava o que outro app gravasse no meio (repique do Caixa, falta, nota,
+carne), sem aviso. A coluna `rev` sobe 1 a cada UPDATE (trigger `gn_rev`): o app manda
+`&rev=eq.<lido>`; voltou vazio = alguém gravou → relê, mescla de novo, tenta outra vez (até 8).
+- **Código novo que grava `all_data` usa `gnAllDataMudar`** (ou `gnLinhaMudar`), em `gn-lojas-config.js`:
+  `mudar(allData)` roda de novo a cada tentativa, sem efeito fora dela. Nunca PATCH da linha inteira a
+  partir de cópia da tela. Quem lê antes e grava depois (férias, Efetivar 5x2) junta por `gnMesclar3`
+  (`patchComissoesAllData`; mesmo campo dos dois lados = vale o daqui).
+- Gorjetas: `_syncNowExec` em laço e recarga que saiu antes de um envio é jogada fora (`_enviosOk`).
+  Check-list: `saveAll` em laço (`_gravarLinhaSeAtual`, `_carnesGravar`). Lojas: `_patchSeAtual`.
+- Sem conversão (só mestre mexe): `MASTER_CONFIG`, `EQUIPE_CONFIG`, `XADREZ_CONFIG`, linha da DRE,
+  `URGENCIA`. A coluna tem que existir ANTES de o app subir (SELECT de coluna que não existe derruba tudo).
+Testes: `e2e_gravar_sem_apagar.js`, `e2e_chk_internet_lenta.js`, `e2e_gorjetas_internet_lenta.js`.
+
 ## Caixa — valor do sistema por bandeira é obrigatório (caixas a partir de 26/12/2026)
 
 Pedido do dono (23/12), pra sempre dar pra confrontar com o sistema: bandeira com lançamento no app e

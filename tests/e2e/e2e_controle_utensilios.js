@@ -308,6 +308,8 @@ const servirGnLojas = (ctx) => ctx.route('**/rest/v1/**', async (rota) => {
       }
       return [];
     };
+    // gnAllDataMudar/gnLinhaMudar usam fetch direto: caem no mesmo banco falso.
+    window.fetch = async (u, o) => new Response(JSON.stringify(await sb(String(u).split('/rest/v1/')[1] || '', o && { method: o.method, body: o.body ? JSON.parse(o.body) : null })));
     const item = window.__chk.manutencao[0];
     window.prompt = () => '12';
     await _reporSaldoUtensilio('Bangu', '2026-10-10', 'm1', item);
