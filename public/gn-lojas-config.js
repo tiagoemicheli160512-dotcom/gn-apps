@@ -976,6 +976,89 @@ window.gnSemDeliveryExigido = function (loja, turno, data) {
   return true;
 };
 
+// ── GRAVAR SEM APAGAR O QUE OUTRO APARELHO ACABOU DE GRAVAR (23/12/2026) ─────────────
+// gn_lojas e gn_comissoes guardam tudo da loja numa linha só. Ler → mudar → gravar a linha
+// inteira apagava o que outro app gravasse entre a leitura e a gravação (com internet lenta,
+// segundos). A coluna `rev` sobe 1 a cada gravação (trigger gn_rev): só grava se a linha ainda
+// for a que foi lida; senão relê e refaz a mudança em cima da nova.
+//   mudar(linha) devolve o corpo do PATCH, ou null pra desistir. Roda de novo a cada tentativa,
+//   sempre com a linha recém-lida: não pode ter efeito fora dela.
+window.gnLinhaMudar = async function (o) {
+  const H = { apikey: o.key, Authorization: 'Bearer ' + o.key, 'Content-Type': 'application/json' };
+  const pedir = async (rota, opts) => {
+    const ctl = new AbortController(), rel = setTimeout(() => ctl.abort(), 30000);
+    try {
+      const r = await fetch(o.url + '/rest/v1/' + rota, Object.assign({ signal: ctl.signal }, opts));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const t = await r.text();
+      return t ? JSON.parse(t) : null;
+    } finally { clearTimeout(rel); }
+  };
+  for (let i = 0; i < 8; i++) {
+    const rows = await pedir(o.tabela + '?' + o.filtro + '&select=' + o.colunas + ',rev', { headers: H });
+    const linha = rows && rows[0];
+    if (!linha) {
+      const novo = o.criar && o.criar();
+      if (!novo) return null;
+      await pedir(o.tabela, { method: 'POST', headers: Object.assign({ Prefer: 'return=minimal' }, H), body: JSON.stringify(novo) });
+      return novo;
+    }
+    const rev = linha.rev;
+    const corpo = await o.mudar(linha);
+    if (!corpo) return null;
+    const cond = rev != null;
+    const res = await pedir(o.tabela + '?' + o.filtro + (cond ? '&rev=eq.' + rev + '&select=rev' : ''),
+      { method: 'PATCH', headers: Object.assign({ Prefer: cond ? 'return=representation' : 'return=minimal' }, H), body: JSON.stringify(corpo) });
+    if (!cond || !Array.isArray(res) || res.length) return corpo;
+    await new Promise(z => setTimeout(z, 60 + Math.random() * 240 * (i + 1)));
+  }
+  throw new Error('outro aparelho está gravando ao mesmo tempo — tente de novo');
+};
+// O mesmo, pra all_data de uma loja. mudar(allData) devolve o all_data novo (ou null).
+window.gnAllDataMudar = function (o) {
+  return window.gnLinhaMudar({
+    url: o.url, key: o.key, tabela: o.tabela || 'gn_lojas', filtro: 'loja=eq.' + encodeURIComponent(o.loja), colunas: 'all_data',
+    mudar: async linha => { const n = await o.mudar(linha.all_data || {}); return n ? Object.assign({ all_data: n }, o.extra || {}) : null; },
+    criar: o.criar ? () => ({ loja: o.loja, all_data: o.mudar({}) }) : null,
+  });
+};
+// Junta duas edições da mesma origem: o que só eu mudei vale o meu, o que só o outro mudou vale
+// o dele, os dois mudaram o mesmo campo vale o meu. `vazioIgual`: '' e ausente são a mesma coisa.
+window.gnMesclar3 = function (base, meu, deles, vazioIgual) {
+  const v = x => (x === undefined || (vazioIgual && (x === '' || x === null))) ? undefined : x;
+  const ehObj = o => o && typeof o === 'object' && !Array.isArray(o);
+  const igual = (a, b) => {
+    a = v(a); b = v(b);
+    if (a === b) return true;
+    if (a == null || b == null || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+    if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => igual(x, b[i]));
+    return Object.keys(Object.assign({}, a, b)).every(k => igual(a[k], b[k]));
+  };
+  const comId = a => Array.isArray(a) && a.every(x => ehObj(x) && x.id != null) && new Set(a.map(x => String(x.id))).size === a.length;
+  const junta = (b, m, d) => {
+    if (igual(b, m)) return d;
+    if (igual(b, d) || igual(m, d)) return m;
+    if (ehObj(m) && ehObj(d)) {
+      const bb = ehObj(b) ? b : {}, out = {};
+      Object.keys(Object.assign({}, d, m)).forEach(k => { const r = junta(bb[k], m[k], d[k]); if (r !== undefined) out[k] = r; });
+      return out;
+    }
+    if (Array.isArray(m) && Array.isArray(d)) {
+      const bb = Array.isArray(b) ? b : [];
+      const mesmos = m.length === d.length && m.length === bb.length;
+      if (mesmos && m.every((x, i) => !comId(m) || !comId(d) || String(x.id) === String(d[i].id))) return m.map((x, i) => junta(bb[i], x, d[i]));
+      if (comId(m) && comId(d) && (!bb.length || comId(bb))) {
+        const mp = a => new Map(a.map(x => [String(x.id), x])), B = mp(bb), M = mp(m), D = mp(d), out = [];
+        d.forEach(x => { const id = String(x.id); if (M.has(id)) out.push(junta(B.get(id), M.get(id), x)); else if (!B.has(id) || !igual(x, B.get(id))) out.push(x); });
+        m.forEach(x => { const id = String(x.id); if (!D.has(id) && (!B.has(id) || !igual(x, B.get(id)))) out.push(x); });
+        return out;
+      }
+    }
+    return m;
+  };
+  return junta(base, meu, deles);
+};
+
 // Valor do SISTEMA por bandeira obrigatório pra fechar o caixa (pedido do dono, 23/12/2026: em
 // dezembro só 38 de 233 caixas tinham todas). Vale pra caixa com data a partir daqui — depois
 // do Natal, pra não mudar o fechamento no movimento da véspera. Maglia fora (não foi citada).

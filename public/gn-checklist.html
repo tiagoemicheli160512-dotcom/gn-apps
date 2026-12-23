@@ -3085,18 +3085,43 @@ function getComissoesWD(allData, idx){
   return wd;
 }
 async function fetchComissoesAllData(lojaKey){
-  const res = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${lojaKey}&select=all_data`,{headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}});
+  const res = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${lojaKey}&select=all_data,rev`,{headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}});
   if(!res.ok) throw new Error('HTTP '+res.status);
   const rows = await res.json();
-  return (rows.length && rows[0].all_data) ? rows[0].all_data : {};
+  const ad = (rows.length && rows[0].all_data) ? rows[0].all_data : {};
+  if(rows.length && rows[0].rev != null) _comissoesLido.set(ad, { rev: rows[0].rev, texto: JSON.stringify(ad) });
+  return ad;
 }
-async function patchComissoesAllData(lojaKey, allData){
-  const res = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${lojaKey}`,{
-    method:'PATCH',
-    headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json','Prefer':'return=minimal'},
-    body: JSON.stringify({all_data:allData, updated_at:new Date().toISOString(), updated_by:(usuarioLogado&&usuarioLogado.nome)||LOJA})
-  });
-  if(!res.ok) throw new Error('HTTP '+res.status);
+// De cada leitura: o `rev` da linha e o retrato dela (ver gnLinhaMudar em gn-lojas-config.js).
+const _comissoesLido = new WeakMap();
+// Grava a Escala só se a linha ainda for a que foi lida. Se outro aparelho gravou no meio
+// (repique do Caixa, falta, férias), relê e junta as duas edições; o que os dois mudaram no mesmo
+// campo fica com o daqui. `allData` sai atualizado com o resultado. `umaVez`: devolve false no
+// conflito, pra quem prefere refazer a própria conta (a fila da Escala).
+async function patchComissoesAllData(lojaKey, allData, umaVez){
+  for(let i=0;;i++){
+    const lido = _comissoesLido.get(allData);
+    const res = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${lojaKey}${lido?`&rev=eq.${lido.rev}&select=rev`:''}`,{
+      method:'PATCH',
+      headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json','Prefer':lido?'return=representation':'return=minimal'},
+      body: JSON.stringify({all_data:allData, updated_at:new Date().toISOString(), updated_by:(usuarioLogado&&usuarioLogado.nome)||LOJA})
+    });
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    if(!lido) return true;
+    const gravou = await res.json().catch(()=>null);
+    if(!Array.isArray(gravou) || gravou.length){
+      if(gravou && gravou[0] && gravou[0].rev != null) _comissoesLido.set(allData, { rev: gravou[0].rev, texto: JSON.stringify(allData) });
+      return true;
+    }
+    if(umaVez) return false;
+    if(i>=7) throw new Error('outro aparelho está gravando a Escala ao mesmo tempo');
+    await new Promise(z=>setTimeout(z, 60+Math.random()*240*(i+1)));
+    const fresco = await fetchComissoesAllData(lojaKey);
+    const junto = window.gnMesclar3(JSON.parse(lido.texto), allData, fresco);
+    Object.keys(allData).forEach(k=>{ if(!(k in junto)) delete allData[k]; });
+    Object.assign(allData, junto);
+    _comissoesLido.set(allData, _comissoesLido.get(fresco));
+  }
 }
 
 // Cache local da semana atual (para renderizar sem reconsultar a cada tecla)
@@ -3221,17 +3246,10 @@ function _avaliacaoAppPainelHtmlChk(nome, chave){
 // getComissoesFuncsHerdados, que não herda quem está arquivado).
 async function _salvarFuncionariosArquivados(novos){
   const comKey = comissoesLojaKey();
-  const res = await fetch(`${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, {headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}});
-  if(!res.ok) throw new Error('HTTP '+res.status);
-  const rows = await res.json();
-  const allData = (rows[0] && rows[0].all_data) || {};
-  const atual = Array.isArray(allData.funcionarios_arquivados) ? allData.funcionarios_arquivados : [];
-  const patchRes = await fetch(`${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(comKey)}`, {
-    method:'PATCH',
-    headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json','Prefer':'return=minimal'},
-    body: JSON.stringify({all_data: {...allData, funcionarios_arquivados: [...atual, ...novos]}})
-  });
-  if(!patchRes.ok) throw new Error('HTTP '+patchRes.status);
+  await gnAllDataMudar({ url: SB_URL, key: SB_KEY, loja: comKey, mudar: allData => {
+    const atual = Array.isArray(allData.funcionarios_arquivados) ? allData.funcionarios_arquivados : [];
+    return {...allData, funcionarios_arquivados: [...atual, ...novos]};
+  }});
 }
 async function _arquivarContratosEncerrados(){
   if(!comissoesWD) return;
@@ -3371,12 +3389,18 @@ async function _flushComissoesOpsAgora(immediate){
   const idx = comissoesWeekIdx;
   const msgEl = document.getElementById('repique-sync-msg');
   try{
-    const allData = await fetchComissoesAllData(lojaKey);
-    let wd = getComissoesWD(allData, idx);
-    ops.forEach(fn=>{ wd = fn(wd); });
-    wd._lastEdit = Date.now();
-    allData[String(idx)] = wd;
-    await patchComissoesAllData(lojaKey, allData);
+    let wd;
+    for(let i=0;;i++){
+      const allData = await fetchComissoesAllData(lojaKey);
+      wd = getComissoesWD(allData, idx);
+      ops.forEach(fn=>{ wd = fn(wd); });
+      wd._lastEdit = Date.now();
+      allData[String(idx)] = wd;
+      // Outro aparelho gravou no meio: refaz as edições daqui em cima do que ele deixou.
+      if(await patchComissoesAllData(lojaKey, allData, true) !== false) break;
+      if(i>=7) throw new Error('outro aparelho gravando ao mesmo tempo');
+      await new Promise(z=>setTimeout(z, 60+Math.random()*240*(i+1)));
+    }
     comissoesWD = wd;
     // A visão Mensal da Escala busca o all_data uma vez e guarda em escalaAllData. Esse
     // cache só era zerado em loadComissoesData() — ou seja, só ao recarregar o app —
@@ -6370,6 +6394,11 @@ async function _mergeManutFromDb(){
   try{
     const {data:dbRow}=await sb.from('checklist_diario')
       .select('manutencao').eq('loja',LOJA).eq('data_operacao',state.data).single();
+    _mergeManutDaLinha(dbRow);
+  }catch(e){}
+}
+function _mergeManutDaLinha(dbRow){
+  try{
     if(!dbRow||!Array.isArray(dbRow.manutencao)) return;
     const dbMap=new Map(dbRow.manutencao.map(m=>[String(m.id),m]));
     const ord=['Pendente','Em andamento','Resolvido'];
@@ -6622,6 +6651,55 @@ function _chkRebasearDia(servRow){
 // opts.silencioso: quem chama ja vai dar a sua propria mensagem (ex.: o salvamento da
 // foto) e dois toasts seguidos so atrapalham. Devolve true/false porque agora tem gente
 // que precisa saber se a gravacao chegou mesmo ao servidor antes de dizer que chegou.
+// Grava a linha do dia (ou das carnes) só se ela ainda for a que foi lida. true = gravou;
+// false = outro aparelho gravou (ou criou a linha) no meio. `lida` sem `rev` (não deu pra ler):
+// grava como antes.
+async function _gravarLinhaSeAtual(tabela, linha, chaves, lida){
+  if(lida && lida.rev != null){
+    let q = sb.from(tabela).update(linha);
+    chaves.forEach(k => { q = q.eq(k, linha[k]); });
+    const {data, error} = await q.eq('rev', lida.rev).select('rev');
+    if(error) throw error;
+    return !Array.isArray(data) || data.length > 0;
+  }
+  if(lida === null){
+    const {error} = await sb.from(tabela).insert(linha);
+    if(error && error.code === '23505') return false;
+    if(error) throw error;
+    return true;
+  }
+  const {error} = await sb.from(tabela).upsert(linha, {onConflict: chaves.join(',')});
+  if(error) throw error;
+  return true;
+}
+// Carnes da semana: relê, mescla e grava. A marca de "apaguei" só sai do que ESTE envio levou —
+// limpar um campo durante o envio não pode ser esquecido, senão o número velho volta.
+async function _carnesGravar(ini, fim){
+  let anterior = null;
+  for(let i = 0; ; i++){
+    let serv;
+    try{
+      const {data, error} = await sb.from('checklist_carnes').select('carnes,rev').eq('semana_inicio',ini).eq('loja',LOJA).maybeSingle();
+      if(!error) serv = data || null;
+    }catch(_){}
+    if(serv?.carnes){
+      // 2ª tentativa: o que veio na 1ª leitura já está no estado e não é edição daqui.
+      if(anterior) stateWeek.carnes = window.gnMesclar3(anterior, stateWeek.carnes, serv.carnes, true);
+      stateWeek.carnes = _mesclarCarnesAntesDeSalvar(serv.carnes);
+      anterior = serv.carnes;
+    }
+    const levou = new Set(_carnesLimpos);
+    const linha = JSON.parse(JSON.stringify({ semana_inicio: ini, semana_fim: fim, loja: LOJA,
+      carnes: stateWeek.carnes, fat: {...stateWeek.fat, meta: stateWeek.metaSemanal} }));
+    if(await _gravarLinhaSeAtual('checklist_carnes', linha, ['semana_inicio','loja'], serv)){
+      levou.forEach(m => { const [c, k] = m.split('|'); if(((linha.carnes[c]||{})[k] ?? '') === '') _carnesLimpos.delete(m); });
+      return levou;
+    }
+    if(i >= 7) throw new Error('outro aparelho está salvando as carnes ao mesmo tempo');
+    await new Promise(z => setTimeout(z, 60 + Math.random() * 240 * (i + 1)));
+  }
+}
+
 async function saveAll(opts){
   let _okServidor = false;
   _captureSupervisaoDOM();
@@ -6644,10 +6722,15 @@ async function saveAll(opts){
     // de uma pessoa) tivesse acabado de salvar. Mesmo mecanismo já usado pras carnes
     // (_mesclarCarnesAntesDeSalvar) e pra manutenção (_mergeManutFromDb), estendido aqui
     // pros demais campos do dia.
+    // Só grava se a linha ainda for a que foi lida aqui (`rev`, ver gnLinhaMudar em
+    // gn-lojas-config.js): com internet lenta, o que outro aparelho ou o Caixa gravasse entre
+    // esta leitura e a gravação era apagado. Mudou no meio → relê, mescla de novo e tenta outra vez.
+    let _veioDeOutro = false, _baseEnviada, _pendNoEnvio;
+    for(let _tent = 0; ; _tent++){
     let _servRow = null, _caixaTemDados = false;
     try {
       const { data, error: eServ } = await sb.from('checklist_diario')
-        .select('dinheiro_caixa,checklist,abertura,fechamento,faltas,retiradas,entradas_manuais,despesas,supervisao,supervisao_cozinha,auditorias_padrao,faltas_funcionarios,iniciado_em,concluido_em,dia_fechado_em,dia_fechado_por,banda,vendas,venda_salao,venda_delivery,repique')
+        .select('rev,manutencao,dinheiro_caixa,checklist,abertura,fechamento,faltas,retiradas,entradas_manuais,despesas,supervisao,supervisao_cozinha,auditorias_padrao,faltas_funcionarios,iniciado_em,concluido_em,dia_fechado_em,dia_fechado_por,banda,vendas,venda_salao,venda_delivery,repique')
         .eq('data_operacao', state.data).eq('loja', LOJA).maybeSingle();
       if (eServ) throw eServ;
       _servRow = data;
@@ -6729,8 +6812,9 @@ async function saveAll(opts){
     // Antes de mesclar: o que este aparelho NÃO mudou desde a última vez que esteve igual
     // ao servidor passa a valer o que está no servidor (ver _chkRebasearDia). Depois disso a
     // mesclagem de sempre roda igual — "o daqui vence" só sobra pro que foi editado aqui.
-    const _veioDeOutro = _chkRebasearDia(_servRow);
+    if(_chkRebasearDia(_servRow)) _veioDeOutro = true;
     if (_servRow) {
+      if(_tent) _mergeManutDaLinha(_servRow);
       state.checklist = _mesclarGrupoChk(state.checklist, _servRow.checklist, 'checklist');
       state.abertura = _mesclarGrupoChk(state.abertura, _servRow.abertura, 'abertura');
       state.fechamento = _mesclarGrupoChk(state.fechamento, _servRow.fechamento, 'fechamento');
@@ -6764,7 +6848,7 @@ async function saveAll(opts){
     // marca de uma foto que o payload dele não carregou — justo a janela que este PR fecha.
     // Tirar só o que foi enviado erra pro lado seguro: sobrar pendência custa nada (a foto
     // local só continua vencendo o vazio do servidor) e o próximo save resolve.
-    const _pendNoEnvio = new Set(_fotoPendente);
+    _pendNoEnvio = new Set(_fotoPendente);
     const _upsert = {
       data_operacao: state.data, loja: LOJA,
       semana_inicio: state.semanaInicio, semana_fim: state.semanaFim,
@@ -6799,10 +6883,15 @@ async function saveAll(opts){
     // de DEPOIS fazia essa edição parecer "igual ao servidor" sem ter subido, e o próximo
     // salvamento a trocava pelo valor do servidor — a mesma janela achada no Gorjetas em
     // 12/11/2026 (e2e_chk_dois_aparelhos seção 10).
-    const _baseEnviada = { chave: _chkBaseChave(), cols: {} };
+    _baseEnviada = { chave: _chkBaseChave(), cols: {} };
     Object.values(CHK_COLS_REBASE).forEach(k => { _baseEnviada.cols[k] = _chkClone(state[k]); });
-    const {error:e1}=await sb.from('checklist_diario').upsert(_upsert,{onConflict:'data_operacao,loja'});
-    if(e1) throw e1;
+    if(await _gravarLinhaSeAtual('checklist_diario', _upsert, ['data_operacao','loja'], _servRow)) break;
+    if(_tent >= 7) throw new Error('outro aparelho está salvando ao mesmo tempo');
+    // O que foi lido já está mesclado no estado: vira o retrato, pra próxima mesclagem saber o
+    // que é edição daqui e o que veio do banco.
+    if(_servRow) _chkBaseTirar(_servRow);
+    await new Promise(z => setTimeout(z, 60 + Math.random() * 240 * (_tent + 1)));
+    }
 
     // Observações das abas: só a que este aparelho mudou (ver _chkObsMudancas). Falha aqui
     // não derruba o salvamento do dia — a observação tenta de novo no próximo.
@@ -6835,20 +6924,11 @@ async function saveAll(opts){
       // bastante a janela de corrida entre dois aparelhos editando a mesma semana (um em
       // Entradas, outro em Contagem, por exemplo): sem isso, o autosave de 30s de um
       // aparelho apagava silenciosamente campos que só o outro tinha em memória.
-      try{
-        const {data:servRow}=await sb.from('checklist_carnes')
-          .select('carnes').eq('semana_inicio',semanaIniCarnes).eq('loja',LOJA).single();
-        if(servRow?.carnes) stateWeek.carnes = _mesclarCarnesAntesDeSalvar(servRow.carnes);
-      }catch(_){}
-      const {error:e2}=await sb.from('checklist_carnes').upsert({
-        semana_inicio: semanaIniCarnes, semana_fim: semanaFimCarnes,
-        loja: LOJA, carnes: stateWeek.carnes, fat: {...stateWeek.fat, meta: stateWeek.metaSemanal}
-      },{onConflict:'semana_inicio,loja'});
-      if(e2) throw e2;
-      // A linha subiu com as limpezas aplicadas: o registro cumpriu o papel. Só aqui — numa
-      // falha de rede ele tem que continuar valendo, senão a próxima mesclagem ressuscita o
-      // valor que a loja já tinha apagado.
-      _carnesLimpos = new Set(); _carnesLimposSalvar();
+      await _carnesGravar(semanaIniCarnes, semanaFimCarnes);
+      // A linha subiu com as limpezas aplicadas: o registro cumpriu o papel (só das que foram
+      // neste envio — ver _carnesGravar). Só aqui — numa falha de rede ele tem que continuar
+      // valendo, senão a próxima mesclagem ressuscita o valor que a loja já tinha apagado.
+      _carnesLimposSalvar();
 
       // contagem_final no Fechamento é SEMPRE a contagem de abertura da 2ª-feira:
       // → limpa contagem_final da semana atual (fechamento vem da 2ª seguinte)
@@ -6890,11 +6970,10 @@ async function saveAll(opts){
               stateWeek.carnes[c.key].inicial=val;
             }
             stateWeek.carnes[c.key].contagem_final='';
+            _carnesLimpos.add(c.key+'|contagem_final');   // apagado de propósito: o banco ainda tem
           });
-          await sb.from('checklist_carnes').upsert({
-            semana_inicio: semanaIniCarnes, semana_fim: semanaFimCarnes,
-            loja: LOJA, carnes: stateWeek.carnes, fat: {...stateWeek.fat, meta: stateWeek.metaSemanal}
-          },{onConflict:'semana_inicio,loja'});
+          await _carnesGravar(semanaIniCarnes, semanaFimCarnes);
+          _carnesLimposSalvar();
           carneTabAtiva='inicial';
           _carneInicialEditando=false;
           showToast('✅ Contagem de 2ª registrada! Confira o estoque inicial abaixo.','success');
@@ -6904,9 +6983,10 @@ async function saveAll(opts){
           const dPrev=new Date(semanaIniCarnes+'T12:00:00');
           dPrev.setDate(dPrev.getDate()-7);
           const prevIni=dPrev.toISOString().slice(0,10);
-          const {data:prevRow}=await sb.from('checklist_carnes')
-            .select('carnes,semana_fim').eq('semana_inicio',prevIni).eq('loja',LOJA).single();
-          if(prevRow){
+          for(let _t=0; _t<8; _t++){
+            const {data:prevRow}=await sb.from('checklist_carnes')
+              .select('carnes,semana_fim,rev').eq('semana_inicio',prevIni).eq('loja',LOJA).maybeSingle();
+            if(!prevRow) break;
             // Propaga linha a linha: só preenche linhas que ainda estão vazias na semana anterior
             const carnesPrev=JSON.parse(JSON.stringify(prevRow.carnes||{}));
             let _propagouPrev=false;
@@ -6918,11 +6998,10 @@ async function saveAll(opts){
               carnesPrev[c.key].contagem_final=val;
               _propagouPrev=true;
             });
-            if(_propagouPrev){
-              await sb.from('checklist_carnes').upsert({
-                semana_inicio:prevIni, semana_fim:prevRow.semana_fim, loja:LOJA, carnes:carnesPrev
-              },{onConflict:'semana_inicio,loja'});
-            }
+            if(!_propagouPrev) break;
+            if(await _gravarLinhaSeAtual('checklist_carnes', {
+              semana_inicio:prevIni, semana_fim:prevRow.semana_fim, loja:LOJA, carnes:carnesPrev
+            }, ['semana_inicio','loja'], prevRow)) break;
           }
         }catch(_){}
       }
@@ -12313,13 +12392,11 @@ function _utensilioDe(nome){
 // velha apagaria o que ele acabou de pôr lá. É a mesma lição da escala.
 async function _utensiliosGravar(mutator){
   const ck=comissoesLojaKey();
-  const {data,error}=await sb.from('gn_lojas').select('all_data').eq('loja',ck).maybeSingle();
-  if(error) throw error;
-  const allData=(data&&data.all_data)||{};
-  const atual=allData.utensilios_saldo||{};
-  const novo=mutator(JSON.parse(JSON.stringify(atual)));
-  const {error:e2}=await sb.from('gn_lojas').update({all_data:{...allData, utensilios_saldo:novo}}).eq('loja',ck);
-  if(e2) throw e2;
+  let novo;
+  await gnAllDataMudar({ url:SB_URL, key:SB_KEY, loja:ck, criar:true, mudar: allData=>{
+    novo=mutator(JSON.parse(JSON.stringify(allData.utensilios_saldo||{})));
+    return {...allData, utensilios_saldo:novo};
+  }});
   state.utensiliosSaldo=novo;
   // Cada peça nova pode ser a que completa o mínimo: revê a trava na hora, sem esperar
   // recarregar o app (ver _checarUtensiliosMinimo).
@@ -12434,16 +12511,16 @@ function _utensQuebrasResumo(){
 async function confirmarResolucaoOficial(id){
   try{
     const ck=comissoesLojaKey();
-    const {data,error}=await sb.from('gn_lojas').select('all_data').eq('loja',ck).maybeSingle();
-    if(error||!data){ showToast('Erro ao confirmar','error'); return; }
-    const allData=data.all_data||{};
-    const items=Array.isArray(allData.manut_oficial_items)?allData.manut_oficial_items:[];
-    const idx=items.findIndex(m=>String(m.id)===String(id));
-    if(idx<0){ showToast('Item não encontrado','error'); return; }
-    items[idx].confirmado_loja=true;
-    const {error:e2}=await sb.from('gn_lojas').update({all_data:{...allData,manut_oficial_items:items}}).eq('loja',ck);
-    if(e2){ showToast('Erro ao confirmar','error'); return; }
-    _logAuditoriaChk('CONFIRMAR_MANUTENCAO',{setor:items[idx].setor,descricao:items[idx].descricao});
+    let item=null;
+    await gnAllDataMudar({ url:SB_URL, key:SB_KEY, loja:ck, mudar: allData=>{
+      const items=Array.isArray(allData.manut_oficial_items)?allData.manut_oficial_items:[];
+      item=items.find(m=>String(m.id)===String(id))||null;
+      if(!item) return null;
+      item.confirmado_loja=true;
+      return {...allData,manut_oficial_items:items};
+    }});
+    if(!item){ showToast('Item não encontrado','error'); return; }
+    _logAuditoriaChk('CONFIRMAR_MANUTENCAO',{setor:item.setor,descricao:item.descricao});
     const local=state.manutOficial.find(m=>String(m.id)===String(id));
     if(local) local.confirmado_loja=true;
     renderManutencao();
@@ -19027,9 +19104,7 @@ async function _aberturaRegistrar(acertou){
   const pessoa = _aberturaPessoa();
   if(!pessoa) return;
   try{
-    const { data, error } = await sb.from('gn_lojas').select('all_data').eq('loja', ck).maybeSingle();
-    if(error) throw error;
-    const allData = (data && data.all_data) || {};
+    await gnAllDataMudar({ url: SB_URL, key: SB_KEY, loja: ck, mudar: allData => {
     const reg = JSON.parse(JSON.stringify(allData.abertura_leitura || {}));
     reg[hojeISO] = reg[hojeISO] || {};
     reg[hojeISO][pessoa] = {
@@ -19044,9 +19119,8 @@ async function _aberturaRegistrar(acertou){
     corte.setDate(corte.getDate() - ABERTURA_DIAS_GUARDA);
     const corteISO = corte.toISOString().slice(0,10);
     Object.keys(reg).forEach(d => { if(d < corteISO) delete reg[d]; });
-    const { error: e2 } = await sb.from('gn_lojas')
-      .update({ all_data: { ...allData, abertura_leitura: reg } }).eq('loja', ck);
-    if(e2) throw e2;
+    return { ...allData, abertura_leitura: reg };
+    }});
   }catch(e){
     // De propósito não propaga: a pessoa JÁ viu a tela. Travar a entrada dela porque o meu
     // registro falhou seria punir a loja por um problema que é meu.

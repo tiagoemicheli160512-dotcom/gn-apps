@@ -615,42 +615,36 @@ async function _presSalvarHorario() {
   if (ent === sai) { _presErro = 'Entrada e saída não podem ser iguais.'; _presRender(); return; }
   _presOcupado = true; _presErro = ''; _presRender();
 
-  const H = { apikey: _gnPresCfg.sbKey, Authorization: 'Bearer ' + _gnPresCfg.sbKey };
-  const rows = await window.gnFetchJson(
-    `${_gnPresCfg.sbUrl}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(d.comKey)}&select=all_data`, H, 'presenca:relerEscala', null);
-  if (rows === null || !rows.length) {
-    _presOcupado = false; _presErro = 'Não consegui ler a escala — tente de novo.'; _presRender(); return;
+  // Relê a escala, troca só o horário desta pessoa neste dia e grava se ninguém mexeu no meio
+  // (gnAllDataMudar, em gn-lojas-config.js).
+  let achou = null, hdAntes = null, wd = null, motivo = '';
+  try {
+    const gravou = await window.gnAllDataMudar({ url: _gnPresCfg.sbUrl, key: _gnPresCfg.sbKey, tabela: 'gn_comissoes', loja: d.comKey, mudar: allData => {
+      motivo = '';
+      wd = allData[String(d.idx)];
+      if (!wd || !Array.isArray(wd.funcs)) { motivo = 'A escala desta semana não está aberta no Check-list — corrija por lá.'; return null; }
+      // Acha a pessoa no retrato RECÉM-LIDO, pelo nome: o índice guardado quando a trava abriu
+      // vale pro array de antes, e o id do funcionário é posição, não identidade.
+      achou = window.gnEscalaAchaFunc(wd.funcs, d.escalaNome);
+      if (!achou) { motivo = 'Não encontrei o seu nome na escala desta semana.'; return null; }
+      const f = achou.func;
+      hdAntes = ((f.horario_dias || [])[d.diaIdx]) || { entrada: '', saida: '' };
+      const hd = Array.isArray(f.horario_dias) && f.horario_dias.length === 7
+        ? f.horario_dias.slice()
+        : Array(7).fill(null).map((_, i) => Object.assign({ entrada: '', saida: '' }, (f.horario_dias || [])[i] || {}));
+      hd[d.diaIdx] = Object.assign({}, hd[d.diaIdx] || {}, { entrada: ent, saida: sai });
+      wd.funcs = wd.funcs.slice();
+      wd.funcs[achou.idx] = Object.assign({}, f, { horario_dias: hd });
+      wd._lastEdit = Date.now();
+      allData[String(d.idx)] = wd;
+      return allData;
+    } });
+    if (!gravou && !motivo) motivo = 'Não consegui ler a escala — tente de novo.';
+  } catch (e) {
+    if (window.gnLogError) window.gnLogError('presenca:gravarEscala', e);
+    motivo = 'Não consegui gravar na escala — tente de novo.';
   }
-  const allData = (rows[0] && rows[0].all_data) || {};
-  const wd = allData[String(d.idx)];
-  if (!wd || !Array.isArray(wd.funcs)) {
-    _presOcupado = false;
-    _presErro = 'A escala desta semana não está aberta no Check-list — corrija por lá.';
-    _presRender(); return;
-  }
-  // Acha a pessoa no retrato RECÉM-LIDO, pelo nome: o índice guardado quando a trava abriu
-  // vale pro array de antes, e o id do funcionário é posição, não identidade.
-  const achou = window.gnEscalaAchaFunc(wd.funcs, d.escalaNome);
-  if (!achou) {
-    _presOcupado = false;
-    _presErro = 'Não encontrei o seu nome na escala desta semana.';
-    _presRender(); return;
-  }
-  const f = achou.func;
-  const hdAntes = ((f.horario_dias || [])[d.diaIdx]) || { entrada: '', saida: '' };
-  const hd = Array.isArray(f.horario_dias) && f.horario_dias.length === 7
-    ? f.horario_dias.slice()
-    : Array(7).fill(null).map((_, i) => Object.assign({ entrada: '', saida: '' }, (f.horario_dias || [])[i] || {}));
-  hd[d.diaIdx] = Object.assign({}, hd[d.diaIdx] || {}, { entrada: ent, saida: sai });
-  wd.funcs = wd.funcs.slice();
-  wd.funcs[achou.idx] = Object.assign({}, f, { horario_dias: hd });
-  wd._lastEdit = Date.now();
-  allData[String(d.idx)] = wd;
-
-  const okEscala = await _presPatch(`gn_comissoes?loja=eq.${encodeURIComponent(d.comKey)}`, { all_data: allData }, 'presenca:gravarEscala');
-  if (!okEscala) {
-    _presOcupado = false; _presErro = 'Não consegui gravar na escala — tente de novo.'; _presRender(); return;
-  }
+  if (motivo) { _presOcupado = false; _presErro = motivo; _presRender(); return; }
   // A trilha depois da escala, nunca antes: trilha de uma mudança que não gravou é pior
   // que trilha nenhuma. Se ela falhar, a presença ainda é confirmada e o erro vai pro log
   // — o que não pode é a pessoa ficar presa na trava por causa do registro de auditoria.
