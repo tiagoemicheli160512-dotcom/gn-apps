@@ -58,6 +58,27 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
     window.__quem = { nome: 'Rayanne', cargo: 'sub_gerente' };
   });
 
+  // Outro app grava na MESMA linha entre a leitura e o envio do Lojas (utensílio do Check-list,
+  // conferência do RH): antes o envio apagava. O banco recusa pelo `rev`, o Lojas relê e refaz.
+  const outroApp = await page.evaluate(async () => {
+    await __inicio();
+    const antigo = sbRequest; let rev = 5, recusou = 0, gravou = false; const L = 'NORTE SHOPPING';
+    sbRequest = async (path, opts) => {
+      if ((opts || {}).method === 'PATCH') {
+        const q = (path.match(/rev=eq\.(\d+)/) || [])[1];
+        if (!gravou) { gravou = true; __nuvem[L].utensilios_saldo = { copo: 9 }; rev++; }
+        if (q !== undefined && +q !== rev) { recusou++; return []; }
+        await antigo(path, opts); rev++; return q !== undefined ? [{ rev }] : null;
+      }
+      const f = await antigo(path, opts); if (/loja=eq/.test(path)) f[0].rev = rev; return f;
+    };
+    _avariaGravar('BASE NATA', 6, __quem);
+    await _forcarSyncPendente(); sbRequest = antigo;
+    return { recusou, saldo: __nuvem[L].utensilios_saldo, est: __estado() };
+  });
+  check('outro app grava na linha da loja no meio do envio: o dado dele fica', outroApp.recusou > 0 && outroApp.saldo && outroApp.saldo.copo === 9, outroApp);
+  check('…e o desconto do estoque entra uma vez só', outroApp.est.nuvem['BASE NATA'] === 14 && outroApp.est.aqui['BASE NATA'] === 14 && outroApp.est.avNuvem === 1, outroApp);
+
   const avaria = await page.evaluate(async () => {
     await __inicio();
     const p = sbPush(); await __esperaPatch();

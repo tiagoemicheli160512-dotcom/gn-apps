@@ -1583,7 +1583,7 @@ function renderSaldo(ct){
         <div><label>Motivo</label><input style="background:var(--bg5);border:1px solid var(--bd2);color:var(--txt);padding:6px 9px;border-radius:7px;width:100%;font-size:12px;margin-top:2px" type="text" placeholder="Ex: Pagamento" id="sm-${i}"></div>
       </div>
       <div style="margin-top:6px"><label style="font-size:11px;color:var(--gy)">Obs. / Comprovante</label><input style="background:var(--bg5);border:1px solid var(--bd2);color:var(--txt);padding:6px 9px;border-radius:7px;width:100%;font-size:12px;margin-top:2px" type="text" placeholder="Opcional" id="sob-${i}"></div>
-      <button class="btn-add-saida" onclick="confirmarSaida(${i})">+ Registrar saída</button>
+      <button class="btn-add-saida" onmousedown="event.preventDefault()" onclick="confirmarSaida(${i})">+ Registrar saída</button>
     </div>`:'';
     return `<div class="saldo-row${hasSaidas?' cs':''}${i===state.semIdx?' saldo-atual':''}" id="saldo-row-${i}">
       <div class="saldo-sem" style="${i===state.semIdx?'color:var(--or);font-weight:700':''}">
@@ -1839,15 +1839,19 @@ function _syncNow(){
   _syncRodando = _syncNowExec().finally(()=>{ _syncRodando = null; });
   return _syncRodando;
 }
+// Envios que já confirmaram: a recarga compara antes e depois (ver carregarDaNuvem).
+let _enviosOk = 0;
 async function _syncNowExec(){
   syncStatus='syncing'; atualizarSyncUI();
   try{
-    // 1) Ler remoto
-    const getRes=await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${LOJA}&select=all_data`,{headers:{'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON}});
+   for(let tentativa=0;;tentativa++){
+    // 1) Ler remoto (com o `rev` da linha — ver gnLinhaMudar em gn-lojas-config.js)
+    const getRes=await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${LOJA}&select=all_data,rev`,{headers:{'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON}});
     if(!getRes.ok) throw new Error('HTTP '+getRes.status);
     const rows=await getRes.json();
     let remotoAllData={};
     if(rows.length&&rows[0].all_data) remotoAllData=rows[0].all_data;
+    const rev=rows.length?rows[0].rev:null;
 
     // 2) Merge inteligente
     const merged=mergeAllData(state.allData,remotoAllData);
@@ -1876,12 +1880,25 @@ async function _syncNowExec(){
     // ela sumia (achado no CI em 12/11/2026, e2e_gorjetas_dois_aparelhos seção 8).
     const enviadoTxt=JSON.stringify(state.allData);
     const enviado=JSON.parse(enviadoTxt);
-    const res=await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${LOJA}`,{
+    const res=await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${LOJA}${rev!=null?`&rev=eq.${rev}&select=rev`:''}`,{
       method:'PATCH',
-      headers:{'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON,'Content-Type':'application/json','Prefer':'return=minimal'},
+      headers:{'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON,'Content-Type':'application/json','Prefer':rev!=null?'return=representation':'return=minimal'},
       body:JSON.stringify({all_data:enviado,updated_at:new Date().toISOString(),updated_by:usuarioAtual})
     });
     if(!res.ok) throw new Error('HTTP '+res.status);
+    if(rev!=null){
+      const gravou=await res.json().catch(()=>null);
+      if(Array.isArray(gravou)&&!gravou.length){
+        // Alguém gravou entre a leitura e o envio (repique do Caixa, falta do Check-list): nada
+        // foi gravado aqui. O retrato passa a ser o que foi lido (já está mesclado no estado) e
+        // refaz tudo em cima do novo — antes o PATCH apagava o que o outro tinha lançado.
+        _baseSyncGravar(remotoAllData);
+        if(tentativa>=7) throw new Error('outro aparelho gravando — tentando de novo');
+        await new Promise(z=>setTimeout(z,60+Math.random()*240*(tentativa+1)));
+        continue;
+      }
+    }
+    _enviosOk++;
     const mudouNoMeio=JSON.stringify(state.allData)!==enviadoTxt;
     // Subiu: os dias digitados aqui já estão no servidor, então param de vencer o Caixa.
     // Só limpa depois do PATCH dar certo — numa falha de rede eles têm que continuar
@@ -1892,6 +1909,8 @@ async function _syncNowExec(){
     _baseSyncGravar(enviado);
     syncStatus='ok'; sv('lastSync',new Date().toISOString()); window._lastSyncErr=null; syncPendente=mudouNoMeio;
     _renderNoFundo();
+    break;
+   }
   }catch(e){
     syncStatus='err'; window._lastSyncErr=(e.message||String(e));
     console.error('Sync erro:',e.message||e);
@@ -1912,11 +1931,15 @@ async function carregarDaNuvem(silent,forcarRemoto){
   // Se há sync pendente, terminar primeiro
   if(syncPendente){ clearTimeout(syncTimer); await _syncNow(); return; }
   if(!silent) { syncStatus='syncing'; atualizarSyncUI(); }
+  const enviosAntes=_enviosOk;
   try{
     const res=await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${LOJA}&select=all_data`,{headers:{'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON}});
     if(!res.ok) throw new Error('HTTP '+res.status);
     const rows=await res.json();
-    if(rows.length&&rows[0].all_data&&Object.keys(rows[0].all_data).length){
+    // Um envio confirmou (ou está no ar) desde que esta leitura saiu: ela pode ser de antes
+    // dele, e aplicar voltava a tela e fazia a próxima edição se perder. O envio já mesclou.
+    const velha=_enviosOk!==enviosAntes||!!_syncRodando;
+    if(!velha&&rows.length&&rows[0].all_data&&Object.keys(rows[0].all_data).length){
       const parsed=rows[0].all_data;
       // Sempre merge — nunca sobrescreve local sem comparar timestamps
       state.allData=mergeAllData(state.allData,parsed);

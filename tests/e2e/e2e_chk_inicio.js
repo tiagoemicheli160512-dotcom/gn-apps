@@ -126,7 +126,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
     let payload = null;
     const orig = sb.from;
     sb.from = (t) => t === 'checklist_diario'
-      ? { upsert: async (p) => { payload = p; return { error: null }; },
+      ? { insert: async (p) => { payload = p; return { error: null }; }, upsert: async (p) => { payload = p; return { error: null }; },
           select: () => ({ eq: function () { return this; }, maybeSingle: async () => ({ data: null }) }) }
       : orig(t);
     try { await saveAll(); } catch (e) {} finally { sb.from = orig; }

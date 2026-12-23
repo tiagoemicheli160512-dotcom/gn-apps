@@ -36,7 +36,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
     const orig = sb.from.bind(sb);
     window.__gravacoes = 0;
     // As colunas de verdade de checklist_diario (information_schema, 12/11/2026).
-    window.__COLUNAS_REAIS = 'id,data_operacao,loja,venda_salao,venda_delivery,checklist,faltas,manutencao,updated_at,created_at,faltas_funcionarios,abertura,fechamento,carnes,semana_inicio,semana_fim,supervisao,repique,dinheiro_caixa,despesas,banda,vendas,checklist_pct,retiradas,supervisao_cozinha,entradas_manuais,auditorias_padrao,concluido_em,dia_fechado_em,dia_fechado_por,iniciado_em'.split(',');
+    window.__COLUNAS_REAIS = 'rev,id,data_operacao,loja,venda_salao,venda_delivery,checklist,faltas,manutencao,updated_at,created_at,faltas_funcionarios,abertura,fechamento,carnes,semana_inicio,semana_fim,supervisao,repique,dinheiro_caixa,despesas,banda,vendas,checklist_pct,retiradas,supervisao_cozinha,entradas_manuais,auditorias_padrao,concluido_em,dia_fechado_em,dia_fechado_por,iniciado_em'.split(',');
     sb.from = t => {
       if (t !== 'checklist_diario') return orig(t);
       const leitura = { eq() { return this; },
@@ -54,6 +54,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
           const erro = { data: null, error: { code: '42703', message: 'column checklist_diario.' + ruins[0] + ' does not exist' } };
           return { eq() { return this; }, single: async () => erro, maybeSingle: async () => erro };
         },
+        insert: async p => { window.__gravacoes++; window.__srv = JSON.parse(JSON.stringify(p)); return { error: null }; },
         upsert: async p => {
           const corpo = JSON.parse(JSON.stringify(p));   // o corpo sai na hora da chamada, como no fetch
           // Seção 10: segura a gravação "na rede" pra a loja mexer enquanto ela está a caminho.

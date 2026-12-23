@@ -1543,6 +1543,26 @@ let _sbVersaoDaPuxada = -1;
 // Busca o all_data mais recente de uma loja direto da nuvem. Usado por sbPush/sbPushLoja
 // pra mesclar antes de gravar — ver comentário em sbPush(). Lança erro se falhar (quem
 // chama deve abortar o push nesse caso, nunca gravar por cima com uma base vazia).
+async function _fetchLinhaAtual(lojaKey) {
+  const rows = await sbRequest("gn_lojas?loja=eq." + encodeURIComponent(lojaKey) + "&select=all_data,rev", { method: "GET" });
+  return { allData: (rows && rows[0] && rows[0].all_data) || {}, rev: rows && rows[0] ? rows[0].rev : null };
+}
+// Grava só se a linha ainda for a que foi lida (`rev`, ver gnLinhaMudar em gn-lojas-config.js).
+// false = outro app gravou no meio: quem chama relê e remonta — antes o que ele gravou sumia.
+async function _patchSeAtual(lojaKey, rev, corpo) {
+  const cond = rev != null;
+  const res = await sbRequest("gn_lojas?loja=eq." + encodeURIComponent(lojaKey) + (cond ? "&rev=eq." + rev + "&select=rev" : ""), {
+    method: "PATCH",
+    headers: { "Prefer": cond ? "return=representation" : "return=minimal" },
+    body: JSON.stringify(corpo)
+  });
+  return !cond || !Array.isArray(res) || res.length > 0;
+}
+const SB_TENTATIVAS = 8;
+const _sbEsperaConflito = i => {
+  if (i >= SB_TENTATIVAS - 1) throw new Error("Outro aparelho está gravando ao mesmo tempo.");
+  return new Promise(ok => setTimeout(ok, 60 + Math.random() * 240 * (i + 1)));
+};
 async function _fetchAllDataAtual(lojaKey) {
   const rows = await sbRequest("gn_lojas?loja=eq." + encodeURIComponent(lojaKey) + "&select=all_data", { method: "GET" });
   return (rows && rows[0] && rows[0].all_data) || {};
@@ -1574,9 +1594,11 @@ async function _sbPushAgora(loja) {
     // caixa_conferencias, fotos_caixa_sistema etc.), fora do payload conhecido aqui.
     // Sobrescrever sem mesclar apagava esses campos silenciosamente a cada autosave —
     // era o motivo do card "Enviar XML do mês" no painel voltar mesmo já confirmado.
-    const baseAllData = await _fetchAllDataAtual(loja);
-    const estFoto = _fotoEst(estIniAll);
-    const estIniAllMerged = _mergeEstIniAllPorDelta(filterByLoja(estIniAll, loja), baseAllData.estIniAll);
+    let estIniAllMerged, estFoto;
+    for (let tent = 0; ; tent++) {
+    const { allData: baseAllData, rev } = await _fetchLinhaAtual(loja);
+    estFoto = _fotoEst(estIniAll);
+    estIniAllMerged = _mergeEstIniAllPorDelta(filterByLoja(estIniAll, loja), baseAllData.estIniAll);
     const payload = {
       // estIniAll: mescla por delta, não por chave (ver _mergeEstIniAllPorDelta). vendasAll/
       // contAll/pedidoAll: mescla item a item com a nuvem — não substitui a semana inteira
@@ -1606,11 +1628,9 @@ async function _sbPushAgora(loja) {
       // minutos antes no outro app.
     };
     const mergedAllData = { ...baseAllData, ...payload };
-    await sbRequest("gn_lojas?loja=eq." + encodeURIComponent(loja), {
-      method: "PATCH",
-      headers: { "Prefer": "return=minimal" },
-      body: JSON.stringify({ all_data: mergedAllData, updated_at: new Date().toISOString(), updated_by: loja + (usuarioAtual ? '/' + usuarioAtual.nome : '') })
-    });
+    if (await _patchSeAtual(loja, rev, { all_data: mergedAllData, updated_at: new Date().toISOString(), updated_by: loja + (usuarioAtual ? '/' + usuarioAtual.nome : '') })) break;
+    await _sbEsperaConflito(tent);
+    }
     sbStatus = "online"; sbLastError = "";
     // Atualiza o estIniAll local com o valor reconciliado (delta reaplicado sobre a nuvem
     // fresca) e marca essa cópia como o novo baseline conhecido — só depois do PATCH
@@ -1645,9 +1665,11 @@ async function _sbPushLojaAgora(lojaAlvo) {
   // transferência), que pode ter campos próprios (xml_enviado_mes etc.) gravados por
   // outros apps, além de avariasAll/transferAll próprios dela que este aparelho não tem
   // como saber sem buscar antes.
-  const baseAllData = await _fetchAllDataAtual(lojaAlvo);
-  const estFoto = _fotoEst(estIniAll);
-  const estIniAllMergedAlvo = _mergeEstIniAllPorDelta(filterByLoja(estIniAll, lojaAlvo), baseAllData.estIniAll);
+  let estIniAllMergedAlvo, estFoto;
+  for (let tent = 0; ; tent++) {
+  const { allData: baseAllData, rev } = await _fetchLinhaAtual(lojaAlvo);
+  estFoto = _fotoEst(estIniAll);
+  estIniAllMergedAlvo = _mergeEstIniAllPorDelta(filterByLoja(estIniAll, lojaAlvo), baseAllData.estIniAll);
   const payload = {
     estIniAll:   estIniAllMergedAlvo,
     vendasAll:   _mergeMapaAninhadoPorLoja(filterByLoja(vendasAll, lojaAlvo), baseAllData.vendasAll),
@@ -1665,11 +1687,9 @@ async function _sbPushLojaAgora(lojaAlvo) {
     avariasAll: { [lojaAlvo]: (avariasAll[lojaAlvo] = _mergeAvariasPorId(avariasAll[lojaAlvo], (baseAllData.avariasAll||{})[lojaAlvo], _pendingDelIds.avariasAll)) },
   };
   const mergedAllData = { ...baseAllData, ...payload };
-  await sbRequest("gn_lojas?loja=eq." + encodeURIComponent(lojaAlvo), {
-    method: "PATCH",
-    headers: { "Prefer": "return=minimal" },
-    body: JSON.stringify({ all_data: mergedAllData, updated_at: new Date().toISOString(), updated_by: loja + "→" + lojaAlvo })
-  });
+  if (await _patchSeAtual(lojaAlvo, rev, { all_data: mergedAllData, updated_at: new Date().toISOString(), updated_by: loja + "→" + lojaAlvo })) break;
+  await _sbEsperaConflito(tent);
+  }
   _aplicarEstEnviado(estIniAllMergedAlvo, estFoto);
 }
 

@@ -1199,22 +1199,20 @@ async function carregarDevolucoesLojas() {
 
 async function confirmarDevolucaoPedidos(lojaKey, devId) {
   try {
-    const { data } = await db.from('gn_lojas').select('loja,all_data').eq('loja', lojaKey).single();
-    if (!data) { toast('Loja não encontrada.', 'err'); return; }
-    const allData = data.all_data || {};
-    const devs = (allData.devolucoesAll || {})[lojaKey] || [];
-    const dev = devs.find(d => d.id === devId);
-    if (!dev) { toast('Devolução não encontrada.', 'err'); return; }
-    if (dev.status !== 'loja_confirmou') { toast('Aguardando confirmação da loja primeiro.', 'err'); return; }
     const sess = JSON.parse(localStorage.getItem('gn_session_v1') || 'null');
     const user = (sess && sess.nome) || 'pedidos';
-    dev.status = 'finalizado';
-    dev.pedidos_conf_por = user;
-    dev.pedidos_conf_ts = new Date().toISOString();
-    allData.devolucoesAll = allData.devolucoesAll || {};
-    allData.devolucoesAll[lojaKey] = devs;
-    const { error } = await db.from('gn_lojas').update({ all_data: allData, updated_at: new Date().toISOString(), updated_by: 'pedidos' }).eq('loja', lojaKey);
-    if (error) throw error;
+    let falta = 'Loja não encontrada.';
+    const ok = await gnAllDataMudar({ url: SUPA_URL, key: SUPA_KEY, loja: lojaKey, extra: { updated_at: new Date().toISOString(), updated_by: 'pedidos' }, mudar: allData => {
+      const devs = (allData.devolucoesAll || {})[lojaKey] || [];
+      const dev = devs.find(d => d.id === devId);
+      if (!dev) { falta = 'Devolução não encontrada.'; return null; }
+      if (dev.status !== 'loja_confirmou') { falta = 'Aguardando confirmação da loja primeiro.'; return null; }
+      dev.status = 'finalizado';
+      dev.pedidos_conf_por = user;
+      dev.pedidos_conf_ts = new Date().toISOString();
+      return allData;
+    } });
+    if (!ok) { toast(falta, 'err'); return; }
     toast('✅ Devolução finalizada!', 'ok');
     await carregarDevolucoesLojas();
     renderProvisoes();
@@ -9763,37 +9761,27 @@ async function confirmarValorTerceiro(lojaKey, avId) {
   if (!confirm('Confirmar R$ ' + fmt(valor) + ' como valor negociado? Depois de confirmado, vai direto pra fila do Financeiro.')) return;
 
   try {
-    const { data: rows, error } = await db.from('gn_lojas').select('loja,all_data').eq('loja', lojaKey);
-    if (error) throw error;
-    const row = (rows||[])[0];
-    if (!row) throw new Error('Loja não encontrada');
-
-    const allData = JSON.parse(JSON.stringify(row.all_data || {}));
-    const avarias = (allData.avariasAll || {})[lojaKey] || [];
-    const idx = avarias.findIndex(a => a.id === avId);
-    if (idx < 0) throw new Error('Registro não encontrado');
-    if (avarias[idx].status !== 'pendente') { toast('Esse registro já foi confirmado.', 'err'); return; }
-
     let sessNome = 'Compras';
     try { sessNome = JSON.parse(localStorage.getItem(SESSION_KEY)||'null')?.nome || 'Compras'; } catch(e) {}
-
-    const qtd = parseFloat(avarias[idx].qtd) || 0;
-    const insumoNome = avarias[idx].insumo;
-    const terceiroNome = avarias[idx].tipo === 'transferencia_dinheiro'
-      ? (avarias[idx].transferOrigemLoja||'?') + ' → ' + (avarias[idx].transferDestinoLoja||'?')
-      : (avarias[idx].terceiro || 'Avaria/Desperdício');
-    avarias[idx].status = 'loja_confirmou';
-    avarias[idx].custoUnit = qtd > 0 ? +(valor/qtd).toFixed(4) : 0;
-    avarias[idx].valorTotal = valor;
-    avarias[idx].loja_conf_por = sessNome;
-    avarias[idx].loja_conf_ts = new Date().toISOString();
-    if (!allData.avariasAll) allData.avariasAll = {};
-    allData.avariasAll[lojaKey] = avarias;
-
-    const { error: errUp } = await db.from('gn_lojas')
-      .update({ all_data: allData, updated_at: new Date().toISOString(), updated_by: lojaKey+'/'+sessNome })
-      .eq('loja', lojaKey);
-    if (errUp) throw errUp;
+    let insumoNome, terceiroNome, jaFoi = false, achei = false;
+    const ok = await gnAllDataMudar({ url: SUPA_URL, key: SUPA_KEY, loja: lojaKey, extra: { updated_at: new Date().toISOString(), updated_by: lojaKey+'/'+sessNome }, mudar: allData => {
+      const av = ((allData.avariasAll || {})[lojaKey] || []).find(a => a.id === avId);
+      achei = !!av; if (!av) return null;
+      jaFoi = av.status !== 'pendente'; if (jaFoi) return null;
+      const qtd = parseFloat(av.qtd) || 0;
+      insumoNome = av.insumo;
+      terceiroNome = av.tipo === 'transferencia_dinheiro'
+        ? (av.transferOrigemLoja||'?') + ' → ' + (av.transferDestinoLoja||'?')
+        : (av.terceiro || 'Avaria/Desperdício');
+      av.status = 'loja_confirmou';
+      av.custoUnit = qtd > 0 ? +(valor/qtd).toFixed(4) : 0;
+      av.valorTotal = valor;
+      av.loja_conf_por = sessNome;
+      av.loja_conf_ts = new Date().toISOString();
+      return allData;
+    } });
+    if (jaFoi) { toast('Esse registro já foi confirmado.', 'err'); return; }
+    if (!ok) throw new Error(achei ? 'não gravou' : 'Registro não encontrado');
 
     _logAuditoria('CONFIRMAR_VALOR_TERCEIRO', { loja: lojaKey, insumo: insumoNome, terceiro: terceiroNome, valor }, {});
     $('modal-bg').classList.remove('ativo');

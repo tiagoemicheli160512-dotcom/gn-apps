@@ -183,9 +183,10 @@
   // redesenho (troca de semana, sincronização de 25 s que esperava a pessoa sair do campo)
   // apagava o que estava digitado. Cada campo tem o número da própria semana no id, então volta
   // para o mesmo lugar. Registrar a saída limpa o formulário pelo renderSaldo(), que não passa aqui.
+  // Vale também no computador e com o menu desligado: não muda o desenho, só não perde o digitado.
   var lojaDesenhada = null;
   function guardarSaidas() {
-    if (!ligado() || abaAtual() !== 'saldo' || lojaDesenhada !== LOJA) return null;
+    if (abaAtual() !== 'saldo' || lojaDesenhada !== LOJA) return null;
     return Array.prototype.filter.call(document.querySelectorAll('#content .saida-form input[id]'), function (i) { return i.value; })
       .map(function (i) { return [i.id, i.value]; });
   }

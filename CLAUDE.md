@@ -276,6 +276,22 @@ depois de o banco gravar e a fila mandou de novo. Regras:
   passa por ele. `carregarItensPedido` mantém o que foi digitado durante a leitura.
 Testes: `e2e_caixa_internet_lenta.js`, `e2e_pedido_internet_lenta.js`.
 
+## Linha inteira só se grava com o `rev` que foi lido (desde 23/12/2026)
+
+`gn_lojas`, `gn_comissoes`, `checklist_diario` e `checklist_carnes` guardam tudo da loja numa linha só.
+Ler → mudar → gravar inteira apagava o que outro app gravasse no meio (repique do Caixa, falta, nota,
+carne), sem aviso. A coluna `rev` sobe 1 a cada UPDATE (trigger `gn_rev`): o app manda
+`&rev=eq.<lido>`; voltou vazio = alguém gravou → relê, mescla de novo, tenta outra vez (até 8).
+- **Código novo que grava `all_data` usa `gnAllDataMudar`** (ou `gnLinhaMudar`), em `gn-lojas-config.js`:
+  `mudar(allData)` roda de novo a cada tentativa, sem efeito fora dela. Nunca PATCH da linha inteira a
+  partir de cópia da tela. Quem lê antes e grava depois (férias, Efetivar 5x2) junta por `gnMesclar3`
+  (`patchComissoesAllData`; mesmo campo dos dois lados = vale o daqui).
+- Gorjetas: `_syncNowExec` em laço e recarga que saiu antes de um envio é jogada fora (`_enviosOk`).
+  Check-list: `saveAll` em laço (`_gravarLinhaSeAtual`, `_carnesGravar`). Lojas: `_patchSeAtual`.
+- Sem conversão (só mestre mexe): `MASTER_CONFIG`, `EQUIPE_CONFIG`, `XADREZ_CONFIG`, linha da DRE,
+  `URGENCIA`. A coluna tem que existir ANTES de o app subir (SELECT de coluna que não existe derruba tudo).
+Testes: `e2e_gravar_sem_apagar.js`, `e2e_chk_internet_lenta.js`, `e2e_gorjetas_internet_lenta.js`.
+
 ## Caixa — valor do sistema por bandeira é obrigatório (caixas a partir de 26/12/2026)
 
 Pedido do dono (23/12), pra sempre dar pra confrontar com o sistema: bandeira com lançamento no app e
@@ -1223,7 +1239,7 @@ e `gn_painel_idx = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam como a
 - `public/gn-gorjeta-menu.js`, carregado no fim de `gn-comissoes.html`. Só celular (< 768 px) com o app à vista; `gn_gj_menu = 'antigo'` desliga (padrão das suítes em `tests/_env.js`).
 - Tira de 11 abas some; menu no pé (filho de `#app`, não fixo): Caixa (semana) · Equipe (funcs) · Pool · Relatório · Mais (folha com Resumo Mensal, WhatsApp, Saldo Pool, Dados, Log, Auditoria, Guia). Botões chamam `setTab()`; aba fora de `abasPermitidas` não aparece.
 - Número grande no topo de Caixa/Equipe/Pool, lido de `getWD` + `calcSemana` (só leitura). Selo "!" no Caixa quando dia já passado da semana atual está sem bruto.
-- **Troca de semana no Pool e no Saldo Pool** (23/12/2026, pedido do dono): barra `#gjm-semana` (‹ seletor ›) entre o cabeçalho e o `#content`, **fora** dele — sair do "Valor a distribuir" redesenha o Pool e um botão lá dentro sumiria no meio do toque. Chama o `setSemIdx()` de sempre (mesma pergunta e mesma faixa); o embrulho do `setSemIdx` grava antes o campo aberto (na semana em que foi digitado) e o do `render` devolve o que estava digitado na saída do Saldo Pool (antes a sincronização apagava; no computador ainda apaga). Aba nova: `SEMANA_EM`. Teste: `tests/e2e/e2e_gorjeta_semana_pool.js`.
+- **Troca de semana no Pool e no Saldo Pool** (23/12/2026, pedido do dono): barra `#gjm-semana` (‹ seletor ›) entre o cabeçalho e o `#content`, **fora** dele — sair do "Valor a distribuir" redesenha o Pool e um botão lá dentro sumiria no meio do toque. Chama o `setSemIdx()` de sempre (mesma pergunta e mesma faixa); o embrulho do `setSemIdx` grava antes o campo aberto (na semana em que foi digitado) e o do `render` devolve o que estava digitado na saída do Saldo Pool (antes a sincronização apagava; vale também no computador, e lá o botão de registrar não tira o foco do campo, senão o redesenho adiado trocava o botão no meio do clique e o clique se perdia). Aba nova: `SEMANA_EM`. Teste: `tests/e2e/e2e_gorjeta_semana_pool.js`.
 - **Saldo Pool como "Conta da semana"** (23/12/2026, escolhida entre 3 prévias): `public/gn-gorjeta-saldo.js`, carregado antes do menu, troca só o desenho do `renderSaldo` no celular (`gn_gj_saldo = 'antigo'` desliga, padrão das suítes). Veio + entrou = tinha para ratear; menos equipe e saídas = sobrou, e para onde foi. Selo "atual" na semana vigente; futuras só se escolhidas ou com saída; as 8 últimas e "Ver semanas anteriores". **Nenhuma conta mora lá**: lê `calcSemana`, `_saldoPoolPorSemana` e `_saidaMaxima`; grava por `confirmarSaida`/`removeSaida` com os mesmos ids. Teste: `tests/e2e/e2e_gorjeta_saldo_conta.js`. Prévia: https://claude.ai/artifact/QSFDq69Xke89pVsrRXA4XC
 - Embrulha `window.render`; telas, cálculos, travas e relatórios iguais. Faixas presas no pé (`#gn-vendahist-faixa`, `#gn-deploy-update-banner`) sobem para cima do menu.
 - Teste: `tests/e2e/e2e_gorjeta_menu.js` (toque de verdade, 320/360 px; esconde `#gate-presenca` e as travas).
