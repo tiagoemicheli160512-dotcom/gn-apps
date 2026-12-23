@@ -309,7 +309,12 @@ ler a auditoria, não mexe em dia já começado (tenta na próxima abertura). V�
 vazia: vale a mais nova com itens entre os 7 registros anteriores.
 Contagem: aviso do topo e menu de baixo usam `_manutContagem()` — conserto (com o oficial do RH),
 a confirmar e louça **separados**; antes diziam "34 de manutenção" com a aba vazia (eram utensílios).
-Os 10 consertos antigos não foram devolvidos (a loja confirma). Teste: `e2e_chk_pendencia_vespera.js`.
+Dos 10 consertos antigos, 9 voltaram pra lista em 23/12 (a loja confirmou; backup 109). Teste: `e2e_chk_pendencia_vespera.js`.
+
+**Registro oficial exige descrição** (23/12/2026): app Manutenção › Registrar não salva sem descrição
+de 10+ letras (`_ofDescValidar`, mesma regra do `_manutDescFalta` do Check-list). Um "Estrutura" de
+06/08 sem descrição nem setor deixou a Nova América com um "confirmar" sem saber de quê. Teste:
+`e2e_manut_oficial_descricao.js`.
 
 ## Visita: chegada longe da loja (desde 18/12/2026)
 
