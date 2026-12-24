@@ -589,6 +589,20 @@ explícito, mostrando qual eles vão precisar trocar".
   `sexo` no cadastro é perguntado antes.
 - Teste: `e2e_folgas_domingo.js` (servido por http, por causa do localStorage no reload).
 
+## 🧪 Testar travas — mestre vê como o gerente, sem gravar (desde 24/12/2026)
+
+As travas liberam o mestre, então ele não via a tela que a loja vê. `gn-testar-travas.html` (só mestre; botão em
+Trocar loja › Ferramentas do mestre e no quadro 🔒 da loja) abre o app **de verdade** num iframe como o gerente
+ou sub da loja, no dia e hora escolhidos, com dados reais.
+- **Nada é gravado** (`gn-teste-modo.js`): localStorage/sessionStorage viram cópia em memória, o relógio anda pro
+  dia escolhido e o fetch só deixa sair leitura. Função do banco só passa se estiver em `SO_LEITURA` (as que são
+  STABLE/IMMUTABLE no Postgres); o resto recebe resposta de mentira. `verificar_login` aceita qualquer senha;
+  nome com "supervisor" entra como supervisor.
+- **Todo app novo** (`public/gn-*.html`) precisa do trecho `window.name==='gn-teste'` como 1º script do `<head>`;
+  fora do quadro ele não faz nada. Página sem ele é fechada pelo teste. RPC nova só de leitura: criar como STABLE e
+  pôr em `SO_LEITURA`, senão a tela aparece vazia no teste.
+- Trava nova: dá pra testar aqui antes da data dela. Teste: `e2e_testar_travas.js`.
+
 ## Relatórios PDF no celular (desde 11/12/2026)
 
 `gnRelatorioHtml` (gn-lojas-config.js) põe `<meta viewport width=620>` (`GN_PDF_CEL_LARGURA`) em

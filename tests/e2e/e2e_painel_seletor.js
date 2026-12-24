@@ -111,7 +111,8 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   check('Inativas abre e mostra Campo Grande, que abre a loja como antes', !!cg && /selecionarLojaMestre\('CAMPO GRANDE'\)/.test(cg.oc), JSON.stringify(cg));
   await page.click('[data-ps="ferr"]'); await espera();
   e = await estado();
-  check('Ferramentas do mestre: as 4, mesmos botões', e.ferr.join('|') === 'abrirStatusLojas()|abrirFeriadoTrabalhado()|abrirLojaFechada()|abrirCaixaDiasJuntos()', e.ferr.join('|'));
+  // 24/12/2026: entrou o 🧪 Testar travas (e2e_testar_travas.js); as 4 de antes seguem iguais.
+  check('Ferramentas do mestre: Testar travas + as 4, mesmos botões', e.ferr.join('|') === "location.href='gn-testar-travas.html'|" + 'abrirStatusLojas()|abrirFeriadoTrabalhado()|abrirLojaFechada()|abrirCaixaDiasJuntos()', e.ferr.join('|'));
 
   // Tocar num cartão abre a loja e fecha a folha
   await page.click(`.ps-c[data-k="${L[2]}"]`); await espera(250);
