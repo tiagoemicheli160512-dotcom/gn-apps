@@ -18,6 +18,7 @@ const FICHAS = [
   { num: 2, nome: 'LINGUIÇA', tipo: 'prato', status: 'confirmada', motivos: [], historico: [], cardapio: [{ item: 'LINGUIÇA CROC', preco: 50, cat: 'NOVIDADES' }], ingredientes: [I('CARNE', null, null)] },
   { num: 3, nome: 'CARO', tipo: 'prato', status: 'confirmada', motivos: [], historico: [], cardapio: [{ item: 'PRATO CARO', preco: 40, cat: 'NOVIDADES' }], ingredientes: [I('CARNE', 0.4, null, 9)] },
   { num: 50, nome: 'RECHEIO DE CAMARÃO', tipo: 'producao', status: 'confirmada', motivos: [], historico: [], rendimento: 2, cardapio: [], ingredientes: [I('CAMARAO', 1, 'KG', 40)] },
+  { num: 51, nome: 'CUPIM PROD', tipo: 'producao', status: 'confirmada', motivos: [], historico: [], rendimento: 1, cardapio: [], ingredientes: [I('CARNE', 1, 'KG', 40)] },
 ];
 const V = (insumo, item_id) => ({ insumo, tipo: 'catalogo', item_id, fator: 1, status: 'auto' });
 const VINC = [V('CARNE', 1), V('LEITE', 2), V('OVO', 3), V('CAMARAO', 4), { insumo: 'RECHEIO', tipo: 'subficha', ficha: 50, fator: 1, status: 'auto' }];
@@ -96,6 +97,51 @@ const VINC = [V('CARNE', 1), V('LEITE', 2), V('OVO', 3), V('CAMARAO', 4), { insu
   await p.tap('.fe-editar'); await p.fill('.fe-qtd[data-k="0"]', ''); await p.tap('.fe-salvar[data-conf="0"]');
   check('quantidade vazia não salva', grav.length === 2 && /Preencha a quantidade/.test(await txt('.fe-erro')));
   await p.tap('.fe-cancelar');
+  // ── rendimento (24/12/2026): recheio, receita de R$ 60 que o caderno dizia render 2 (R$ 30/kg)
+  await p.tap('.fe-sub[data-num="50"]'); await p.tap('.fe-editar');
+  check('receita de produção abre o rendimento; sem mexer, nenhum prato muda', (await p.inputValue('.fr-qtd')) === '2' && (await p.inputValue('.fr-und')) === 'kg' && (await txt('.fr-efeito')) === '', await txt('.fr-efeito'));
+  await p.fill('.fr-qtd', '1,5');
+  const ef = await txt('.fr-efeito');
+  check('mostra antes de salvar o prato que muda: recheio 100 g de R$ 3,00 → R$ 4,00', /1 prato do cardápio muda de custo ao salvar: CUSCUZ DO TESTE R\$ ([\d,]+) → R\$ ([\d,]+)/.test(ef) && Math.round((parseFloat(RegExp.$2.replace(',', '.')) - parseFloat(RegExp.$1.replace(',', '.'))) * 100) === 100, ef);
+  check('…e o custo por kg na hora; cabe em 360 px', /Rendimento 1,5 kg Custo por kg R\$ 40,00/.test(await txt('.fx-nums')) && await largo(), await txt('.fx-nums'));
+  await p.fill('.fr-qtd', '1');
+  check('rendimento igual à soma do peso cru: avisa antes de confirmar', /soma dos ingredientes crus/.test(await txt('.fr-cru')), await txt('.fr-efeito'));
+  await p.fill('.fr-qtd', '1,5'); check('…e o aviso some com o peso pronto', (await txt('.fr-cru')) === '');
+  await p.fill('.fr-qtd', ''); await p.tap('.fe-salvar[data-conf="0"]');
+  check('rendimento vazio não salva', grav.length === 2 && /quanto a receita rende/.test(await txt('.fe-erro')));
+  await p.fill('.fr-qtd', '1500'); await p.selectOption('.fr-und', 'g'); await p.tap('.fe-salvar[data-conf="0"]'); await p.waitForSelector('.fe-editar');
+  const gr = grav[2];
+  check('grava 1500 g como 1,5 KG, com o antes e o depois no histórico', gr.p_num === 50 && gr.p_dados.rendimento === 1.5 && gr.p_dados.rendimento_und === 'KG' && /rendimento 2 → 1,5 kg/.test(gr.p_o_que), gr);
+  await p.tap('.fx-volta'); await p.waitForTimeout(250);
+  check('voltando ao prato, o recheio já vem pelo rendimento novo', /RECHEIO 100 g R\$ 40,00\/kg R\$ 4,00/.test(await txt()), await txt());
+  await p.tap('.fe-sub[data-num="50"]'); await p.tap('.fe-editar'); await p.tap('.fe-salvar[data-conf="0"]'); await p.waitForSelector('.fe-editar');
+  check('salvar sem mexer no rendimento não manda rendimento', !('rendimento' in grav[3].p_dados), grav[3].p_dados);
+  await p.goBack(); await p.waitForTimeout(250);
+  const pu = await p.evaluate(() => {
+    const V = { REC: { tipo: 'subficha', ficha: 2, fator: 1 } }, F = (r, i) => ({ vinc: V, cat: {}, fichas: { 1: { num: 1, ingredientes: [Object.assign({ insumo: 'REC', custo_caderno: 9 }, i)] }, 2: Object.assign({ num: 2, tipo: 'producao', ingredientes: [{ insumo: 'X', qtd: 1, und: 'KG', custo_caderno: 10 }] }, r) } });
+    const c = (r, i) => +gnFichas.custoFicha(F(r, i), 1).total.toFixed(2);
+    return [c({ rendimento: 2 }, { qtd: 0.4, und: 'KG' }), c({ rendimento: 2, rendimento_und: 'KG' }, { qtd: 0.4, und: 'KG' }), c({ rendimento: 2, rendimento_und: 'KG' }, { qtd: 4, und: null }), c({ rendimento: 2, rendimento_und: 'KG' }, { qtd: 1, und: 'PCT' }), c({ rendimento: 5, rendimento_und: 'UNID' }, { qtd: 1, und: 'UND' }), c({ rendimento: 2, rendimento_und: 'L' }, { qtd: 0.4, und: 'KG' })];
+  });
+  check('conta: não confirmado = caderno (9); confirmado = qtd × receita ÷ rendimento (2); sem unidade = a da receita (20); pacote × kg = caderno (9); por unidade (2); litro ≈ quilo (2)', pu.join() === '9,2,20,9,2,2', pu);
+  // ── média de mercado: sugestão opcional
+  await p.goBack(); await p.waitForTimeout(250); await p.tap('.fichas-filtro[data-f="producao"]');
+  await p.tap('.fichas-cab[data-num="50"]'); await p.tap('.fe-editar');
+  check('receita sem fonte: diz que não há média confiável, sem botão', /Não achei média de mercado confiável/.test(await txt('.fr-sug')) && !(await p.locator('.fr-usar').count()), await txt('.fr-sug'));
+  await p.tap('.fe-cancelar'); await p.tap('.fx-volta'); await p.waitForTimeout(250);
+  await p.tap('.fichas-cab[data-num="51"]'); await p.tap('.fe-editar');
+  check('cupim: sugere 460 g com a fonte, sem mexer no campo', /Média de mercado: 460 g/.test(await txt('.fr-sug')) && /cupim assado/.test(await txt('.fr-sug')) && (await p.inputValue('.fr-qtd')) === '1' && await largo(), await txt('.fr-sug'));
+  const n0 = grav.length; await p.tap('.fe-salvar[data-conf="0"]'); await p.waitForSelector('.fe-editar');
+  check('ignorar a sugestão e salvar não grava rendimento', grav.length === n0 + 1 && !('rendimento' in grav[n0].p_dados));
+  await p.tap('.fe-editar'); await p.tap('.fr-usar');
+  check('"Usar esta média" preenche 460 g e mostra em uso', (await p.inputValue('.fr-qtd')) === '460' && (await p.inputValue('.fr-und')) === 'g' && /em uso/.test(await txt('.fr-sug')), await txt('.fr-sug'));
+  await p.tap('.fe-salvar[data-conf="0"]'); await p.waitForSelector('.fe-editar');
+  check('…grava 0,46 KG e o histórico diz que é média de mercado', grav[n0 + 1].p_dados.rendimento === 0.46 && /460 g \(média de mercado\)/.test(grav[n0 + 1].p_o_que), grav[n0 + 1]);
+  await p.tap('.fe-editar'); await p.fill('.fr-qtd', '500'); await p.tap('.fe-salvar[data-conf="0"]'); await p.waitForSelector('.fe-editar');
+  check('…e depois de pesar, o valor digitado não leva a marca', grav[n0 + 2].p_dados.rendimento === 0.5 && !/mercado/.test(grav[n0 + 2].p_o_que), grav[n0 + 2].p_o_que);
+  const mk = await p.evaluate(() => { const g = (nome, ing) => { const r = gnFichas.rendMercado({ vinc: {}, cat: {} }, { tipo: 'producao', nome, ingredientes: ing.map(x => ({ insumo: x[0], qtd: x[1], und: x[2] })) }); return r && r.kg; };
+    return [g('FAROFA DE OVOS', [['FARINHA', 0.95, 'KG'], ['OVOS', 1, 'UND']]), g('FICHA ARROZ', [['ARROZ BRANCO', 5, 'KG'], ['OLEO', 0.45, 'L']]), g('PURÊ DE BATATA', [['BATATA', 2, 'KG'], ['LEITE', 0.5, 'L']]), g('FAROFA DE CUSCUZ', [['CUSCUZ', 1, 'KG']])]; });
+  check('conta da média: farofa na soma (ovo = 50 g), arroz e batata só no ingrediente principal', JSON.stringify(mk) === '[0.84,12.1,2.1,null]', mk);
+  await p.tap('.fx-volta'); await p.waitForTimeout(250); await p.tap('.fichas-filtro[data-f="cardapio"]'); await p.tap('.fichas-cab[data-num="1"]');
   // ── receita de produção: dobrar o camarão dobra o recheio do prato
   const dobro = await p.evaluate(async () => { const d = await gnFichas.carregar(); const a = gnFichas.custoFicha(d, 1).linhas[1].valor; Object.assign(d.fichas[50].ingredientes[0], { qtd: 2, qtd_caderno: 1 }); d._memo = {}; return [a, gnFichas.custoFicha(d, 1).linhas[1].valor]; });
   check('corrigir a receita de produção chega no prato (6 → 12)', dobro[0] === 6 && dobro[1] === 12, dobro);

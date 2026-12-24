@@ -730,6 +730,13 @@ passo (`aoAbrir`/`voltar`, `_registrarTelaSobreposta`). Só mestre corrige.
 - `custo_caderno` é o custo da quantidade **antiga**. Corrigida a quantidade, a antiga fica em `qtd_caderno` e
   `custoFicha` faz a proporção — antes, corrigir sub-ficha ou item sem preço no catálogo não mudava o custo.
 - Ficha com ingrediente sem quantidade não tem CMV ("incompleta"; Linguiça Croc mostrava 0,0%).
+- **Rendimento na mesma correção** (receita de produção; 24/12/2026): `rendimento_und` preenchido = confirmado
+  pelo mestre → custo no prato = quantidade × receita ÷ rendimento, a conta do estoque. Nulo = proporção do
+  caderno, como antes (nada muda sozinho). Só grava se mexeu ou apertou "✓ Está certo"; a tela mostra antes
+  os pratos que mudam. Uso em outra unidade (1 pct × kg) fica no caderno. O anterior vai pra
+  `rendimento_caderno`. Os rendimentos de 11/12 (farofa de ovos, vatapá, arroz, rabada…) são média de mercado.
+  **Média de mercado = sugestão** (`REND_REF`/`rendMercado`): só com fonte conferida (10 receitas) e só entra em "Usar
+  esta média" (o histórico marca). Sem fonte, a tela diz que não achou — não inventar fator.
 Teste: `e2e_fichas_como_pdf.js`.
 
 ## Observações das abas do Check-list (desde 17/12/2026)
@@ -1388,6 +1395,12 @@ loja sem venda no anterior usa o ritmo da rede; sem comparação, dias corridos.
 Visão geral ("Da meta" e Lojas × meta, cada loja contra o próprio ritmo), Atenção "🎯 em N%
 da meta" (meta do PERÍODO, `_dashMetaDe`; avisa abaixo de 60% do esperado) e o "x/N no ritmo
 da meta" do Aba a aba. Teste: `e2e_meta_ritmo.js`.
+
+**🎯 Meta do mês na Home da loja** (24/12/2026, pedido do dono): em "Venda do mês" (`_metaMesLoja` /
+`_metaMesHtml`), a mesma meta mensal da aba Metas (`gn_metas_lojas`) e o mesmo ritmo do Painel (a parte
+que os mesmos dias venderam no mês passado; sem mês passado suficiente, dias corridos, dito na tela).
+Conta até o último dia lançado; "por dia" não conta `gnLojaFechada`. Sem meta, sem quadro. Teste:
+`e2e_home_meta_mes.js`.
 
 ## Topo da Home (Todas as lojas): "lojas ok" e "💵 cx" (desde 17/12/2026)
 

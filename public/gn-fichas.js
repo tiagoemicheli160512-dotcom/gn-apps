@@ -86,7 +86,11 @@
         // Rendimento corrigido pro peso pronto (rendimento_caderno guarda o antigo): a mesma
         // quantidade no prato passa a ser fração menor do lote — igual ao que o estoque baixa.
         var rc = num(sf.rendimento_caderno), ajR = rc > 0 && rend > 0 ? rc / rend : 1;
-        if (cc && s0) { val = cc * sc / s0 * ajR; fonte = 'subficha'; }
+        // Rendimento confirmado na tela (rendimento_und, 24/12/2026): quantidade × custo da receita ÷ rendimento,
+        // a mesma conta do estoque. Em outra unidade (1 pct de uma receita em kg) não há como converter: fica a proporção.
+        var ru = undRend(sf), iu = ru && q != null && rend > 0 ? unidadeDe(d, i).u : null, qb = iu === 'ml' || iu === 'g' ? q / 1000 : q;
+        if (iu && familia(iu) === familia(ru)) { val = qb * (num(v.fator) || 1) * sc / rend; fonte = 'subficha'; }
+        else if (cc && s0) { val = cc * sc / s0 * ajR; fonte = 'subficha'; }
         else if (q && rend) { val = q * sc / rend; fonte = 'subficha'; }
         det = 'ficha ' + String(v.ficha).padStart(3, '0') + ' ' + sf.nome;
       } else if (v && v.tipo === 'catalogo' && v.item_id && d.cat[v.item_id] && q != null && v.status !== 'sem_vinculo') {
@@ -117,12 +121,16 @@
   // "Unid" em 0,3: o custo sempre foi quantidade × preço da unidade do catálogo, então vale a do catálogo.
   // "ML" com 0,05 é litro (50 ml). `conferir` = deduzida; some quando o mestre confirma na correção.
   var UNID = { KG: 'kg', KGS: 'kg', L: 'l', LT: 'l', LITRO: 'l', LITROS: 'l', UNID: 'un', 'UNID.': 'un', UND: 'un', UN: 'un', ML: 'ml', PCT: 'pct', G: 'g', GR: 'g' };
+  function undRend(f) { return f && f.rendimento_und ? UNID[up(f.rendimento_und)] || null : null; }
+  function familia(u) { return u === 'l' || u === 'ml' || u === 'g' ? 'kg' : u; }   // litro ≈ quilo, como no estoque
   function unidadeDe(d, i) {
     var t = up(i.und), u = t ? UNID[t] || t.toLowerCase() : null, q = num(i.qtd), v = d.vinc[up(i.insumo)];
     if (u === 'ml' && q != null && q < 1) return { u: 'l', conferir: false };
     var cat = v && v.tipo === 'catalogo' ? d.cat[v.item_id] : null, p = cat ? precoUnit(cat) : null, base = p ? p.base : null, ft = (v && num(v.fator)) || 1, um = ft > 0.5 && ft < 2;
     if (u === 'un' && !i.und_ok && q != null && q < 1 && um && (base === 'kg' || base === 'un')) return { u: 'kg', conferir: true };
     if (u) return { u: u, conferir: false };
+    var ur = v && v.tipo === 'subficha' ? undRend(d.fichas[v.ficha]) : null;
+    if (ur && q != null) return { u: ur, conferir: true };   // sem unidade escrita: a da receita
     if (q == null) return { u: null, conferir: false };
     return { u: base === 'l' && q < 5 ? 'l' : base === 'kg' && um ? 'kg' : q % 1 === 0 ? 'un' : 'kg', conferir: true };
   }
@@ -268,7 +276,7 @@
     '.fichas table.fx-t{width:100%;border-collapse:collapse;margin-top:8px;font-variant-numeric:tabular-nums}.fichas .fx-t th{font-size:10.5px;font-weight:700;color:var(--t3,#64748b);text-align:right;padding:6px 0 5px 7px;border-bottom:1px solid var(--t1,#111);vertical-align:bottom;line-height:1.15}.fichas .fx-t td{font-size:12px;padding:9px 0 9px 7px;border-bottom:1px solid var(--b1,rgba(0,0,0,.1));text-align:right;white-space:nowrap}' +
     '.fichas .fx-t th:first-child,.fichas .fx-t td:first-child{text-align:left;padding-left:0;white-space:normal;overflow-wrap:anywhere}.fichas .fx-t td small{display:block;font-size:10.5px;font-weight:600;white-space:normal;line-height:1.35}.fichas .fx-t tfoot td{border-bottom:0;border-top:2px solid var(--t1,#111);font-size:14px;font-weight:900}' +
     '.fichas .fe-sub{border:0;background:none;padding:4px 0;min-height:30px;font-size:12px;font-weight:800;color:var(--txt-red,#b91c1c);text-align:left;text-decoration:underline;text-underline-offset:3px}.fichas .fx-nota{font-size:11.5px;color:var(--t2,#334155);line-height:1.45;margin-top:8px}' +
-    '.fichas .fx-ac{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}.fichas .fx-ac button{min-height:44px}.fichas .fx-l{border-bottom:1px solid var(--b1,rgba(0,0,0,.1));padding:9px 0}.fichas .fx-l>div{display:flex;gap:6px;align-items:center}.fichas .fx-l>div+div{margin-top:6px}' +
+    '.fichas .fx-ac{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}.fichas .fx-ac button{min-height:44px}.fichas .fx-l{border-bottom:1px solid var(--b1,rgba(0,0,0,.1));padding:9px 0}.fichas .fx-l>div{display:flex;gap:6px;align-items:center}.fichas .fx-l>div+div{margin-top:6px}.fichas .fx-rend>.fx-nota,.fichas .fx-rend>.fr-efeito,.fichas .fx-rend>.fr-sug{display:block}' +
     '.fichas .fx-l input,.fichas .fx-l select{height:44px;font-size:16px;font-family:inherit;border:1px solid var(--b1,rgba(0,0,0,.2));border-radius:8px;background:var(--s2,#fff);color:var(--t1,#111);padding:0 8px;box-sizing:border-box}.fichas .fe-ins{flex:1;min-width:0}.fichas .fe-qtd{width:92px;text-align:right}.fichas .fe-und{width:78px}.fichas .fe-custo{flex:1;text-align:right;font-size:13px;font-weight:800;white-space:nowrap}.fichas .fe-del{width:44px;height:44px;flex:none;border:0;background:none;font-size:15px;color:var(--txt-red,#b91c1c)}' +
     '@media(max-width:560px){.fichas .fx-nums{grid-template-columns:repeat(2,minmax(0,1fr))}.fichas .fx-nums>div:nth-child(odd){border-left:0;padding-left:0}.fichas .fx-nums>div:nth-child(n+3){border-top:1px solid var(--b1,rgba(0,0,0,.1))}}</style>';
   var CAIXA = 'background:' + C.s2 + ';border:1px solid ' + C.b1 + ';border-radius:14px;overflow:hidden';
@@ -281,11 +289,27 @@
     else { st.aberta = null; el.innerHTML = CSS + '<div class="fichas" style="' + CAIXA + '">' + cardapio(st) + '</div>'; }
     ligar(el);
   }
+  // Receita cujo custo usado nos pratos não bate (10%+) com custo ÷ rendimento → { num: { uso, rec } }.
+  // Só as de rendimento ainda não confirmado: confirmado, a conta é uma só.
+  function divergencias(d) {
+    var m = d._memo = d._memo || {}; if (m._div) return m._div;
+    var r = {};
+    Object.keys(d.fichas).forEach(function (k) {
+      custoFicha(d, +k).linhas.forEach(function (l) {
+        var v = l.vinculo, s = l.fonte === 'subficha' && v ? d.fichas[v.ficha] : null, rd = s ? num(s.rendimento) : null;
+        if (!s || !(rd > 0) || !l.qtd || undRend(s) || ['kg', 'l'].indexOf(unidadeDe(d, l).u) < 0) return;
+        var rec = custoFicha(d, v.ficha).total / rd, uso = l.valor / l.qtd;
+        if (rec > 0 && Math.abs(uso / rec - 1) > 0.1 && (!r[v.ficha] || uso > r[v.ficha].uso)) r[v.ficha] = { uso: uso, rec: rec };
+      });
+    });
+    return (m._div = r);
+  }
   // Uma linha: nome · preço (ou custo, fora do cardápio) · CMV.
   function linhaFicha(st, f, k) {
     var d = st.d, cm = cmvDe(d, f), x = k == null ? null : cm[k], c = custoFicha(d, f.num), sub = [];
     if (k == null) sub.push(n3(f.num) + (f.tipo !== 'prato' ? ' · ' + (f.tipo === 'producao' ? 'produção' : 'funcionário') : '') + ' · custo');
     if (f.status !== 'confirmada') sub.push('<span style="color:' + C.warn + '">' + ((f.motivos || []).length ? '⚠️ ' + f.motivos.length + ' a ver' : 'a confirmar') + '</span>');
+    if (f.tipo === 'producao' && divergencias(d)[f.num]) sub.push('<span style="color:' + C.warn + '">conferir rendimento</span>');
     var y = x || (k == null && cm.length ? cm[0] : null);
     var cmv = !y ? '' : y.semPorcao ? '<span style="color:' + C.warn + ';font-size:10.5px">falta porção</span>' : y.incompleta ? '<span style="color:' + C.warn + ';font-size:10.5px">incompleta</span>' : '<span style="color:' + (y.cmv > 30 ? C.bad : C.ok) + '">' + pct(y.cmv) + '</span>';
     return '<div class="fichas-item" data-num="' + f.num + '"><button class="fichas-cab" data-num="' + f.num + '" data-k="' + (k || 0) + '"><span class="fx-n">' + esc(x ? x.item : f.nome) + (sub.length ? '<small>' + sub.join(' · ') + '</small>' : '') + '</span><span class="fx-p">' + brl(x ? x.preco : c.total) + '</span><span class="fx-c">' + cmv + '</span></button></div>';
@@ -318,9 +342,10 @@
   }
 
   function caixaNum(rot, val, cls, cor) { return '<div><small>' + rot + '</small><b class="' + (cls || '') + '"' + (cor ? ' style="color:' + cor + '"' : '') + '>' + val + '</b></div>'; }
+  var NOMEU = { kg: 'kg', l: 'litro', un: 'unidade', pct: 'pacote' };
   // Os 4 números do topo. `x` = item do cardápio pelo qual a ficha foi aberta.
   function numeros(f, x, total) {
-    if (f.tipo === 'producao') { var r = num(f.rendimento); return caixaNum('Custo da receita', brl(total)) + caixaNum('Rendimento', r ? nBr(r, 3) : '—') + caixaNum('Custo ÷ rendimento', r ? brl(total / r) : '—') + caixaNum('Ingredientes', String((f.ingredientes || []).length)); }
+    if (f.tipo === 'producao') { var r = num(f.rendimento); return caixaNum('Custo da receita', brl(total)) + caixaNum('Rendimento', r ? (undRend(f) ? mede(r, undRend(f)) : nBr(r, 3)) : '—') + caixaNum(undRend(f) ? 'Custo por ' + NOMEU[undRend(f)] : 'Custo ÷ rendimento', r ? brl(total / r) : '—') + caixaNum('Ingredientes', String((f.ingredientes || []).length)); }
     var cmv = x && x.preco && !x.incompleta ? total / x.preco * 100 : null;
     return caixaNum('Preço de venda', x ? brl(x.preco) : '—') + caixaNum('Custo do prato', brl(total), 'fx-total') + caixaNum('CMV', pct(cmv), 'fx-cmv', cmv == null ? '' : cmv > 30 ? C.bad : C.ok) + caixaNum('Lucro bruto', cmv == null ? '—' : brl(x.preco - total), 'fx-lucro');
   }
@@ -332,12 +357,14 @@
     if (x && x.semPorcao) avisos += '<div class="fx-nota" style="color:' + C.warn + '">' + esc(cm.map(function (y) { return y.item; }).join(', ')) + ' (cardápio): esta é a ficha do lote — falta a ficha da porção vendida pra calcular o CMV.</div>';
     if (x && x.incompleta && !ed) avisos += '<div class="fx-nota" style="color:' + C.warn + '">Ficha incompleta: falta quantidade, por isso o CMV não aparece.</div>';
     if (cm.length > 1 && !prod) avisos += '<div class="fx-nota">Mesma ficha no cardápio: ' + cm.filter(function (y) { return y !== x; }).map(function (y) { return esc(y.item) + ' ' + brl(y.preco) + ' (CMV ' + pct(y.cmv) + ')'; }).join(' · ') + '</div>';
+    var dv = prod && !ed ? divergencias(d)[f.num] : null;
+    if (dv) avisos += '<div class="fx-nota fx-diverge" style="color:' + C.warn + '">Nos pratos esta receita entra a ' + brl(dv.uso) + ' o quilo, mas por ela mesma o quilo sai a ' + brl(dv.rec) + '. Confirme quanto ela rende pronta' + (mestre ? ' em "Corrigir quantidades e rendimento"' : '') + '.</div>';
     var usa = !prod || ed ? [] : Object.keys(d.fichas).map(function (k) { return d.fichas[k]; }).filter(function (y) { return (y.ingredientes || []).some(function (i) { var v = d.vinc[up(i.insumo)]; return v && v.tipo === 'subficha' && +v.ficha === f.num && y.num !== f.num; }); });
     var temSub = c.linhas.some(function (l) { return l.vinculo && l.vinculo.tipo === 'subficha' && d.fichas[l.vinculo.ficha] && l.vinculo.ficha !== f.num; });
     var hist = (f.historico || []).slice(-3).reverse().map(function (h) { return esc(h.por) + ' · ' + new Date(h.em).toLocaleDateString('pt-BR') + ' · ' + esc(h.o_que); }).join('<br>');
     return '<div class="fx-top"><button class="fx-volta">← ' + (ant ? esc(ant.nome) : 'Voltar ao cardápio') + '</button><div class="fx-tit">' + esc(x && !prod ? x.item : f.nome) + '</div>' +
         '<div class="fx-sub">' + (prod ? 'Ficha de produção' : 'Ficha técnica') + ' nº ' + n3(f.num) + ' · custos de hoje · ' + (f.status === 'confirmada' ? '✓ confirmada' : 'a confirmar') + (mestre ? '' : ' · Só o mestre edita') + '</div></div>' +
-      '<div class="fx-corpo fichas-det"><div class="fx-nums">' + numeros(f, ed && x ? Object.assign({}, x, { incompleta: false }) : x, cE.total) + '</div>' + avisos +
+      '<div class="fx-corpo fichas-det"><div class="fx-nums">' + numeros(ed ? fichaEditada(st) : f, ed && x ? Object.assign({}, x, { incompleta: false }) : x, cE.total) + '</div>' + avisos +
       (ed ? editor(st, cE) : tabela(st, f, c, mestre)) +
       (temSub && !ed ? '<div class="fx-nota">Os itens em vermelho são receitas de produção: toque para ver como o custo deles é formado.</div>' : '') +
       (!ed && c.linhas.length ? '<button class="fe-fontes" style="border:0;background:none;padding:8px 0;min-height:40px;font-size:12px;font-weight:700;color:' + C.t2 + ';text-decoration:underline;text-underline-offset:3px">' + (st.fontes ? 'Esconder de onde vem cada preço' : 'De onde vem cada preço' + (mestre ? ' / trocar vínculo' : '')) + '</button>' : '') +
@@ -347,7 +374,7 @@
       (st.erro ? '<div class="fe-erro" role="alert" style="font-size:12.5px;font-weight:700;color:' + C.bad + ';margin-top:8px">' + esc(st.erro) + '</div>' : '') +
       (mestre ? '<div class="fx-ac">' + (ed
           ? '<button class="fe-salvar" data-conf="0" style="' + bt('#334155') + '">Salvar</button><button class="fe-salvar" data-conf="1" style="' + bt('#047857') + '">Salvar e confirmar</button><button class="fe-cancelar" style="' + bt(null) + '">Cancelar</button>'
-          : '<button class="fe-editar" style="' + bt(VERM) + '">Corrigir quantidades</button>' + (f.status !== 'confirmada' ? '<button class="fe-confirmar" style="' + bt('#047857') + '">✓ Está certa — confirmar</button>' : '<button class="fe-reabrir" style="' + bt(null) + '">Reabrir</button>')) + '</div>' : '') +
+          : '<button class="fe-editar" style="' + bt(VERM) + '">' + (prod ? 'Corrigir quantidades e rendimento' : 'Corrigir quantidades') + '</button>' + (f.status !== 'confirmada' ? '<button class="fe-confirmar" style="' + bt('#047857') + '">✓ Está certa — confirmar</button>' : '<button class="fe-reabrir" style="' + bt(null) + '">Reabrir</button>')) + '</div>' : '') +
       (hist ? '<div style="font-size:11px;color:' + C.mut + ';margin-top:10px;line-height:1.5">' + hist + '</div>' : '') + '</div>';
   }
   function tabela(st, f, c, mestre) {
@@ -372,6 +399,10 @@
     var un = u.u === 'kg' ? (peq ? 'g' : 'kg') : u.u === 'l' ? (peq ? 'ml' : 'L') : u.u || 'g';
     return { orig: i, insumo: i.insumo || '', txt: q == null ? '' : String(+(peq ? q * 1000 : q).toFixed(6)).replace('.', ','), un: un, u0: u.u, conferir: u.conferir, tocou: false };
   }
+  function rendInicial(f) {
+    var l = linhaEdicao({ vinc: {}, cat: {} }, { insumo: '', qtd: num(f.rendimento), und: f.rendimento_und || 'KG' });
+    return { txt: l.txt, un: l.un, usar: !!undRend(f), tocou: false };
+  }
   var GRAVA = { kg: 'KG', l: 'L', un: 'UNID', pct: 'PCT' };
   function ingrDaLinha(l, confirmar) {
     var i = Object.assign({}, l.orig, { insumo: l.insumo });
@@ -388,13 +419,88 @@
   }
   function ingrDaEdicao(st, confirmar) { return st.edit.linhas.filter(function (l) { return l.insumo; }).map(function (l) { return ingrDaLinha(l, confirmar); }); }
   // Custo ao vivo: a mesma conta, com a ficha como ficaria.
-  function custoEdicao(st) {
-    var f = st.d.fichas[st.edit.num], fs = Object.assign({}, st.d.fichas);
-    fs[f.num] = Object.assign({}, f, { ingredientes: st.edit.linhas.map(function (l) { return ingrDaLinha(l, false); }) });
-    return custoFicha({ fichas: fs, vinc: st.d.vinc, cat: st.d.cat }, f.num);
+  function fichaEditada(st) {
+    var f = st.d.fichas[st.edit.num];
+    return Object.assign({}, f, { ingredientes: st.edit.linhas.map(function (l) { return ingrDaLinha(l, false); }) }, rendDaEdicao(st) || {});
+  }
+  function dEditado(st) {
+    var fs = Object.assign({}, st.d.fichas); fs[st.edit.num] = fichaEditada(st);
+    return { fichas: fs, vinc: st.d.vinc, cat: st.d.cat };
+  }
+  function custoEdicao(st) { return custoFicha(dEditado(st), st.edit.num); }
+  // Rendimento: só vai pro banco quando o mestre mexe nele ou aperta "Está certo".
+  function rendDaEdicao(st) {
+    var r = st.edit.rend; if (!r || !r.usar) return null;
+    var x = lerQtd(r.txt, r.un);
+    if (!(x.qtd > 0)) return null;
+    var f = st.d.fichas[st.edit.num], rc = num(f.rendimento_caderno), r0 = num(f.rendimento);
+    return { rendimento: x.qtd, rendimento_und: GRAVA[x.u], rendimento_caderno: rc != null ? rc : x.qtd !== r0 ? r0 : null };
+  }
+  // Média de mercado do rendimento (24/12/2026, pedido do Tiago): SUGESTÃO, só entra se o mestre tocar em Usar.
+  // Só receita com fonte conferida: f = peso pronto ÷ peso cru; `de` = em qual ingrediente o fator vale
+  // (os outros entram com o peso cru); sem `de`, vale na soma de todos.
+  // UAN = Nutrição Brasil 2015;14(1), pesagens numa cozinha industrial de Minas (e a média de 5 farofas que o artigo cita).
+  var UAN = 'pesagem em cozinha industrial (Nutrição Brasil, 2015)', UNIFAL = 'manual da UNIFAL para alimentação escolar';
+  var REND_REF = [
+    { re: /^CUPIM PROD/, f: 0.46, fonte: 'cupim assado perde 54%: ' + UAN + ', uma pesagem só' },
+    { re: /^CARNE SECA DESSALGADA/, f: 0.65, fonte: 'dessalgada e cozida, 1 kg vira 600 a 700 g: estimativa do Guia da Nutri' },
+    { re: /^FAROFA($| DE (CARNE SECA|DEND|OVOS))/, f: 0.84, fonte: 'média de 5 tipos de farofa citada em Nutrição Brasil, 2015' },
+    { re: /^PUR. DE AB.B.RA/, de: /^AB.B.RA/, f: 0.92, fonte: 'abóbora moranga cozida: ' + UAN },
+    { re: /^PUR. DE BATATA/, de: /^BATATA/, f: 0.80, fonte: 'batata sem casca e cozida: Guia prático de indicadores de preparo, 2023' },
+    { re: /^FICHA ARROZ/, de: /^ARROZ/, f: 2.33, fonte: 'arroz tipo 1 cozido: ' + UNIFAL },
+    { re: /^FICHA DE FEIJ.O DE CORDA/, de: /^FEIJ/, f: 2.18, fonte: 'feijão carioca cozido, o mais próximo: ' + UNIFAL },
+  ];
+  // Peso cru dos ingredientes em kg (litro ≈ quilo; ovo = 50 g).
+  function pesoCru(d, f, de) {
+    return (f.ingredientes || []).reduce(function (s, i) {
+      var u = unidadeDe(d, i).u, q = num(i.qtd) || 0, kg = u === 'kg' || u === 'l' ? q : u === 'un' && /^OVOS?\b/.test(up(i.insumo)) ? q * 0.05 : 0;
+      return !de || de.test(up(i.insumo)) ? s + kg : s;
+    }, 0);
+  }
+  function rendMercado(d, f) {
+    var r = f.tipo === 'producao' && REND_REF.filter(function (x) { return x.re.test(up(f.nome)); })[0];
+    if (!r) return null;
+    var tot = pesoCru(d, f), base = r.de ? pesoCru(d, f, r.de) : tot;
+    if (!(base > 0)) return null;
+    var kg = base * r.f + (tot - base);
+    return { kg: kg < 1 ? Math.round(kg * 100) / 100 : Math.round(kg * 10) / 10, fonte: r.fonte };
+  }
+  function sugRend(st) {
+    var f = fichaEditada(st), m = rendMercado(st.d, f), r = st.edit.rend, x = lerQtd(r.txt, r.un), o = st.d.fichas[f.num];
+    var media = !undRend(o) && num(o.rendimento_caderno) != null && !r.tocou ? '<div>O valor acima já é uma média lançada em dezembro, não uma pesagem da sua cozinha.</div>' : '';
+    if (!m) return '<div class="fx-nota">' + media + 'Não achei média de mercado confiável para esta receita. O certo é pesar.</div>';
+    var igual = familia(x.u) === 'kg' && x.qtd > 0 && Math.abs(x.qtd / m.kg - 1) < 0.005;
+    return '<div class="fx-nota" style="background:' + C.fill + ';border-radius:9px;padding:9px 10px">' + media + '<div style="display:flex;align-items:center;gap:10px"><span style="flex:1;min-width:0">Média de mercado: <b>' + mede(m.kg, 'kg') + '</b></span>' +
+      (igual ? '<b style="color:' + C.ok + '">em uso</b>' : '<button class="fr-usar" style="min-height:40px;border:1px solid ' + C.b1 + ';border-radius:8px;background:' + C.s2 + ';color:' + C.t1 + ';font-size:12px;font-weight:700;padding:0 12px">Usar esta média</button>') + '</div>' +
+      '<div style="font-size:11px;color:' + C.mut + '">Opcional. Fonte: ' + esc(m.fonte) + '. Pesar na sua cozinha é melhor.</div></div>';
+  }
+  function blocoRend(st) {
+    var r = st.edit.rend; if (!r) return '';
+    return '<div class="fx-l fx-rend"><b style="font-size:13px">Quanto esta receita rende, pronta?</b><div style="margin-top:6px"><input class="fr-qtd" inputmode="decimal" aria-label="Rendimento da receita pronta" value="' + esc(r.txt) + '" style="width:110px;text-align:right"><select class="fr-und" aria-label="Unidade do rendimento">' +
+      ['g', 'kg', 'ml', 'L', 'un', 'pct'].map(function (o) { return '<option' + (o === r.un ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select>' +
+      (r.usar ? '' : '<button class="fr-ok" style="flex:1;min-width:0;min-height:44px;border:1px solid ' + C.b1 + ';border-radius:8px;background:none;color:' + C.t1 + ';font-size:12px;font-weight:700">✓ Está certo</button>') + '</div>' +
+      '<div class="fx-nota">Pese a receita pronta, já com a perda do preparo. Vale para o custo dos pratos e para a baixa do estoque.</div><div class="fr-sug">' + sugRend(st) + '</div><div class="fr-efeito">' + efeitoRend(st) + '</div></div>';
+  }
+  // Pratos do cardápio que mudam de custo com o que está nos campos (antes de salvar).
+  function efeitoRend(st) {
+    var d = st.d, n = dEditado(st), f = st.edit.num, mud = [], fora = 0, ru = undRend(n.fichas[f]);
+    Object.keys(d.fichas).forEach(function (k) {
+      var x = d.fichas[k];
+      if (ru) (x.ingredientes || []).forEach(function (i) { var v = d.vinc[up(i.insumo)]; if (v && v.tipo === 'subficha' && +v.ficha === f && familia(unidadeDe(n, i).u) !== familia(ru)) fora++; });
+      if (+k === f || x.tipo === 'producao' || !(x.cardapio || []).length) return;
+      var a = custoFicha(d, +k).total, b = custoFicha(n, +k).total;
+      if (Math.abs(a - b) >= 0.01) mud.push({ n: x.cardapio[0].item, a: a, b: b });
+    });
+    mud.sort(function (a, z) { return Math.abs(z.b - z.a) - Math.abs(a.b - a.a); });
+    // O caderno somava o peso cru como rendimento (carne seca, cupim: 1 kg cru = 1 kg pronto).
+    var fe = n.fichas[f], cru = pesoCru(d, fe), rr = num(fe.rendimento);
+    var aviso = cru > 0 && rr > 0 && familia(ru || 'kg') === 'kg' && Math.abs(rr / cru - 1) < 0.01 ? '<div class="fx-nota fr-cru" style="color:' + C.warn + ';font-weight:700">⚠️ ' + mede(rr, ru || 'kg') + ' é a soma dos ingredientes crus. Só confirme se a receita não perde nem ganha peso no preparo.</div>' : '';
+    return aviso + (mud.length ? '<div class="fx-nota"><b>' + (mud.length === 1 ? '1 prato do cardápio muda' : mud.length + ' pratos do cardápio mudam') + ' de custo ao salvar:</b>' + mud.slice(0, 8).map(function (m) { return '<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0"><span>' + esc(m.n) + '</span><span style="white-space:nowrap">' + brl(m.a) + ' → <b>' + brl(m.b) + '</b></span></div>'; }).join('') + (mud.length > 8 ? '<div>e mais ' + (mud.length - 8) + '</div>' : '') + '</div>'
+        : st.edit.rend.usar ? '<div class="fx-nota">Nenhum prato do cardápio muda de custo.</div>' : '') +
+      (fora ? '<div class="fx-nota" style="color:' + C.warn + '">' + fora + (fora === 1 ? ' ficha usa' : ' fichas usam') + ' esta receita em outra unidade: nela' + (fora === 1 ? '' : 's') + ' o custo segue pela proporção do caderno.</div>' : '');
   }
   function editor(st, c) {
-    return '<div class="fx-nota">Digite a quantidade e escolha a unidade. O custo muda na hora e só vale depois de salvar.</div>' + st.edit.linhas.map(function (l, k) {
+    return blocoRend(st) + '<div class="fx-nota">Digite a quantidade e escolha a unidade. O custo muda na hora e só vale depois de salvar.</div>' + st.edit.linhas.map(function (l, k) {
       var ops = ['g', 'kg', 'ml', 'L', 'un', 'pct']; if (ops.indexOf(l.un) < 0) ops.push(l.un);
       return '<div class="fx-l"><div><input class="fe-ins" data-k="' + k + '" aria-label="Ingrediente" placeholder="Ingrediente" value="' + esc(l.insumo) + '"><button class="fe-del" data-k="' + k + '" title="Tirar ingrediente" aria-label="Tirar ' + esc(l.insumo) + '">✕</button></div>' +
         '<div><input class="fe-qtd" data-k="' + k + '" inputmode="decimal" aria-label="Quantidade de ' + esc(l.insumo) + '" value="' + esc(l.txt) + '"><select class="fe-und" data-k="' + k + '" aria-label="Unidade de ' + esc(l.insumo) + '">' + ops.map(function (o) { return '<option' + (o === l.un ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select><span class="fe-custo" data-k="' + k + '">' + brl((c.linhas[k] || {}).valor) + '</span></div>' +
@@ -427,7 +533,7 @@
   // Um passo pra trás. Devolve false quando a pessoa preferiu ficar (correção sem salvar).
   function fechar(el) {
     var st = _est.get(el);
-    if (st.edit && st.edit.linhas.some(function (l) { return l.tocou || l.insumo !== (l.orig.insumo || ''); }) && !window.confirm('Sair sem salvar a correção?')) return false;
+    if (st.edit && ((st.edit.rend && st.edit.rend.tocou) || st.edit.linhas.some(function (l) { return l.tocou || l.insumo !== (l.orig.insumo || ''); })) && !window.confirm('Sair sem salvar a correção?')) return false;
     var a = st.pilha.pop();
     st.aberta = a ? a.num : null; st.k = a ? a.k : 0; st.edit = null; st.vinc = null; st.erro = ''; st.fontes = false;
     desenhar(el);
@@ -444,7 +550,23 @@
     q('.fe-sub', function (b) { abrir(el, +b.dataset.num, 0, true); });
     q('.fx-volta', function () { if (!(st.opts.voltar && st.opts.voltar())) fechar(el); });
     q('.fe-fontes', function () { st.fontes = !st.fontes; st.vinc = null; desenhar(el); });
-    q('.fe-editar', function () { var f = d.fichas[st.aberta]; st.edit = { num: f.num, linhas: (f.ingredientes || []).map(function (i) { return linhaEdicao(d, i); }), obs: f.obs || '' }; st.erro = ''; desenhar(el); });
+    q('.fe-editar', function () { var f = d.fichas[st.aberta]; st.edit = { num: f.num, linhas: (f.ingredientes || []).map(function (i) { return linhaEdicao(d, i); }), obs: f.obs || '', rend: f.tipo === 'producao' ? rendInicial(f) : null }; st.erro = ''; desenhar(el); });
+    q('.fr-ok', function () { lerObs(el); st.edit.rend.usar = st.edit.rend.tocou = true; desenhar(el); });
+    var sg = el.querySelector('.fr-sug');   // o conteúdo é refeito a cada tecla: o clique fica na caixa
+    if (sg) sg.onclick = function (e) {
+      var m = e.target.closest('.fr-usar') && rendMercado(d, fichaEditada(st)); if (!m) return;
+      lerObs(el); var l = m.kg < 1;
+      st.edit.rend = { txt: String(+(l ? m.kg * 1000 : m.kg).toFixed(3)).replace('.', ','), un: l ? 'g' : 'kg', usar: true, tocou: true, mercado: true };
+      desenhar(el);
+    };
+    el.querySelectorAll('.fr-qtd,.fr-und').forEach(function (i) {
+      i.oninput = function () {
+        var r = st.edit && st.edit.rend; if (!r) return;
+        r.usar = r.tocou = true; r.mercado = false; if (i.classList.contains('fr-qtd')) r.txt = i.value; else r.un = i.value;
+        var b = el.querySelector('.fr-ok'); if (b) b.remove();
+        aoVivo(el);
+      };
+    });
     q('.fe-cancelar', function () { st.edit = null; st.erro = ''; desenhar(el); });
     q('.fe-add', function () { lerObs(el); st.edit.linhas.push(linhaEdicao(d, { insumo: '', qtd: null, und: 'KG', custo_caderno: null })); desenhar(el); var u = el.querySelectorAll('.fe-ins'); if (u.length) u[u.length - 1].focus(); });
     q('.fe-del', function (b) { lerObs(el); st.edit.linhas.splice(+b.dataset.k, 1); desenhar(el); });
@@ -464,9 +586,10 @@
   }
   // Refaz só os números: redesenhar tiraria o foco do campo.
   function aoVivo(el) {
-    var st = _est.get(el), f = st.d.fichas[st.edit.num], c = custoEdicao(st), cm = cmvDe(st.d, f), x = cm[st.k] || cm[0] || null;
+    var st = _est.get(el), f = fichaEditada(st), c = custoEdicao(st), cm = cmvDe(st.d, st.d.fichas[st.edit.num]), x = cm[st.k] || cm[0] || null;
     el.querySelectorAll('.fe-custo').forEach(function (s) { s.textContent = brl((c.linhas[+s.dataset.k] || {}).valor); });
     el.querySelector('.fx-nums').innerHTML = numeros(f, x ? Object.assign({}, x, { incompleta: false }) : null, c.total);
+    var ef = el.querySelector('.fr-efeito'); if (ef) { ef.innerHTML = efeitoRend(st); el.querySelector('.fr-sug').innerHTML = sugRend(st); }
   }
   function lerObs(el) { var st = _est.get(el), o = el.querySelector('#fe-obs'); if (st.edit && o) st.edit.obs = o.value; }
   function quem(st) { return (st.opts.quem && st.opts.quem()) || ''; }
@@ -475,9 +598,15 @@
     var st = _est.get(el), f = st.d.fichas[st.edit.num];
     var ingr = ingrDaEdicao(st, confirmar);
     if (ingr.some(function (i) { return i.qtd == null || i.qtd < 0; })) { st.erro = 'Preencha a quantidade de todos os ingredientes.'; desenhar(el); return; }
-    var dados = { ingredientes: ingr, obs: st.edit.obs || null };
+    var dados = { ingredientes: ingr, obs: st.edit.obs || null }, oq = confirmar ? 'corrigiu e confirmou' : 'corrigiu ingredientes';
+    if (st.edit.rend && st.edit.rend.tocou) {
+      var rn = rendDaEdicao(st);
+      if (!rn) { st.erro = 'Preencha quanto a receita rende.'; desenhar(el); return; }
+      dados.rendimento = rn.rendimento; dados.rendimento_und = rn.rendimento_und;
+      oq += ' · rendimento ' + nBr(num(f.rendimento) || 0, 3) + ' → ' + mede(rn.rendimento, undRend(rn)) + (st.edit.rend.mercado ? ' (média de mercado)' : '');
+    }
     if (confirmar) { dados.status = 'confirmada'; dados.motivos = []; }
-    rpc('gn_ficha_salvar', { p_num: f.num, p_dados: dados, p_por: quem(st), p_o_que: confirmar ? 'corrigiu e confirmou' : 'corrigiu ingredientes' })
+    rpc('gn_ficha_salvar', { p_num: f.num, p_dados: dados, p_por: quem(st), p_o_que: oq })
       .then(function (r) { aplicar(st, r); st.edit = null; st.erro = ''; desenhar(el); })
       .catch(function (e) { st.erro = 'Não salvou: ' + e.message; desenhar(el); });
   }
@@ -504,5 +633,5 @@
       .catch(function (e) { st.erro = 'Não salvou o vínculo: ' + e.message; desenhar(el); });
   }
 
-  window.gnFichas = { relatorio: relatorio, carregar: carregar, custoFicha: custoFicha, precoUnit: precoUnit, cmvDe: cmvDe, render: render, unidadeDe: unidadeDe, mede: mede, lerQtd: lerQtd, precoEm: precoEm, precoMedio: precoMedio, emUso: emUso, CMV_IDEAL: CMV_IDEAL };
+  window.gnFichas = { relatorio: relatorio, carregar: carregar, custoFicha: custoFicha, precoUnit: precoUnit, cmvDe: cmvDe, render: render, unidadeDe: unidadeDe, rendMercado: rendMercado, mede: mede, lerQtd: lerQtd, precoEm: precoEm, precoMedio: precoMedio, emUso: emUso, CMV_IDEAL: CMV_IDEAL };
 })();

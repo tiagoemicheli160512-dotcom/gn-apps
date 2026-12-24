@@ -2254,6 +2254,55 @@ function _vendaMesComparativo(porDia, hoje){
   };
 }
 
+// 🎯 Meta do mês na Home da loja (24/12/2026, pedido do Tiago): a MESMA meta mensal da aba Metas do
+// Painel e o mesmo ritmo dele (a fatia que os mesmos dias venderam no mês passado: _dashRitmo).
+// Conta até o último dia LANÇADO, dos dois lados: de manhã, com ontem ainda sem venda, cobrar o dia
+// inteiro deixaria a loja atrasada à toa. `fechada(iso)` tira da conta por dia os dias sem abrir.
+function _metaMesLoja(porDia, hoje, meta, fechada) {
+  if (!(meta > 0)) return null;
+  const ano = hoje.getFullYear(), mes = hoje.getMonth(), iso = (y, m, d) => y + '-' + String(m + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  const nDias = new Date(ano, mes + 1, 0).getDate(), a = new Date(ano, mes - 1, 1), nAnt = new Date(ano, mes, 0).getDate();
+  let vendido = 0, ate = 0;
+  for (let d = 1; d <= hoje.getDate(); d++) { const v = porDia[iso(ano, mes, d)]; if (v > 0) { vendido += v; ate = d; } }
+  let parte = 0, cheio = 0, dias = 0;
+  for (let d = 1; d <= nAnt; d++) { const v = porDia[iso(a.getFullYear(), a.getMonth(), d)]; if (!(v > 0)) continue; cheio += v; if (d <= ate) { parte += v; dias++; } }
+  // Mês passado com poucos dias lançados no trecho (loja nova) não serve de ritmo: dias corridos.
+  const peloMesAnt = ate > 0 && cheio > 0 && dias >= Math.min(ate, nAnt) * 0.8;
+  const ritmo = !ate ? 0 : ate >= nDias ? 1 : peloMesAnt ? parte / cheio : ate / nDias;
+  let restam = 0; const fechados = [];
+  for (let d = ate + 1; d <= nDias; d++) {
+    if (d < hoje.getDate()) continue;   // dia que passou sem venda lançada não vende mais
+    if (fechada && fechada(iso(ano, mes, d))) fechados.push(d); else restam++;
+  }
+  const falta = Math.max(0, meta - vendido), esperado = meta * ritmo;
+  return { meta, vendido, ate, nDias, mes, mesAnt: a.getMonth(), pct: vendido / meta * 100, ritmo, esperado, dif: vendido - esperado, peloMesAnt,
+    falta, restam, fechados, porDia: falta > 0 && restam ? falta / restam : 0, projecao: ritmo > 0 ? vendido / ritmo : null };
+}
+function _metaMesHtml(m) {
+  if (!m) return '';
+  const fR = v => '<span style="white-space:nowrap">R$ ' + (v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</span>';
+  const p1 = v => v.toFixed(1).replace('.', ',') + '%', dm = d => String(d).padStart(2, '0') + '/' + String(m.mes + 1).padStart(2, '0');
+  const bateu = m.falta <= 0, noRitmo = m.dif >= 0;
+  // Mesma régua do Painel: verde no ritmo, amarelo até 10% abaixo, vermelho daí pra baixo.
+  const c = bateu || noRitmo ? ['#16a34a', 'var(--txt-green)'] : m.vendido >= m.esperado * 0.9 ? ['#f59e0b', 'var(--txt-amber)'] : ['#dc2626', 'var(--txt-red)'];
+  const base = m.peloMesAnt ? 'a parte que os mesmos dias venderam em ' + VENDA_MES_MESES[m.mesAnt].toLowerCase() : 'dias corridos do mês (o mês passado não tem venda suficiente para comparar)';
+  const lin = (r, v, cor) => `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:11.5px;color:var(--t2)"><span>${r}</span><b style="color:${cor || 'var(--t1)'};text-align:right;font-variant-numeric:tabular-nums">${v}</b></div>`;
+  const corpo = !m.ate ? `<div style="font-size:11px;color:var(--t3)">Ainda não há venda lançada neste mês. O andamento aparece depois do primeiro dia lançado.</div>`
+    : `<div style="display:flex;align-items:baseline;gap:8px"><span style="font-size:26px;font-weight:900;color:${c[1]};letter-spacing:-.5px;line-height:1">${p1(m.pct)}</span><span style="font-size:11px;color:var(--t3)">da meta de ${VENDA_MES_MESES[m.mes].toLowerCase()} · até ${dm(m.ate)}</span></div>
+      <div style="position:relative;height:12px;margin:3px 0"><div style="position:absolute;inset:0;border-radius:6px;background:var(--s1);border:1px solid var(--b1);overflow:hidden"><div class="mm-barra" style="height:100%;width:${Math.min(100, m.pct).toFixed(1)}%;background:${c[0]}"></div></div>
+        ${m.ritmo < 1 ? `<div class="mm-marca" style="position:absolute;top:-3px;bottom:-3px;width:3px;border-radius:2px;background:var(--t1);left:calc(${(m.ritmo * 100).toFixed(1)}% - 1px)"></div>` : ''}</div>
+      ${lin('Vendido', fR(m.vendido))}
+      ${m.ritmo < 1 ? lin('Deveria estar em (' + p1(m.ritmo * 100) + ')', fR(m.esperado)) + lin(noRitmo ? 'Adiantada em' : 'Atrasada em', fR(Math.abs(m.dif)), c[1]) : ''}
+      ${bateu ? `<div class="mm-fim" style="font-size:12.5px;font-weight:800;color:var(--txt-green)">✅ Meta batida: ${fR(m.vendido - m.meta)} acima.</div>`
+        : `<div class="mm-fim" style="background:var(--s1);border:1px solid var(--b1);border-radius:10px;padding:9px 11px;font-size:11.5px;line-height:1.5;color:var(--t2)">Faltam <b style="color:var(--t1)">${fR(m.falta)}</b>${m.restam ? `: precisa vender <b style="color:var(--t1)">${fR(m.porDia)}</b> por dia ${m.restam === 1 ? 'no dia que resta' : 'nos ' + m.restam + ' dias que restam'}` : ' para a meta'}.${m.fechados.length ? ` <span style="color:var(--t3)">(${m.fechados.map(dm).join(', ')} fechada, fora da conta)</span>` : ''}</div>`}
+      ${m.ritmo < 1 && m.ate >= 7 ? lin('Nesse ritmo, fecha perto de', _homeMil(m.projecao) + ' (' + Math.round(m.projecao / m.meta * 100) + '%)') : ''}
+      ${m.ritmo < 1 ? `<div style="font-size:9.5px;color:var(--t3);line-height:1.4">O traço é onde a loja deveria estar: ${base}.</div>` : ''}`;
+  return `<div class="meta-mes" style="background:var(--s2);border:1px solid var(--b1);border-left:3px solid ${m.ate ? c[0] : 'var(--t4)'};border-radius:18px;padding:14px 16px;margin:0 14px 14px;box-shadow:0 1px 10px rgba(0,0,0,.05);display:flex;flex-direction:column;gap:8px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span style="font-size:12.5px;font-weight:800;color:var(--t1)">🎯 Meta do mês</span><b style="font-size:12.5px;color:var(--t1)">${fR(m.meta)}</b></div>
+    ${corpo}
+  </div>`;
+}
+
 /* ── Avisos do período (eleição, feriado, etc.) ────────────────────────────────────────
    As datas e o texto saíam daqui: eram constantes no meio deste arquivo, e cada aviso novo
    custava uma cirurgia. Agora vêm de public/gn-avisos.js — uma entrada por aviso, lida
@@ -3336,9 +3385,10 @@ async function _renderVendaMesHome(mostrar, sess, isMasterAtivo) {
   const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
   try {
     // Uma consulta só, do dia 1 do mês passado até hoje — cobre os dois meses.
-    const rows = await window.gnFetchJson(
+    const [rows, metas] = await Promise.all([window.gnFetchJson(
       `${SB_URL}/rest/v1/checklist_diario?loja=eq.${encodeURIComponent(chkKey)}&data_operacao=gte.${iso(iniAnt)}&data_operacao=lte.${iso(hoje)}&select=data_operacao,venda_salao,venda_delivery`,
-      H, 'vendaMes:checklist', []);
+      H, 'vendaMes:checklist', []),
+      window.gnFetchJson(`${SB_URL}/rest/v1/gn_metas_lojas?loja=eq.${encodeURIComponent(loja)}&select=meta_mensal`, H, 'vendaMes:meta', [])]);
     const porDia = {};
     (rows || []).forEach(r => {
       const v = (parseFloat(r.venda_salao) || 0) + (parseFloat(r.venda_delivery) || 0);
@@ -3387,7 +3437,8 @@ async function _renderVendaMesHome(mostrar, sess, isMasterAtivo) {
 
     _homeTile(el, { k: 'meta', rotulo: 'Meta de hoje', valor: c.metaHoje !== null ? _homeMil(c.metaHoje) : '—',
       detalhe: c.ontem && c.ontem.atual !== null ? 'ontem: ' + _homeMil(c.ontem.atual) : (c.metaHoje === null ? 'sem venda no mesmo dia' : '') });
-    el.innerHTML = `<div style="background:var(--s2);border:1px solid rgba(0,0,0,.06);border-left:3px solid ${cor};border-radius:18px;padding:14px 16px;margin:0 14px 14px;box-shadow:0 1px 10px rgba(0,0,0,.05);display:flex;flex-direction:column;gap:9px">
+    const metaMes = _metaMesLoja(porDia, hoje, parseFloat(((metas || [])[0] || {}).meta_mensal) || 0, d => !!(window.gnLojaFechada && window.gnLojaFechada(d, loja)));
+    el.innerHTML = _metaMesHtml(metaMes) + `<div style="background:var(--s2);border:1px solid rgba(0,0,0,.06);border-left:3px solid ${cor};border-radius:18px;padding:14px 16px;margin:0 14px 14px;box-shadow:0 1px 10px rgba(0,0,0,.05);display:flex;flex-direction:column;gap:9px">
       <div style="font-size:12.5px;font-weight:800;color:var(--t1)">📈 Venda do mês vs mês anterior</div>
       ${blocoAcumulado}
       ${blocoMeta}
