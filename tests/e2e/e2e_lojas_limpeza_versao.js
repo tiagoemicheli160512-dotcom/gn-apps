@@ -37,12 +37,21 @@ const FICA = {
 };
 const SAI = ['gn_escala_cache', 'gn_entregaacesso_cache', 'gn_nfacesso_cache', 'gn_semlanc_cache', 'gn_validade_cache', 'gn_utens_min_cache', 'gn_avalacesso_cache', 'gn_vendahist_cache'];
 
+// Servido por http: sob file:// o Chromium perde localStorage no reload (ver _env.js).
+const TIPO = { html: 'text/html; charset=utf-8', js: 'application/javascript; charset=utf-8', css: 'text/css' };
+const srv = require('http').createServer((q, r) => {
+  const f = CAMINHOS.pub(decodeURIComponent(q.url.split('?')[0]).replace(/^\/+/, '').replace(/\.\./g, ''));
+  fs.readFile(f, (e, b) => { if (e) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': TIPO[f.split('.').pop()] || 'application/octet-stream' }); r.end(b); });
+});
+
 (async () => {
+  await new Promise(z => srv.listen(0, '127.0.0.1', z)); const RAIZ = 'http://127.0.0.1:' + srv.address().port + '/';
   const browser = await chromium.launch({ executablePath: CAMINHOS.CHROMIUM });
   const erros = [];
   // versao: null = o Lojas nunca abriu neste aparelho; 'antiga' = troca de versão; 'atual' = já limpou.
   async function abrir(versao, extra) {
-    const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true });
+    // Sem o service worker: ao assumir a página ele a recarrega sozinho, no meio da leitura.
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
     await ctx.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
     // Semeia o aparelho uma vez, antes de qualquer script do Lojas rodar.
     const page = await ctx.newPage(); page.on('pageerror', e => erros.push(String(e)));
@@ -54,7 +63,7 @@ const SAI = ['gn_escala_cache', 'gn_entregaacesso_cache', 'gn_nfacesso_cache', '
     // Quem removeu o quê: pega remoção feita e refeita logo depois, que a leitura final não mostra.
     await page.addInitScript(() => { window.__tirou = []; const r = Storage.prototype.removeItem;
       Storage.prototype.removeItem = function (k) { if (this === localStorage) window.__tirou.push(k); return r.call(this, k); }; });
-    await page.goto('file://' + ARQ);
+    await page.goto(RAIZ + 'gn-lojas.html');
     await page.waitForFunction(() => { try { return typeof SAVE_KEY === 'string' && typeof goTab === 'function' && localStorage.getItem('gn_app_version') === APP_VERSION; } catch (e) { return false; } }, null, { timeout: 30000 });
     const ler = () => page.evaluate(() => ({ tudo: Object.assign({}, localStorage), tirou: window.__tirou.slice() }));
     return { ctx, page, ler };
@@ -80,7 +89,7 @@ const SAI = ['gn_escala_cache', 'gn_entregaacesso_cache', 'gn_nfacesso_cache', '
     await t.page.evaluate(() => localStorage.setItem('gn_escala_cache', 'novo'));
     await t.page.reload(); await t.page.waitForFunction(() => { try { return typeof goTab === 'function'; } catch (e) { return false; } }, null, { timeout: 30000 });
     const d = await t.ler();
-    check('na segunda abertura a limpeza não roda de novo', !SAI.some(k => d.tirou.includes(k)) || d.tudo.gn_escala_cache === 'novo', d.tirou);
+    check('na segunda abertura a limpeza não roda de novo', !SAI.every(k => d.tirou.includes(k)) && d.tudo.gn_escala_cache === 'novo', { tirou: d.tirou, cache: d.tudo.gn_escala_cache });
     check('e os lançamentos seguem lá', d.tudo.gn_cx_pend_f1 === FICA['comprovante do Caixa esperando internet'][1] && d.tudo.gn_ped_pend_p1 === FICA['quantidade do Pedidos esperando internet'][1]);
     await t.ctx.close();
   }
@@ -91,5 +100,5 @@ const SAI = ['gn_escala_cache', 'gn_entregaacesso_cache', 'gn_nfacesso_cache', '
 
   check('nenhum erro de JavaScript', !erros.some(e => !/createClient/.test(e)), erros);
   console.log(`\n${ok} ok, ${falhou} falhou`);
-  await browser.close(); process.exit(falhou ? 1 : 0);
+  await browser.close(); srv.close(); process.exit(falhou ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
