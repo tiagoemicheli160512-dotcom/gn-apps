@@ -15891,6 +15891,7 @@ const HISTORICO_AUDIT_ACOES = {
   BANDA_NAO_VEIO:           { icon: '⚠️', label: 'Registrou banda não veio',         cor: '#f87171' },
   EXCLUIR_FOTO_FUNC:        { icon: '🗑️', label: 'Excluiu foto de funcionário',      cor: '#f87171' },
   EXCLUIR_FUNCIONARIO:      { icon: '🗑️', label: 'Removeu funcionário da escala',    cor: '#f87171' },
+  FOLGA_NO_BLOQUEIO:        { icon: '🌴', label: 'Marcou folga na tela de bloqueio', cor: '#22d3ee' },
   EFETIVAR_ESCALA_5X2:      { icon: '✅', label: 'Efetivou a escala 5x2',            cor: '#4ade80' },
 };
 
@@ -15905,6 +15906,7 @@ function _formatarDetalhesAuditoriaChk(acao, d){
   if(!d) return '';
   try{
     if(acao==='EFETIVAR_ESCALA_5X2')      return `a partir de ${d.semana_ini||''} — ${d.pessoas||0} pessoas, validada por ${d.validado_por||''}`;
+    if(acao==='FOLGA_NO_BLOQUEIO')        return `${d.dia||''} — ${(d.pessoas||[]).map(p=>p.nome).join(', ')}`;
     if(acao==='EXCLUIR_MANUTENCAO')       return `${d.setor||''} — ${d.descricao||''}${d.motivo?' · motivo: '+d.motivo:''}`;
     if(acao==='CONFIRMAR_MANUTENCAO')     return `${d.setor||''} — ${d.descricao||''}`;
     if(acao==='RECEBER_INSUMO')           return `${d.nome||''}${d.quantidade?' ('+d.quantidade+')':''}`;
@@ -20268,6 +20270,7 @@ async function _renderPendenciasEssenciaisLockEscalado(pendHard) {
     await _renderPendenciasEssenciaisLockEscaladoImpl(pendHard);
     if (diaAntes === hojeLocal() && state.data !== diaAntes) _pendEscaladoMudouDia = true;
     document.querySelectorAll('#pend-hard-forms [data-pend-campo]').forEach(i => { if (!i.value && digitado[i.dataset.pendCampo]) i.value = digitado[i.dataset.pendCampo]; });
+    _escalaHardPintar();
     const el = document.getElementById('pendencias-essenciais-lock');
     if (el) _pendEscaladoPronto = { el, chave: _pendEscaladoChave(pendHard) };
   } finally {
@@ -20451,32 +20454,79 @@ async function _renderInlineHardEscala(containerId, p) {
   const linhas = p.faltandoNomes.map(nome => {
     const i = funcs.findIndex(f => f.nome === nome);
     if (i < 0) return '';
-    return `<div style="margin-bottom:8px">
-      <div style="font-size:11px;font-weight:700;color:var(--t1);margin-bottom:4px">${_esc(nome)}</div>
-      <div style="display:flex;gap:8px">
+    return `<div style="margin-bottom:10px" data-escala-hard-pessoa="${i}">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">
+        <div style="font-size:11px;font-weight:700;color:var(--t1);min-width:0">${_esc(nome)}</div>
+        <button type="button" data-escala-hard-folgou-btn aria-pressed="false" onclick="_escalaHardFolgou(${i})" style="flex:none;min-height:36px;padding:6px 12px;border-radius:18px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit">Folgou</button>
+        <input type="hidden" data-escala-hard-folga="${i}" data-pend-campo="${_esc('f|' + nome)}" value="">
+      </div>
+      <div data-escala-hard-aviso style="display:none;font-size:12px;font-weight:700;color:var(--t2);padding:6px 0">🌴 Vai ser marcada FOLGA nesse dia, sem horário.</div>
+      <div data-escala-hard-horas style="display:flex;gap:8px">
         <input type="time" data-escala-hard-entrada="${i}" data-pend-campo="${_esc('e|' + nome)}" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
         <input type="time" data-escala-hard-saida="${i}" data-pend-campo="${_esc('s|' + nome)}" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
       </div>
     </div>`;
   }).join('');
-  el.innerHTML = linhas + `<button onclick="_salvarInlineHardEscala(${p.diaIdx})" style="width:100%;margin-top:4px;background:var(--gn);border:none;border-radius:8px;color:#fff;padding:9px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit">💾 Salvar horários</button>`;
+  el.innerHTML = `<div style="font-size:11px;color:var(--t3);margin-bottom:10px">Quem trabalhou: entrada e saída. Quem estava de folga: toque em <b>Folgou</b>. Falta não é folga.</div>` +
+    linhas + `<button onclick="_salvarInlineHardEscala(${p.diaIdx})" style="width:100%;margin-top:4px;background:var(--gn);border:none;border-radius:8px;color:#fff;padding:9px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit">💾 Salvar horários</button>`;
+  _escalaHardPintar();
+}
+// "Folgou" (24/12/2026): a tela só aceitava horário, e a loja inventava um pra quem tinha folgado.
+// O que foi marcado mora num campo escondido com data-pend-campo, então volta sozinho quando a tela
+// é refeita, como o horário digitado; quem desenha a partir dele é _escalaHardPintar.
+function _escalaHardFolgou(i) {
+  const c = document.querySelector('[data-escala-hard-folga="' + i + '"]');
+  if (!c) return;
+  c.value = c.value ? '' : '1';
+  _escalaHardPintar();
+}
+function _escalaHardPintar() {
+  document.querySelectorAll('[data-escala-hard-pessoa]').forEach(l => {
+    const on = !!l.querySelector('[data-escala-hard-folga]').value;
+    const b = l.querySelector('[data-escala-hard-folgou-btn]');
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.textContent = on ? '✓ Folgou' : 'Folgou';
+    b.style.background = on ? '#0e7490' : 'transparent';
+    b.style.color = on ? '#fff' : 'var(--t1)';
+    b.style.border = '1px solid ' + (on ? '#0e7490' : 'var(--t3)');
+    l.querySelector('[data-escala-hard-horas]').style.display = on ? 'none' : 'flex';
+    l.querySelector('[data-escala-hard-aviso]').style.display = on ? 'block' : 'none';
+  });
 }
 async function _salvarInlineHardEscala(diaIdx) {
   const entradas = document.querySelectorAll('[data-escala-hard-entrada]');
   let algumVazio = false;
-  const pares = [];
+  const pares = [], folgas = [];
   entradas.forEach(inpEnt => {
     const i = inpEnt.dataset.escalaHardEntrada;
+    const folga = document.querySelector('[data-escala-hard-folga="' + i + '"]');
+    if (folga && folga.value) { folgas.push(parseInt(i, 10)); return; }
     const inpSai = document.querySelector('[data-escala-hard-saida="' + i + '"]');
     if (!inpEnt.value || !inpSai.value) { algumVazio = true; return; }
     pares.push({ i: parseInt(i, 10), entrada: inpEnt.value, saida: inpSai.value });
   });
-  if (algumVazio) { showToast('Preencha todos os horários.', 'error'); return; }
+  if (algumVazio) { showToast('Preencha o horário ou toque em "Folgou" em todos.', 'error'); return; }
+  // Mais de 2 folgas na semana quase sempre é folga trocada: um dos outros dias foi trabalhado e a
+  // escala ainda diz folga. Só pergunta — quem sabe é a loja.
+  const registro = folgas.map(i => {
+    const f = (comissoesWD && comissoesWD.funcs && comissoesWD.funcs[i]) || {};
+    return { nome: f.nome || '', antes: (f.dias || [])[diaIdx] || 'PRESENTE',
+      outras: (f.dias || []).map((st, d) => st === 'FOLGA' && d !== diaIdx ? HORARIO_DIAS_NOMES[d] : null).filter(Boolean) };
+  });
+  const demais = registro.filter(r => r.outras.length >= 2);
+  if (demais.length && !confirm('Com ' + HORARIO_DIAS_NOMES[diaIdx] + ', fica com mais de 2 folgas na semana:\n\n'
+    + demais.map(r => '• ' + r.nome + ' (já tem ' + r.outras.join(', ') + ')').join('\n')
+    + '\n\nSe a folga foi trocada, depois corrija em Dados › Equipe o dia em que a pessoa trabalha no lugar.\n\nMarcar a folga assim mesmo?')) return;
+  const semanaIdx = comissoesWeekIdx;
+  folgas.forEach(i => updComissoesDia(i, diaIdx, { value: 'FOLGA', setAttribute() {} }));
   pares.forEach(({ i, entrada, saida }) => {
     updComissoesHorarioDia(i, diaIdx, 'entrada', entrada);
     updComissoesHorarioDia(i, diaIdx, 'saida', saida);
   });
+  if (folgas.length && !pares.length) renderComissoesFuncs();
   await flushComissoesOps();
+  // Fila vazia = gravou (na falha de rede as edições voltam pra ela e são reenviadas).
+  if (registro.length) _logAuditoriaChk('FOLGA_NO_BLOQUEIO', { semana: semanaIdx, dia: HORARIO_DIAS_NOMES[diaIdx], pessoas: registro, gravado: !comissoesOpsQueue.length });
   _atualizarPendenciasEssenciais();
 }
 

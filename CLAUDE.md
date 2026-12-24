@@ -510,7 +510,11 @@ cada clique refazia a tela (campos viravam "Carregando…" e o digitado sumia). 
   digitado pelo `data-pend-campo` (campo novo de formulário hard leva um, com o nome da pessoa, nunca a posição);
 - as de baixo ficam sem botão até a de cima sair; resolvida, o app volta pra **hoje** antes de liberar
   (`_pendEscaladoVoltarPraHoje`; antes ficava no dia de ontem e o check-list seria marcado no dia errado).
-Teste: `e2e_chk_bloqueio_nao_recarrega.js`.
+- **"Folgou"** ao lado de cada nome (`_escalaHardFolgou`): marca FOLGA no dia pelo mesmo `updComissoesDia` da Equipe,
+  sem horário (antes a loja inventava um). Com 2+ folgas já na semana, pergunta antes (folga trocada); não trava.
+  Folga e presente pagam igual na gorjeta; **falta** não, por isso a tela avisa que falta não é folga. Auditoria
+  `FOLGA_NO_BLOQUEIO`.
+Testes: `e2e_chk_bloqueio_nao_recarrega.js`, `e2e_chk_bloqueio_folgou.js`.
 
 ## Tentativas de login com falha (app Usuários)
 
