@@ -715,6 +715,13 @@ passo (`aoAbrir`/`voltar`, `_registrarTelaSobreposta`). Só mestre corrige.
 - `custo_caderno` é o custo da quantidade **antiga**. Corrigida a quantidade, a antiga fica em `qtd_caderno` e
   `custoFicha` faz a proporção — antes, corrigir sub-ficha ou item sem preço no catálogo não mudava o custo.
 - Ficha com ingrediente sem quantidade não tem CMV ("incompleta"; Linguiça Croc mostrava 0,0%).
+- **Rendimento na mesma correção** (receita de produção; 24/12/2026): `rendimento_und` preenchido = confirmado
+  pelo mestre → custo no prato = quantidade × receita ÷ rendimento, a conta do estoque. Nulo = proporção do
+  caderno, como antes (nada muda sozinho). Só grava se mexeu ou apertou "✓ Está certo"; a tela mostra antes
+  os pratos que mudam. Uso em outra unidade (1 pct × kg) fica no caderno. O anterior vai pra
+  `rendimento_caderno`. Os rendimentos de 11/12 (farofa de ovos, vatapá, arroz, rabada…) são média de mercado.
+  **Média de mercado = sugestão** (`REND_REF`/`rendMercado`): só com fonte conferida (10 receitas) e só entra em "Usar
+  esta média" (o histórico marca). Sem fonte, a tela diz que não achou — não inventar fator.
 Teste: `e2e_fichas_como_pdf.js`.
 
 ## Observações das abas do Check-list (desde 17/12/2026)
