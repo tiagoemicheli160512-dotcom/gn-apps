@@ -42,6 +42,8 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
     await page.evaluate(() => {
       loja = 'NORTE SHOPPING'; usuarioAtual = { nome: 'Norte Loja', cargo: 'gerente' }; avariasAll = {}; autoSave = () => {}; render = () => {};
       const k = lojaKey(); estIniAll[k] = { 'BASE NATA': 20 };
+      window.__focoAvaria = false;
+      document.addEventListener('focusin', e => { if (e.target.id === 'avarAssNome') window.__focoAvaria = true; }, true);
       document.querySelectorAll('#avar-insumo,#avar-qtd').forEach(e => e.remove());
       document.body.insertAdjacentHTML('beforeend', '<input id="avar-insumo" value="BASE NATA"><input id="avar-qtd" value="6">');
       registrarAvaria();
@@ -50,8 +52,15 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
     if (modal) {
       // O modal põe o foco no nome 100 ms depois de abrir; digitar antes disso mandava a senha
       // pro campo errado quando a máquina estava ocupada.
-      await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'avarAssNome');
-      await page.fill('#avarAssNome', 'Rayanne'); await page.fill('#avarAssSenha', '1234');
+      // Espera o foco TER ACONTECIDO, e não ele continuar lá: a tela de login do Lojas, ainda abrindo,
+      // também põe o foco no nome dela (loginNome, 100 ms). Com a máquina ocupada os dois saem no
+      // mesmo quadro, o login por último, e "o foco está no modal" nunca ficava verdade: a espera
+      // estourava em 30 s (CI de 24/12/2026). Pelo mesmo motivo, confere o que ficou escrito.
+      await page.waitForFunction(() => window.__focoAvaria);
+      for (let t = 0; t < 5; t++) {
+        await page.fill('#avarAssNome', 'Rayanne'); await page.fill('#avarAssSenha', '1234');
+        if (await page.evaluate(() => document.getElementById('avarAssNome').value === 'Rayanne' && document.getElementById('avarAssSenha').value === '1234')) break;
+      }
       await page.click('#avarAssOk');
       await page.waitForFunction(() => { const e = document.getElementById('avarAssErro'); return !e || !!e.textContent; });
     }
