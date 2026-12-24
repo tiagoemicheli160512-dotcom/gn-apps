@@ -45,6 +45,10 @@
   @media (max-width:767px){
     body.gjm-on #tab-bar{display:none!important}
     html.gjm-on,body.gjm-on{overflow-x:hidden;max-width:100%}
+    /* #app preso na parte VISÍVEL da tela, como os menus dos outros apps. Com o height:100vh de
+       gn-comissoes.html o Android às vezes conta a faixa escondida (barra do navegador/do sistema)
+       e o menu ficava abaixo da borda, sem os ícones (24/12/2026). */
+    body.gjm-on #app{position:fixed;top:0;right:0;bottom:0;left:0;height:auto}
     body.gjm-on .header{flex-wrap:wrap;row-gap:6px}
     body.gjm-on #gjm-menu{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));flex-shrink:0;width:100%;box-sizing:border-box;
       background:var(--bg2);border-top:1px solid var(--bd);box-shadow:0 -4px 16px rgba(0,0,0,.06);
