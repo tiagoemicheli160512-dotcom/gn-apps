@@ -1063,7 +1063,7 @@ banco); abrir o dia traz de volta com aviso azul; assinar ou descartar apaga; sa
 - **Antes de gravar, confere o banco de novo**: outra pessoa lançou no meio-tempo = nada é gravado por cima
   sem a pessoa escolher "Usar o rascunho"; mesmas quantidades = a resposta tinha se perdido, só fecha.
 - No formulário, 25 s sem resposta (`LIMITE_MS`) conta como sem internet, em vez de prender em "Salvando...".
-- A limpeza por versão do Lojas pula `gn_vend_rasc_`. Teste: `e2e_vendidos_rascunho.js`.
+- A limpeza por versão do Lojas não toca em `gn_vend_rasc_` (lista fechada, ver "Limpeza por versão do Lojas"). Teste: `e2e_vendidos_rascunho.js`.
 
 ## Contagem: número que não tinha como ser (desde 24/12/2026)
 
@@ -1417,7 +1417,7 @@ e `gn_painel_idx = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam como a
 ## Lojas › Menu de baixo de 5 (layout 2027, escolhido em 22/12/2026)
 - `public/gn-lojas-menu.js`, carregado no `<head>` de `gn-lojas.html`. Só celular (< 768 px) com `usuarioAtual`; `gn_lj_menu = 'antigo'` desliga (padrão das suítes).
 - Esconde o `#nav` (fila que corria para o lado) e põe `#ljm-menu` fixo: Início · Pedido · Entrega · Notas · Mais (folha). Botões chamam `goTab()` (travas iguais). Uma aba só aparece se o botão dela no `#nav` estiver visível (permissão, fluxo antigo, Fichas/Gestão); Avarias segue `abasPermitidas`. Pontinhos `dot-*` repetidos no botão ou no Mais.
-- A limpeza de versão nova do Lojas (apaga chaves `gn_`) preserva `gn_lj_menu` (`KEYS_PREFERENCIA_APARELHO`).
+- A limpeza de versão nova do Lojas não toca em `gn_lj_menu` (lista fechada, ver "Limpeza por versão do Lojas").
 - Teste: `tests/e2e/e2e_lojas_menu.js` (toque de verdade, 320/360 px, estoquista igual à fila de sempre; esconde `#loginOverlay` porque a sessão do teste não é validada).
 
 ## Gorjetas › Menu de baixo (layout 2027, escolhido em 22/12/2026)
@@ -1477,3 +1477,14 @@ Teste: `e2e_chips_lojas_ok.js`.
 - **Visão geral, "N lojas sem checklist hoje"**: também sem a Maglia (mesmo `CHIPS_FORA`, decisão
   do dono em 17/12/2026). O toque abre a lista própria (`_chipDetail.vgChk`); o KPI "CHK Hoje" do
   Aba a aba e a lista `dashChk` continuam como eram. Teste: `e2e_painel_visao_geral.js`.
+
+## Limpeza por versão do Lojas (desde 24/12/2026)
+
+Todos os apps dividem o mesmo `localStorage`. A limpeza do `gn-lojas.html` (roda se `APP_VERSION`
+mudou **e na primeira abertura do Lojas num aparelho**) apagava toda chave `gn_` fora de uma lista
+de exceções: ia junto a fila do Caixa (`gn_cx_pend_*`), a do Pedidos (`gn_ped_pend_*`), a da Entrega,
+rascunhos e o crachá. Agora só apaga a lista fechada `PODE_APAGAR` (marcas "já conferi" das travas,
+que se refazem sozinhas). Chave nova nasce protegida; nunca pôr fila, rascunho, sessão ou escolha
+na lista. Teste: `e2e_lojas_limpeza_versao.js`.
+- "Apagar os dados salvos neste celular" (`resetarDadosLocais`) é outra coisa: é a pessoa que pede e
+  apaga tudo, inclusive filas.
