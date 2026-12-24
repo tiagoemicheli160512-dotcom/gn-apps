@@ -20083,6 +20083,7 @@ async function _atualizarPendenciasEssenciais() {
     ]);
   } catch (e) { resultados = null; }
   _pendenciasEssenciaisAtivas = (resultados || []).filter(Boolean);
+  await _pendEscaladoVoltarPraHoje();
   _renderPendenciasEssenciaisLock();
   // Registro dos bloqueios (ranking do Painel, 26/11/2026). Só com a avaliação completa: se a
   // consulta falhou, não dá pra dizer que as travas "saíram".
@@ -20200,8 +20201,47 @@ function _renderPendenciasEssenciaisLock(forcarExibicao) {
 // (ver `hard` nos _checarXPendenteOntem). Sem exceção nenhuma (nem a aba que resolve, nem
 // o Guia — ver guard em switchTab()): só dá pra interagir com o formulário embutido aqui
 // mesmo, um por pendência hard. Pendências que ainda são só soft continuam listadas
-// embaixo, com o botão "Resolver" de sempre (que navega — não travam mais forte ainda).
+// embaixo, SEM botão: o "Resolver" delas só abre depois que a de cima sai.
 let _pendEscaladoRenderizando = false;
+// A tela já montada e pronta pra digitar: { el, chave }. Boulevard, 24/12/2026: cada clique num
+// "Resolver" de baixo (que não abre nada enquanto falta o de cima) refazia a tela inteira — os
+// campos viravam "Carregando…" por segundos e o que estava digitado se perdia. Mesma pendência,
+// mesmo dia e semana abertos = os campos ficam; só a lista de baixo é atualizada.
+let _pendEscaladoPronto = null;
+let _pendEscaladoMudouDia = false;   // o formulário abriu o dia de ontem: volta pra hoje no fim
+function _pendEscaladoChave(pendHard) {
+  return JSON.stringify([LOJA, state.data, comissoesWeekIdx, stateWeek && stateWeek.semanaInicio, pendHard]);
+}
+function _pendEscaladoSoftHtml(pendHard) {
+  const soft = _pendenciasEssenciaisAtivas.filter(p => !pendHard.includes(p));
+  if (!soft.length) return '';
+  // Sem botão de propósito: nenhuma aba abre enquanto falta o de cima.
+  return `<div style="font-size:11px;font-weight:800;color:var(--t2);margin:14px 0 8px">🔒 Depois disso ainda falta — abre assim que você salvar o de cima:</div>` +
+    soft.map(p => `
+    <div style="background:var(--fill-sutil);border-radius:10px;padding:12px;margin-bottom:8px;text-align:left">
+      <div style="font-weight:800;font-size:13px;color:var(--t1);margin-bottom:4px">${p.titulo}</div>
+      <div style="font-size:11px;color:var(--t3)">${p.mensagem}</div>
+    </div>`).join('');
+}
+// Resolvida a última pendência de cima, o app voltava a abrir parado no dia de ONTEM, e o
+// check-list "de hoje" seria marcado no dia errado.
+async function _pendEscaladoVoltarPraHoje() {
+  if (!_pendEscaladoMudouDia || _pendenciasEssenciaisAtivas.some(p => p.hard && INLINE_HARD_RESOLVERS[p.chave])) return;
+  _pendEscaladoMudouDia = false;
+  const hoje = hojeLocal();
+  if (state.data === hoje) return;
+  // Os campos saem antes: com outra semana aberta, salvar de novo gravaria no lugar errado.
+  const holder = document.getElementById('pend-hard-forms');
+  const card = document.getElementById('banda-hoje-card');
+  if (holder && card && holder.contains(card)) { card.style.display = 'none'; document.body.appendChild(card); }
+  if (holder) holder.innerHTML = '<div style="font-size:13px;font-weight:800;color:var(--t1);text-align:center;padding:10px">✅ Salvo. Voltando pra hoje…</div>';
+  try {
+    _garantirSemanaComissoesPara(hoje);
+    const inp = document.getElementById('data-dia-atual');
+    if (inp) inp.value = hoje;
+    await onDataChange(hoje);
+  } catch (e) { if (window.gnLogError) window.gnLogError('checklist:pendEscaladoHoje', e); }
+}
 async function _renderPendenciasEssenciaisLockEscalado(pendHard) {
   // Reentrância: cada tentativa de troca de aba bloqueada chama isso de novo (ver guard em
   // switchTab()), e os resolvedores de Banda/Escala levam vários segundos (onDataChange()
@@ -20211,9 +20251,25 @@ async function _renderPendenciasEssenciaisLockEscalado(pendHard) {
   // concorrentes brigando pelo mesmo `state`. A renderização em andamento já reflete o
   // estado atual quando terminar; simplesmente ignora a chamada nova.
   if (_pendEscaladoRenderizando) return;
+  const elAtual = document.getElementById('pendencias-essenciais-lock');
+  if (elAtual && _pendEscaladoPronto && _pendEscaladoPronto.el === elAtual && _pendEscaladoPronto.chave === _pendEscaladoChave(pendHard) &&
+      document.getElementById('pend-hard-forms')) {
+    const sf = document.getElementById('pend-soft-lista');
+    if (sf) sf.innerHTML = _pendEscaladoSoftHtml(pendHard);
+    return;
+  }
   _pendEscaladoRenderizando = true;
+  _pendEscaladoPronto = null;
+  // O que já estava digitado volta pro mesmo campo da mesma pessoa.
+  const digitado = {};
+  document.querySelectorAll('#pend-hard-forms [data-pend-campo]').forEach(i => { if (i.value) digitado[i.dataset.pendCampo] = i.value; });
+  const diaAntes = state.data;
   try {
     await _renderPendenciasEssenciaisLockEscaladoImpl(pendHard);
+    if (diaAntes === hojeLocal() && state.data !== diaAntes) _pendEscaladoMudouDia = true;
+    document.querySelectorAll('#pend-hard-forms [data-pend-campo]').forEach(i => { if (!i.value && digitado[i.dataset.pendCampo]) i.value = digitado[i.dataset.pendCampo]; });
+    const el = document.getElementById('pendencias-essenciais-lock');
+    if (el) _pendEscaladoPronto = { el, chave: _pendEscaladoChave(pendHard) };
   } finally {
     _pendEscaladoRenderizando = false;
   }
@@ -20239,13 +20295,6 @@ async function _renderPendenciasEssenciaisLockEscaladoImpl(pendHard) {
     document.body.appendChild(el);
   }
   el.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:9500;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;overflow-y:auto';
-  const pendSoft = _pendenciasEssenciaisAtivas.filter(p => !pendHard.includes(p));
-  const softHtml = pendSoft.map(p => `
-    <div style="background:var(--fill-sutil);border-radius:10px;padding:12px;margin-bottom:8px;text-align:left">
-      <div style="font-weight:800;font-size:13px;color:var(--t1);margin-bottom:4px">${p.titulo}</div>
-      <div style="font-size:11px;color:var(--t3);margin-bottom:8px">${p.mensagem}</div>
-      <button onclick="_irResolverPendenciaEssencial('${p.chave}')" style="width:100%;background:var(--gn);border:none;border-radius:8px;color:#fff;padding:9px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit">Resolver</button>
-    </div>`).join('');
   // O cadastro incompleto não é "passou 1 dia sem resolver" como as outras — ou o prazo de
   // um mês acabou, ou o cadastro nasceu incompleto depois da regra. Dizer o motivo errado
   // na tela de bloqueio faz a loja procurar a pendência errada.
@@ -20264,7 +20313,7 @@ async function _renderPendenciasEssenciaisLockEscaladoImpl(pendHard) {
         </div>
       </div>
       <div id="pend-hard-forms"></div>
-      ${softHtml}
+      <div id="pend-soft-lista">${_pendEscaladoSoftHtml(pendHard)}</div>
     </div>`;
   const holder = document.getElementById('pend-hard-forms');
   pendHard.forEach(p => {
@@ -20301,7 +20350,7 @@ async function _renderInlineHardCarnes(containerId, p) {
     const def = CARNES_DEF.find(c => c.key === key);
     return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
       <label style="font-size:11px;color:var(--t1);width:90px;flex-shrink:0">${def.icon} ${def.label}</label>
-      <input type="number" min="0" step="0.001" data-carne-hard="${key}" placeholder="${def.unit}"
+      <input type="number" min="0" step="0.001" data-carne-hard="${key}" data-pend-campo="c|${p.diaKey}|${key}" placeholder="${def.unit}"
         style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
     </div>`;
   }).join('');
@@ -20405,8 +20454,8 @@ async function _renderInlineHardEscala(containerId, p) {
     return `<div style="margin-bottom:8px">
       <div style="font-size:11px;font-weight:700;color:var(--t1);margin-bottom:4px">${_esc(nome)}</div>
       <div style="display:flex;gap:8px">
-        <input type="time" data-escala-hard-entrada="${i}" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
-        <input type="time" data-escala-hard-saida="${i}" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
+        <input type="time" data-escala-hard-entrada="${i}" data-pend-campo="${_esc('e|' + nome)}" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
+        <input type="time" data-escala-hard-saida="${i}" data-pend-campo="${_esc('s|' + nome)}" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
       </div>
     </div>`;
   }).join('');
@@ -20447,13 +20496,14 @@ async function _renderInlineHardBanco(containerId, p) {
   if (!el) return;
   _bancoHardFaltandoNomes = p.faltandoNomes;
   _bancoHardMes = p.mes;
+  Object.keys(_bancoHardSemBanco).forEach(k => delete _bancoHardSemBanco[k]);   // a marca é por posição: lista nova, marcas novas
   const linhas = p.faltandoNomes.map((nome, i) => `
     <div style="margin-bottom:8px" data-banco-hard-linha="${i}">
       <div style="font-size:11px;font-weight:700;color:var(--t1);margin-bottom:4px">${_esc(nome)}</div>
       <div style="display:flex;gap:8px">
-        <input type="number" step="0.5" placeholder="Horas (+/-)" data-banco-hard-horas="${i}"
+        <input type="number" step="0.5" placeholder="Horas (+/-)" data-banco-hard-horas="${i}" data-pend-campo="${_esc('h|' + nome)}"
           style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
-        <input type="text" placeholder="Obs (opcional)" data-banco-hard-obs="${i}"
+        <input type="text" placeholder="Obs (opcional)" data-banco-hard-obs="${i}" data-pend-campo="${_esc('o|' + nome)}"
           style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
       </div>
       <div style="display:flex;gap:6px;margin-top:4px">

@@ -501,6 +501,17 @@ Agora abre Dados com a Equipe aberta, e Dados, Escala e Simular 5x2 ficam livres
 folga (`ABAS_FOLGA` em `gn-escala-acesso.js`, `_folgaPrimeiro` no Check-list). Teste:
 `e2e_escala_sem_folga.js`.
 
+## Tela "App bloqueado — passou 1 dia sem resolver" (Check-list, desde 24/12/2026)
+
+Boulevard, no computador: com horário de ontem faltando, o "Resolver" das pendências de baixo não abria nada e
+cada clique refazia a tela (campos viravam "Carregando…" e o digitado sumia). Regras em
+`_renderPendenciasEssenciaisLockEscalado`:
+- mesma pendência, dia e semana (`_pendEscaladoChave`) = os campos ficam; mudou a lista = refaz e devolve o
+  digitado pelo `data-pend-campo` (campo novo de formulário hard leva um, com o nome da pessoa, nunca a posição);
+- as de baixo ficam sem botão até a de cima sair; resolvida, o app volta pra **hoje** antes de liberar
+  (`_pendEscaladoVoltarPraHoje`; antes ficava no dia de ontem e o check-list seria marcado no dia errado).
+Teste: `e2e_chk_bloqueio_nao_recarrega.js`.
+
 ## Tentativas de login com falha (app Usuários)
 
 `gn_login_tentativas` é fechada pra chave pública (18/12/2026); a tela lê por `rpc
@@ -1411,6 +1422,7 @@ e `gn_painel_idx = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam como a
 
 ## Gorjetas › Menu de baixo (layout 2027, escolhido em 22/12/2026)
 - `public/gn-gorjeta-menu.js`, carregado no fim de `gn-comissoes.html`. Só celular (< 768 px) com o app à vista; `gn_gj_menu = 'antigo'` desliga (padrão das suítes em `tests/_env.js`).
+- **`#app` preso na parte visível** (`position:fixed`, 24/12/2026): com `height:100vh` o Android às vezes contava a faixa escondida e o menu ficava abaixo da borda. Menu ou app de tela cheia nunca com altura em `100vh`: `fixed` ou `100dvh`.
 - Tira de 11 abas some; menu no pé (filho de `#app`, não fixo): Caixa (semana) · Equipe (funcs) · Pool · Relatório · Mais (folha com Resumo Mensal, WhatsApp, Saldo Pool, Dados, Log, Auditoria, Guia). Botões chamam `setTab()`; aba fora de `abasPermitidas` não aparece.
 - Número grande no topo de Caixa/Equipe/Pool, lido de `getWD` + `calcSemana` (só leitura). Selo "!" no Caixa quando dia já passado da semana atual está sem bruto.
 - **Troca de semana no Pool e no Saldo Pool** (23/12/2026, pedido do dono): barra `#gjm-semana` (‹ seletor ›) entre o cabeçalho e o `#content`, **fora** dele — sair do "Valor a distribuir" redesenha o Pool e um botão lá dentro sumiria no meio do toque. Chama o `setSemIdx()` de sempre (mesma pergunta e mesma faixa); o embrulho do `setSemIdx` grava antes o campo aberto (na semana em que foi digitado) e o do `render` devolve o que estava digitado na saída do Saldo Pool (antes a sincronização apagava; vale também no computador, e lá o botão de registrar não tira o foco do campo, senão o redesenho adiado trocava o botão no meio do clique e o clique se perdia). Aba nova: `SEMANA_EM`. Teste: `tests/e2e/e2e_gorjeta_semana_pool.js`.
