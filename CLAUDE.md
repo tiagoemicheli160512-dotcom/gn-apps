@@ -273,6 +273,18 @@ chaves)`: sem acento, palavra inteira, nome/chkKey/userKey e apelidos `ALERTA_LO
 ("Norte" = Norte Shopping, "Rancho" = Nova Iguaçu); "Nova" sozinho não casa. Teste:
 `e2e_alerta_loja_citada.js`.
 
+## 🎉 Cartões especiais (desde 24/12/2026)
+
+Pedido do dono: um cartão em tela cheia, como o alerta vermelho, para Natal, Ano Novo, Mães, Pais, Crianças
+etc. Botão **🎉 Cartão** ao lado do "🚨 Alertar lojas", só mestre (`gn-cartao-painel.js`): texto, prévia,
+quem recebe (Maglia vem desmarcada), datas, imagem 1080×1920 para o WhatsApp, quem viu e "Tirar do ar".
+- `gn-cartao.js` fica nos 13 apps, logo depois do `gn-travas-registro.js` (caixa e estoquista não passam pela
+  Home). App novo tem que carregar também. **Nunca trava, nunca pede senha**, não abre com alguém digitando.
+- Período padrão = véspera e dia (24–25/12, 31/12–01/01); cada pessoa vê **uma vez por dia**.
+- Data nova = entrada em `TEMAS` + cena em `cenaDe` + `dataNo`. `ef` = neve, fogos, petalas ou confete.
+- Tabelas `gn_cartoes` / `gn_cartoes_vistos` fechadas; só pelas funções `gn_cartao_*` / `gn_cartoes_*`.
+Teste: `e2e_cartao_especial.js`.
+
 ## Internet lenta: nada dobra, nada some (Caixa e Pedidos, desde 23/12/2026)
 
 Nova Iguaçu, 04/11: 7 comprovantes em dobro (R$ 3.987,28; removidos, backup 112) — a internet caiu
