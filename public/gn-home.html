@@ -4584,8 +4584,9 @@ async function _renderPraHojeHome(mostrar, sess, isMasterAtivo) {
 
   const iso = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
   const hoje = iso(new Date());
-  const ontemD = new Date(); ontemD.setDate(ontemD.getDate()-1);
-  const ontem = iso(ontemD);
+  await _homeFechadasPronto();
+  const ontem = _homeUltimoAberto(hoje, loja);   // ontem, ou o último dia aberto
+  const ontemTxt = ontem === _homeOntemISO() ? 'ontem' : ontem.slice(8, 10) + '/' + ontem.slice(5, 7);
   const old5 = new Date(); old5.setDate(old5.getDate()-5);
   // Dia de operação do Check-list (17/12/2026): vira às 4h, como os chips do topo
   // (CHIPS_VIRADA_H) — o dia é fechado à noite, muitas vezes depois da meia-noite. O de hoje
@@ -4595,8 +4596,8 @@ async function _renderPraHojeHome(mostrar, sess, isMasterAtivo) {
   const agoraPH = new Date();
   const opD = new Date(agoraPH.getTime() - 4 * 3600e3);
   const chkDia = iso(opD);
-  const chkDiaAnt = iso(new Date(opD.getFullYear(), opD.getMonth(), opD.getDate() - 1));
-  const cobraChkHoje = agoraPH.getHours() >= 12;
+  const chkDiaAnt = _homeUltimoAberto(chkDia, loja);
+  const cobraChkHoje = agoraPH.getHours() >= 12 && !(window.gnLojaFechada && window.gnLojaFechada(chkDia, loja));
   const usaChk = String(loja).toUpperCase() !== 'MAGLIA';   // a Maglia não usa o Check-list
   const from30 = iso(new Date(Date.now() - 30*86400000));
   const comKey = LOJA_COM_KEY[loja] || loja;
@@ -4630,8 +4631,8 @@ async function _renderPraHojeHome(mostrar, sess, isMasterAtivo) {
       itens.push({
         feito: divAbertas.length === 0,
         titulo: divAbertas.length
-          ? `Verificar ${divAbertas.length > 1 ? divAbertas.length + ' caixas' : 'o caixa'} de ontem com divergência`
-          : 'Divergência do caixa de ontem verificada',
+          ? `Verificar ${divAbertas.length > 1 ? divAbertas.length + ' caixas' : 'o caixa'} de ${ontemTxt} com divergência`
+          : `Divergência do caixa de ${ontemTxt} verificada`,
         detalhe: divAbertas.length
           ? divAbertas.map(r => r.turno).join(' · ')
           : (res && res.resolvido_por ? `por ${res.resolvido_por}${res.resolvido_em ? ' às ' + hhmm(res.resolvido_em) : ''}` : ''),
@@ -5215,6 +5216,10 @@ function _gnBhMesEmAberto(ancora, registrosPorMes, nomes, hojeISO, cadastro){
 function _computePendenciasEssenciais(ctx) {
   const { provisoesRows, lojasOfRows, carnesRows, trioAgendaOntemRows, comissoesAllRows,
           bhPorLoja, bhMesesRows, hoje, ontemISO } = ctx;
+  // O dia cobrado de cada loja: ontem, ou o último dia aberto dela quando ontem estava fechada
+  // (24/12/2026). Antes, no dia 26, o Painel acusaria a rede toda pela contagem de 25/12.
+  const diaDe = k => (window.gnLojaFechada && window.gnLojaFechada(ontemISO, k)) ? _homeUltimoAberto(ontemISO, k) : ontemISO;
+  const deDia = iso => iso === ontemISO ? 'de ontem' : 'de ' + iso.slice(8, 10) + '/' + iso.slice(5, 7);
   const pend = {};
   const add = (userKey, chave, label) => {
     if (!userKey || userKey === 'MAGLIA' || !LOJAS_LISTA.includes(userKey)) return;
@@ -5260,20 +5265,21 @@ function _computePendenciasEssenciais(ctx) {
   // considera lojas que já têm linha salva pra semana de ontem (sem linha = nunca
   // usou a aba, não vira pendência — igual à trava original).
   if (CARNE_TRAVA_DESDE_HOME <= ontemISO) {
-    const diaIdxOntem = (new Date(ontemISO + 'T12:00:00').getDay() + 6) % 7; // 0=seg..6=dom
-    if (diaIdxOntem !== 0) { // segunda usa "inicial" (auto-preenchido) — evita falso positivo
-      const diaKey = DIAS_SEMANA_HOME[diaIdxOntem];
-      (carnesRows || []).forEach(row => {
-        const userKey = CHK_TO_LOJA_HOME[row.loja] || _COM_KEY_TO_LOJA[row.loja];
-        if (!userKey || userKey === 'MAGLIA') return;
-        const carnes = row.carnes || {};
-        const faltando = CARNES_DEF_HOME.some(c => {
-          const v = carnes[c.key] && carnes[c.key][diaKey];
-          return v === '' || v === undefined || v === null;
-        });
-        if (faltando) add(userKey, 'carnes', 'Contagem de carne de ontem incompleta');
+    (carnesRows || []).forEach(row => {
+      const userKey = CHK_TO_LOJA_HOME[row.loja] || _COM_KEY_TO_LOJA[row.loja];
+      if (!userKey || userKey === 'MAGLIA') return;
+      const dia = diaDe(userKey);
+      if (row.semana_inicio && row.semana_inicio !== _segundaFeiraISOHome(new Date(dia + 'T12:00:00'))) return;
+      const diaIdx = (new Date(dia + 'T12:00:00').getDay() + 6) % 7; // 0=seg..6=dom
+      if (diaIdx === 0) return; // segunda usa "inicial" (auto-preenchido) — evita falso positivo
+      const diaKey = DIAS_SEMANA_HOME[diaIdx];
+      const carnes = row.carnes || {};
+      const faltando = CARNES_DEF_HOME.some(c => {
+        const v = carnes[c.key] && carnes[c.key][diaKey];
+        return v === '' || v === undefined || v === null;
       });
-    }
+      if (faltando) add(userKey, 'carnes', `Contagem de carne ${deDia(dia)} incompleta`);
+    });
   }
 
   // 3) Banda — mesma lógica de _checarBandaPendenteOntem: presença nunca confirmada
@@ -5284,11 +5290,13 @@ function _computePendenciasEssenciais(ctx) {
     Object.keys(porLoja).forEach(slug => {
       const userKey = SLUG_TO_LOJA_HOME[slug];
       if (!userKey || userKey === 'MAGLIA') return;
-      const rows = porLoja[slug];
+      const dia = diaDe(userKey);
+      const rows = porLoja[slug].filter(r => !r.data || r.data === dia);
+      if (!rows.length) return;
       const presencaPendente = rows.some(r => !r.presenca_confirmada && !r.banda_nao_veio);
       const principal = rows[0];
       const couvertPendente = !principal.banda_nao_veio && (principal.couver_valor === null || principal.couver_valor === undefined);
-      if (presencaPendente || couvertPendente) add(userKey, 'banda', 'Banda de ontem sem confirmação');
+      if (presencaPendente || couvertPendente) add(userKey, 'banda', `Banda ${deDia(dia)} sem confirmação`);
     });
   }
 
@@ -5297,12 +5305,13 @@ function _computePendenciasEssenciais(ctx) {
   // "hoje" (_escalaHomeSemIdx/_escalaHomeDiaIdx/_escalaHomeFuncsAtual), só que pra
   // "ontem".
   if (ESCALA_TRAVA_DESDE_HOME <= ontemISO) {
-    const idxOntem = _escalaHomeSemIdx(ontemISO);
-    if (idxOntem != null) {
-      const diaIdxOntem = _escalaHomeDiaIdx(ontemISO);
+    {
       (comissoesAllRows || []).forEach(r => {
         const userKey = _COM_KEY_TO_LOJA[r.loja];
         if (!userKey || userKey === 'MAGLIA') return;
+        const dia = diaDe(userKey);
+        const idxOntem = _escalaHomeSemIdx(dia), diaIdxOntem = _escalaHomeDiaIdx(dia);
+        if (idxOntem == null) return;
         const funcs = _escalaHomeFuncsAtual(r.all_data || {}, idxOntem);
         const faltando = funcs.some(f => {
           if (!f.nome || !f.nome.trim() || f.arquivado) return false;
@@ -5311,7 +5320,7 @@ function _computePendenciasEssenciais(ctx) {
           const hd = (f.horario_dias || [])[diaIdxOntem];
           return !(hd && hd.entrada && hd.saida);
         });
-        if (faltando) add(userKey, 'escala', 'Escala de ontem sem horário completo');
+        if (faltando) add(userKey, 'escala', `Escala ${deDia(dia)} sem horário completo`);
       });
     }
   }
@@ -7788,6 +7797,14 @@ async function _renderPendenciasLojaHome(mostrar, sess, isMasterAtivo) {
 // mas sem registro de NOITE naquele dia). Só exigir "pelo menos um fechado"
 // também não serve — se a loja abrir os dois turnos num dia e fechar só um, o
 // outro fica pendente e precisa continuar bloqueando.
+function _homeOntemISO() { const d = new Date(); d.setDate(d.getDate() - 1); return _carnesISO(d); }
+// O último dia em que a loja abriu, antes de `iso` (ontem, num dia comum) — gn-lojas-config.js.
+function _homeUltimoAberto(iso, loja) {
+  if (window.gnUltimoDiaAberto) return window.gnUltimoDiaAberto(iso, loja);
+  const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - 1); return _carnesISO(d);
+}
+// Espera a lista de lojas fechadas no dia (reaproveita a leitura em andamento; máx. 4 s).
+async function _homeFechadasPronto() { if (window.gnLojasFechadasPronto) { try { await window.gnLojasFechadasPronto(); } catch (_) {} } }
 async function _verificarBloqueioCaixaOntem(sess, isMaster) {
   document.getElementById('caixa-bloqueio-overlay')?.remove();
   if (isMaster) return; // supervisão/mestre no Painel de Gestão nunca é bloqueado
@@ -7797,14 +7814,15 @@ async function _verificarBloqueioCaixaOntem(sess, isMaster) {
   const temAcessoCaixa = !!(sess.permissoes||{}).caixa || (window.CARGOS_CAIXA_BYPASS||[]).includes(sess.cargo);
   if (!temAcessoCaixa) return;
 
-  const ontemD = new Date(); ontemD.setDate(ontemD.getDate()-1);
-  const ontem = ontemD.getFullYear()+'-'+String(ontemD.getMonth()+1).padStart(2,'0')+'-'+String(ontemD.getDate()).padStart(2,'0');
+  const ontemISO = _homeOntemISO();
+  let ontem = ontemISO;   // o dia cobrado: volta pro último dia aberto quando ontem a loja fechou
   const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
   const comKey = LOJA_COM_KEY[sess.loja] || sess.loja;
-  const [rows, lojaRows] = await Promise.all([
-    window.gnFetchJson(
-      `${SB_URL}/rest/v1/gn_caixa_fechamento?loja=eq.${encodeURIComponent(sess.loja)}&data=eq.${ontem}&select=turno,status`,
-      H, 'bloqueioCaixaOntem', null),
+  const _cxDoDia = dia => window.gnFetchJson(
+    `${SB_URL}/rest/v1/gn_caixa_fechamento?loja=eq.${encodeURIComponent(sess.loja)}&data=eq.${dia}&select=turno,status`,
+    H, 'bloqueioCaixaOntem', null);
+  let [rows, lojaRows] = await Promise.all([
+    _cxDoDia(ontem),
     // Exceção "dias juntos" — mesma fonte que o app Caixa lê (gn_lojas.all_data.
     // caixa_dias_juntos, ver _caixaDiasJuntos em gn-caixa.html).
     window.gnFetchJson(
@@ -7817,13 +7835,18 @@ async function _verificarBloqueioCaixaOntem(sess, isMaster) {
   // [].every(...) dá true num array vazio — por isso o "rs.length &&" na frente,
   // senão "nenhum caixa aberto no dia" passaria como liberado.
   const _tudoFechado = rs => !!(rs && rs.length && rs.every(r => r.status==='FECHADO'));
-  if (_tudoFechado(rows)) { _regCx(false); return; } // todo turno aberto foi fechado — liberado
-  // Loja fechada ontem (Natal, Ano Novo — o mestre marca no Painel): sem caixa a fechar.
-  // Caixa aberto e não fechado nesse dia continua cobrando (ele existe).
-  if (!(rows || []).length && window.gnLojasFechadasPronto) {
-    try { await window.gnLojasFechadasPronto(); } catch (_) {}
-    if (window.gnLojaFechada && window.gnLojaFechada(ontem, sess.loja)) { _regCx(false); return; }
+  // Loja fechada ontem (Natal, Ano Novo — o mestre marca no Painel): sem caixa a fechar nesse
+  // dia, e a cobrança é a do último dia ABERTO (24/12/2026: antes a trava saía aqui e o caixa
+  // do dia 24 ficava sem cobrança no dia 26). Caixa aberto e não fechado no dia marcado
+  // continua cobrando (ele existe).
+  if (!(rows || []).length && window.gnLojasFechadasPronto) { try { await window.gnLojasFechadasPronto(); } catch (_) {} }
+  if (window.gnLojaFechada && window.gnUltimoDiaAberto && window.gnLojaFechada(ontem, sess.loja) && (!(rows || []).length || _tudoFechado(rows))) {
+    ontem = window.gnUltimoDiaAberto(ontem, sess.loja);
+    if (window.gnLojaFechada(ontem, sess.loja)) { _regCx(false); return; } // nenhum dia aberto na janela
+    rows = await _cxDoDia(ontem);
+    if (rows === null) return; // falha de rede — não bloqueia por erro de conexão
   }
+  if (_tudoFechado(rows)) { _regCx(false); return; } // todo turno aberto foi fechado — liberado
 
   // DIAS JUNTOS — a loja lançou o movimento de ontem dentro do caixa de outro dia (ex.:
   // Nova América, 16 e 17/09 num caixa só). Esse dia nunca vai ter caixa próprio, então
@@ -7841,10 +7864,11 @@ async function _verificarBloqueioCaixaOntem(sess, isMaster) {
   }
 
   const abertos = (rows||[]).filter(r => r.status !== 'FECHADO').map(r => r.turno);
-  const dataDisp = String(ontemD.getDate()).padStart(2,'0')+'/'+String(ontemD.getMonth()+1).padStart(2,'0');
+  const dataDisp = ontem.slice(8, 10) + '/' + ontem.slice(5, 7);
+  const ehOntem = ontem === ontemISO;
   const msg = abertos.length
-    ? `O turno <b>${abertos.join(' e ')}</b> de ontem ainda está aberto.`
-    : `Nenhum caixa foi aberto ontem.`;
+    ? `O turno <b>${abertos.join(' e ')}</b> de ${ehOntem ? 'ontem' : dataDisp} ainda está aberto.`
+    : `Nenhum caixa foi aberto ${ehOntem ? 'ontem' : 'em ' + dataDisp}.`;
   _regCx(true, 'caixa de ' + dataDisp + (abertos.length ? ' — turno ' + abertos.join(' e ') + ' aberto' : ' — nenhum caixa aberto'));
   const overlay = document.createElement('div');
   overlay.id = 'caixa-bloqueio-overlay';
@@ -7852,9 +7876,9 @@ async function _verificarBloqueioCaixaOntem(sess, isMaster) {
   overlay.innerHTML = `
     <div style="background:var(--s2);border-radius:18px;padding:26px 22px;width:100%;max-width:380px;text-align:center">
       <div style="font-size:38px;margin-bottom:10px">🔒</div>
-      <div style="font-size:16px;font-weight:800;color:var(--t1);margin-bottom:8px">Caixa de ontem (${dataDisp}) não fechado</div>
+      <div style="font-size:16px;font-weight:800;color:var(--t1);margin-bottom:8px">${ehOntem ? `Caixa de ontem (${dataDisp})` : `Caixa de ${dataDisp}`} não fechado</div>
       <div style="font-size:13px;color:#475569;line-height:1.5;margin-bottom:18px">
-        ${msg} O fechamento do dia anterior é obrigatório — os outros módulos ficam bloqueados até isso ser resolvido.
+        ${msg} O fechamento do ${ehOntem ? 'dia anterior' : 'último dia aberto'} é obrigatório — os outros módulos ficam bloqueados até isso ser resolvido.
       </div>
       <button onclick="navTo('gn-caixa.html')" style="display:block;width:100%;background:#E8580A;border:none;border-radius:10px;color:#fff;padding:13px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit">💵 Ir fechar o Caixa</button>
     </div>`;
@@ -8640,9 +8664,11 @@ async function _renderCancelamentosOntemHome(mostrar, sess, isMasterAtivo) {
   if (window.gnCancelamentoLiberado && !window.gnCancelamentoLiberado(loja)) { el.innerHTML = ''; return; }
 
   const iso = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
-  const ontemD = new Date(); ontemD.setDate(ontemD.getDate()-1);
-  const ontem = iso(ontemD);
+  await _homeFechadasPronto();
+  const ontem = _homeUltimoAberto(iso(new Date()), loja);   // ontem, ou o último dia aberto
   const dm = ontem.slice(8,10) + '/' + ontem.slice(5,7);
+  const ehOntem = ontem === _homeOntemISO();
+  const deOntem = ehOntem ? 'de ontem' : 'de ' + dm, emOntem = ehOntem ? 'ontem' : 'em ' + dm;
   const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
   const esc = s => window.escapeHtml ? window.escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s);
 
@@ -8673,7 +8699,7 @@ async function _renderCancelamentosOntemHome(mostrar, sess, isMasterAtivo) {
 
     const avisoAberto = !abertos.length ? '' :
       `<div style="margin-top:8px;font-size:10.5px;color:var(--txt-amber);font-weight:700;line-height:1.45">
-        ${abertos.length > 1 ? 'Os turnos' : 'O turno'} ${abertos.map(tNome).join(' e ')} de ontem ainda
+        ${abertos.length > 1 ? 'Os turnos' : 'O turno'} ${abertos.map(tNome).join(' e ')} ${deOntem} ainda
         ${abertos.length > 1 ? 'não foram fechados' : 'não foi fechado'} — pode ter cancelamento ainda não lançado.
       </div>`;
 
@@ -8681,7 +8707,7 @@ async function _renderCancelamentosOntemHome(mostrar, sess, isMasterAtivo) {
 
     if (cancels.length) {
       cor = 'var(--txt-red)'; icone = '🧾';   // cancelamento é sempre vermelho (decisão do dono)
-      titulo = `${cancels.length} nota${cancels.length > 1 ? 's' : ''} cancelada${cancels.length > 1 ? 's' : ''} ontem`;
+      titulo = `${cancels.length} nota${cancels.length > 1 ? 's' : ''} cancelada${cancels.length > 1 ? 's' : ''} ${emOntem}`;
       corpo = `
         <div style="display:flex;align-items:baseline;gap:6px;margin:2px 0 4px">
           <span style="font-size:17px;font-weight:800;color:var(--t1);font-family:monospace">${_fmtBRL(total)}</span>
@@ -8709,7 +8735,7 @@ async function _renderCancelamentosOntemHome(mostrar, sess, isMasterAtivo) {
       const diaCompleto = !abertos.length;
       cor = diaCompleto ? 'var(--txt-green)' : 'var(--txt-amber)'; icone = '✓';
       titulo = diaCompleto
-        ? 'Nenhuma nota cancelada ontem'
+        ? `Nenhuma nota cancelada ${emOntem}`
         : `Nenhuma nota cancelada no turno ${declarados.map(tNome).join(' e ')}`;
       corpo = `<div style="font-size:11px;color:var(--t2);line-height:1.5">
         ${declarados.map(f => `Declarado por <b style="color:var(--t1)">${esc(f.sem_cancelamento_por)}</b>${variosTurnos ? ` no turno ${tNome(f)}` : ''}.`).join('<br>')}
@@ -8719,25 +8745,25 @@ async function _renderCancelamentosOntemHome(mostrar, sess, isMasterAtivo) {
       // Nada lançado e ninguém assinou — ou só parte dos turnos assinou. Cinza de propósito:
       // não é "não teve", é "não se sabe".
       cor = 'var(--t4)'; icone = '?';
-      titulo = 'Sem informação de cancelamento ontem';
+      titulo = `Sem informação de cancelamento ${emOntem}`;
       corpo = `<div style="font-size:11px;color:var(--t2);line-height:1.5">
         ${declarados.length
           ? `${declarados.map(f => `${tNome(f)} declarou que não houve (${esc(f.sem_cancelamento_por)})`).join('; ')}. ` +
             `Já ${semInfo.length > 1 ? 'os turnos' : 'o turno'} ${semInfo.map(tNome).join(' e ')} fechou sem lançar nem declarar.`
-          : 'O caixa de ontem fechou sem lançar cancelamento e sem ninguém declarar que não houve.'}
+          : `O caixa ${deOntem} fechou sem lançar cancelamento e sem ninguém declarar que não houve.`}
       </div>`;
     }
 
     // Nota cancelada ontem = conferir hoje; nada lançado nem declarado = alguém precisa
     // responder. Só o dia inteiro declarado sem cancelamento vai pro "Em dia".
-    if (!cancels.length && declarados.length && !semInfo.length && !abertos.length) _homeMarcar(el, 'ok', { titulo: 'Nenhuma nota cancelada ontem' });
-    else _homeMarcar(el, 'acao', { icone: '🧾', titulo: cancels.length ? 'Notas canceladas ontem' : 'Cancelamento de ontem',
+    if (!cancels.length && declarados.length && !semInfo.length && !abertos.length) _homeMarcar(el, 'ok', { titulo: `Nenhuma nota cancelada ${emOntem}` });
+    else _homeMarcar(el, 'acao', { icone: '🧾', titulo: cancels.length ? `Notas canceladas ${emOntem}` : `Cancelamento ${deOntem}`,
       urgente: !!cancels.length, n: cancels.length || '',
       resumo: cancels.length ? _fmtBRL(total) + ' · conferir' : titulo.replace(/<[^>]+>/g, '') });
     el.innerHTML = `<div onclick="navTo('gn-caixa.html')" style="background:var(--s2);border:1px solid var(--b1);border-left:3px solid ${cor};border-radius:18px;padding:14px 16px;margin:0 14px 14px;box-shadow:0 1px 10px rgba(0,0,0,.05);cursor:pointer">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px">
         <div style="font-size:12px;font-weight:800;color:var(--t1);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${icone} ${titulo}</div>
-        <div style="font-size:10px;font-weight:800;color:${cor};flex-shrink:0">Ontem ${dm}</div>
+        <div style="font-size:10px;font-weight:800;color:${cor};flex-shrink:0">${ehOntem ? 'Ontem ' : ''}${dm}</div>
       </div>
       ${corpo}
       ${avisoAberto}
@@ -11219,7 +11245,8 @@ function _openChipDetail(key) {
 //  - caixa: o do DIA ANTERIOR. O dia vira às 4h (CHIPS_VIRADA_H) — até lá o caixa de ontem
 //    ainda pode estar fechando. Só cobra de quem abriu naquele dia (tem checklist dele):
 //    loja que não abriu (Natal, reforma) não tem caixa pra fechar. Sem conseguir ler o
-//    checklist de ontem, cobra de todas (como era).
+//    checklist de ontem, cobra de todas (como era). Loja fechada ontem (gnLojaFechada): o caixa
+//    cobrado é o do último dia ABERTO dela (24/12/2026) — por isso o dia é por loja (cxDiaDe).
 //  - checklist de hoje: só a partir das 12h (CHIPS_CHK_DESDE_H). Medido em 30 dias: 91% dos
 //    checklists existem até 11h e 95% até 12h — antes disso faltar é normal.
 // CHIPS_FORA: lojas que não usam Caixa nem Check-list no app (Maglia: nenhum caixa e nenhum
@@ -11233,13 +11260,24 @@ function _chipsDatas(agora) {
   const ontem = new Date(op.getFullYear(), op.getMonth(), op.getDate() - 1);
   return { hoje: _chipsIsoLocal(agora), cxDia: _chipsIsoLocal(ontem), cobraChk: agora.getHours() >= CHIPS_CHK_DESDE_H };
 }
+// O dia do caixa cobrado de cada loja: cxDia (ontem), ou o último aberto antes dele se a loja
+// estava fechada. cxFiltro = o filtro da consulta — num dia comum, o mesmo eq. de sempre.
+function _chipsCxDias(lojas, cxDia) {
+  const cxDiaDe = {};
+  (lojas || []).filter(k => !CHIPS_FORA.includes(k)).forEach(k => {
+    cxDiaDe[k] = window.gnLojaFechada && window.gnLojaFechada(cxDia, k) ? _homeUltimoAberto(cxDia, k) : cxDia;
+  });
+  const dias = [...new Set(Object.values(cxDiaDe))].sort();
+  const cxVarios = dias.length > 1;
+  return { cxDiaDe, cxVarios, cxFiltro: cxVarios ? `in.(${dias.join(',')})` : 'eq.' + (dias[0] || cxDia) };
+}
 // lojas: userKeys; cxFechado/chkOntem/chkHoje: Set de userKey (chkOntem null = não deu pra ler).
-// hoje/cxDia (opcionais): loja marcada fechada no dia pelo mestre (gnLojaFechada) não é cobrada.
+// hoje/cxDia (opcionais; cxDia pode ser uma função loja → dia): loja marcada fechada no dia pelo mestre (gnLojaFechada) não é cobrada.
 function _chipsLojasOk({ lojas, cxFechado, chkOntem, chkHoje, cobraChk, hoje, cxDia }) {
   const cobradas = (lojas || []).filter(k => !CHIPS_FORA.includes(k));
   const fech = (iso, k) => !!(iso && window.gnLojaFechada && window.gnLojaFechada(iso, k));
   const porLoja = cobradas.map(k => {
-    const abriu = (chkOntem ? chkOntem.has(k) : true) && !fech(cxDia, k);
+    const abriu = (chkOntem ? chkOntem.has(k) : true) && !fech(typeof cxDia === 'function' ? cxDia(k) : cxDia, k);
     const semCx = abriu && !cxFechado.has(k);
     const semChk = cobraChk && !chkHoje.has(k) && !fech(hoje, k);
     return { k, semCx, semChk, ok: !semCx && !semChk };
@@ -11255,14 +11293,16 @@ async function _renderHealthChips() {
   el.innerHTML = '<span style="font-size:10px;color:var(--t4)">⟳ verificando…</span>';
 
   const { hoje, cxDia, cobraChk } = _chipsDatas(new Date());
+  await _homeFechadasPronto();
+  const { cxDiaDe, cxFiltro, cxVarios } = _chipsCxDias(LOJAS_LISTA, cxDia);
   const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
   const weekDates = _weekRange(0).dates;
 
   try {
     const [cxRows, clRows, clOntemRows, fatData, visitasChkRows, visitasManutRows, manutRede] = await Promise.all([
-      window.gnFetchJson(`${SB_URL}/rest/v1/gn_caixa_fechamento?data=eq.${cxDia}&select=loja,status`, H, 'chips:cxRows', []),
+      window.gnFetchJson(`${SB_URL}/rest/v1/gn_caixa_fechamento?data=${cxFiltro}&select=loja,status${cxVarios ? ',data' : ''}`, H, 'chips:cxRows', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?data_operacao=eq.${hoje}&select=loja,manutencao`, H, 'chips:clRows', []),
-      window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?data_operacao=eq.${cxDia}&select=loja`, H, 'chips:clOntemRows', null),
+      window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?data_operacao=${cxFiltro}&select=loja${cxVarios ? ',data_operacao' : ''}`, H, 'chips:clOntemRows', null),
       _fetchFat(weekDates).catch(e=>{ window.gnLogError('chips:fatData', e); return null; }),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_chk_visitas?data=eq.${hoje}&select=id,loja,visitante,cargo,hora_chegada,hora_saida,tipo_visita`, H, 'chips:visitasChkRows', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_manut_visitas?data=eq.${hoje}&select=id,loja,oficial,hora_chegada,hora_saida`, H, 'chips:visitasManutRows', []),
@@ -11278,7 +11318,8 @@ async function _renderHealthChips() {
       ...(visitasManutRows || []).map(r => ({ loja: r.loja, nome: r.oficial, cargo: 'Manutenção', horaChegada: r.hora_chegada, horaSaida: r.hora_saida, origem: 'Manutenção' })),
     ].filter(r => LOJAS_LISTA.includes(_normLoja(r.loja)));
 
-    const lojasComCaixa = new Set((cxRows || []).filter(r => r.status === 'FECHADO').map(r => r.loja));
+    // Com lojas em dias diferentes, cada uma só responde pelo dia dela.
+    const lojasComCaixa = new Set((cxRows || []).filter(r => r.status === 'FECHADO' && (!cxVarios || r.data === cxDiaDe[r.loja])).map(r => r.loja));
     const lojasComChk   = new Set((clRows  || []).map(r => _normLoja(r.loja)));
     // Mesmo número do card de manutenção do Painel e do atalho do app (_manutRedeResumo).
     // Sem ele (consulta falhou), o chip simplesmente não aparece — melhor que outro número.
@@ -11289,15 +11330,17 @@ async function _renderHealthChips() {
 
     const fatTotal = fatData ? _lojasFatConsolidado().reduce((s,k) => s + (fatData[k]||0), 0) : null;
 
-    const chkOntem = Array.isArray(clOntemRows) ? new Set(clOntemRows.map(r => _normLoja(r.loja))) : null;
-    const st = _chipsLojasOk({ lojas: LOJAS_LISTA, cxFechado: lojasComCaixa, chkOntem, chkHoje: lojasComChk, cobraChk, hoje, cxDia });
+    const chkOntem = Array.isArray(clOntemRows) ? new Set(clOntemRows.filter(r => !cxVarios || r.data_operacao === cxDiaDe[_normLoja(r.loja)]).map(r => _normLoja(r.loja))) : null;
+    const st = _chipsLojasOk({ lojas: LOJAS_LISTA, cxFechado: lojasComCaixa, chkOntem, chkHoje: lojasComChk, cobraChk, hoje, cxDia: k => cxDiaDe[k] });
     // O seletor de lojas no celular (gn-painel-seletor.js) mostra "💵 caixa de ontem aberto" nas mesmas lojas.
-    window._chipsSemCx = { dia: cxDia, lojas: st.semCx.slice() };
+    window._chipsSemCx = { dia: cxDia, lojas: st.semCx.slice(), diaDe: cxDiaDe };
     const totalLojas = st.total;
     const chkOk = LOJAS_LISTA.filter(l => lojasComChk.has(l)).length;
     const verdes = st.ok;
     const atencao = totalLojas - verdes;
-    const cxDiaTxt = cxDia.slice(8, 10) + '/' + cxDia.slice(5, 7);
+    const _cxDM = d => d.slice(8, 10) + '/' + d.slice(5, 7);
+    const _cxDiasSem = [...new Set(st.semCx.map(k => cxDiaDe[k] || cxDia))];
+    const cxDiaTxt = _cxDiasSem.length > 1 ? 'último dia aberto' : _cxDM(_cxDiasSem[0] || cxDia);
 
     const chip = (txt, bg, clr) =>
       `<span style="display:inline-flex;align-items:center;gap:4px;background:${bg};border-radius:20px;padding:4px 10px;font-size:10px;font-weight:700;color:var(--t1)">${txt}</span>`;
@@ -11307,7 +11350,7 @@ async function _renderHealthChips() {
     window._chipDetail = {
       ok: { title: '⚠️ Lojas que precisam de atenção', lines: st.porLoja.filter(x => !x.ok).map(x => ({
         nome: LOJA_DISPLAY[x.k] || x.k,
-        extra: [x.semCx ? `caixa de ${cxDiaTxt} não fechado` : '', x.semChk ? 'sem checklist hoje' : ''].filter(Boolean).join(' · ')
+        extra: [x.semCx ? `caixa de ${_cxDM(cxDiaDe[x.k] || cxDia)} não fechado` : '', x.semChk ? 'sem checklist hoje' : ''].filter(Boolean).join(' · ')
       })) },
       cx: { title: `💵 Caixa de ${cxDiaTxt} não fechado`, lines: st.semCx.map(l => ({ nome: LOJA_DISPLAY[l] || l })) },
       chk: { title: '📋 Lojas sem checklist hoje', lines: LOJAS_LISTA.filter(l => !lojasComChk.has(l)).map(l => ({ nome: LOJA_DISPLAY[l] || l })) },
@@ -15407,7 +15450,13 @@ async function _loadDashAll() {
   // exatos das travas em gn-lojas.html/gn-checklist.html (ver _computePendenciasEssenciais).
   const ontemDate = new Date(); ontemDate.setDate(ontemDate.getDate()-1);
   const ontemISO = (d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'))(ontemDate);
-  const segundaOntemISO = _segundaFeiraISOHome(ontemDate);
+  // Loja fechada ontem é cobrada pelo último dia aberto dela: a consulta traz esses dias (num
+  // dia comum, só ontem — o mesmo filtro de sempre).
+  await _homeFechadasPronto();
+  const _diasPend = [...new Set(LOJAS_LISTA.filter(k => k !== 'MAGLIA').map(k => window.gnLojaFechada && window.gnLojaFechada(ontemISO, k) ? _homeUltimoAberto(ontemISO, k) : ontemISO))].sort();
+  const _semPend = [...new Set(_diasPend.map(d => _segundaFeiraISOHome(new Date(d + 'T12:00:00'))))];
+  const _filtroDe = (l, padrao) => l.length > 1 ? `in.(${l.join(',')})` : 'eq.' + (l[0] || padrao);
+  const filtroDiaPend = _filtroDe(_diasPend, ontemISO), filtroSemPend = _filtroDe(_semPend, _segundaFeiraISOHome(ontemDate));
   const hojeDate = new Date();
   const mesCorrenteStr = hojeDate.getFullYear()+'-'+String(hojeDate.getMonth()+1).padStart(2,'0');
   try {
@@ -15450,10 +15499,10 @@ async function _loadDashAll() {
         ? window.gnFetchJson(`${SB_URL}/rest/v1/gn_provisoes?status=in.(RECEBIDO_OK,DIVERGENCIA)&atualizado_em=gte.${NOTA_TRAVA_DESDE_HOME}T00:00:00&select=loja_slug,fornecedor,valor_previsto,atualizado_em`, H, 'dash:provisoesRows', [])
         : Promise.resolve([]),
       CARNE_TRAVA_DESDE_HOME <= ontemISO
-        ? window.gnFetchJson(`${SB_URL}/rest/v1/checklist_carnes?semana_inicio=eq.${segundaOntemISO}&select=loja,carnes`, H, 'dash:carnesRows', [])
+        ? window.gnFetchJson(`${SB_URL}/rest/v1/checklist_carnes?semana_inicio=${filtroSemPend}&select=loja,semana_inicio,carnes`, H, 'dash:carnesRows', [])
         : Promise.resolve([]),
       BANDA_TRAVA_DESDE_HOME <= ontemISO
-        ? window.gnFetchJson(`${SB_URL}/rest/v1/gn_trios_agenda?data=eq.${ontemISO}&select=loja,presenca_confirmada,banda_nao_veio,couver_valor,horario_inicio&order=loja.asc,horario_inicio.asc`, H, 'dash:trioAgendaOntemRows', [])
+        ? window.gnFetchJson(`${SB_URL}/rest/v1/gn_trios_agenda?data=${filtroDiaPend}&select=loja,data,presenca_confirmada,banda_nao_veio,couver_valor,horario_inicio&order=loja.asc,horario_inicio.asc`, H, 'dash:trioAgendaOntemRows', [])
         : Promise.resolve([]),
       // Todos os meses cobráveis (do corte até o mês corrente), porque a cobrança agora
       // segue o período do ciclo e o mês em aberto pode não ser o mês anterior. O `lte` do
@@ -20874,10 +20923,11 @@ function _vendNavSemana(dir) {
 }
 // Dias da semana que já deviam estar lançados agora: do início da cobrança até ontem; o de
 // ontem só depois das 11h de hoje (antes disso ainda está no prazo, não é falta).
-function _vendDiasDevidos(diasISO, agora) {
+// Com a loja (k): dia em que ela fechou não é devido, e o prazo da véspera anda até ela abrir.
+function _vendDiasDevidos(diasISO, agora, k) {
   agora = agora || new Date();
   const G = window.gnVendidos; if (!G) return [];
-  return diasISO.filter(d => d >= G.INICIO && agora >= G.prazoDe(d));
+  return diasISO.filter(d => d >= G.INICIO && agora >= G.prazoDe(d, k) && !(k && window.gnLojaFechada && window.gnLojaFechada(d, k)));
 }
 function _vendNum(v, c) { return Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: c || 0, maximumFractionDigits: c || 0 }); }
 
@@ -20888,10 +20938,11 @@ function _buildVendidosPanel() {
   const { porLoja, iniISO, fimISO, diasISO, barrisFalhou } = _vendGerData;
   const G = window.gnVendidos || { INICIO: '2026-11-23', PRAZO_H: 11 };
   const chaves = Object.keys(porLoja).sort((a, b) => (LOJA_DISPLAY[a] || a).localeCompare(LOJA_DISPLAY[b] || b));
-  const devidos = _vendDiasDevidos(diasISO);
   const agora = new Date(), hojeISO = _carnesISO(agora);
   const ontemISO = _carnesISO(new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 1));
-  const ontemIdx = diasISO.indexOf(ontemISO);
+  // O dia cobrado de cada loja: ontem, ou o último dia aberto dela.
+  const alvoDe = k => _homeUltimoAberto(hojeISO, k);
+  const cobradas = chaves.filter(k => diasISO.indexOf(alvoDe(k)) >= 0 && alvoDe(k) >= G.INICIO);
 
   const navHtml = `<div style="display:flex;align-items:center;justify-content:center;gap:12px;background:var(--s2);border:1px solid var(--b1);border-radius:12px;padding:8px 10px;margin-bottom:10px">
     <button onclick="_vendNavSemana(-1)" style="background:none;border:1px solid rgba(0,0,0,.15);border-radius:8px;color:var(--t2);font-size:14px;padding:2px 10px;cursor:pointer;font-family:inherit">‹</button>
@@ -20902,14 +20953,20 @@ function _buildVendidosPanel() {
 
   // Ontem: quem ainda não lançou (no prazo até 11h ou já em atraso).
   let avisoHtml = '';
-  if (ontemIdx >= 0 && ontemISO >= G.INICIO) {
-    const falta = chaves.filter(k => !porLoja[k].dias[ontemIdx]);
-    const noPrazo = window.gnVendidos ? window.gnVendidos.dentroDoPrazo(ontemISO, agora) : true;
+  if (cobradas.length) {
+    const semLanc = cobradas.filter(k => !porLoja[k].dias[diasISO.indexOf(alvoDe(k))]);
+    const noPrazoDe = k => window.gnVendidos ? window.gnVendidos.dentroDoPrazo(alvoDe(k), agora, k) : true;
+    // Lojas em situações diferentes (uma fechada hoje, com prazo maior): o aviso é das atrasadas.
+    const atrasadas = semLanc.filter(k => !noPrazoDe(k));
+    const noPrazo = !atrasadas.length, falta = noPrazo ? semLanc : atrasadas;
+    const dias = [...new Set((falta.length ? falta : cobradas).map(alvoDe))];
+    const diaTxt = dias.length > 1 ? 'do último dia aberto' : dias[0] === ontemISO ? `de ontem (${_carnesDM(ontemISO)})` : `de ${_carnesDM(dias[0])}`;
+    const pz = falta.length && window.gnVendidos ? _carnesISO(window.gnVendidos.prazoDe(alvoDe(falta[0]), falta[0])) : hojeISO;
     avisoHtml = falta.length
       ? `<div class="vend-aviso" style="background:${noPrazo ? 'rgba(245,158,11,.10)' : 'rgba(239,68,68,.08)'};border:1px solid ${noPrazo ? 'rgba(245,158,11,.3)' : 'rgba(239,68,68,.25)'};border-radius:12px;padding:11px 14px;margin-bottom:10px">
-          <div style="font-size:12px;font-weight:800;color:${noPrazo ? 'var(--txt-amber)' : 'var(--txt-red)'};margin-bottom:3px">${noPrazo ? '⏳' : '🔒'} ${falta.length} de ${chaves.length} lojas sem os vendidos de ontem (${_carnesDM(ontemISO)})${noPrazo ? ` — prazo hoje às ${G.PRAZO_H}h` : ' — em atraso, apps da gerência travados'}</div>
+          <div style="font-size:12px;font-weight:800;color:${noPrazo ? 'var(--txt-amber)' : 'var(--txt-red)'};margin-bottom:3px">${noPrazo ? '⏳' : '🔒'} ${falta.length} de ${cobradas.length} lojas sem os vendidos ${diaTxt}${noPrazo ? ` — prazo ${pz === hojeISO ? 'hoje' : _carnesDM(pz)} às ${G.PRAZO_H}h` : ' — em atraso, apps da gerência travados'}</div>
           <div style="font-size:10.5px;color:var(--t2);line-height:1.5">${falta.map(k => LOJA_DISPLAY[k] || k).join(' · ')}</div></div>`
-      : `<div class="vend-aviso" style="background:rgba(22,163,74,.08);border:1px solid rgba(22,163,74,.25);border-radius:12px;padding:10px 14px;margin-bottom:10px;font-size:11.5px;color:var(--txt-green);font-weight:700">✅ As ${chaves.length} lojas lançaram os vendidos de ontem (${_carnesDM(ontemISO)}).</div>`;
+      : `<div class="vend-aviso" style="background:rgba(22,163,74,.08);border:1px solid rgba(22,163,74,.25);border-radius:12px;padding:10px 14px;margin-bottom:10px;font-size:11.5px;color:var(--txt-green);font-weight:700">✅ As ${cobradas.length} lojas lançaram os vendidos ${diaTxt}.</div>`;
   } else if (hojeISO < G.INICIO || fimISO < G.INICIO) {
     avisoHtml = `<div style="background:var(--s2);border:1px solid var(--b1);border-radius:12px;padding:10px 14px;margin-bottom:10px;font-size:11px;color:var(--t2)">A cobrança começa com as vendas de ${_carnesDM(G.INICIO)} (lançadas até ${G.PRAZO_H}h do dia seguinte).</div>`;
   }
@@ -20929,6 +20986,7 @@ function _buildVendidosPanel() {
   const cocaCad = ((_vendGerData && _vendGerData.cadastro) || []).filter(c => c.grupo === 'coca' && c.ativo);
   const linhas = chaves.map(k => {
     const d = porLoja[k], cor = COR_LOJA[k] || '#b81a1a';
+    const devidos = _vendDiasDevidos(diasISO, agora, k);
     const lancados = devidos.filter(x => d.dias[diasISO.indexOf(x)]).length;
     const atrasados = d.dias.filter(r => r && r.atrasado).length;
     const t = d.dias.map(r => (r && r.totais) || null);
@@ -21209,11 +21267,10 @@ function _vendRelatorioTexto(wpp) {
   if (!_vendGerLoaded || !_vendGerData || _vendGerData.erro) return null;
   const { porLoja, iniISO, fimISO, diasISO } = _vendGerData;
   const b = s => wpp ? '*' + s + '*' : s;
-  const devidos = _vendDiasDevidos(diasISO);
   let msg = `${wpp ? '🧾 ' : ''}${b('VENDIDOS — COCA-COLA E CHOPP')}\nSemana ${_carnesDM(iniISO)} a ${_carnesDM(fimISO)}\n`;
   const faltou = [];
   Object.keys(porLoja).sort((a, c) => (LOJA_DISPLAY[a] || a).localeCompare(LOJA_DISPLAY[c] || c)).forEach(k => {
-    const d = porLoja[k];
+    const d = porLoja[k], devidos = _vendDiasDevidos(diasISO, null, k);
     const soma = key => d.dias.reduce((a, r) => a + (r && r.totais ? (+r.totais[key] || 0) : 0), 0);
     const lanc = devidos.filter(x => d.dias[diasISO.indexOf(x)]).length;
     msg += `\n${wpp ? '🏪 ' : ''}${b(LOJA_DISPLAY[k] || k)} — ${devidos.length ? lanc + '/' + devidos.length + ' dias lançados' : 'nada devido ainda'}\n`;

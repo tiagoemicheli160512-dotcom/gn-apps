@@ -143,6 +143,28 @@ window.gnLojaFechadaEm = function (rows, iso, chaveLoja) {
 window.gnLojaFechada = function (iso, chaveLoja) {
   return window.gnLojaFechadaEm(window.GN_LOJAS_FECHADAS_BANCO || [], iso, chaveLoja);
 };
+// ── "ONTEM" É O ÚLTIMO DIA EM QUE A LOJA ABRIU (24/12/2026) ──────────────────────────
+// "Se faltou alguma informação [do dia 24], tem que cobrar normalmente. O que não pode ser
+// cobrado é o do dia 25 e do dia 1º" (dono). Quem cobra o dia anterior olhava só ontem: com
+// ontem fechado, o último dia de trabalho ficava sem cobrança nenhuma. Sem dia fechado no
+// caminho, os dois devolvem ontem e amanhã — dia comum não muda.
+//   gnUltimoDiaAberto(iso, loja)  → o dia aberto mais recente ANTES de iso;
+//   gnProximoDiaAberto(iso, loja) → o primeiro dia aberto DEPOIS de iso.
+// Tudo fechado na janela (15 dias): devolve ontem/amanhã, e quem cobra vê que está fechado.
+(function () {
+  function anda(iso, chaveLoja, passo) {
+    var d = new Date(String(iso || '').slice(0, 10) + 'T12:00:00'), vizinho = null;
+    for (var i = 0; i < 15; i++) {
+      d.setDate(d.getDate() + passo);
+      var x = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      if (!vizinho) vizinho = x;
+      if (!window.gnLojaFechada(x, chaveLoja)) return x;
+    }
+    return vizinho;
+  }
+  window.gnUltimoDiaAberto = function (iso, chaveLoja) { return anda(iso, chaveLoja, -1); };
+  window.gnProximoDiaAberto = function (iso, chaveLoja) { return anda(iso, chaveLoja, 1); };
+})();
 (function () {
   var CACHE = 'gn_lojas_fechadas_v1';
   try { window.GN_LOJAS_FECHADAS_BANCO = JSON.parse(localStorage.getItem(CACHE) || '[]'); } catch (e) { window.GN_LOJAS_FECHADAS_BANCO = []; }

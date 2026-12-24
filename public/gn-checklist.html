@@ -19458,9 +19458,27 @@ async function _chkLojaFechadaNoDia(iso) {
   return !!window.gnLojaFechada(iso, LOJA);
 }
 
+// Dia cobrado: 0 = hoje; 1 = o último dia em que a loja abriu; 2 = o dia aberto antes dele.
+// Num dia comum são ontem e anteontem. Com ontem fechado (26/12, 02/01), a cobrança de "ontem"
+// é a do dia 24 ou 31 — antes ela sumia (24/12/2026, "se faltou alguma informação, tem que
+// cobrar normalmente").
+async function _chkDiaAlvo(diasAtras) {
+  let iso = toISO(new Date());
+  if (!diasAtras) return iso;
+  if (window.gnLojasFechadasPronto) { try { await window.gnLojasFechadasPronto(); } catch (_) {} }
+  for (let i = 0; i < diasAtras; i++) {
+    if (window.gnUltimoDiaAberto) iso = window.gnUltimoDiaAberto(iso, LOJA);
+    else { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - 1); iso = toISO(d); }
+  }
+  return iso;
+}
+// "ontem" nas mensagens — ou a data (24/12), quando o dia cobrado não é o de ontem.
+function _chkDiaTxt(iso) { return !iso || iso === _ontemISOChecklist() ? 'ontem' : iso.slice(8, 10) + '/' + iso.slice(5, 7); }
+// Dia que dá nome à tela de bloqueio: o primeiro cobrado que não é ontem, ou ontem.
+function _chkDiaTxtDe(pends) { const p = (pends || []).find(x => x.dataAlvo && x.quando !== 'hoje' && _chkDiaTxt(x.dataAlvo) !== 'ontem'); return _chkDiaTxt(p && p.dataAlvo); }
+
 async function _carneGapNoDia(diasAtras) {
-  const d = new Date(); d.setDate(d.getDate() - diasAtras);
-  const dataAlvo = toISO(d);
+  const dataAlvo = await _chkDiaAlvo(diasAtras);
   if (CARNE_TRAVA_DESDE > dataAlvo) return null;
   if (await _chkLojaFechadaNoDia(dataAlvo)) return null;
   const diaIdx = (new Date(dataAlvo + 'T12:00:00').getDay() + 6) % 7; // 0=seg..6=dom
@@ -19469,9 +19487,13 @@ async function _carneGapNoDia(diasAtras) {
   const semanaIni = toISO(getSegundaFeira(new Date(dataAlvo + 'T12:00:00')));
   let carnes;
   try {
-    const { data } = await sb.from('checklist_carnes').select('carnes').eq('semana_inicio', semanaIni).eq('loja', LOJA).single();
+    const { data, error } = await sb.from('checklist_carnes').select('carnes').eq('semana_inicio', semanaIni).eq('loja', LOJA).single();
+    // A biblioteca devolve a falha de rede em `error`, sem lançar: sem isto, aparelho sem
+    // internet virava "nada contado" e bloqueio total. PGRST116 = a semana não tem linha
+    // (ninguém contou): essa continua cobrada, como sempre.
+    if (error && error.code !== 'PGRST116') return null;
     carnes = (data && data.carnes) || {};
-  } catch (e) { return null; } // falha de rede/linha inexistente não trava
+  } catch (e) { return null; } // falha de rede não trava
   const faltando = CARNES_DEF.filter(c => {
     const v = carnes[c.key] && carnes[c.key][diaKey];
     return v === '' || v === undefined || v === null;
@@ -19565,9 +19587,10 @@ async function _carnePendenciaDoGap(gap, quando) {
     titulo: quando === 'hoje' ? '🥩 Contagem de carne de hoje — prazo 17h' : '🥩 Contagem de carne pendente',
     mensagem: quando === 'hoje'
       ? 'A contagem de hoje (' + DIAS_LABEL[diaIdx] + ') tem que ser lançada até as ' + CARNE_HORA_LIMITE + 'h e ainda falta: ' + listaFalta + '.'
-      : 'A contagem de ontem (' + DIAS_LABEL[diaIdx] + ') não foi preenchida pra: ' + listaFalta + '.',
+      : 'A contagem de ' + _chkDiaTxt(dataAlvo) + ' (' + DIAS_LABEL[diaIdx] + ') não foi preenchida pra: ' + listaFalta + '.',
     tabAlvo: 'carnes',
     hard,
+    quando, dataAlvo,
     semanaIni, diaKey, diaIdx,
     faltandoKeys: faltando.map(c => c.key),
     // "Ontem" pode cair numa semana diferente da que está carregada em stateWeem — só
@@ -19595,8 +19618,7 @@ async function _carnePendenciaDoGap(gap, quando) {
 // parametrizada usada pelo Carnes (ver _carneGapNoDia) pra saber se o mesmo tipo de gap
 // já estava aberto há 2 dias, sem precisar guardar estado novo.
 async function _bandaGapNoDia(diasAtras) {
-  const d = new Date(); d.setDate(d.getDate() - diasAtras);
-  const dataAlvo = toISO(d);
+  const dataAlvo = await _chkDiaAlvo(diasAtras);
   if (BANDA_TRAVA_DESDE > dataAlvo) return null;
   if (await _chkLojaFechadaNoDia(dataAlvo)) return null;
   const slug = _triosLojaSlug();
@@ -19630,13 +19652,13 @@ async function _checarBandaPendenteOntem() {
   const hard = !!(gapAnteontem && gapAnteontem.pendente && gapAnteontem.dataAlvo >= BANDA_HARD_TRAVA_DESDE);
   return {
     chave: 'banda',
-    titulo: '🎵 Banda de ontem sem confirmação',
+    titulo: '🎵 Banda de ' + _chkDiaTxt(ontem) + ' sem confirmação',
     mensagem: gap.presencaPendente
-      ? 'A presença da banda de ontem ainda não foi confirmada.'
-      : 'O couvert da banda de ontem ainda não foi lançado.',
+      ? 'A presença da banda de ' + _chkDiaTxt(ontem) + ' ainda não foi confirmada.'
+      : 'O couvert da banda de ' + _chkDiaTxt(ontem) + ' ainda não foi lançado.',
     tabAlvo: 'banda',
     hard,
-    ontem,
+    ontem, dataAlvo: ontem,
     // O card de banda sempre opera sobre state.data (a "Banda de hoje" é, na real, a banda
     // do dia selecionado em Dados) — sem trocar state.data pra ontem primeiro, "Resolver"
     // levaria pra aba Banda mostrando a apresentação de HOJE, não a pendência de ontem.
@@ -19652,8 +19674,7 @@ async function _checarBandaPendenteOntem() {
 // Resolve o gap de escala pro dia "diasAtras" dias antes de hoje — mesmo padrão
 // parametrizado do Carnes/Banda.
 async function _escalaGapNoDia(diasAtras) {
-  const d = new Date(); d.setDate(d.getDate() - diasAtras);
-  const dataAlvo = toISO(d);
+  const dataAlvo = await _chkDiaAlvo(diasAtras);
   if (ESCALA_TRAVA_DESDE > dataAlvo) return null;
   if (await _chkLojaFechadaNoDia(dataAlvo)) return null;
   const idx = comissoesSemIdx(dataAlvo);
@@ -19710,8 +19731,8 @@ async function _checarEscalaPendenteOntem() {
   const hard = !!(gapAnteontem && gapAnteontem.faltando.length && gapAnteontem.dataAlvo >= ESCALA_HARD_TRAVA_DESDE);
   return {
     chave: 'escala',
-    titulo: '📅 Escala de ontem sem horário',
-    mensagem: 'Sem horário (entrada/saída) cadastrado ontem pra: ' + faltando.map(f => f.nome).join(', ') + '.',
+    titulo: '📅 Escala de ' + _chkDiaTxt(ontem) + ' sem horário',
+    mensagem: 'Sem horário (entrada/saída) cadastrado ' + (_chkDiaTxt(ontem) === 'ontem' ? 'ontem' : 'em ' + _chkDiaTxt(ontem)) + ' pra: ' + faltando.map(f => f.nome).join(', ') + '.',
     // A aba Escala é só um painel de leitura (diária/semanal/mensal, sem nenhum <input>)
     // — o horário de entrada/saída só é editável nos cards de funcionário da aba Dados
     // (renderComissoesFuncs/#func-lista). Mandar pra 'escala' aqui travava a correção
@@ -19719,7 +19740,7 @@ async function _checarEscalaPendenteOntem() {
     // ficam liberados durante o bloqueio soft).
     tabAlvo: 'dados',
     hard,
-    ontem, diaIdx,
+    ontem, dataAlvo: ontem, diaIdx,
     faltandoNomes: faltando.map(f => f.nome),
     // A Escala também opera sobre o dia/semana selecionados (onDataChange recarrega
     // comissoesWD pra semana de "ontem") — mesmo raciocínio já usado pra Banda. Depois
@@ -20191,7 +20212,7 @@ function _renderPendenciasEssenciaisLock(forcarExibicao) {
   el.innerHTML = `
     <div style="background:var(--s2);border-radius:18px;padding:24px 20px;width:100%;max-width:380px;text-align:center;max-height:86vh;overflow-y:auto">
       <div style="font-size:36px;margin-bottom:8px">🔒</div>
-      <div style="font-size:16px;font-weight:800;color:var(--t1);margin-bottom:6px">Pendências de ontem</div>
+      <div style="font-size:16px;font-weight:800;color:var(--t1);margin-bottom:6px">Pendências de ${_chkDiaTxtDe(_pendenciasEssenciaisAtivas)}</div>
       <div style="font-size:12px;color:var(--t2);line-height:1.5;margin-bottom:14px">
         O app fica travado nas outras abas até isso ser resolvido.
       </div>
@@ -20305,7 +20326,7 @@ async function _renderPendenciasEssenciaisLockEscaladoImpl(pendHard) {
   const tituloLock = soCadastro ? 'App bloqueado — cadastro incompleto' : 'App bloqueado — passou 1 dia sem resolver';
   const subLock = soCadastro
     ? 'Todo funcionário precisa de nome e sobrenome e de função cadastrada. Complete aqui embaixo pra liberar o app.'
-    : 'Essas pendências continuam sem resposta desde ontem. Preencha aqui embaixo pra liberar o app de novo.';
+    : 'Essas pendências continuam sem resposta desde ' + _chkDiaTxtDe(pendHard) + '. Preencha aqui embaixo pra liberar o app de novo.';
   el.innerHTML = `
     <div style="background:var(--s2);border-radius:18px;padding:24px 20px;width:100%;max-width:420px;max-height:92vh;overflow-y:auto">
       <div style="text-align:center">
@@ -22867,7 +22888,7 @@ const GUIA_SECOES = [
   { id:'vendas', num:'17', titulo:'Vendidos', roles:['loja'],
     resumo:'Quantidade vendida no dia de cada prato com carne ou camarão, de Coca-Cola e de chopp — obrigatório, até 11h do dia seguinte.',
     corpo: _guiaSteps(['Pegue o relatório de vendas do caixa do dia.','Toque em Lançar no dia, digite a quantidade de cada item (em branco conta zero).','Confira o total em kg/litros e assine com nome e senha (gerente ou sub).'])
-      + _guiaCallout('warn','⏰','Prazo: 11h do dia seguinte. Até lá dá pra corrigir. Passou do prazo sem lançar, os apps da gerência travam até a supervisão liberar — e o lançamento fica marcado como atrasado.')
+      + _guiaCallout('warn','⏰','Prazo: 11h do dia seguinte (se a loja fecha no dia seguinte, 11h do próximo dia aberto). Até lá dá pra corrigir. Passou do prazo sem lançar, os apps da gerência travam até a supervisão liberar — e o lançamento fica marcado como atrasado.')
       + _guiaCallout('info','ℹ️','A gramatura de cada prato vem do cadastro do Painel de Gestão. A conta (pratos × gramas) é comparada no Painel com a saída real das carnes; o chopp vira litros e é comparado com os barris.')
   },
   { id:'gestao', num:'18', titulo:'Gestão', roles:['loja','supervisao'],
