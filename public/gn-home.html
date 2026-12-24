@@ -19450,8 +19450,8 @@ async function _carnesBuscarSemana(off) {
       // dia; depois, só na do dia seguinte (gn-carnes-diario.js). Complemento: sem ela, toda
       // entrada vai pra contagem seguinte (o caso normal, entrega à tarde).
       window.gnFetchJson(
-        `${SB_URL}/rest/v1/gn_provisoes?catalogo_id=in.(${ids.join(',')})&data_entrega=gte.${_carnesISO(new Date(ini.getTime() - 7 * 864e5))}&data_entrega=lte.${fimISO}` +
-        `&select=loja_slug,catalogo_id,data_entrega,gn_recebimentos!inner(qtd_recebida,validado_em)`,
+        `${SB_URL}/rest/v1/gn_provisoes?catalogo_id=in.(${ids.join(',')})&data_entrega=gte.${window.gnCarneJanela(iniISO).de}&data_entrega=lte.${window.gnCarneJanela(iniISO).ate}` +
+        `&select=loja_slug,catalogo_id,data_entrega,gn_recebimentos!inner(qtd_recebida,validado_em,chegou_em)`,
         H, 'carnesGerencia:recebHora', null),
     ]) : [[], []];
   }
@@ -19494,14 +19494,16 @@ async function _carnesBuscarSemana(off) {
     if (!k || !porLoja[k] || !corte) return;
     (Array.isArray(p.gn_recebimentos) ? p.gn_recebimentos : [p.gn_recebimentos]).forEach(r => {
       if (!r || !r.validado_em) return;
-      // Recebido CONFIRMADO de pedido desta semana (mesma regra da entrada automática do
+      // Recebido CONFIRMADO que chegou nesta semana (mesma regra da entrada automática do
       // Check-list): o que entrou na carne além disso veio pela nota da aba Entradas.
-      if (p.data_entrega >= iniISO && p.data_entrega <= fimISO) {
+      const chegou = window.gnCarneChegada(p.data_entrega, r);
+      if (chegou >= iniISO && chegou <= fimISO) {
         const rs = porLoja[k].recebSem = porLoja[k].recebSem || {};
         rs[corte] = (rs[corte] || 0) + (parseFloat(r.qtd_recebida) || 0);
       }
       const dt = new Date(r.validado_em);
-      if (dt.getHours() >= horaCont) return;
+      // Chegou antes da segunda: a hora da confirmação não é a da chegada.
+      if (r.chegou_em || dt.getHours() >= horaCont) return;
       const di = _carnesDiaIdx(ini, _carnesISO(dt));
       if (di < 0) return;
       const a = porLoja[k].antesDaContagem = porLoja[k].antesDaContagem || {};
@@ -20155,19 +20157,18 @@ async function _carnesEditCarregarReceb(k) {
   const ids = Object.keys(cat);
   const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
   const { iniISO, fimISO } = _carnesGerData || {};
-  const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/gn_provisoes?loja_slug=eq.${encodeURIComponent(info.lojaSlug)}&catalogo_id=in.(${ids.join(',')})&data_entrega=gte.${iniISO}&data_entrega=lte.${fimISO}` +
-    `&select=id,catalogo_id,data_entrega,fornecedor,qtd_prevista,status,gn_recebimentos(id,qtd_recebida,validado_em,validado_por,nota_numero)&order=data_entrega.asc`, H, 'carnesEdit:receb', null);
+  const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/gn_provisoes?loja_slug=eq.${encodeURIComponent(info.lojaSlug)}&catalogo_id=in.(${ids.join(',')})&data_entrega=gte.${window.gnCarneJanela(iniISO).de}&data_entrega=lte.${window.gnCarneJanela(iniISO).ate}` +
+    `&select=id,catalogo_id,data_entrega,fornecedor,qtd_prevista,status,gn_recebimentos(id,qtd_recebida,validado_em,chegou_em,validado_por,nota_numero)&order=data_entrega.asc`, H, 'carnesEdit:receb', null);
   if (_carnesEditLoja !== k) return;
   if (!rows) { _carnesEditReceb = { erro: true }; renderDashboard(); return; }
   const ini = new Date(iniISO + 'T12:00:00');
   const lista = [];
   rows.forEach(p => {
     (Array.isArray(p.gn_recebimentos) ? p.gn_recebimentos : p.gn_recebimentos ? [p.gn_recebimentos] : []).forEach(r => {
-      // Mesmo dia que a automação do Check-list usa: o da conferência na portaria, e só sem
-      // ela a data programada.
-      const local = r.validado_em ? _carnesISO(new Date(r.validado_em)) : null;
-      let di = local ? _carnesDiaIdx(ini, local) : -1;
-      if (di < 0) di = _carnesDiaIdx(ini, p.data_entrega);
+      // Mesma semana e dia que a automação do Check-list usa (gnCarneChegada). O que chegou em
+      // outra semana é corrigido lá.
+      const di = _carnesDiaIdx(ini, window.gnCarneChegada(p.data_entrega, r));
+      if (!(di >= 0)) return;
       lista.push({ id: r.id, corte: cat[p.catalogo_id], qtd: parseFloat(r.qtd_recebida) || 0, prevista: parseFloat(p.qtd_prevista) || 0,
                    dia: di >= 0 ? window.gnCarnesDiario.DIAS[di] : null, data: p.data_entrega, fornecedor: p.fornecedor, nota: r.nota_numero, por: r.validado_por });
     });

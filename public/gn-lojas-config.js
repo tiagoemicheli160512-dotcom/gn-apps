@@ -376,6 +376,110 @@ window.gnEntradaCarneSuspeita = function (dadosCarne, dia) {
   return null;
 };
 
+// ── Em que dia a carne chegou (24/12/2026) ─────────────────────────────────
+// São Gonçalo: 100 kg confirmados em 24/12, de um pedido marcado pra 18/12, entraram na sexta da
+// semana passada. A aba Carnes usava a data MARCADA no pedido e ignorava a resposta da loja em
+// "chegou antes da contagem de segunda?". Regra única (Check-list, Lojas › Entrega, Painel e
+// acompanhamento), a mesma do estoque: `chegou_em` (respondeu "antes") ou o dia da confirmação.
+// Confirmações de antes de GN_CARNE_CHEGADA_DESDE seguem a regra velha: a pergunta não existia,
+// e mudar reescreveria semanas fechadas.
+window.GN_CARNE_CHEGADA_DESDE = '2026-12-08';
+window.gnSegundaDe = function (iso) {
+  const d = new Date(iso + 'T12:00:00');
+  if (isNaN(d)) return null;
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+};
+window.gnCarneChegada = function (dataEntrega, receb) {
+  const plan = String(dataEntrega || '').slice(0, 10) || null;
+  const t = receb && receb.validado_em ? new Date(receb.validado_em) : null;
+  if (!t || isNaN(t)) return (receb && receb.chegou_em && String(receb.chegou_em).slice(0, 10)) || plan;
+  const dia = new Date(t.getTime() - 3 * 3600e3).toISOString().slice(0, 10);   // dia de Brasília
+  if (dia < window.GN_CARNE_CHEGADA_DESDE) {
+    const velho = String(receb.validado_em).slice(0, 10);
+    return !plan || window.gnSegundaDe(velho) === window.gnSegundaDe(plan) ? velho : plan;
+  }
+  return receb.chegou_em ? String(receb.chegou_em).slice(0, 10) : dia;
+};
+// Que insumo da aba Entradas é cada carne.
+window.GN_CARNE_ENTRADA_MATCH = {
+  carne_sol:  { inc:[/CARNE\s*DE\s*SOL/], exc:[] },
+  carne_seca: { inc:[/CARNE\s*SECA/],     exc:[] },
+  picanha:    { inc:[/PICANHA/],          exc:[/SU[IÍ]NA/] },
+  camarao:    { inc:[/CAMAR[AÃ]O/],       exc:[/XIQUE/] },
+};
+// Janela da consulta de gn_provisoes: a semana da chegada pode não ser a da data marcada.
+window.gnCarneJanela = function (semanaIni) {
+  const mais = n => { const d = new Date(semanaIni + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  return { de: mais(-42), ate: mais(27), fim: mais(6) };
+};
+// Entrada de UMA carne em cada dia da semana (kg). entregas: gn_provisoes com gn_recebimentos;
+// notas: [{nf (só dígitos), dataNF, qtd}] da aba Entradas, já desta carne e desta semana.
+// O dia é o da nota de mesmo número, se ela é desta semana; senão o da chegada. As notas só
+// contam sozinhas quando nenhuma entrega chegou na semana — e nunca a nota cuja entrega já
+// contou em OUTRA semana (senão a mesma carne entra duas vezes).
+window.gnCarneEntradasSemana = function (semanaIni, entregas, notas) {
+  const DIA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];
+  const diaDe = iso => DIA[new Date(iso + 'T12:00:00').getDay()];
+  const zero = () => ({ seg: 0, ter: 0, qua: 0, qui: 0, sex: 0, sab: 0, dom: 0 });
+  const dig = v => String(v == null ? '' : v).replace(/\D/g, '');
+  const porEntrega = zero(), porNota = zero(), jaContadas = new Set();
+  const daSemana = (notas || []).filter(n => n.dataNF && window.gnSegundaDe(String(n.dataNF).slice(0, 10)) === semanaIni);
+  let tem = false;
+  // Mesma nota com o mesmo peso QUEBRADO em dois pedidos é a mesma carne confirmada duas vezes
+  // (Bangu, 22/12: 199,301 kg em dois pedidos, 13 s de diferença; a contagem subiu uma vez só).
+  // Peso redondo repetido não prova nada: conta os dois.
+  const vistos = new Set(), linhas = [];
+  (entregas || []).forEach(p => [].concat(p.gn_recebimentos || []).forEach(r => {
+    const qtd = parseFloat(r && r.qtd_recebida) || 0, chegou = qtd > 0 && window.gnCarneChegada(p.data_entrega, r);
+    if (chegou) linhas.push({ r, qtd, chegou });
+  }));
+  linhas.sort((a, b) => a.chegou < b.chegou ? -1 : a.chegou > b.chegou ? 1 : String(a.r.validado_em || '').localeCompare(String(b.r.validado_em || '')));
+  linhas.forEach(({ r, qtd, chegou }) => {
+    if (dig(r.nota_numero).length >= 3 && qtd % 1 !== 0 && chegou >= window.GN_CARNE_CHEGADA_DESDE) {
+      const chave = dig(r.nota_numero) + '|' + qtd;
+      if (vistos.has(chave)) return;
+      vistos.add(chave);
+    }
+    if (window.gnSegundaDe(chegou) !== semanaIni) {
+      if (r.validado_em && new Date(r.validado_em) >= new Date(window.GN_CARNE_CHEGADA_DESDE + 'T00:00:00-03:00'))
+        [dig(r.nota_numero)].concat(String(r.nota_numero || '').split(/[,;/\-\s]+/).map(dig)).forEach(x => { if (x.length >= 3) jaContadas.add(x); });
+      return;
+    }
+    const nf = dig(r.nota_numero), casada = nf && daSemana.find(n => n.nf === nf);
+    porEntrega[diaDe(casada ? String(casada.dataNF).slice(0, 10) : chegou)] += qtd;
+    tem = true;
+  });
+  if (!tem) daSemana.forEach(n => { if (!jaContadas.has(n.nf)) porNota[diaDe(String(n.dataNF).slice(0, 10))] += parseFloat(n.qtd) || 0; });
+  const out = tem ? porEntrega : porNota;
+  Object.keys(out).forEach(d => { out[d] = Math.round(out[d] * 1000) / 1000; });
+  return out;
+};
+// Põe os dias em checklist_carnes.carnes[corte]. autoEnt_<dia> é o último valor da automação: só
+// mexe no dia que ainda está nele (ou vazio); número digitado pela loja fica. forcar = 🔄.
+// marcar(campo, limpou) avisa quem guarda o que foi apagado. Devolve se mudou.
+window.gnCarneAplicarEntradas = function (cd, totais, forcar, marcar) {
+  const m = marcar || function () {};
+  let mudou = false;
+  Object.keys(totais).forEach(d => {
+    const e = 'ent_' + d, a = 'autoEnt_' + d, atual = cd[e], tot = totais[d];
+    const vazio = atual === undefined || atual === null || atual === '';
+    const daAuto = !vazio && cd[a] !== undefined && Number(atual) === Number(cd[a]);
+    if (tot <= 0) {
+      if (!forcar && !daAuto) return;
+      if (!vazio && Number(atual) !== 0) { cd[e] = ''; m(e, true); mudou = true; }
+      if (cd[a] !== undefined) { delete cd[a]; m(a, true); mudou = true; }
+      return;
+    }
+    if (forcar || vazio || daAuto) {
+      if (Number(atual) !== tot) mudou = true;
+      cd[e] = tot; m(e, false);
+    }
+    if (cd[a] !== tot) { cd[a] = tot; m(a, false); mudou = true; }
+  });
+  return mudou;
+};
+
 // ── Região de compra (RJ / SP) ─────────────────────────────────────────────
 // Itaquera e Guarulhos compram em São Paulo: preço e fornecedor do mesmo item são outros.
 // Por isso o catálogo do app Estoque e Pedido é separado por região (gn_catalogo.regiao),

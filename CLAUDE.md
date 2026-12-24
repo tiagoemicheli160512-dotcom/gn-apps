@@ -968,6 +968,16 @@ número); mais de 10× a loja não salva, só supervisão/mestre, com auditoria
 contagens até 12/12): 4 barradas, todas erro (Rancho 39.050 kg de camarão), e 6 perguntas. Teste:
 `e2e_carnes_contagem_fora.js`.
 
+**Carne entra na semana em que CHEGOU** (desde 24/12/2026): São Gonçalo confirmou 100 + 41,7 kg (mesma
+nota) na quinta 24/12 e a aba Carnes só somou 41,7: os 100 eram de pedido marcado pra 18/12 e foram pra
+semana passada. A semana é `chegou_em` (a loja respondeu "antes da contagem") ou o dia da confirmação,
+**nunca a data marcada no pedido**. A conta mora só em `gn-lojas-config.js` (`gnCarneChegada`,
+`gnCarneEntradasSemana`, `gnCarneAplicarEntradas`), usada no Check-list, no Lojas › Entrega, no Painel e no
+acompanhamento; consulta de `gn_provisoes` pra isso usa `gnCarneJanela`, não a semana. Confirmação de antes
+de `GN_CARNE_CHEGADA_DESDE` (08/12) segue a regra velha. Nota cuja entrega já contou em outra semana não entra
+de novo; mesma nota com o mesmo peso quebrado em dois pedidos conta uma vez (Bangu, 199,301 kg em dobro).
+Teste: `e2e_carne_semana_chegada.js`.
+
 **Relatório da loja na 🧮 Semana** (desde 10/12/2026, `montarRelLoja`/`vRelLoja` em `gn-estoque.js`):
 ao abrir uma loja, "🖨 Relatório desta loja" — 📦 só saldo ou 📋 completo, filtro por categoria
 (`gn_catalogo.grupo`: PETISCOS, BEBIDAS…), WhatsApp/PDF, agrupado por categoria. Saldo = contado
