@@ -73,7 +73,9 @@
 
   // ── Uso da tela ───────────────────────────────────────────────────────────────
   // Senha não entra: não é trabalho a perder, e o campo fica no app escondido depois do login.
-  var TIPOS_TEXTO = /^(text|search|number|tel|email|url|date|time|datetime-local|month|week)$/i;
+  // Foto escolhida (input type=file) entra: é o caso do formulário de gasto/ocorrência com a
+  // foto tirada e ainda não salva — recarregar ali perdia a foto sem ninguém ter digitado nada.
+  var TIPOS_TEXTO = /^(text|search|number|tel|email|url|date|time|datetime-local|month|week|file)$/i;
   function ehCampoDeTexto(el) {
     if (!el || !el.tagName) return false;
     if (el.isContentEditable) return true;
@@ -85,16 +87,21 @@
   ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(function (ev) {
     window.addEventListener(ev, marcarUso, { capture: true, passive: true });
   });
-  document.addEventListener('input', function (e) {
+  function registrarDigitado(e) {
     marcarUso();
     var el = e.target;
     if (!ehCampoDeTexto(el)) return;
     for (var i = 0; i < digitados.length; i++) if (digitados[i].el === el) { digitados[i].em = Date.now(); return; }
     digitados.push({ el: el, em: Date.now() });
-  }, true);
+  }
+  document.addEventListener('input', registrarDigitado, true);
+  document.addEventListener('change', registrarDigitado, true); // foto: nem todo navegador dispara 'input' no type=file
 
   function valorDe(el) {
-    try { return el.isContentEditable ? (el.textContent || '') : String(el.value || ''); } catch (e) { return ''; }
+    try {
+      if (el.tagName === 'INPUT' && /^file$/i.test(el.type)) return el.files && el.files.length ? 'arquivo' : '';
+      return el.isContentEditable ? (el.textContent || '') : String(el.value || '');
+    } catch (e) { return ''; }
   }
   function naTela(el) {
     try { return el.getClientRects().length > 0 && window.getComputedStyle(el).visibility !== 'hidden'; } catch (e) { return true; }

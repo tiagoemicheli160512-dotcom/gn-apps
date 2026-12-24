@@ -11,7 +11,8 @@
 //  • em segundo plano não busca nada; sem gn-versao.json (file://, build sem o arquivo) fica parado;
 //  • não recarrega em laço; a recarga de verdade leva à versão nova e para ali;
 //  • scripts/gn-versao.js: a impressão muda só para o app cujos arquivos mudaram;
-//  • Home e Lojas carregam o módulo e funcionam servidos por http.
+//  • foto escolhida e ainda não salva (input type=file) segura como campo digitado (20/12);
+//  • Home, Lojas e Manutenção carregam o módulo e funcionam servidos por http.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -25,7 +26,7 @@ const TIPOS = { '.html': 'text/html', '.js': 'application/javascript', '.json': 
 
 const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <script src="gn-versao-nova.js"></script></head><body style="min-height:900px">
-<input id="campo" type="text"><input id="senha" type="password">
+<input id="campo" type="text"><input id="senha" type="password"><input id="foto" type="file" accept="image/*">
 <div id="login-screen" style="display:none"><input id="escondido" type="text"></div>
 <div id="algum-modal" style="display:none;position:fixed;inset:0;background:#0006"></div>
 </body></html>`;
@@ -51,7 +52,7 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
   const v3 = gerar(d).apps;
   check('build: .js que ninguém carrega não muda nada', JSON.stringify(v3) === JSON.stringify(gerar(d).apps));
   const real = gerar().apps;
-  check('build: no public/ de verdade tem Home e Lojas', !!real['gn-home.html'] && !!real['gn-lojas.html'], Object.keys(real));
+  check('build: no public/ de verdade tem Home, Lojas e Manutenção', !!real['gn-home.html'] && !!real['gn-lojas.html'] && !!real['gn-manutencao.html'], Object.keys(real));
   const pkg = JSON.parse(fs.readFileSync(path.join(CAMINHOS.RAIZ, 'package.json'), 'utf8'));
   check('build: roda sozinho antes do build (prebuild)', /scripts\/gn-versao\.js/.test(pkg.scripts.prebuild || ''), pkg.scripts);
   const vercel = JSON.parse(fs.readFileSync(path.join(CAMINHOS.RAIZ, 'vercel.json'), 'utf8'));
@@ -61,7 +62,7 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
 
   // ── 2. Navegador ──────────────────────────────────────────────────────────────
   const browser = await chromium.launch(CAMINHOS.CHROMIUM ? { executablePath: CAMINHOS.CHROMIUM } : {});
-  const st = { versao: { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1' }, pedidosVersao: 0, segurarPost: null };
+  const st = { versao: { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1', 'gn-manutencao.html': 'm1' }, pedidosVersao: 0, segurarPost: null };
 
   async function contexto() {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, timezoneId: 'America/Sao_Paulo' });
@@ -100,7 +101,7 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
     await p.evaluate(m => { if (m != null) window.gnVersaoNova._fingirOcioso(m * 60e3); return window.gnVersaoNova.checar('abrir'); }, ociosoMin == null ? null : ociosoMin);
     await p.waitForTimeout(80);
   };
-  const reset = () => { st.versao = { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1' }; st.segurarPost = null; };
+  const reset = () => { st.versao = { 'gn-teste.html': 'v1', 'gn-home.html': 'h1', 'gn-lojas.html': 'l1', 'gn-manutencao.html': 'm1' }; st.segurarPost = null; };
   const fundo = (p, v) => p.evaluate(v => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v });
                                             Object.defineProperty(document, 'hidden', { configurable: true, get: () => v === 'hidden' });
                                             document.dispatchEvent(new Event('visibilitychange')); }, v);
@@ -165,6 +166,20 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
   check('campo apagado de volta não segura', e.recargas === 1, e);
   await p.close();
 
+  // 2d'. foto escolhida e ainda não salva segura; tirada de volta, não
+  const FOTO = { name: 'gasto.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) };
+  reset(); p = await pagina(ctx);
+  await p.setInputFiles('#foto', FOTO); await p.locator('#foto').blur();
+  await novaVersao(p, 'gn-teste.html', 'v2', 10); e = await est(p);
+  check('foto escolhida e ainda não salva: não atualiza sozinho, mostra a faixa', e.recargas === 0 && e.faixa && e.motivo === 'campo digitado', e);
+  await p.click('#gn-versao-nova-btn'); await p.waitForTimeout(50);
+  check('…e o toque pergunta antes (cancelar mantém a foto)', p.dialogos.length === 1 && (await est(p)).recargas === 0
+    && (await p.evaluate(() => document.getElementById('foto').files.length)) === 1, p.dialogos);
+  await p.setInputFiles('#foto', []);
+  await p.evaluate(() => { window.gnVersaoNova._fingirOcioso(5 * 60e3); window.gnVersaoNova.tentar('relogio'); }); await p.waitForTimeout(50);
+  check('foto tirada de volta: atualiza', (await est(p)).recargas === 1);
+  await p.close();
+
   // 2e. janela aberta segura até 15 min parado
   reset(); p = await pagina(ctx);
   await p.evaluate(() => { document.getElementById('algum-modal').style.display = 'block'; });
@@ -226,8 +241,8 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
   await p.close();
   await ctx.close();
 
-  // ── 3. Home e Lojas servidos por http ────────────────────────────────────────
-  for (const [app, v1x, v2x] of [['gn-home.html', 'h1', 'h2'], ['gn-lojas.html', 'l1', 'l2']]) {
+  // ── 3. Apps de verdade servidos por http ─────────────────────────────────────
+  for (const [app, v1x, v2x] of [['gn-home.html', 'h1', 'h2'], ['gn-lojas.html', 'l1', 'l2'], ['gn-manutencao.html', 'm1', 'm2']]) {
     ctx = await contexto(); reset();
     p = await pagina(ctx, app);
     e = await est(p);
