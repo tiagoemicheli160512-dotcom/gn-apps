@@ -262,6 +262,20 @@ presença (`_gnPresChecar`), chips do topo e "sem checklist hoje" da Visão gera
 (NF, entrega, folga, avaliações…) não mudam. Trava nova que cobre um **dia** tem que perguntar
 `gnLojaFechada`. Teste: `e2e_loja_fechada.js`.
 
+**"Ontem" é o último dia em que a loja abriu** (24/12/2026, pedido do dono: "se faltou alguma
+informação [do dia 24], tem que cobrar normalmente. O que não pode ser cobrado é o do dia 25 e do
+dia 1º"). Antes, no dia seguinte ao fechado ninguém cobrava a véspera de trabalho. Regra única em
+`gn-lojas-config.js`: `gnUltimoDiaAberto(iso, loja)` (o dia aberto antes de `iso`) e
+`gnProximoDiaAberto(iso, loja)`; sem dia fechado devolvem ontem e amanhã, então dia comum não muda.
+Cobrança nova do **dia anterior** usa `gnUltimoDiaAberto`, nunca "hoje − 1". Quem usa: caixa na Home
+(`_verificarBloqueioCaixaOntem`), "Pra hoje", card de cancelamentos, chips (`_chipsCxDias`, o dia é
+**por loja**), pendências do Painel (`_computePendenciasEssenciais`), aba Vendidos do Painel,
+carne/banda/escala do Check-list (`_chkDiaAlvo`; o bloqueio total de "dois dias" conta dois dias
+**de trabalho** seguidos). Prazo dos vendidos (`gnVendidos.prazoDe(dia, loja)`): 11h do próximo dia
+aberto; **sem a loja** no segundo argumento, é o de sempre (D+1). O texto diz "ontem" só quando é
+ontem mesmo; senão, a data. Falha de rede na leitura das carnes não trava (`error` do supabase-js
+não é lançado). Teste: `e2e_dia_fechado_cobra_vespera.js`.
+
 ## Alerta urgente que cita uma loja (desde 21/12/2026)
 
 O recado "pessoal da Itaquera, não existe caixa de 20/12" saiu pelo Painel pras 10 lojas (o modal
