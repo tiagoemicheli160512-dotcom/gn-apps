@@ -584,8 +584,9 @@ explícito, mostrando qual eles vão precisar trocar".
   dentro), num PATCH só, com o `rev`. Se a escala da semana mudou enquanto a pessoa conferia, não grava e
   mostra de novo. Auditoria `CONFIRMAR_FOLGAS` com quem trocou de que dia pra que dia.
 - **Regra** (`propor`): mulher não trabalha 2 domingos seguidos, homem folga 1 a cada 4; quem nunca revezou
-  começa em duas turmas (metade das mulheres, 1/4 dos homens, no máximo metade do setor); 2 folgas, até 6 dias
-  seguidos, nunca um dia sem ninguém da gerência; quem já está certo não é mexido; `rev5x2` vale. Quem está sem
+  começa em duas turmas (metade das mulheres, 1/4 dos homens, no máximo metade do setor); 2 folgas, no máximo
+  6 dias seguidos (a lei; acima disso é troca obrigatória) e a proposta procura até 5 (Abrasel): com exatamente 6 é
+  só sugestão e não segura a confirmação, nunca um dia sem ninguém da gerência; quem já está certo não é mexido; `rev5x2` vale. Quem está sem
   `sexo` no cadastro é perguntado antes.
 - Teste: `e2e_folgas_domingo.js` (servido por http, por causa do localStorage no reload).
 

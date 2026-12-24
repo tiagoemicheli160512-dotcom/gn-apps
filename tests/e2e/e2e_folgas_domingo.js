@@ -192,6 +192,43 @@ const srv = require('http').createServer((q, r) => {
   check('Gorjetas junta as duas cópias e a confirmação fica', [z, z2].some(x => x && x.folgas_conf && x.folgas_conf['52']), [z && Object.keys(z), z2 && Object.keys(z2), /function mergeAllData/.test(gj)]);
   await a.ctx.close();
 
+  // ── 11) Até 5 dias seguidos; homem 3 domingos e folga no 4º (24/12/2026) ─────
+  a = await abrir('gn-pedidos.html', {});
+  const regra = await a.page.evaluate(() => {
+    const X = { '.': 'PRESENTE', F: 'FOLGA' }, dd = s => [...s].map(x => X[x]);
+    // hist: da semana mais antiga pra atual; a última é a cobrada
+    const roda = (gente) => {
+      const ad = {}; const n = gente[0].h.length;
+      for (let q = 0; q < n; q++) ad[52 - (n - 1 - q)] = { funcs: gente.map(g => ({ nome: g.n, setor: g.s, sexo: g.x, tipo: 'CLT / MENSALISTA', ferias_ini: '', ferias_fim: '', dias: dd(g.h[q]) })) };
+      const al = gnFolgas.alvo(new Date('2027-01-03T09:00:00-03:00')), ps = gnFolgas.montar(ad, al, (d, i) => d[i]), pl = gnFolgas.propor(ps), o = {};
+      ps.forEach(p => { const it = pl.itens[p.k], f = it ? it.folgas : p.base; o[p.nome] = { dom: f.includes(6), seq: gnFolgas.maiorSequencia(p, f), antes: gnFolgas.maiorSequencia(p, p.base), mot: it ? it.motivos.join() : '', obr: !!(it && it.obrigatoria), sug: !!(it && it.sugestao), err: gnFolgas.erro(p, p.base, pl, false), folgas: f }; });
+      return o;
+    };
+    const T = '.F.F...', Dm = '.F....F', S = (n, h, x, s) => ({ n, s: s || 'Salão', x: x || 'M', h });
+    const outros = ['A', 'B', 'C'].map(n => S('Extra ' + n, [Dm, T, T, Dm, T]));
+    return {
+      h2: roda([S('Dois', [Dm, Dm, T, T, T])].concat(outros)).Dois, h3: roda([S('Tres', [Dm, T, T, T, T])].concat(outros)).Tres,
+      sete: roda([S('Sete', [Dm, Dm, Dm, '.FF....', '...F..F'])].concat(outros)).Sete
+    };
+  });
+  check('homem que trabalhou 2 domingos: ainda não é a vez', !regra.h2.dom, regra.h2);
+  check('homem que trabalhou 3 domingos: folga no 4º', regra.h3.dom && /domingo/.test(regra.h3.mot) && regra.h3.obr, regra.h3);
+  check('a troca obrigatória já sai com até 5 dias seguidos', regra.h3.seq <= 5, regra.h3);
+  check('7 dias seguidos: troca obrigatória, e a opção fica em até 5', regra.sete.antes > 6 && regra.sete.obr && regra.sete.seq <= 5, regra.sete);
+  await a.ctx.close();
+  // Na tela: 6 dias seguidos é sugestão e não segura a confirmação.
+  const certos = [pes('Gerson GER', 'Gerente', 'M', '.F....F'), pes('Sonia SUB', 'Sub Gerente', 'F', '..F...F'), pes('Beto SEIS', 'Salão', 'M', '.F.F...'), pes('Caio SAL', 'Salão', 'M', '.F.F...'), pes('Davi SAL', 'Salão', 'M', 'F..F...'), pes('Enzo SAL', 'Salão', 'M', '..F.F..')];
+  const d6 = {}; [49, 50, 51, 52].forEach(k => { d6[k] = { brutos: Array(7).fill(0), funcs: JSON.parse(JSON.stringify(certos)), dist: 'SIM', vDist: 0, saldoSaida: 0, motivo: '' }; });
+  d6[50].funcs.forEach(f => { f.dias[6] = 'FOLGA'; }); [51, 52].forEach(k => { [0, 1].forEach(i => { d6[k].funcs[i].dias = [...(k === 51 ? (i ? '.F.F...' : '..F.F..') : (i ? '..F...F' : '.F.F...'))].map(x => D[x]); }); });
+  d6[51].funcs[2].dias = [...'F.F....'].map(x => D[x]); d6[52].funcs[2].dias = [...'..F..F.'].map(x => D[x]);   // qui a ter: 6 dias
+  a = await abrir('gn-checklist.html', { espera: 5000, dados: d6 });
+  t = await tela(a.page); const beto = await a.page.evaluate(() => { const c = [...document.querySelectorAll('[data-pessoa]')].find(x => /Beto SEIS/.test(x.textContent)); return c ? c.innerText.replace(/\s+/g, ' ') : ''; });
+  check('6 dias seguidos aparece como sugestão, com a troca escrita', /Melhor com até 5 dias seguidos/.test(t) && /Fica 6 dias seguidos sem folga. É permitido, mas o recomendado é até 5/.test(beto) && /Tirar a folga de .* Passar para/.test(beto), beto || t);
+  check('…e não segura a confirmação', await a.page.evaluate(() => { const b = document.querySelector('.gnfd-pe .gnfd-bt'); return !b.disabled && b.textContent === 'Confirmar folgas'; }), t);
+  await a.page.evaluate(() => { const c = [...document.querySelectorAll('[data-pessoa]')].find(x => /Beto SEIS/.test(x.textContent)); c.querySelector('[data-a="trocar"]').click(); });
+  await bt(a.page, 'senha'); await a.page.fill('#gnfd-nome', 'Sonia'); await a.page.fill('#gnfd-senha', 'certa'); await bt(a.page, 'gravar'); await a.page.waitForTimeout(1500);
+  check('…aceitou a sugestão: grava a troca', !!a.banco.ad.folgas_conf && a.banco.ad.folgas_conf['52'].trocas === 1 && a.banco.ad['52'].funcs[2].dias.filter(x => x === 'FOLGA').length === 2, a.banco.ad.folgas_conf); await a.ctx.close();
+
   check('nenhum erro de página', erros.length === 0, erros.slice(0, 5));
   await browser.close();
   console.log('\n' + ok + ' OK, ' + falhou + ' falhou'); process.exit(falhou ? 1 : 0);
