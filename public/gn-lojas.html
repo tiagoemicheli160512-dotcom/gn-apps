@@ -5221,12 +5221,7 @@ function addEntrada(insumo, dataNF, nf, fornecedor, qtd, custoUnit, fotoBase64, 
    quantidade da nota já no campo. Nada é confirmado sozinho: a confirmação continua a da
    Entrega (nota, quantidade, "tem certeza"). Mesmas regras de nome do Check-list
    (CARNES_ENTRADA_MATCH em gn-checklist.html — e2e_entrada_carne_pedido confere que batem). */
-const CARNES_NF_MATCH = {
-  carne_sol:  { inc:[/CARNE\s*DE\s*SOL/], exc:[] },
-  carne_seca: { inc:[/CARNE\s*SECA/],     exc:[] },
-  picanha:    { inc:[/PICANHA/],          exc:[/SU[IÍ]NA/] },
-  camarao:    { inc:[/CAMAR[AÃ]O/],       exc:[/XIQUE/] },
-};
+const CARNES_NF_MATCH = window.GN_CARNE_ENTRADA_MATCH;
 const CARNES_NF_ROTULO = { carne_sol: '🥩 Carne de sol', carne_seca: '🥩 Carne seca', picanha: '🥩 Picanha', camarao: '🦐 Camarão' };
 function _carneDoInsumo(nome) {
   const n = String(nome || '').toUpperCase();
@@ -16177,59 +16172,46 @@ function _carnesChkSemanaIni(iso){
   d.setDate(d.getDate() - ((d.getDay()+6)%7));
   return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 }
-function _carnesChkDiaKey(iso){
-  const d = new Date(iso+'T12:00:00');
-  return isNaN(d) ? null : ['dom','seg','ter','qua','qui','sex','sab'][d.getDay()];
-}
-// Lança (ou recalcula) a entrada de uma carne no dia da entrega. Sempre recalcula o TOTAL do
-// dia a partir das entregas confirmadas — assim duas entregas da mesma carne no mesmo dia
-// somam, e reconfirmar não duplica. O dia é o da ENTREGA, não o do toque em Confirmar:
-// entrega de quarta confirmada na quinta de manhã é carne que entrou na quarta.
+// Recalcula as entradas de uma carne na semana em que ela CHEGOU, a partir das entregas
+// confirmadas: duas entregas somam e reconfirmar não duplica. Semana e dia saem da mesma regra
+// do Check-list (gnCarneEntradasSemana): a resposta de "chegou antes da contagem?" ou o dia da
+// confirmação — nunca a data marcada no pedido (São Gonçalo, 24/12/2026: 100 kg na semana errada).
 async function _lancarCarneEntregaNoChecklist(prov){
   try{
     if(!prov || !prov.catalogo_id || !prov.data_entrega) return;
+    const lojaReg = loja;   // a tela pode trocar de loja durante as consultas
     const mapa = await _carnesChkResolverIds();
     const carneKey = mapa[prov.catalogo_id];
     if(!carneKey) return;
-    const semanaIni = _carnesChkSemanaIni(prov.data_entrega);
-    const diaKey = _carnesChkDiaKey(prov.data_entrega);
-    if(!semanaIni || !diaKey) return;
-    const chkLoja = CHECKLIST_LOJA_MAP[loja] || loja;
-    const slug = LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_');
-
-    const entregasDia = await sbRequest('gn_provisoes?loja_slug=eq.'+encodeURIComponent(slug)
-      +'&catalogo_id=eq.'+encodeURIComponent(prov.catalogo_id)
-      +'&data_entrega=eq.'+prov.data_entrega
-      +'&select=gn_recebimentos(qtd_recebida)',{method:'GET'});
-    let total = 0;
-    (entregasDia||[]).forEach(p=>{
-      const recs = Array.isArray(p.gn_recebimentos) ? p.gn_recebimentos : (p.gn_recebimentos?[p.gn_recebimentos]:[]);
-      recs.forEach(r=>{ total += parseFloat(r && r.qtd_recebida)||0; });
-    });
-    if(total<=0) return;
-
-    const rows = await sbRequest('checklist_carnes?semana_inicio=eq.'+semanaIni
-      +'&loja=eq.'+encodeURIComponent(chkLoja)+'&select=carnes,semana_fim&limit=1',{method:'GET'});
-    const row = rows && rows[0];
-    const carnes = JSON.parse(JSON.stringify((row && row.carnes) || {}));
-    if(!carnes[carneKey]) carnes[carneKey] = {};
-    const cd = carnes[carneKey];
-    // autoEnt_<dia> é o último valor que a automação pôs ali. Se o campo ainda está nesse
-    // valor, ninguém mexeu à mão e pode atualizar; se foi editado na loja, respeita a edição
-    // (mesma regra usada no Check-list). Nenhum outro campo da semana é tocado.
-    const atual = cd['ent_'+diaKey];
-    const vazio = atual===undefined || atual==='';
-    const aindaDaAutomacao = !vazio && cd['autoEnt_'+diaKey]!==undefined && Number(atual)===Number(cd['autoEnt_'+diaKey]);
-    if(vazio || aindaDaAutomacao) cd['ent_'+diaKey] = total;
-    cd['autoEnt_'+diaKey] = total;
-
-    const dFim = new Date(semanaIni+'T12:00:00'); dFim.setDate(dFim.getDate()+6);
-    const semanaFim = (row && row.semana_fim) || (dFim.getFullYear()+'-'+String(dFim.getMonth()+1).padStart(2,'0')+'-'+String(dFim.getDate()).padStart(2,'0'));
-    await sbRequest('checklist_carnes?on_conflict=semana_inicio,loja',{
-      method:'POST',
-      headers:{'Prefer':'return=minimal,resolution=merge-duplicates'},
-      body:JSON.stringify({semana_inicio:semanaIni, semana_fim:semanaFim, loja:chkLoja, carnes})
-    });
+    const chkLoja = CHECKLIST_LOJA_MAP[lojaReg] || lojaReg;
+    const slug = LOJA_SLUG[lojaReg] || lojaReg.toLowerCase().replace(/ /g, '_');
+    const base = 'gn_provisoes?loja_slug=eq.'+encodeURIComponent(slug)+'&catalogo_id=eq.'+encodeURIComponent(prov.catalogo_id)
+      +'&select=id,data_entrega,gn_recebimentos(qtd_recebida,nota_numero,validado_em,chegou_em)';
+    const esta = await sbRequest(base+'&id=eq.'+encodeURIComponent(prov.id),{method:'GET'});
+    const p0 = (esta||[]).find(p=>p.id===prov.id) || (esta||[])[0];
+    const r0 = p0 && [].concat(p0.gn_recebimentos||[])[0];
+    const chegou = r0 && gnCarneChegada(p0.data_entrega, r0);
+    if(!chegou) return;
+    const semanaIni = gnSegundaDe(chegou), jan = gnCarneJanela(semanaIni);
+    const entregas = await sbRequest(base+'&data_entrega=gte.'+jan.de+'&data_entrega=lte.'+jan.ate,{method:'GET'});
+    // As notas daqui só servem pra dizer o dia (mesmo filtro do Check-list).
+    const m = CARNES_NF_MATCH[carneKey];
+    const notas = (entradasAll[lojaReg+'|'+semanaIni]||[]).filter(e=>{ const n=String(e.insumo||'').toUpperCase();
+        return m.inc.some(re=>re.test(n)) && !m.exc.some(re=>re.test(n)); })
+      .map(e=>({ nf:String(e.nf||'').replace(/\D/g,''), dataNF:e.dataNF, qtd:e.qtd }));
+    const totais = gnCarneEntradasSemana(semanaIni, entregas||[], notas);
+    if(!Object.values(totais).some(v=>v>0)) return;
+    const aplicar = atual=>{
+      const carnes = JSON.parse(JSON.stringify(atual||{}));
+      const cd = carnes[carneKey] = carnes[carneKey] || {};
+      gnCarneAplicarEntradas(cd, totais, false);
+      cd.autoEntEm = new Date().toISOString();
+      return carnes;
+    };
+    await gnLinhaMudar({ url: SB_URL, key: SB_KEY, tabela:'checklist_carnes', colunas:'carnes',
+      filtro:'semana_inicio=eq.'+semanaIni+'&loja=eq.'+encodeURIComponent(chkLoja),
+      mudar: linha=>({ carnes: aplicar(linha.carnes) }),
+      criar: ()=>({ semana_inicio:semanaIni, semana_fim:jan.fim, loja:chkLoja, carnes: aplicar({}) }) });
   }catch(e){
     // Nunca derruba a confirmação da entrega por causa disso — a entrega é o que importa aqui.
     // Se falhar, a aba Carnes recalcula do mesmo jeito quando for aberta (ela lê as entregas

@@ -2622,12 +2622,7 @@ const CARNES_PEDIDO_ITEM_ID = { carne_sol:207, carne_seca:209, picanha:392, cama
 // "CAMARÃO SEM CABEÇA 61/70", "CAMARAO 61/70 P&D CX 12KG"...), então casa por
 // palavra-chave em vez de nome exato. Exclusões evitam falso-positivo (Picanha Suína não
 // é a carne rastreada; Xique de Camarão é petisco pronto, não estoque cru).
-const CARNES_ENTRADA_MATCH = {
-  carne_sol:  { inc:[/CARNE\s*DE\s*SOL/], exc:[] },
-  carne_seca: { inc:[/CARNE\s*SECA/],     exc:[] },
-  picanha:    { inc:[/PICANHA/],          exc:[/SU[IÍ]NA/] },
-  camarao:    { inc:[/CAMAR[AÃ]O/],       exc:[/XIQUE/] },
-};
+const CARNES_ENTRADA_MATCH = window.GN_CARNE_ENTRADA_MATCH;   // fonte única: gn-lojas-config.js (o Lojas usa a mesma)
 // Sub-abas: inicial(2a), entradas(diario), vendas(dom), contagem(dom), resultado(auto)
 // ── ID de item criado na tela ──────────────────────────────────────────────────────
 // Manutencao, utensilios, faltas, retiradas, entradas manuais e parcelas nasciam com
@@ -11268,13 +11263,15 @@ async function _carregarCarnesAutoLojas(force){
     // nota) e o número é o que entrou mesmo, não o que a nota diz.
     const dFim = new Date(semanaIni+'T12:00:00'); dFim.setDate(dFim.getDate()+6);
     const semanaFim = toISO(dFim);
+    // Janela larga: a semana é a da CHEGADA, não a da data marcada no pedido (gnCarneChegada).
+    const jan = window.gnCarneJanela(semanaIni);
     let entregasRows = [];
     if(idsRelevantes.length){
       const {data,error} = await sb.from('gn_provisoes')
-        .select('catalogo_id,data_entrega,gn_recebimentos(qtd_recebida,nota_numero,validado_em)')
+        .select('catalogo_id,data_entrega,gn_recebimentos(qtd_recebida,nota_numero,validado_em,chegou_em)')
         .eq('loja_slug', lojaSlug)
         .in('catalogo_id', idsRelevantes)
-        .gte('data_entrega', semanaIni).lte('data_entrega', semanaFim);
+        .gte('data_entrega', jan.de).lte('data_entrega', jan.ate);
       if(error) throw error;
       entregasRows = data||[];
     }
@@ -11336,64 +11333,13 @@ async function _carregarCarnesAutoLojas(force){
         notasCarne.push({ nf:digitos, dia:diaKey, dataNF:e.dataNF, qtd:parseFloat(e.qtd)||0 });
       });
 
-      // A quantidade da entrega é a conferida na portaria, mas o DIA dela não: data_entrega é
-      // a data em que o pedido foi PROGRAMADO (nas carnes, sempre a segunda) e a carne chega
-      // terça ou quarta. Mostrar a entrada na segunda era o que fazia a loja mexer à mão. A
-      // data real vem, nesta ordem: da nota que casa pelo número; do momento em que a
-      // portaria conferiu; e só então da data programada, que é o último recurso.
-      const porDia = {seg:0,ter:0,qua:0,qui:0,sex:0,sab:0,dom:0};
-      entregasRows.forEach(p=>{
-        if(p.catalogo_id !== catId) return;
-        const recs = Array.isArray(p.gn_recebimentos) ? p.gn_recebimentos : (p.gn_recebimentos?[p.gn_recebimentos]:[]);
-        recs.forEach(r=>{
-          const qtd = parseFloat(r && r.qtd_recebida)||0;
-          if(qtd<=0) return;
-          const digitos = _nfDigitos(r && r.nota_numero);
-          const casada = digitos ? notasCarne.find(n=>n.nf===digitos) : null;
-          const diaKey = (casada && _diaSemanaKeyNaSemana(casada.dataNF, semanaIni, semanaFim))
-                      || _diaSemanaKeyNaSemana(r && r.validado_em, semanaIni, semanaFim)
-                      || _diaSemanaKeyFromISO(p.data_entrega);
-          if(!diaKey || porDia[diaKey]===undefined) return;
-          porDia[diaKey] += qtd;
-        });
-      });
-      const porDiaNota = {seg:0,ter:0,qua:0,qui:0,sex:0,sab:0,dom:0};
-      notasCarne.forEach(n=>{ if(porDiaNota[n.dia]!==undefined) porDiaNota[n.dia] += n.qtd; });
-      // A escolha entre entrega e nota é DA SEMANA, não de cada dia. A entrega é datada pela
-      // data_entrega PROGRAMADA (nas carnes, sempre a segunda) e a nota pela dataNF REAL (a
-      // carne costuma chegar terça ou quarta) — então, decidindo dia a dia, a entrega passava
-      // na segunda e a MESMA mercadoria passava de novo pela nota na terça. Era isso que
-      // duplicava a entrada: a mesma carne entrando duas vezes, em dois dias.
-      const temEntregaConferida = Object.keys(porDia).some(d=>porDia[d]>0);
-      const totaisDia = {};
-      Object.keys(porDia).forEach(d=>{ totaisDia[d] = temEntregaConferida ? porDia[d] : porDiaNota[d]; });
-
-      Object.keys(totaisDia).forEach(d=>{
-        // autoEnt_<dia> guarda o último valor que a automação escreveu naquele dia. Serve pra
-        // duas coisas: a segunda entrega do mesmo dia atualiza o total (o campo ainda está no
-        // valor que a automação pôs), e um número digitado à mão nunca é sobrescrito (o campo
-        // deixou de bater com o que a automação tinha posto). 🔄 Atualizar (force) manda em tudo.
-        const atual = cd['ent_'+d];
-        const vazio = atual===undefined || atual==='';
-        const aindaDaAutomacao = !vazio && cd['autoEnt_'+d]!==undefined && Number(atual)===Number(cd['autoEnt_'+d]);
-        if(totaisDia[d]<=0){
-          // O dia ficou sem fonte nenhuma. Sair daqui sem mexer era o que fazia a duplicação
-          // já gravada ficar pra sempre na tela: o valor velho da automação continuava lá,
-          // sem nada por trás. Limpa o que a automação pôs (e, no 🔄, o que foi digitado),
-          // que é o que desfaz a duplicação sem precisar corrigir loja por loja no banco.
-          if(force || aindaDaAutomacao){
-            if(!vazio && Number(atual)!==0){ cd['ent_'+d]=''; _marcarCarneLimpo(c.key,'ent_'+d); changed=true; }
-            if(cd['autoEnt_'+d]!==undefined){ delete cd['autoEnt_'+d]; _marcarCarneLimpo(c.key,'autoEnt_'+d); changed=true; }
-          }
-          return;
-        }
-        if(force || vazio || aindaDaAutomacao){
-          if(Number(atual)!==totaisDia[d]) changed=true;
-          cd['ent_'+d]=totaisDia[d];
-          _desmarcarCarneLimpo(c.key,'ent_'+d);   // voltou a ter fonte: não é mais limpeza
-        }
-        if(cd['autoEnt_'+d]!==totaisDia[d]){ cd['autoEnt_'+d]=totaisDia[d]; _desmarcarCarneLimpo(c.key,'autoEnt_'+d); changed=true; }
-      });
+      // A quantidade é a conferida na portaria; a semana e o dia são os da chegada, e não os da
+      // data marcada no pedido (regra única em gn-lojas-config.js, a mesma do Lojas › Entrega).
+      const totaisDia = window.gnCarneEntradasSemana(semanaIni,
+        entregasRows.filter(p=>p.catalogo_id===catId), notasCarne);
+      if(window.gnCarneAplicarEntradas(cd, totaisDia, force, (campo, limpou)=>{
+        if(limpou) _marcarCarneLimpo(c.key, campo); else _desmarcarCarneLimpo(c.key, campo);
+      })) changed=true;
       // A hora desta rodada. E o que deixa a mesclagem saber qual aparelho tem a resposta
       // mais nova sobre os dias (ver _mesclarCarnesAntesDeSalvar). Nao liga `changed` por
       // si: senao todo carregamento de semana gravaria a linha de novo sem nada novo.
