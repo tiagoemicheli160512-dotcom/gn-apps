@@ -222,7 +222,7 @@
       if (!vendAll) erros.push('vendidos');
       var vendSemana = (vendAll || []).filter(function (v) { var d = String(v.data).slice(0, 10); return d >= iniISO && d <= fimISO; });
       var recebP = cat && Object.keys(cat).length
-        ? get('gn_provisoes?catalogo_id=in.(' + Object.keys(cat).join(',') + ')&data_entrega=gte.' + dIni + '&data_entrega=lte.' + fimISO + '&select=loja_slug,catalogo_id,gn_recebimentos!inner(qtd_recebida,validado_em)', 'carnesRec')
+        ? get('gn_provisoes?catalogo_id=in.(' + Object.keys(cat).join(',') + ')&data_entrega=gte.' + window.gnCarneJanela(iniISO).de + '&data_entrega=lte.' + window.gnCarneJanela(iniISO).ate + '&select=loja_slug,catalogo_id,gn_recebimentos!inner(qtd_recebida,validado_em,chegou_em)', 'carnesRec')
         : Promise.resolve([]);
       return Promise.all([recebP, cocaSemana(ini, cad || [], vendSemana, diasISO)]).then(function (r2) {
         var recebHora = r2[0] || [], coca = r2[1];
@@ -243,7 +243,7 @@
           var k = lojaDeSlug(pv.loja_slug), corte = cat && cat[pv.catalogo_id], p = porLoja[k];
           if (!p || !corte) return;
           (Array.isArray(pv.gn_recebimentos) ? pv.gn_recebimentos : [pv.gn_recebimentos]).forEach(function (rc) {
-            if (!rc || !rc.validado_em) return;
+            if (!rc || !rc.validado_em || rc.chegou_em) return;   // chegou antes da segunda: já contada na outra semana
             var dt = new Date(rc.validado_em);
             if (dt.getHours() >= horaCont) return;
             var di = diasISO.indexOf(iso(dt)); if (di < 0) return;

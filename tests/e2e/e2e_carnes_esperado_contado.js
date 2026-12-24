@@ -123,7 +123,7 @@ const RECEB = [{ id: 'pv1', catalogo_id: 'c-sec', data_entrega: '2026-11-23', fo
   });
   check('falta −94 na terça e sobra +97 na quarta se compensam: marcadas (↔), fora do total de falta/sobra',
     comp.a.compensa === 'Qua' && comp.b.compensa === 'Ter' && comp.r.falta === 0 && comp.r.sobra === 0 && comp.r.compensados === 2, comp);
-  check('a hora da conferência vem dos recebimentos das carnes da semana', /gn_recebimentos!inner\(qtd_recebida,validado_em\)/.test(m.horaUrl) && /c-sec/.test(m.horaUrl), m.horaUrl);
+  check('a hora da conferência vem dos recebimentos das carnes da semana', /gn_recebimentos!inner\(qtd_recebida,validado_em,chegou_em\)/.test(m.horaUrl) && /c-sec/.test(m.horaUrl), m.horaUrl);
 
   // ══ 2. Saldo agora + o que está a chegar ═════════════════════════════════════════════
   // 26/11/2026: nada depois da contagem de hoje sai "—" (era "+0,0 −0,0", que parecia entrega
