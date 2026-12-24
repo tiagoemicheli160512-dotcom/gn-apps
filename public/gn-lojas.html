@@ -268,6 +268,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <script src="gn-nf-acesso.js"></script>
 <script src="gn-entrega-acesso.js"></script>
 <script src="gn-entrega-peso.js"></script>
+<script src="gn-contagem-teto.js"></script>
 <script src="gn-venda-hist.js"></script>
 <script src="gn-aval-acesso.js"></script>
 <script src="gn-deploy-update.js"></script>
@@ -7954,9 +7955,50 @@ function setPedidoVal(itemId, field, val) {
       if (!aindaTem) delete pedidoAll[k][itemId]._contado;
     } else {
       pedidoAll[k][itemId]._contado = true;
+      _tetoContagem('adiantar');
     }
   }
   autoSave();
+}
+
+// Abre a categoria do item e tira busca/filtro, pra ele existir na tela (botão Corrigir do aviso
+// de contagem). Com a trava da urgência de pé, só troca a categoria dentro dela.
+function _pedidoMostrarItem(itemId) {
+  const p = getProdutosPedidoOrdenados().find(x => String(x.item) === String(itemId));
+  if (!p) return;
+  busca = '';
+  window._pedidoFiltro = ''; window._pedidoGrupo = p.grupo;
+  window._urgGrupo = _urgGrupoDe(p);
+  render();
+}
+
+// Número que não tinha como ser (gn-contagem-teto.js, 24/12/2026). SÓ AVISA, na prévia de
+// Urgência/Finalizar: nada aqui trava, espera ou muda o que é enviado. Sem o arquivo, sem
+// internet, em SP ou na Maglia, a prévia é a de sempre.
+function _tetoContagem(acao, modal) {
+  try {
+    const T = window.gnContagemTeto;
+    if (!T || !loja || !T.valeNaLoja(loja, _regiaoDaLoja())) return;
+    const agora = new Date();
+    const o = {
+      modal,
+      loja_slug: LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_'),
+      segunda: wkKey(getMonday(agora)), hoje: wkKey(agora),
+      pedir: path => sbRequest(path, { method: 'GET' }),
+      itens: () => {
+        const pedido = getPedido();
+        return getProdutosPedidoOrdenados().filter(p => _pedidoPreenchido(pedido[p.item] || {})).map(p => ({
+          item: p.item, catalogoId: _resolverCatalogoId(p), produto: p.produto, und: p.und, custo: p.custo,
+          destino: mapeamentoPedido[String(p.item)] || p.produto, fator: getFatorPedido(p),
+          cx: pedido[p.item].cx, avulso: pedido[p.item].und,
+        }));
+      },
+      transf: () => Object.keys(transferAll || {}).filter(k => k.indexOf(loja + '|') === 0)
+        .flatMap(k => transferAll[k] || []).filter(t => t && t.destino === loja && t.status !== 'cancelado'),
+    };
+    if (acao === 'adiantar') { T.adiantar(o); return; }
+    _carregarCatalogo().then(() => T.naPrevia(o)).catch(() => {});
+  } catch (e) {}
 }
 
 /* Calcula total em unidades base: (cx × fator) + und_avulsas */
@@ -9371,6 +9413,7 @@ function _abrirPreviaConfirmar(modo) {
     + '<div style="font-size:14px;font-weight:800;color:var(--t1);text-align:center">' + tipoLabel + '</div>'
     + '<div style="font-size:11px;color:var(--t3);text-align:center;margin-top:3px">' + itens.length + ' item(s) · R$ ' + totalCusto.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' estimado</div>'
     + '</div>'
+    + '<div data-gn-teto></div>'
     + avisoZerados
     + '<div style="overflow-y:auto;max-height:45vh;padding:4px 16px">' + linhas + '</div>'
     + '<div style="margin:2px 16px 0;padding:9px 12px;background:rgba(220,38,38,.06);border:1px solid rgba(220,38,38,.22);border-left:3px solid #DC2626;border-radius:10px;font-size:11px;color:#991B1B;line-height:1.4">'
@@ -9382,6 +9425,7 @@ function _abrirPreviaConfirmar(modo) {
     + '</div></div>';
   modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
   document.body.appendChild(modal);
+  _tetoContagem('previa', modal);
 }
 
 // Segunda etapa de confirmação, sempre — o modal de prévia (_abrirPreviaConfirmar) já é a

@@ -1054,6 +1054,23 @@ banco); abrir o dia traz de volta com aviso azul; assinar ou descartar apaga; sa
 - No formulário, 25 s sem resposta (`LIMITE_MS`) conta como sem internet, em vez de prender em "Salvando...".
 - A limpeza por versão do Lojas pula `gn_vend_rasc_`. Teste: `e2e_vendidos_rascunho.js`.
 
+## Contagem: número que não tinha como ser (desde 24/12/2026)
+
+Pedido do dono: "Número, eles precisam ser cada vez mais precisos". Na prévia de Urgência/Finalizar (Lojas ›
+Pedido) aparece "N itens contados acima do que a loja podia ter". Regra em `gn-contagem-teto.js`
+(`gnContagemTeto`, `avaliar` é pura), ligada por `_tetoContagem` no `gn-lojas.html`:
+- Teto = última contagem antes desta semana + recebido pela Entrega desde o dia dela + o que espera confirmação.
+  Venda, avaria e devolução não entram: o aviso é do impossível, não do improvável.
+- **Só avisa.** A prévia abre na hora e não espera a conferência; o que é enviado não muda; falha de rede, demora
+  ou arquivo ausente = prévia de sempre. Não transformar em trava sem pedido do dono.
+- **Não mostra o teto nem a contagem anterior**, de propósito (mesma razão do Est.ant oculto): a loja copiaria.
+- Fora: SP (Entrega não confirmada no app), Maglia, item sem contagem anterior ou com zero, sem conversão
+  conferida, sem controle, compra por fora, sem recebimento em 45 dias, com transferência recebida de nome
+  parecido, até 10% acima ou menos de R$ 50.
+- `adiantar` busca quando a loja digita o primeiro número (uma vez); a prévia busca de novo e só usa o guardado se
+  a internet falhar ou passar de 6 s. "Corrigir" abre a categoria do item (`_pedidoMostrarItem`).
+- Teste: `e2e_contagem_teto.js`.
+
 ## Entrega: peso × valor, nota repetida e Entrega × Nota (desde 24/12/2026)
 
 Pedido do dono: "Número, eles precisam ser cada vez mais precisos". Nas semanas de 30/11 a 14/12,
