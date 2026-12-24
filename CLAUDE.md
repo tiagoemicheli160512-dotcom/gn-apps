@@ -1381,6 +1381,12 @@ Visão geral ("Da meta" e Lojas × meta, cada loja contra o próprio ritmo), Ate
 da meta" (meta do PERÍODO, `_dashMetaDe`; avisa abaixo de 60% do esperado) e o "x/N no ritmo
 da meta" do Aba a aba. Teste: `e2e_meta_ritmo.js`.
 
+**🎯 Meta do mês na Home da loja** (24/12/2026, pedido do dono): em "Venda do mês" (`_metaMesLoja` /
+`_metaMesHtml`), a mesma meta mensal da aba Metas (`gn_metas_lojas`) e o mesmo ritmo do Painel (a parte
+que os mesmos dias venderam no mês passado; sem mês passado suficiente, dias corridos, dito na tela).
+Conta até o último dia lançado; "por dia" não conta `gnLojaFechada`. Sem meta, sem quadro. Teste:
+`e2e_home_meta_mes.js`.
+
 ## Topo da Home (Todas as lojas): "lojas ok" e "💵 cx" (desde 17/12/2026)
 
 Pedido do dono ("Corrigir os chips"): os dois chips ficavam "⛔ 0/N" o dia todo, porque
