@@ -16,7 +16,7 @@
        cartão mostra só o nome;
      • um único aviso, e só quando existe: "💵 caixa de ontem aberto" — o mesmo que o chip
        "💵 cx" do topo cobra (_renderHealthChips guarda a lista em window._chipsSemCx);
-     • Inativas e as 3 ferramentas do mestre ficam recolhidas embaixo, abrindo num toque.
+     • Inativas e as ferramentas do mestre ficam recolhidas embaixo, abrindo num toque.
 
    Fica tudo igual: quem vê quais lojas (rota do supervisor, Loja Teste só sem rota,
    inativas da rota), ferramentas só para o cargo mestre, o que cada toque faz
@@ -194,8 +194,9 @@
       }).join('') + '</div>';
     }
     if (ehMestre) {
-      out += '<button class="ps-abre" data-ps="ferr" onclick="_psAbrir(\'ferr\')"><span>⚙️ Ferramentas do mestre</span><small>4</small> ' + (abertos.ferr ? '⌃' : '⌄') + '</button>';
+      out += '<button class="ps-abre" data-ps="ferr" onclick="_psAbrir(\'ferr\')"><span>⚙️ Ferramentas do mestre</span><small>5</small> ' + (abertos.ferr ? '⌃' : '⌄') + '</button>';
       if (abertos.ferr) out += '<div class="ps-ferr">' +
+        '<button class="pick-testar-btn" onclick="location.href=\'gn-testar-travas.html\'">🧪 Testar travas (ver como o gerente)</button>' +
         '<button class="pick-status-btn" onclick="abrirStatusLojas()">🏬 Ativar / inativar loja</button>' +
         '<button class="pick-fer-trab-btn" onclick="abrirFeriadoTrabalhado()">🎌 Feriado trabalhado (estoque)</button>' +
         '<button class="pick-loja-fech-btn" onclick="abrirLojaFechada()">🚫 Loja fechada no dia</button>' +
