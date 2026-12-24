@@ -30,6 +30,7 @@
   var CARGOS_LIBERAM = ['supervisor', 'mestre'];
   var LOJAS_FORA = ['MAGLIA'];
   var ADIA_MIN = 30;
+  var LIMITE_MS = 25000;              // sem resposta nesse tempo = sem internet (só no formulário)
 
   var CARNES = [
     { key: 'carne_sol',  label: 'Carne de Sol', icon: '🥩' },
@@ -174,16 +175,20 @@
     opt = opt || {};
     var h = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' };
     Object.keys(opt.headers || {}).forEach(function (k) { h[k] = opt.headers[k]; });
-    return fetch(url, { method: opt.method || 'GET', headers: h, body: opt.body });
+    if (!opt.ms || typeof AbortController === 'undefined') return fetch(url, { method: opt.method || 'GET', headers: h, body: opt.body });
+    // Internet oscilando deixa o pedido pendurado sem erro: corta e devolve a tela pra tentar de novo.
+    var ac = new AbortController(), t = setTimeout(function () { ac.abort(); }, opt.ms), fim = function () { clearTimeout(t); };
+    return fetch(url, { method: opt.method || 'GET', headers: h, body: opt.body, signal: ac.signal })
+      .then(function (r) { fim(); return r; }, function (e) { fim(); throw e; });
   }
   function _json(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
 
-  function buscarCadastro(todos) {
-    return _fetch(SB_URL + '/rest/v1/gn_vendidos_itens?select=*' + (todos ? '' : '&or=(ativo.eq.true,ate.not.is.null,por_loja.neq.%7B%7D)') + '&order=grupo.asc,ordem.asc,nome.asc').then(_json);
+  function buscarCadastro(todos, ms) {
+    return _fetch(SB_URL + '/rest/v1/gn_vendidos_itens?select=*' + (todos ? '' : '&or=(ativo.eq.true,ate.not.is.null,por_loja.neq.%7B%7D)') + '&order=grupo.asc,ordem.asc,nome.asc', { ms: ms }).then(_json);
   }
-  function buscarLancamentos(lojaKey, desde, ate) {
+  function buscarLancamentos(lojaKey, desde, ate, ms) {
     return _fetch(SB_URL + '/rest/v1/gn_vendidos_diario?select=*&data=gte.' + desde + '&data=lte.' + ate +
-      (lojaKey ? '&loja=eq.' + encodeURIComponent(lojaKey) : '') + '&order=data.desc').then(_json);
+      (lojaKey ? '&loja=eq.' + encodeURIComponent(lojaKey) : '') + '&order=data.desc', { ms: ms }).then(_json);
   }
   function salvar(lojaKey, dataISO, itens, u, extra) {
     extra = extra || {};
@@ -191,7 +196,7 @@
                   lancado_por: u.nome, lancado_cargo: u.cargo || null, aparelho: extra.aparelho || null,
                   atrasado: !!extra.atrasado, liberado_por: extra.liberado_por || null,
                   atualizado_em: new Date().toISOString() };
-    return _fetch(SB_URL + '/rest/v1/gn_vendidos_diario?on_conflict=loja,data', { method: 'POST',
+    return _fetch(SB_URL + '/rest/v1/gn_vendidos_diario?on_conflict=loja,data', { method: 'POST', ms: LIMITE_MS,
       headers: { Prefer: 'return=minimal,resolution=merge-duplicates' }, body: JSON.stringify(corpo) })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return corpo; });
   }
@@ -240,9 +245,67 @@
   var ADIA_KEY = 'gn_vend_adiado';
   function _adiado() { try { return Number(localStorage.getItem(ADIA_KEY) || 0) > Date.now(); } catch (_) { return false; } }
 
+  // ── Rascunho no aparelho (24/12/2026) ─────────────────────────────────────
+  // "Segurança de dados, pra que não se perca com a falta de internet ou internet oscilando."
+  // São uns 80 itens por dia e, até assinar, tudo ficava só na tela: internet caída, app fechado
+  // ou recarregado e a gerência digitava de novo. Agora cada tecla grava neste aparelho, por loja
+  // e dia; abrir o dia de novo traz de volta; assinar (ou descartar) apaga.
+  //   · `base` = o lançamento que estava no banco quando se digitou. Se outra pessoa lançou nesse
+  //     meio-tempo, vale o dela na tela e o rascunho só entra se a pessoa pedir.
+  //   · Nunca guarda senha. A trava das 11h não muda: rascunho não é lançamento.
+  //   · A limpeza por versão do Lojas (gn-lojas.html) pula `gn_vend_rasc_`.
+  var RASC_PREF = 'gn_vend_rasc_';
+  function _rascChave(loja, data) { return RASC_PREF + loja + '_' + data; }
+  function _rascLer(loja, data) {
+    try {
+      var r = JSON.parse(localStorage.getItem(_rascChave(loja, data)) || 'null');
+      return r && r.q && r.qd && typeof r.q === 'object' && typeof r.qd === 'object' ? r : null;
+    } catch (_) { return null; }
+  }
+  function _rascGravar(loja, data, r) {
+    var k = _rascChave(loja, data), v = JSON.stringify(r);
+    try {
+      if (window.gnGuardarSimples) return !!window.gnGuardarSimples(k, v);
+      localStorage.setItem(k, v); return true;
+    } catch (_) { return false; }
+  }
+  function _rascApagar(loja, data) { try { localStorage.removeItem(_rascChave(loja, data)); } catch (_) {} }
+  // Dia que já saiu da janela da aba não abre mais: o rascunho dele também sai.
+  function _rascLimpar() {
+    try {
+      var limite = _addDias(_iso(new Date()), -JANELA_DIAS);
+      Object.keys(localStorage).forEach(function (k) { if (k.indexOf(RASC_PREF) === 0 && k.slice(-10) < limite) localStorage.removeItem(k); });
+    } catch (_) {}
+  }
+  function _hora(ts) {
+    var d = new Date(ts); if (isNaN(d)) return '';
+    var h = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    return (_iso(d) === _iso(new Date()) ? 'às ' : 'em ' + _br(_iso(d)) + ' às ') + h;
+  }
+  function _rascTag(loja, data) {
+    var r = _rascLer(loja, data);
+    return r ? '<div class="gn-vend-rasc" style="font-size:11px;margin-top:3px;font-weight:700">📝 rascunho guardado neste aparelho ' + _esc(_hora(r.ts)) + '</div>' : '';
+  }
+  // {q, qd} (salão e delivery) de um lançamento do banco.
+  function _qtdsDe(lanc) {
+    var o = { q: {}, qd: {} };
+    Object.keys((lanc && lanc.itens) || {}).forEach(function (id) {
+      var it = lanc.itens[id] || {}, qd = Number(it.qd) || 0;
+      o.q[id] = (Number(it.q) || 0) - qd; if (qd) o.qd[id] = qd;
+    });
+    return o;
+  }
+  function _baseDe(lanc) { return lanc ? String(lanc.atualizado_em || 'lancado') : null; }
+  // Quantos itens têm quantidade diferente (em branco = zero).
+  function _difs(a, b) {
+    var ids = {}, val = function (o, id) { var t = String((o || {})[id] == null ? '' : o[id]).replace(/\s/g, ''); return t.replace(/^0+(?=\d)/, '') || '0'; };
+    [a.q, a.qd, b.q, b.qd].forEach(function (o) { Object.keys(o || {}).forEach(function (id) { ids[id] = 1; }); });
+    return Object.keys(ids).filter(function (id) { return val(a.q, id) !== val(b.q, id) || val(a.qd, id) !== val(b.qd, id); }).length;
+  }
+
   // Gerente/sub da própria loja, ou supervisor/mestre.
   function _verificar(nome, senha, lojaKey, cargosOk) {
-    return _fetch(SB_URL + '/rest/v1/rpc/verificar_login', { method: 'POST',
+    return _fetch(SB_URL + '/rest/v1/rpc/verificar_login', { method: 'POST', ms: LIMITE_MS,
       body: JSON.stringify({ p_nome: nome, p_senha: senha, p_app: 'vendidos-dia' }) })
       .then(function (r) { return r.ok ? r.json() : []; })
       .then(function (rows) {
@@ -290,6 +353,7 @@
         '<div style="font-size:11.5px;margin-top:2px;color:' + (p.atrasado ? '#f87171' : 'rgba(232,234,237,.6)') + '">' +
           (p.atrasado ? 'em atraso — o prazo era ' + _br(_addDias(p.data, 1)) + ' às ' + PRAZO_H + 'h' : 'prazo: hoje até ' + PRAZO_H + 'h') + '</div>' +
         (p.atrasado && p.liberado_por ? '<div class="gn-vend-liberado" style="font-size:11.5px;margin-top:3px;color:#facc15">🔓 liberado por <b>' + _esc(p.liberado_por) + '</b> — pode lançar</div>' : '') +
+        _rascTag(st.loja, p.data) +
         (p.atrasado && !p.liberado_por ? '' : '<button class="gn-vend-lancar" data-i="' + i + '" style="' + CSS_BTN + ';background:#facc15;color:#1a1d23;padding:10px;margin-top:9px">Lançar agora</button>') +
       '</div>';
     }).join('');
@@ -365,24 +429,26 @@
   // Formulário: carrega cadastro e o que já foi lançado no dia.
   function _abrirForm(dataISO, libera) {
     _montar('<div style="padding:30px;text-align:center;color:rgba(232,234,237,.6);font-size:13px">Carregando…</div>');
-    return Promise.all([buscarCadastro(false), buscarLancamentos(_estado.loja, dataISO, dataISO)]).then(function (r) {
-      var cad = r[0] || [], lanc = (r[1] || [])[0] || null;
-      var qtds = {}, qtdsD = {};
-      if (lanc) Object.keys(lanc.itens || {}).forEach(function (id) {
-        var it = lanc.itens[id] || {}, qd = Number(it.qd) || 0;
-        qtds[id] = (Number(it.q) || 0) - qd; if (qd) qtdsD[id] = qd;
-      });
-      _telaForm(dataISO, cad, qtds, libera || {}, lanc, qtdsD);
+    return Promise.all([buscarCadastro(false, LIMITE_MS), buscarLancamentos(_estado.loja, dataISO, dataISO, LIMITE_MS)]).then(function (r) {
+      var cad = r[0] || [], lanc = (r[1] || [])[0] || null, ini = _qtdsDe(lanc), mostra = ini;
+      _rascLimpar();
+      var rasc = { ini: ini, base: _baseDe(lanc) }, guardado = _rascLer(_estado.loja, dataISO);
+      if (guardado && !_difs(guardado, ini)) { _rascApagar(_estado.loja, dataISO); guardado = null; }
+      if (guardado && (!lanc || guardado.base === rasc.base)) { rasc.recuperado = guardado; mostra = guardado; }
+      else if (guardado) rasc.outro = guardado;
+      _telaForm(dataISO, cad, mostra.q, libera || {}, lanc, mostra.qd, rasc);
     }).catch(function (e) {
       _log('vendidos:form', e);
-      _montar('<div style="font-size:14px;font-weight:800;margin-bottom:8px">Sem conexão</div><div style="font-size:12.5px;color:rgba(232,234,237,.7);margin-bottom:12px">Não deu pra carregar o cadastro dos itens. Tente de novo.</div><button id="gv-voltar" style="' + CSS_BTN2 + '">Voltar</button>');
+      _montar('<div style="font-size:14px;font-weight:800;margin-bottom:8px">Sem conexão</div><div style="font-size:12.5px;color:rgba(232,234,237,.7);margin-bottom:12px">Não deu pra carregar o cadastro dos itens. Tente de novo.' + (_rascLer(_estado.loja, dataISO) ? ' O que já foi digitado continua guardado neste aparelho.' : '') + '</div><button id="gv-voltar" style="' + CSS_BTN2 + '">Voltar</button>');
       _overlay.querySelector('#gv-voltar').onclick = function () { _voltarOrigem(); };
     });
   }
   function _voltarOrigem() { if (_estado && _estado.origem === 'guardiao' && _estado.pend.length) _telaLista(); else fechar(); }
 
-  function _telaForm(dataISO, cad, qtds, libera, lanc, qtdsD) {
+  // rasc: { ini, base, recuperado, outro } — ver "Rascunho no aparelho".
+  function _telaForm(dataISO, cad, qtds, libera, lanc, qtdsD, rasc) {
     qtdsD = qtdsD || {};
+    var cadTodo = cad;
     // O que já foi lançado no dia fica na tela mesmo que o cardápio da loja tenha virado depois:
     // sumir com a linha apagaria a venda ao salvar de novo.
     var doDia = {}; itensDoDia(cad, dataISO, _estado.loja).forEach(function (c) { doDia[c.id] = 1; });
@@ -426,6 +492,14 @@
     var aviso = libera.atrasado
       ? '<div style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.35);border-radius:10px;padding:9px 11px;font-size:11.5px;margin-bottom:10px">Lançamento atrasado, liberado por <b>' + _esc(libera.liberado_por) + '</b>. Fica marcado no Painel.</div>'
       : (lanc ? '<div style="background:rgba(250,204,21,.10);border:1px solid rgba(250,204,21,.3);border-radius:10px;padding:9px 11px;font-size:11.5px;margin-bottom:10px">Já lançado por <b>' + _esc(lanc.lancado_por) + '</b>. Dá pra corrigir até ' + _br(_addDias(dataISO, 1)) + ' às ' + PRAZO_H + 'h.</div>' : '');
+    var cxRasc = function (html, botoes) {
+      return '<div id="gv-rasc-aviso" style="background:rgba(96,165,250,.12);border:1px solid rgba(96,165,250,.4);border-radius:10px;padding:9px 11px;font-size:11.5px;line-height:1.5;margin-bottom:10px">' + html +
+        '<div style="display:flex;gap:8px;margin-top:7px">' + botoes + '</div></div>';
+    };
+    var btRasc = function (id, txt) { return '<button id="' + id + '" style="border:1px solid rgba(255,255,255,.2);background:none;color:#e8eaed;border-radius:8px;padding:7px 10px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit">' + txt + '</button>'; };
+    if (rasc.recuperado) aviso += cxRasc('📝 Recuperado o que ' + (rasc.recuperado.por ? '<b>' + _esc(rasc.recuperado.por) + '</b>' : 'foi') + (rasc.recuperado.por ? ' digitou ' : ' digitado ') + _esc(_hora(rasc.recuperado.ts)) + ' neste aparelho. <b>Ainda não foi lançado</b>: confira e assine.', btRasc('gv-rasc-descartar', 'Descartar rascunho'));
+    else if (rasc.outro) { var nd = _difs(rasc.outro, rasc.ini);
+      aviso += cxRasc('📝 Neste aparelho ficou um rascunho de ' + _esc(_hora(rasc.outro.ts).replace(/^às |^em /, '')) + ', com ' + nd + (nd === 1 ? ' item diferente' : ' itens diferentes') + ' do que foi lançado. A tela mostra o que está lançado.', btRasc('gv-rasc-usar', 'Usar o rascunho') + btRasc('gv-rasc-descartar', 'Descartar rascunho')); }
     _montar(
       '<div style="font-size:17px;font-weight:800;margin-bottom:2px">🧾 Vendidos — ' + _esc(_brDia(dataISO)) + '</div>' +
       '<div style="font-size:12px;color:rgba(232,234,237,.55);margin-bottom:10px">' + _esc(_estado.loja) + ' · quantidade vendida no dia (do relatório do caixa): no salão e no delivery (iFood + 99, juntos). Em branco conta como zero.</div>' +
@@ -434,6 +508,7 @@
         ? '<input id="gv-busca" type="search" autocomplete="off" placeholder="🔎 Procurar item (ex.: pastel, arroz, guaraná)" style="' + CSS_IN + ';margin-bottom:4px">' : '') +
       (cad.length ? secoes : '<div style="font-size:12.5px;color:#fbbf24;margin:10px 0">Nenhum item cadastrado ainda — o cadastro fica no Painel de Gestão › Vendidos.</div>') +
       '<div id="gv-tot" style="background:rgba(255,255,255,.05);border-radius:10px;padding:9px 11px;font-size:11.5px;line-height:1.6;margin:14px 0 10px"></div>' +
+      '<div id="gv-rasc-st" style="font-size:11px;color:rgba(232,234,237,.6);min-height:14px;margin-bottom:4px"></div>' +
       '<div id="gv-err" style="font-size:11.5px;color:#f87171;min-height:14px;margin-bottom:6px"></div>' +
       '<div style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px">' +
         '<button id="gv-voltar" style="' + CSS_BTN2 + '">Voltar</button>' +
@@ -479,7 +554,29 @@
       el.innerHTML = '<div class="gv-tot-tit" style="font-size:10.5px;font-weight:800;color:rgba(232,234,237,.55);margin-bottom:2px">' + titulo + '</div>' + resumoTot(t) + nota;
     };
     _baseFichas().then(function (b) { if (b) { baseF = b; atualizar(); } });
-    _overlay.querySelectorAll('.gv-q, .gv-qd').forEach(function (i) { i.oninput = atualizar; });
+    // Grava a cada tecla, do jeito que está no campo. Igual ao que já está lançado = sem rascunho.
+    var guardar = function () {
+      var r = { q: {}, qd: {}, base: rasc.base, ts: Date.now(), por: (_estado.sess && _estado.sess.nome) || '' };
+      [['.gv-q', r.q], ['.gv-qd', r.qd]].forEach(function (par) {
+        _overlay.querySelectorAll(par[0]).forEach(function (i) { if (i.value !== '') par[1][i.dataset.id] = i.value; });
+      });
+      var el = _overlay.querySelector('#gv-rasc-st');
+      if (!_difs(r, rasc.ini)) { _rascApagar(_estado.loja, dataISO); el.textContent = ''; return; }
+      var ok = _rascGravar(_estado.loja, dataISO, r);
+      el.textContent = ok ? '📝 Guardado neste aparelho ' + _hora(r.ts) + '. Só vale depois de assinar.' : '⚠️ Este aparelho não conseguiu guardar o rascunho: assine antes de fechar.';
+    };
+    _overlay.querySelectorAll('.gv-q, .gv-qd').forEach(function (i) { i.oninput = function () { guardar(); atualizar(); }; });
+    var bUsar = _overlay.querySelector('#gv-rasc-usar'), bDesc = _overlay.querySelector('#gv-rasc-descartar');
+    if (bUsar) bUsar.onclick = function () {
+      var g = rasc.outro; g.base = rasc.base; _rascGravar(_estado.loja, dataISO, g);
+      _telaForm(dataISO, cadTodo, g.q, libera, lanc, g.qd, { ini: rasc.ini, base: rasc.base, recuperado: g });
+    };
+    if (bDesc) bDesc.onclick = function () {
+      if (!confirm('Descartar o rascunho deste dia? O que foi digitado e não foi assinado será apagado deste aparelho.')) return;
+      _rascApagar(_estado.loja, dataISO);
+      if (rasc.outro) { rasc.outro = null; _overlay.querySelector('#gv-rasc-aviso').remove(); guardar(); return; }
+      _telaForm(dataISO, cadTodo, rasc.ini.q, libera, lanc, rasc.ini.qd, { ini: rasc.ini, base: rasc.base });
+    };
     // Busca: só esconde as linhas — o que já foi digitado continua no campo (e conta).
     var busca = _overlay.querySelector('#gv-busca');
     if (busca) busca.oninput = function () {
@@ -496,11 +593,11 @@
       var l = ler();
       if (l.ruim) { _overlay.querySelector('#gv-err').textContent = 'Só números inteiros (quantidade vendida).'; l.ruim.focus(); return; }
       if (!libera.atrasado && !dentroDoPrazo(dataISO)) { _overlay.querySelector('#gv-err').textContent = 'O prazo deste dia já passou (' + PRAZO_H + 'h). Precisa da liberação da supervisão.'; return; }
-      _telaAssinar(dataISO, cad, l.qtds, libera, lanc, l.qtdsD);
+      _telaAssinar(dataISO, cadTodo, cad, l.qtds, libera, lanc, l.qtdsD, rasc);
     };
   }
 
-  function _telaAssinar(dataISO, cad, qtds, libera, lanc, qtdsD) {
+  function _telaAssinar(dataISO, cadTodo, cad, qtds, libera, lanc, qtdsD, rasc) {
     var itens = montarItens(cad, qtds, qtdsD), t = calcTotais(itens);
     var nItens = Object.keys(itens).filter(function (k) { return itens[k].q > 0; }).length;
     _montar(
@@ -520,7 +617,7 @@
       '<div style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px">' +
         '<button id="gv-voltar" style="' + CSS_BTN2 + '">Voltar</button>' +
         '<button id="gv-ok" style="' + CSS_BTN + ';background:#facc15;color:#1a1d23">Confirmar</button></div>');
-    _overlay.querySelector('#gv-voltar').onclick = function () { _telaForm(dataISO, cad, qtds, libera, lanc, qtdsD); };
+    _overlay.querySelector('#gv-voltar').onclick = function () { _telaForm(dataISO, cadTodo, qtds, libera, lanc, qtdsD, rasc); };
     var ok = _overlay.querySelector('#gv-ok'), err = _overlay.querySelector('#gv-err');
     _overlay.querySelector('#gv-senha').onkeydown = function (e) { if (e.key === 'Enter') ok.click(); };
     ok.onclick = function () {
@@ -530,15 +627,29 @@
       ok.disabled = true; ok.textContent = 'Salvando...'; err.textContent = '';
       _verificar(nome, senha, _estado.loja, CARGOS_COBRADOS).then(function (v) {
         if (v.erro) { err.innerHTML = v.erro; ok.disabled = false; ok.textContent = 'Confirmar'; return null; }
-        // Um lançamento atrasado continua atrasado mesmo se corrigido depois.
-        var atrasado = !!libera.atrasado || !!(lanc && lanc.atrasado);
-        return salvar(_estado.loja, dataISO, itens, v.u, { atrasado: atrasado, liberado_por: libera.liberado_por || (lanc && lanc.liberado_por) || null,
-          aparelho: (_estado.sess && _estado.sess.nome) || null }).then(function () {
+        var concluir = function () {
+          _rascApagar(_estado.loja, dataISO);
           _estado.pend = (_estado.pend || []).filter(function (x) { return x.data !== dataISO; });
           if (typeof _estado.aoSalvar === 'function') { try { _estado.aoSalvar(); } catch (_) {} }
           if (_estado.origem === 'guardiao' && _estado.pend.length) _telaLista(); else fechar();
+        };
+        // O rascunho pode ter horas: confere de novo o que está no banco antes de gravar por cima.
+        return buscarLancamentos(_estado.loja, dataISO, dataISO, LIMITE_MS).then(function (rows) {
+          var atual = (rows || [])[0] || null, meu = { q: qtds, qd: qtdsD };
+          if (atual && _baseDe(atual) !== rasc.base) {
+            var dele = _qtdsDe(atual);
+            // Mesmas quantidades: a gravação de antes chegou e só a resposta se perdeu.
+            if (!_difs(meu, dele)) { concluir(); return; }
+            _telaForm(dataISO, cadTodo, dele.q, libera, atual, dele.qd, { ini: dele, base: _baseDe(atual), outro: { q: meu.q, qd: meu.qd, ts: Date.now(), por: v.u.nome } });
+            _overlay.querySelector('#gv-err').textContent = 'Nada foi gravado: ' + (atual.lancado_por || 'outra pessoa') + ' lançou este dia enquanto você digitava. O seu está no aviso azul, lá em cima.';
+            return;
+          }
+          // Um lançamento atrasado continua atrasado mesmo se corrigido depois.
+          var atrasado = !!libera.atrasado || !!(atual && atual.atrasado);
+          return salvar(_estado.loja, dataISO, itens, v.u, { atrasado: atrasado, liberado_por: libera.liberado_por || (atual && atual.liberado_por) || null,
+            aparelho: (_estado.sess && _estado.sess.nome) || null }).then(concluir);
         });
-      }).catch(function (e) { _log('vendidos:salvar', e); err.textContent = 'Erro de conexão — tente de novo.'; ok.disabled = false; ok.textContent = 'Confirmar'; });
+      }).catch(function (e) { _log('vendidos:salvar', e); err.textContent = 'Erro de conexão — tente de novo.' + (_rascLer(_estado.loja, dataISO) ? ' O que você digitou está guardado neste aparelho.' : ''); ok.disabled = false; ok.textContent = 'Confirmar'; });
     };
   }
 
@@ -595,7 +706,7 @@
         return '<div style="display:flex;align-items:center;gap:10px;border:1px solid ' + cor + ';border-radius:12px;padding:10px 12px;margin-bottom:8px;background:var(--s2,#fff)">' +
           '<div style="flex:1;min-width:0"><div style="font-size:12.5px;font-weight:800;color:var(--t1)">' + _esc(_brDia(d)) + '</div>' +
           '<div style="font-size:11px;color:var(--t2)">' + status + '</div>' +
-          (resumo ? '<div style="font-size:10.5px;color:var(--t3);margin-top:2px">' + _esc(resumo) + '</div>' : '') + '</div>' + btn + '</div>';
+          (resumo ? '<div style="font-size:10.5px;color:var(--t3);margin-top:2px">' + _esc(resumo) + '</div>' : '') + (btn ? _rascTag(lojaKey, d) : '') + '</div>' + btn + '</div>';
       };
       el.innerHTML =
         '<div style="font-size:14px;font-weight:800;color:var(--t1);margin-bottom:2px">🧾 Vendidos do dia</div>' +

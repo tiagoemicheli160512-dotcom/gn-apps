@@ -1042,6 +1042,18 @@ abriu, não lançou nada e achou que tinha começado): fornecedores reabertos da
 (item × loja) cada um já tem e quais estão sem nada; atualiza junto do ✓ Confirmar. Na aba Edu só os
 dele + o do seletor + onde ele já lançou (a rodada do Matheus não aparece). Teste: `e2e_pedido_rodada_aviso.js`.
 
+## Vendidos: rascunho no aparelho (desde 24/12/2026)
+
+Pedido do dono: "Segurança de dados, pra que não se perca com a falta de internet ou internet oscilando".
+São uns 80 itens por dia e, até assinar, tudo ficava só na tela. `gn-vendidos.js` grava a cada tecla em
+`gn_vend_rasc_<loja>_<dia>` (salão, delivery, hora, quem estava logado e `base`, o lançamento que estava no
+banco); abrir o dia traz de volta com aviso azul; assinar ou descartar apaga; sai sozinho com 7 dias.
+- **Rascunho não é lançamento**: a trava das 11h, a liberação e a senha são as de sempre; senha nunca é guardada.
+- **Antes de gravar, confere o banco de novo**: outra pessoa lançou no meio-tempo = nada é gravado por cima
+  sem a pessoa escolher "Usar o rascunho"; mesmas quantidades = a resposta tinha se perdido, só fecha.
+- No formulário, 25 s sem resposta (`LIMITE_MS`) conta como sem internet, em vez de prender em "Salvando...".
+- A limpeza por versão do Lojas pula `gn_vend_rasc_`. Teste: `e2e_vendidos_rascunho.js`.
+
 ## Entrega: peso × valor, nota repetida e Entrega × Nota (desde 24/12/2026)
 
 Pedido do dono: "Número, eles precisam ser cada vez mais precisos". Nas semanas de 30/11 a 14/12,
