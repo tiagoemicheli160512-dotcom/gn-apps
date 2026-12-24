@@ -138,5 +138,5 @@ const APPS = ['avaliacoes', 'caixa', 'checklist', 'comandas', 'comissoes-mestra'
   check('só o mestre tem o botão', await m.evaluate(() => { const a = gnCartaoPainel.botao(); session.cargo = 'supervisor'; const x = gnCartaoPainel.botao(); return /Cartão/.test(a) && x === ''; }));
   check('nenhum erro nas telas', [m, cx, sem, mg, fora, an, red, dep].every(p => p.erros.length === 0), [m, cx, sem, an].map(p => p.erros));
   await b.close();
-  console.log(`\n${ok} ok, ${falhou} falharam`); process.exit(falhou ? 1 : 0);
+  console.log(`\n${ok} OK, ${falhou} falhou`); process.exit(falhou ? 1 : 0);
 })().catch(e => { console.error('FALHOU: ' + e.stack); process.exit(1); });

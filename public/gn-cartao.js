@@ -260,7 +260,8 @@
   }
   function noAr() {
     try { var c = JSON.parse(localStorage.getItem(CACHE) || 'null'); if (c && Array.isArray(c.l) && Date.now() - c.ts < VALE_MS && c.ts <= Date.now()) return Promise.resolve(c.l); } catch (e) {}
-    return rpc('gn_cartoes_ativos').then(function (l) { l = Array.isArray(l) ? l : []; try { localStorage.setItem(CACHE, JSON.stringify({ ts: Date.now(), l: l })); } catch (e) {} return l; });
+    return fetch(window.GN_SB_URL + '/rest/v1/rpc/gn_cartoes_ativos', { headers: { apikey: window.GN_SB_KEY, Authorization: 'Bearer ' + window.GN_SB_KEY } })   // GET: só leitura
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (l) { l = Array.isArray(l) ? l : []; try { localStorage.setItem(CACHE, JSON.stringify({ ts: Date.now(), l: l })); } catch (e) {} return l; });
   }
   function ocupado() {   // digitando, ou com a tela de senha / outro cartão aberta
     var a = document.activeElement;
