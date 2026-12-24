@@ -10,8 +10,8 @@
      📈 Números — "Como a loja está" (os quadradinhos) e "Fechamentos";
      👥 Equipe  — "Equipe e agenda";
      ▦ Apps     — a grade de apps e o suporte técnico.
-   No topo, no lugar da fachada desenhada, um círculo "N/M pra hoje" (os itens do Pra fazer
-   hoje). Nada é apagado nem copiado: é CSS em cima do HTML de sempre (#home-screen[data-hb]).
+   No topo, no lugar da fachada desenhada, um círculo "falta N hoje" (os itens do Pra fazer
+   hoje que faltam, o mesmo número do card; o arco mostra a parte feita). Nada é apagado nem copiado: é CSS em cima do HTML de sempre (#home-screen[data-hb]).
    As travas (gate-obrigatorio, gate-ciente-mes) e os avisos em tela cheia ficam no <body>,
    fora disso, e continuam aparecendo por cima de tudo.
 
@@ -155,17 +155,21 @@
       if (mostra && vazio.textContent !== vz[2]) vazio.textContent = vz[2];
     }
 
-    // Círculo "N/M pra hoje" no topo, no lugar da fachada (os itens do Pra fazer hoje).
+    // Círculo "falta N hoje" no topo, no lugar da fachada (os itens do Pra fazer hoje).
     var r = window._praHojeResumo;
     var sauda = document.querySelector('#hero .hero-saudacao');
     if (r && r.total > 0 && sauda) {
       var anel = el('hb-anel', 'div', '', sauda, null);
+      // Tiago (18/12): "1/2" confundia com o 1 do card "Pra fazer hoje" (que conta o que falta)
+      // e parecia ser da gerência ao lado. Agora o número é o que FALTA, igual ao card; o arco
+      // continua mostrando a parte feita.
+      var falta = r.total - r.feitos;
       var R = 31, C = 2 * Math.PI * R, p = r.feitos / r.total;
       var svg = '<svg viewBox="0 0 74 74" aria-hidden="true"><circle cx="37" cy="37" r="' + R + '" fill="none" stroke="rgba(127,127,127,.25)" stroke-width="8"/>' +
         '<circle cx="37" cy="37" r="' + R + '" fill="none" stroke="var(--cor)" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + (C * p).toFixed(1) + ' ' + C.toFixed(1) + '"/></svg>' +
-        '<div><span><b>' + r.feitos + '/' + r.total + '</b><small>pra hoje</small></span></div>';
+        '<div><span>' + (falta ? '<b>' + falta + '</b><small>' + (falta > 1 ? 'faltam' : 'falta') + ' hoje</small>' : '<b>✓</b><small>tudo feito</small>') + '</span></div>';
       if (anel.innerHTML !== svg) anel.innerHTML = svg;
-      anel.setAttribute('aria-label', r.feitos + ' de ' + r.total + ' itens de hoje feitos');
+      anel.setAttribute('aria-label', falta ? (falta + ' de ' + r.total + ' itens do Pra fazer hoje ' + (falta > 1 ? 'faltam' : 'falta')) : 'Pra fazer hoje: tudo feito');
       document.body.classList.add('hb-anel-on');
     } else {
       document.body.classList.remove('hb-anel-on');

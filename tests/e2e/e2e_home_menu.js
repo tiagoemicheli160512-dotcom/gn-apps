@@ -6,7 +6,8 @@
 //  - Hoje esconde números, equipe e apps; Números mostra "Como a loja está" e Fechamentos;
 //    Equipe mostra "Equipe e agenda"; Apps mostra a grade e o suporte;
 //  - o botão Hoje mostra a mesma contagem de "Precisa de você hoje";
-//  - o círculo "N/M pra hoje" do topo usa os itens do Pra fazer hoje;
+//  - o círculo do topo mostra quantos itens do Pra fazer hoje faltam ("faltam 2 hoje"), e
+//    "tudo feito" quando não falta nada;
 //  - a escolha fica no aparelho; parte vazia diz que está vazia;
 //  - Todas as lojas (Painel), cargo que não é gerência, computador (≥768 px) e
 //    gn_home_aba = 'todas' ficam sem o menu e com tudo à vista, como antes;
@@ -82,7 +83,15 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
     JSON.stringify({ hb: e.hb, m: e.menuVis, b: e.botoes }));
   check('Hoje mostra "Precisa de você hoje" e esconde números, equipe e apps', e.acao && !e.resultado && !e.equipe && !e.apps && !e.suporte && e.hero, JSON.stringify(e));
   check('o botão Hoje mostra a contagem de "Precisa de você hoje"', e.nAcao && e.botoes[0].t.endsWith(String(e.nAcao)), JSON.stringify({ n: e.nAcao, t: e.botoes[0].t }));
-  check('o topo mostra o círculo "1/3 pra hoje" no lugar da fachada', /1\/3/.test(e.anel) && /pra hoje/.test(e.anel) && !e.fachada, JSON.stringify({ anel: e.anel, f: e.fachada }));
+  check('o topo mostra o círculo "faltam 2 hoje" (1 de 3 feito) no lugar da fachada', /^2 faltam hoje$/.test(e.anel) && !e.fachada, JSON.stringify({ anel: e.anel, f: e.fachada }));
+  await page.evaluate(() => { window._praHojeResumo = { feitos: 2, total: 3 }; window._homeMenuAtualizar(); });
+  e = await estado();
+  check('com 1 faltando, o círculo diz "1 falta hoje"', e.anel === '1 falta hoje', e.anel);
+  await page.evaluate(() => { window._praHojeResumo = { feitos: 3, total: 3 }; window._homeMenuAtualizar(); });
+  e = await estado();
+  check('sem nada faltando, o círculo diz "tudo feito"', /^✓ tudo feito$/.test(e.anel), e.anel);
+  await page.evaluate(() => { window._praHojeResumo = { feitos: 1, total: 3 }; window._homeMenuAtualizar(); });
+  e = await estado();
   check('o corpo ganha espaço embaixo pro menu não tampar o fim', e.pe >= 60, e.pe);
 
   await tocar('numeros'); await espera();

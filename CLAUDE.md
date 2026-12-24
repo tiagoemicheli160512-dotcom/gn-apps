@@ -1226,8 +1226,10 @@ Mesma escolha do dono do Painel A, pra Home da loja: "Home B · menu embaixo", c
   Foco, recados, Em dia — card novo cai aqui por padrão), 📈 Números (`#home-sec-resultado`,
   `#home-sec-fech` e os cards de `HOME_TILE_IDS` que não viraram quadradinho), 👥 Equipe
   (`#home-sec-equipe`) e ▦ Apps (grade e suporte). Só CSS em `#home-screen[data-hb]`.
-- O botão Hoje mostra `#home-sec-acao.dataset.n`; o topo troca a fachada por um círculo "N/M
-  pra hoje" (`window._praHojeResumo`, gravado em `_renderPraHojeHome`).
+- O botão Hoje mostra `#home-sec-acao.dataset.n`; o topo troca a fachada por um círculo "falta N
+  hoje" (o que falta do Pra fazer hoje, igual ao card; "tudo feito" quando zera; o arco mostra a
+  parte feita) a partir de `window._praHojeResumo`, gravado em `_renderPraHojeHome`. Era "1/2 pra
+  hoje" e confundia (18/12).
 - Travas em tela cheia ficam no `<body>`, fora do filtro. Sem menu: computador, Todas as
   lojas (lá é o menu do Painel), outros cargos e `gn_home_aba = 'todas'` (padrão das suítes).
 - Teste: `e2e_home_menu.js`.
