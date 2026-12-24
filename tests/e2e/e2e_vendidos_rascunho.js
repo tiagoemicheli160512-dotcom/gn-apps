@@ -214,10 +214,10 @@ const banco = linhas => ({ rede: 'ok', posts: [], linhas: linhas || [] });
     // ── 10. limpeza por versão do Lojas ──
     (async () => {
       const ctx = await browser.newContext(); await ctx.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
-      await ctx.addInitScript(k => { if (!sessionStorage.getItem('semeou')) { sessionStorage.setItem('semeou', '1'); localStorage.setItem('gn_app_version', 'antiga'); localStorage.setItem(k, '{"q":{"a":"1"},"qd":{}}'); localStorage.setItem('gn_cache_qualquer', 'x'); } }, CH);
+      await ctx.addInitScript(k => { if (!sessionStorage.getItem('semeou')) { sessionStorage.setItem('semeou', '1'); localStorage.setItem('gn_app_version', 'antiga'); localStorage.setItem(k, '{"q":{"a":"1"},"qd":{}}'); localStorage.setItem('gn_escala_cache', 'x'); } }, CH);
       const page = await ctx.newPage(); await page.goto('file://' + LOJAS);
-      const r = await page.waitForFunction(() => localStorage.getItem('gn_app_version') !== 'antiga', null, { timeout: 30000 }).then(() => page.evaluate(k => ({ r: localStorage.getItem(k), c: localStorage.getItem('gn_cache_qualquer') }), CH), e => String(e));
-      check('versão nova do Lojas limpa os caches e deixa o rascunho dos Vendidos', r && !!r.r && r.c === null, r);
+      const r = await page.waitForFunction(() => localStorage.getItem('gn_app_version') !== 'antiga', null, { timeout: 30000 }).then(() => page.evaluate(k => ({ r: localStorage.getItem(k), c: localStorage.getItem('gn_escala_cache') }), CH), e => String(e));
+      check('versão nova do Lojas limpa o cache das travas e deixa o rascunho dos Vendidos', r && !!r.r && r.c === null, r);
       await ctx.close();
     })(),
   ]);
