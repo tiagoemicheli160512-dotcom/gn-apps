@@ -30,7 +30,7 @@
     validade: '⏳ Validade vencida', semlanc: '✅ Avarias/utensílios da semana', caixa: '💵 Caixa de ontem não fechado',
     nota_fiscal: '🧾 Nota fiscal', entrega: '📦 Confirmação de entrega', barris_contagem: '🍺 Contagem de barris',
     carnes: '🥩 Contagem de carnes', abertura: '☀️ Check-list de abertura', operacional: '⚙️ Check-list operacional',
-    banda: '🎵 Banda', escala_chk: '📅 Escala (Check-list)', banco_horas: '⏱ Banco de horas', salario: '💰 Salário',
+    banda: '🎵 Banda', escala_chk: '📅 Escala (Check-list)', folgas: '📅 Folgas da semana sem confirmar', banco_horas: '⏱ Banco de horas', salario: '💰 Salário',
     cadastro: '🪪 Cadastro de funcionário',
     emprestimo: '⇄ Empréstimo sem confirmar (3 dias)',
     venda_hist: '📅 Vendas de 2026 (comparativo 2027)',

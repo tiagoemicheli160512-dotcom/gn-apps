@@ -555,6 +555,28 @@ semana e, com o nome mudado, usava a folga de uma semana velha (Kelvin, Caxias, 
 20/12). O `id` da vaga não serve (não é estável entre semanas). Teste:
 `e2e_escala_nome_mudou.js`.
 
+## Folgas da próxima semana — conferência obrigatória de domingo (desde 23/12/2026)
+
+`public/gn-folgas-domingo.js`, carregado nos 13 apps logo depois do `gn-escala-acesso.js`. Pedido do dono:
+"quando chegar domingo de manhã, ele já vai abrir esse card [...] como se fosse uma trava" e "precisa ser bem
+explícito, mostrando qual eles vão precisar trocar".
+- **Quando**: domingo a partir das 5h, gerente/sub têm que confirmar as folgas da semana seguinte; sem
+  confirmar, segue travado de segunda em diante. Uma confirmação (gerente OU sub, com a própria senha) libera
+  a loja. Semana de 28/12/2026 só avisa ("Deixar para depois", dias 27 e 28/12); trava da de 04/01/2027 em
+  diante (`TRAVA_DESDE`). Fora: caixa/estoquista, supervisor/mestre, GERAL, Maglia, loja inativa, app Caixa.
+  Supervisor/mestre libera o dia com senha (`LIBERAR_FOLGAS_HOJE` na auditoria).
+- **Onde**: a tela completa abre no Check-list (porta `gnTravasPortas.folgas`); os outros apps mostram só o botão
+  até lá. Sai da frente enquanto `gnEscalaAcesso.marcandoFolga()`; fica por baixo da trava da folga (z-index).
+- **Gravação**: folgas em `all_data[idx].funcs[].dias` + a confirmação em `all_data.folgas_conf[idx]`
+  (**chave de topo de propósito**: o `mergeWD` do Gorjetas remonta a semana e apagaria campo desconhecido lá
+  dentro), num PATCH só, com o `rev`. Se a escala da semana mudou enquanto a pessoa conferia, não grava e
+  mostra de novo. Auditoria `CONFIRMAR_FOLGAS` com quem trocou de que dia pra que dia.
+- **Regra** (`propor`): mulher não trabalha 2 domingos seguidos, homem folga 1 a cada 4; quem nunca revezou
+  começa em duas turmas (metade das mulheres, 1/4 dos homens, no máximo metade do setor); 2 folgas, até 6 dias
+  seguidos, nunca um dia sem ninguém da gerência; quem já está certo não é mexido; `rev5x2` vale. Quem está sem
+  `sexo` no cadastro é perguntado antes.
+- Teste: `e2e_folgas_domingo.js` (servido por http, por causa do localStorage no reload).
+
 ## Relatórios PDF no celular (desde 11/12/2026)
 
 `gnRelatorioHtml` (gn-lojas-config.js) põe `<meta viewport width=620>` (`GN_PDF_CEL_LARGURA`) em
