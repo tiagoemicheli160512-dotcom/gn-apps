@@ -541,7 +541,9 @@
     // mostram (gnCarnesDiario.totaisPelasFichas, 04/12/2026: "pra gerência ver igual").
     // Enquanto as fichas carregam, ou se falharem, mostra pela gramatura e diz que é ela.
     var baseF = null;
+    var cxTot = _overlay.querySelector('#gv-tot');
     var atualizar = function () {
+      if (!cxTot.isConnected) return;   // as fichas podem chegar com esta tela já fechada
       var l = ler(), itens = montarItens(cad, l.qtds, l.qtdsD), t = calcTotais(itens), titulo = 'PELA GRAMATURA (salão + delivery)', nota = '';
       if (baseF && window.gnCarnesDiario && window.gnCarnesDiario.totaisPelasFichas) {
         var tf = window.gnCarnesDiario.totaisPelasFichas(t, itens, baseF.cad, baseF.fd);
@@ -550,8 +552,7 @@
           if (tf.semFicha && tf.semFicha.length) nota = '<div class="gv-tot-semficha" style="margin-top:4px;color:rgba(232,234,237,.55);font-size:10.5px">Sem ficha (vai pela gramatura): ' + tf.semFicha.map(_esc).join(', ') + '</div>';
         }
       }
-      var el = _overlay && _overlay.querySelector('#gv-tot'); if (!el) return;
-      el.innerHTML = '<div class="gv-tot-tit" style="font-size:10.5px;font-weight:800;color:rgba(232,234,237,.55);margin-bottom:2px">' + titulo + '</div>' + resumoTot(t) + nota;
+      cxTot.innerHTML = '<div class="gv-tot-tit" style="font-size:10.5px;font-weight:800;color:rgba(232,234,237,.55);margin-bottom:2px">' + titulo + '</div>' + resumoTot(t) + nota;
     };
     _baseFichas().then(function (b) { if (b) { baseF = b; atualizar(); } });
     // Grava a cada tecla, do jeito que está no campo. Igual ao que já está lançado = sem rascunho.

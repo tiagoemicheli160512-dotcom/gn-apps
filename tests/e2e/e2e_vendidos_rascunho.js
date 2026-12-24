@@ -202,6 +202,15 @@ const banco = linhas => ({ rede: 'ok', posts: [], linhas: linhas || [] });
       check('sem espaço no aparelho: avisa em vez de dizer que guardou', /não conseguiu guardar/.test(await texto(page, '#gv-rasc-st')), await texto(page, '#gv-rasc-st'));
       check('e a tela segue funcionando', /5 un/.test(await texto(page, '#gv-tot')), await texto(page, '#gv-tot'));
     }),
+    // ── 9b. fechou antes de as fichas carregarem ──
+    caso('fecha antes das fichas', [], async (page) => {
+      await page.evaluate(() => { window.gnFichas = window.gnFichas || {}; window.gnEstoque = window.gnEstoque || {}; window.gnEstoque.consumoVenda = window.gnEstoque.consumoVenda || (() => {});
+        window.__fichas = new Promise(ok => { window.__soltar = () => ok({ cad: [], fd: {} }); });
+        window.gnCarnesDiario = { baseFichas: () => window.__fichas, totaisPelasFichas: () => null }; });
+      await abrir(page);
+      await page.evaluate(async () => { gnVendidos.fechar(); window.__soltar(); await new Promise(r => setTimeout(r, 200)); });
+      check('fechar a tela antes de as fichas chegarem não dá erro', !page.erros.some(e => /querySelectorAll/.test(e)), page.erros);
+    }),
     // ── 10. limpeza por versão do Lojas ──
     (async () => {
       const ctx = await browser.newContext(); await ctx.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
