@@ -913,6 +913,18 @@ oficiais e o que entrou entre elas: Entrega ± transferência − devolução, n
   não acusa. Limite: em semana de data especial a venda passa da mediana (seg 21/12/2026: ~2× a normal).
   Teste: `e2e_estoque_minimo.js`.
 
+## 👷 Extra › ⚖️ Caixa × Pool (desde 23/12/2026)
+
+Pedido do dono: semana a semana, o extra pago pelo **caixa** × o pago pelo **pool** das gorjetas × o que
+foi **rateado** à equipe (a comissão de quem faltou). `public/gn-extra-pool.js`, chave no topo da aba
+Extra do Painel; só leitura, 4/8/12 semanas fechadas + a atual (fora dos totais), Maglia fora.
+- Pool = `calcSemana()` com a mesma cadeia de saldo do Gorjetas (igual em todas as semanas das 10 lojas
+  em 23/12); extra = `gnDespesaEhExtra`. Usa `_dashComissoesAll`, não baixa as gorjetas de novo.
+- **Cabia no rateio** = menor entre extra do caixa e rateado, por loja × semana. `saidaEhExtra`: o motivo
+  da saída é livre; consumo, premiação, falta de caixa, erro, comissão e vazio = outra saída.
+- 26/10 a 20/12: caixa R$ 53.968, pool R$ 2.200, rateado R$ 43.292, cabia R$ 29.006.
+Teste: `e2e_extra_caixa_pool.js` (compara com o próprio app Gorjetas).
+
 ## 🚨 Pedido urgente (app Pedidos, desde 10/12/2026)
 
 O Matheus pede na segunda alguns itens pra chegar na terça, e o pedido principal só sai na terça
