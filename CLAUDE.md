@@ -1042,6 +1042,24 @@ abriu, não lançou nada e achou que tinha começado): fornecedores reabertos da
 (item × loja) cada um já tem e quais estão sem nada; atualiza junto do ✓ Confirmar. Na aba Edu só os
 dele + o do seletor + onde ele já lançou (a rodada do Matheus não aparece). Teste: `e2e_pedido_rodada_aviso.js`.
 
+## Entrega: peso × valor, nota repetida e Entrega × Nota (desde 24/12/2026)
+
+Pedido do dono: "Número, eles precisam ser cada vez mais precisos". Nas semanas de 30/11 a 14/12,
+quase metade da falta do estoque do Rio era peso ou quantidade digitados errado na Entrega. A regra mora só em `gn-entrega-peso.js` (`gnEntregaPeso`), usada nos dois lados:
+- **Lojas › Entrega, só aviso, nunca trava** (`_epPesoAviso`, depois da pergunta da chegada): OK confirma e
+  grava `PESO X VALOR CONFERIDO POR…` / `NOTA REPETIDA CONFERIDA POR…` na observação; Cancelar volta.
+  Peso × valor só nas 5 compradas em KG (207, 209, 392, 237, 202): preço por kg a mais de 15% da rede **e**
+  do pedido (11 de 290 desde 01/11, todos com erro). Nota repetida: mesma loja, item e número em 14 dias e
+  quantidade diferente da do pedido; nas carnes também se foi noutro dia (menos restante de parcial); nos
+  outros itens só com a mesma quantidade, porque há loja que repete número inventado. Uma nota com dois
+  pedidos, cada um com o seu peso, é normal. No "Chegou tudo certo" o suspeito fica pra confirmar sozinho.
+  Sem o arquivo, a Entrega confirma como antes. Maglia fora.
+- **Painel › Estoque › 🧾 Entrega × Nota**, só leitura e sem tabela nova: soma por número de nota o que foi
+  confirmado e o que está nas Entradas (diferença acima de 5% e 2 kg). Número trocado ou duas notas numa
+  entrega só fecham **pelo peso** com a nota que sobrou, a até 5 dias (`comparar`): sem isso, Caxias 09/12 e
+  Norte 10/12 davam erro falso. Peso estranho aparece mesmo antes de a nota ser lançada.
+Testes: `e2e_entrega_peso_aviso.js`, `e2e_entrega_nota_painel.js`.
+
 ## Entrega sem confirmar — trava em todos os apps (desde 14/12/2026)
 
 A trava de Entrega (item AGUARDANDO passou da **sexta da semana seguinte** à data prevista,
