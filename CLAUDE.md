@@ -501,6 +501,17 @@ Agora abre Dados com a Equipe aberta, e Dados, Escala e Simular 5x2 ficam livres
 folga (`ABAS_FOLGA` em `gn-escala-acesso.js`, `_folgaPrimeiro` no Check-list). Teste:
 `e2e_escala_sem_folga.js`.
 
+## Tela "App bloqueado — passou 1 dia sem resolver" (Check-list, desde 24/12/2026)
+
+Boulevard, no computador: com horário de ontem faltando, o "Resolver" das pendências de baixo não abria nada e
+cada clique refazia a tela (campos viravam "Carregando…" e o digitado sumia). Regras em
+`_renderPendenciasEssenciaisLockEscalado`:
+- mesma pendência, dia e semana (`_pendEscaladoChave`) = os campos ficam; mudou a lista = refaz e devolve o
+  digitado pelo `data-pend-campo` (campo novo de formulário hard leva um, com o nome da pessoa, nunca a posição);
+- as de baixo ficam sem botão até a de cima sair; resolvida, o app volta pra **hoje** antes de liberar
+  (`_pendEscaladoVoltarPraHoje`; antes ficava no dia de ontem e o check-list seria marcado no dia errado).
+Teste: `e2e_chk_bloqueio_nao_recarrega.js`.
+
 ## Tentativas de login com falha (app Usuários)
 
 `gn_login_tentativas` é fechada pra chave pública (18/12/2026); a tela lê por `rpc
