@@ -89,24 +89,27 @@ const VINC = [
     const el = document.getElementById('fichas-painel');
     return { resumo: el.querySelector('.fichas-resumo').innerText.replace(/\s+/g, ' '), itens: [...el.querySelectorAll('.fichas-item')].map(x => +x.dataset.num), largura: [document.documentElement.scrollWidth, innerWidth] };
   });
-  check('abre em "Com pendência": só a ficha com motivo (001); resumo 3 fichas · 1 com pendência · 1 confirmada', JSON.stringify(t.itens) === '[1]' && /3 fichas/i.test(t.resumo) && /1 com pendência/i.test(t.resumo) && /1 confirmadas/i.test(t.resumo), t);
+  check('abre no Cardápio (24/12/2026): chapa e arroz, por categoria; resumo 3 fichas · 1 com pendência · 1 confirmada', JSON.stringify(t.itens) === '[1,164]' && /3 fichas/i.test(t.resumo) && /1 com pendência/i.test(t.resumo) && /1 confirmada/i.test(t.resumo), t);
+  await a.page.click('.fichas-filtro[data-f="pend"]');
+  check('"Com pendência": só a ficha com motivo (001)', await a.page.evaluate(() => [...document.querySelectorAll('#fichas-painel .fichas-item')].map(x => x.dataset.num).join() === '1'));
   check('cabe em 360 px', t.largura[0] <= t.largura[1], t.largura);
   await a.page.click('.fichas-filtro[data-f="todas"]');
   const tod = await a.page.evaluate(() => [...document.querySelectorAll('#fichas-painel .fichas-item')].map(x => +x.dataset.num));
   check('"Todas" mostra as 3', tod.length === 3, tod);
   await a.page.click('.fichas-cab[data-num="1"]');
-  const det = await a.page.evaluate(() => document.querySelector('#fichas-painel .fichas-det').innerText.replace(/\s+/g, ' '));
-  check('detalhe: motivo, CMV contra o ideal, cada ingrediente com a origem do custo e o vínculo a conferir', /A ver nesta ficha/.test(det) && /CMV 22,9%/.test(det) && /ideal 29%/.test(det) && /catálogo/.test(det) && /sub-ficha/.test(det) && /custo de abril/.test(det) && /vínculo a conferir/.test(det), det.slice(0, 500));
+  await a.page.click('.fe-fontes');
+  const det = await a.page.evaluate(() => document.querySelector('#fichas-painel .fichas').innerText.replace(/\s+/g, ' '));
+  check('detalhe: motivo, CMV, lucro, cada ingrediente com a origem do custo e o vínculo a conferir', /A ver nesta ficha/.test(det) && /CMV 22,9%/.test(det) && /Lucro bruto R\$ 77,15/.test(det) && /catálogo/.test(det) && /sub-ficha/.test(det) && /custo de abril/.test(det) && /vínculo a conferir/.test(det), det.slice(0, 500));
   // confirmar
   await a.page.click('.fe-confirmar'); await a.page.waitForTimeout(200);
   const r1 = a.rpcs.find(x => x[0] === 'ficha');
   check('"Está certa — confirmar" grava status confirmada, limpa os motivos e registra quem', r1 && r1[1].p_num === 1 && r1[1].p_dados.status === 'confirmada' && JSON.stringify(r1[1].p_dados.motivos) === '[]' && r1[1].p_por === 'Tiago', r1);
-  const pos = await a.page.evaluate(() => document.querySelector('#fichas-painel .fichas-item[data-num="1"]').innerText);
+  const pos = await a.page.evaluate(() => document.querySelector('#fichas-painel .fichas').innerText);
   check('…e a ficha aparece confirmada, com o histórico', /confirmada/.test(pos) && /Tiago/.test(pos), pos.slice(0, 300));
   // corrigir
   await a.page.click('.fe-reabrir'); await a.page.waitForTimeout(200);
   await a.page.click('.fe-editar');
-  await a.page.fill('.fe-qtd[data-k="0"]', '0,25');
+  await a.page.fill('.fe-qtd[data-k="0"]', '250');   // a tela trabalha em gramas; o banco guarda 0,25 KG
   await a.page.click('.fe-del[data-k="3"]');
   await a.page.click('.fe-salvar[data-conf="1"]'); await a.page.waitForTimeout(200);
   const r2 = a.rpcs.filter(x => x[0] === 'ficha').pop();

@@ -703,6 +703,20 @@ card em cima da lista), no dia em que começa (início = hoje ou até 7 dias pra
   provisória NOVIDADES, gramas da Carnes provisórias nos 4 queijos.
 - Teste: `e2e_cardapio_novo.js`.
 
+## 📒 Fichas com a cara do PDF (desde 24/12/2026)
+
+Pedido do dono: DRE › 📒 Fichas abrir "igual o PDF". `gn-fichas.js`: abre no **Cardápio** por categoria (nome,
+preço, CMV); tocar abre a ficha sozinha na tela (preço, custo, CMV, lucro; ingrediente · quantidade ·
+preço cheio · custo no prato); sub-ficha em vermelho abre a receita. Voltar (botão ou celular) anda um
+passo (`aoAbrir`/`voltar`, `_registrarTelaSobreposta`). Só mestre corrige.
+- **A tela fala g/kg/ml/L/un, o banco guarda como sempre** (0,25 + `KG`): `mede` mostra, `lerQtd` grava. Linha
+  não tocada volta idêntica. `unidadeDe` deduz a unidade que o caderno não tinha ("conferir a unidade",
+  179 ingredientes em 42 fichas); some ao gravar a unidade ou em "Salvar e confirmar".
+- `custo_caderno` é o custo da quantidade **antiga**. Corrigida a quantidade, a antiga fica em `qtd_caderno` e
+  `custoFicha` faz a proporção — antes, corrigir sub-ficha ou item sem preço no catálogo não mudava o custo.
+- Ficha com ingrediente sem quantidade não tem CMV ("incompleta"; Linguiça Croc mostrava 0,0%).
+Teste: `e2e_fichas_como_pdf.js`.
+
 ## Observações das abas do Check-list (desde 17/12/2026)
 
 `obs_abertura` / `obs_checklist` / `obs_fechamento` não existiam em `checklist_diario`: o update
