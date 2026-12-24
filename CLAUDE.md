@@ -1516,3 +1516,15 @@ que se refazem sozinhas). Chave nova nasce protegida; nunca pôr fila, rascunho,
 na lista. Teste: `e2e_lojas_limpeza_versao.js`.
 - "Apagar os dados salvos neste celular" (`resetarDadosLocais`) é outra coisa: é a pessoa que pede e
   apaga tudo, inclusive filas.
+
+## Home: abrir mais leve (24/12/2026)
+
+- `/gn-home.html` sai com `Cache-Control: no-cache` (regra própria no `vercel.json`, DEPOIS da regra geral
+  de `.html`; a última ganha). O aparelho guarda a página e pergunta ao servidor se mudou: sem mudança,
+  resposta 304 sem corpo, em vez de ~575 KB comprimidos a cada "← Home".
+- Os outros apps continuam `no-store`. Antes de passar outro para `no-cache`, leve o bloco `gn_home_voltou`
+  junto: no VOLTAR do celular e na aba reaberta o navegador usa a cópia SEM perguntar e o aparelho fica na
+  versão velha (reproduzido no teste). No Lojas, ver antes o `pagehide` que envia a fila com o estado da memória.
+- Não tire o bloco `gn_home_voltou` nem o mude de lugar enquanto a regra for `no-cache`.
+- Teste: `tests/e2e/e2e_home_abrir_leve.js` (servidor http com ETag lendo o `vercel.json`; não use
+  `context.route` nele, que desliga o cache do navegador).
