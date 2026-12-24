@@ -1516,3 +1516,17 @@ que se refazem sozinhas). Chave nova nasce protegida; nunca pôr fila, rascunho,
 na lista. Teste: `e2e_lojas_limpeza_versao.js`.
 - "Apagar os dados salvos neste celular" (`resetarDadosLocais`) é outra coisa: é a pessoa que pede e
   apaga tudo, inclusive filas.
+
+## Avaliações: dois aparelhos na mesma loja (desde 24/12/2026)
+
+`gn_avaliacoes_colab` guarda a lista inteira da loja numa linha. O app mandava a lista toda por cima
+sem olhar a nuvem: um aparelho apagava o do outro, abrir a tela já regravava, e o feito sem internet
+sumia ao reabrir. Agora, em `gn-avaliacoes.html` (bloco NUVEM), sem mudança no banco:
+- Mudança = anotação em `gn_aval_pend_<loja>` (só os campos mexidos; `avMudar`/`avExcluir`). Sai só
+  quando a nuvem confirma. **Nunca gravar a lista direto**: toda mudança passa por essas duas.
+- Envio (`avSincronizar`): lê, aplica só as anotações (`avAplicar`, pura) e grava com PATCH
+  `updated_at=eq.<lido>`; 0 linhas = alguém gravou no meio, lê e refaz. Abrir a tela só lê.
+- Mesma avaliação nos dois: campos e respostas diferentes se somam; no mesmo campo vale o último.
+  Rascunho não desfaz finalização do outro; excluir não apaga rascunho que o outro finalizou.
+- Falhou o envio: `#av-sem-rede` avisa; tenta a cada 10 s, ao voltar a rede e ao reabrir o app.
+- Teste: `e2e_aval_dois_aparelhos.js`.
