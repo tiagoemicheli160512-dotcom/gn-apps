@@ -39,8 +39,8 @@ function rotas(ctx, cen) {
       return json((cen.fech || []).filter(f => eq ? f.data === eq : (f.data >= de && f.data <= ate)));
     }
     if (/gn_presenca_loja\?/.test(u)) { cen.pres++; return json([]); }
-    if (/checklist_carnes/.test(u)) return json(cen.carnes ? [cen.carnes] : []);
-    if (/gn_trios_agenda/.test(u)) return json(cen.trios || []);
+    if (/checklist_carnes/.test(u)) return json(/pgrst\.object/.test(String(req.headers()['accept'] || '')) ? cen.carnes || {} : cen.carnes ? [cen.carnes] : []);
+    if (/gn_trios_agenda/.test(u)) { const eq = (u.match(/data=eq\.([\d-]+)/) || [])[1]; return json((cen.trios || []).filter(t => !eq || t.data === eq)); }
     return json([]);
   });
 }
@@ -103,6 +103,9 @@ function rotas(ctx, cen) {
   });
   await setRows([]); cen.rows = [];
   const cxSem = await travaCx();
+  // Desde 24/12/2026 quem responde é o último dia aberto (e2e_dia_fechado_cobra_vespera.js): o
+  // caixa do dia 24 está fechado, e o do dia 25 não pode ser cobrado.
+  cen.fech = [{ data: '2026-12-24', turno: 'DIA', status: 'FECHADO' }];
   cen.rows = NATAL; await setRows([]); // aparelho aberto antes da marcação: tem que buscar de novo
   await page.waitForTimeout(3200);
   const getsAntes = cen.gets;
@@ -199,6 +202,8 @@ function rotas(ctx, cen) {
   // ══ 3. CHECK-LIST, 26/12 — carne e banda de ontem ═══════════════════════════════
   const cen3 = { rows: [], defs: [], gets: 0, pres: 0, fech: [], carnes: { carnes: {} },
     trios: [{ id: 1, loja: 'bangu', data: '2026-12-25', horario_inicio: '20:00', presenca_confirmada: false, banda_nao_veio: false }] };
+  // O dia 24 (quinta) está contado: só o 25 falta.
+  ['carne_sol', 'picanha', 'carne_seca', 'camarao'].forEach(k => { cen3.carnes.carnes[k] = { qui: '5' }; });
   const ctx3 = await novoCtx('2026-12-26T18:00:00', cen3);
   const ck = await ctx3.newPage();
   ck.on('pageerror', e => erros.push('chk: ' + String(e.message || e)));

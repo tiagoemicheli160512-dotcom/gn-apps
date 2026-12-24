@@ -14,6 +14,8 @@
 // (02h de D+1 — até lá o dia D ainda está operando); entre 02h e 11h dá pra adiar; às 11h
 // o dia vira "em atraso" e os apps da gerência ficam fechados até a supervisão liberar.
 // Depois do prazo o lançamento não muda mais — só um lançamento atrasado, com liberação.
+// Loja fechada em D+1 (Natal, Ano Novo — gnLojaFechada): o prazo é 11h do próximo dia ABERTO.
+// A venda de 24/12 se lança até 11h de 26/12, e não até 11h do Natal, com a loja fechada.
 //
 // Falha aberto como as outras travas: sem rede ou erro, não bloqueia ninguém.
 (function () {
@@ -82,9 +84,12 @@
   function _num(v, casas) { return Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: casas || 0, maximumFractionDigits: casas || 0 }); }
   function _kg(v) { return _num(v, 1) + ' kg'; }
 
-  // Prazo do dia D: 11h de D+1 (hora local).
-  function prazoDe(dataISO) { var d = _dataDe(_addDias(dataISO, 1)); d.setHours(PRAZO_H, 0, 0, 0); return d; }
-  function dentroDoPrazo(dataISO, agora) { return (agora || new Date()) < prazoDe(dataISO); }
+  // Prazo do dia D: 11h de D+1 (hora local) — ou do próximo dia em que a loja abre.
+  function prazoDia(dataISO, lojaKey) { return lojaKey && window.gnProximoDiaAberto ? window.gnProximoDiaAberto(dataISO, lojaKey) : _addDias(dataISO, 1); }
+  function prazoDe(dataISO, lojaKey) { var d = _dataDe(prazoDia(dataISO, lojaKey)); d.setHours(PRAZO_H, 0, 0, 0); return d; }
+  function dentroDoPrazo(dataISO, agora, lojaKey) { return (agora || new Date()) < prazoDe(dataISO, lojaKey); }
+  // "hoje" ou "sábado 26/12": o prazo só não é hoje quando a loja está fechada no meio.
+  function _prazoTxt(dataISO, lojaKey, agora) { var p = prazoDia(dataISO, lojaKey); return p === _iso(agora || new Date()) ? 'hoje' : _brDia(p); }
 
   // Dias que a loja deve lançar e ainda não lançou: [{data, atrasado}].
   // lancados: linhas de gn_vendidos_diario (só `data` importa).
@@ -101,7 +106,7 @@
       if (window.gnLojaFechada && window.gnLojaFechada(d, lojaKey)) continue;
       // O dia de ontem só passa a ser cobrado depois da virada (02h de hoje).
       if (k === 1 && agora.getHours() < VIRADA_H) continue;
-      out.push({ data: d, atrasado: agora >= prazoDe(d) });
+      out.push({ data: d, atrasado: agora >= prazoDe(d, lojaKey) });
     }
     return out;
   }
@@ -351,7 +356,7 @@
       return '<div style="border:1px solid ' + (p.atrasado ? 'rgba(248,113,113,.45)' : 'rgba(255,255,255,.12)') + ';border-radius:12px;padding:11px;margin-bottom:9px">' +
         '<div style="font-size:13px;font-weight:800">🧾 Vendidos de ' + _esc(_brDia(p.data)) + '</div>' +
         '<div style="font-size:11.5px;margin-top:2px;color:' + (p.atrasado ? '#f87171' : 'rgba(232,234,237,.6)') + '">' +
-          (p.atrasado ? 'em atraso — o prazo era ' + _br(_addDias(p.data, 1)) + ' às ' + PRAZO_H + 'h' : 'prazo: hoje até ' + PRAZO_H + 'h') + '</div>' +
+          (p.atrasado ? 'em atraso — o prazo era ' + _br(prazoDia(p.data, st.loja)) + ' às ' + PRAZO_H + 'h' : 'prazo: ' + _prazoTxt(p.data, st.loja) + ' até ' + PRAZO_H + 'h') + '</div>' +
         (p.atrasado && p.liberado_por ? '<div class="gn-vend-liberado" style="font-size:11.5px;margin-top:3px;color:#facc15">🔓 liberado por <b>' + _esc(p.liberado_por) + '</b> — pode lançar</div>' : '') +
         _rascTag(st.loja, p.data) +
         (p.atrasado && !p.liberado_por ? '' : '<button class="gn-vend-lancar" data-i="' + i + '" style="' + CSS_BTN + ';background:#facc15;color:#1a1d23;padding:10px;margin-top:9px">Lançar agora</button>') +
@@ -359,7 +364,7 @@
     }).join('');
     _montar(
       '<div style="font-size:38px;line-height:1;margin-bottom:10px">🧾</div>' +
-      '<div style="font-size:18px;font-weight:800;margin-bottom:4px">' + (atrasado ? 'Vendidos não lançados' : 'Lance os vendidos de ontem') + '</div>' +
+      '<div style="font-size:18px;font-weight:800;margin-bottom:4px">' + (atrasado ? 'Vendidos não lançados' : 'Lance os vendidos de ' + (st.pend.every(function (p) { return p.data === _addDias(_iso(new Date()), -1); }) ? 'ontem' : _brDia(st.pend[0].data))) + '</div>' +
       '<div style="font-size:12px;color:rgba(232,234,237,.55);margin-bottom:12px">' + _esc(st.sess.nome || '') + ' · ' + _esc(st.sess.loja || '') + '</div>' +
       '<div style="font-size:12.5px;line-height:1.55;color:rgba(232,234,237,.82);margin-bottom:14px">' +
         (atrasado
@@ -593,7 +598,7 @@
     _overlay.querySelector('#gv-seguir').onclick = function () {
       var l = ler();
       if (l.ruim) { _overlay.querySelector('#gv-err').textContent = 'Só números inteiros (quantidade vendida).'; l.ruim.focus(); return; }
-      if (!libera.atrasado && !dentroDoPrazo(dataISO)) { _overlay.querySelector('#gv-err').textContent = 'O prazo deste dia já passou (' + PRAZO_H + 'h). Precisa da liberação da supervisão.'; return; }
+      if (!libera.atrasado && !dentroDoPrazo(dataISO, null, _estado.loja)) { _overlay.querySelector('#gv-err').textContent = 'O prazo deste dia já passou (' + PRAZO_H + 'h). Precisa da liberação da supervisão.'; return; }
       _telaAssinar(dataISO, cadTodo, cad, l.qtds, libera, lanc, l.qtdsD, rasc);
     };
   }
@@ -624,7 +629,7 @@
     ok.onclick = function () {
       var nome = _overlay.querySelector('#gv-nome').value.trim(), senha = _overlay.querySelector('#gv-senha').value;
       if (!nome || !senha) { err.textContent = 'Preencha nome e senha.'; return; }
-      if (!libera.atrasado && !dentroDoPrazo(dataISO)) { err.textContent = 'O prazo deste dia passou enquanto você preenchia. Precisa da liberação da supervisão.'; return; }
+      if (!libera.atrasado && !dentroDoPrazo(dataISO, null, _estado.loja)) { err.textContent = 'O prazo deste dia passou enquanto você preenchia. Precisa da liberação da supervisão.'; return; }
       ok.disabled = true; ok.textContent = 'Salvando...'; err.textContent = '';
       _verificar(nome, senha, _estado.loja, CARGOS_COBRADOS).then(function (v) {
         if (v.erro) { err.innerHTML = v.erro; ok.disabled = false; ok.textContent = 'Confirmar'; return null; }
@@ -657,8 +662,8 @@
   // Abre o formulário à mão (aba Vendidos do Check-list). libera: {atrasado, liberado_por}.
   function abrirLancamento(lojaKey, dataISO, sess, aoSalvar, libera) {
     _estado = { sess: sess || { nome: '', loja: lojaKey }, loja: lojaKey, origem: 'manual', aoSalvar: aoSalvar, pend: [] };
-    if (!dentroDoPrazo(dataISO) && libera && libera.liberado_por) return _abrirForm(dataISO, { atrasado: true, liberado_por: libera.liberado_por });
-    if (!dentroDoPrazo(dataISO)) {
+    if (!dentroDoPrazo(dataISO, null, lojaKey) && libera && libera.liberado_por) return _abrirForm(dataISO, { atrasado: true, liberado_por: libera.liberado_por });
+    if (!dentroDoPrazo(dataISO, null, lojaKey)) {
       _telaSupervisao([{ data: dataISO, atrasado: true }], fechar);
       return;
     }
@@ -672,7 +677,8 @@
     var agora = new Date(), hoje = _iso(agora);
     var desde = _addDias(hoje, -JANELA_DIAS);
     el.innerHTML = '<div style="padding:20px;text-align:center;font-size:12px;color:var(--t2)">Carregando…</div>';
-    return Promise.all([buscarLancamentos(lojaKey, desde, hoje), buscarLiberacoes(lojaKey, hoje).catch(function () { return []; })]).then(function (rr) {
+    return Promise.all([buscarLancamentos(lojaKey, desde, hoje), buscarLiberacoes(lojaKey, hoje).catch(function () { return []; }),
+      (window.gnLojasFechadasPronto ? window.gnLojasFechadasPronto() : Promise.resolve()).catch(function () {})]).then(function (rr) {
       var rows = rr[0];
       var por = {}; (rows || []).forEach(function (r) { por[String(r.data).slice(0, 10)] = r; });
       var pend = calcularPendencias(lojaKey, agora, rows);
@@ -680,7 +686,7 @@
       var dias = [];
       for (var k = 0; k <= JANELA_DIAS; k++) { var d = _addDias(hoje, -k); if (d >= INICIO || por[d]) dias.push(d); }
       var linha = function (d) {
-        var r = por[d], dentro = dentroDoPrazo(d, agora), t = (r && r.totais) || {};
+        var r = por[d], dentro = dentroDoPrazo(d, agora, lojaKey), t = (r && r.totais) || {};
         var status, cor, btn = '';
         if (r) {
           status = '✅ ' + _esc(r.lancado_por) + (r.atrasado ? ' · <span style="color:var(--txt-red,#dc2626)">atrasado</span>' : '');
@@ -690,10 +696,10 @@
           var lf = window.gnLojaFechada(d, lojaKey);
           status = '🚫 loja fechada' + (lf.motivo ? ' — ' + _esc(lf.motivo) : '') + ' · nada a lançar'; cor = 'rgba(0,0,0,.08)';
         } else if (d === hoje) {
-          status = 'dia em andamento — lance amanhã até ' + PRAZO_H + 'h'; cor = 'rgba(0,0,0,.08)';
+          status = 'dia em andamento — lance ' + (prazoDia(d, lojaKey) === _addDias(d, 1) ? 'amanhã' : _brDia(prazoDia(d, lojaKey))) + ' até ' + PRAZO_H + 'h'; cor = 'rgba(0,0,0,.08)';
           btn = '<button class="gv-aba-btn" data-d="' + d + '" style="border:1px solid rgba(0,0,0,.15);background:none;border-radius:8px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;color:var(--t1)">Lançar</button>';
         } else if (dentro) {
-          status = '<span style="color:var(--txt-amber,#b45309);font-weight:700">⏳ pendente — prazo hoje às ' + PRAZO_H + 'h</span>'; cor = 'rgba(245,158,11,.35)';
+          status = '<span style="color:var(--txt-amber,#b45309);font-weight:700">⏳ pendente — prazo ' + _prazoTxt(d, lojaKey, agora) + ' às ' + PRAZO_H + 'h</span>'; cor = 'rgba(245,158,11,.35)';
           btn = '<button class="gv-aba-btn" data-d="' + d + '" style="border:none;background:var(--gn,#e8580a);color:#fff;border-radius:8px;padding:7px 12px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit">Lançar</button>';
         } else if (lib.porDia[d]) {
           status = '<span style="color:var(--txt-amber,#b45309);font-weight:700">🔓 liberado por ' + _esc(lib.porDia[d]) + ' — pode lançar (fica marcado como atrasado)</span>'; cor = 'rgba(245,158,11,.35)';

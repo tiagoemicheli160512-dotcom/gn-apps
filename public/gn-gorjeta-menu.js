@@ -127,7 +127,14 @@
       var passados = 0;
       if (typeof calcSemIdxAtual === 'function' && idx === calcSemIdxAtual()) {
         var hoje = new Date(); hoje.setHours(0, 0, 0, 0);
-        sem.days.forEach(function (d) { if (new Date(sem.year, d.m - 1, d.d) < hoje) passados++; });
+        sem.days.forEach(function (d) {
+          var dt = new Date(d.y || sem.year, d.m - 1, d.d);   // d.y: na semana do réveillon, janeiro é do ano seguinte
+          if (!(dt < hoje)) return;
+          // Loja fechada no dia (Natal, Ano Novo): não tem bruto a lançar.
+          var iso = dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2);
+          if (window.gnLojaFechada && window.gnLojaFechada(iso, LOJA)) return;
+          passados++;
+        });
       }
       return { bruto: bruto, dias: dias, base: c.baseTotal, pool: c.poolRateio, dist: wd.dist, pct: c.pct, liq: liq, eleg: eleg, nomes: nomes, falta: falta, faltando: Math.max(0, passados - dias) };
     } catch (e) { return null; }
