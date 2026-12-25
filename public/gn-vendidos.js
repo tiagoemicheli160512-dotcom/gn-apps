@@ -195,6 +195,27 @@
     return _fetch(SB_URL + '/rest/v1/gn_vendidos_diario?select=*&data=gte.' + desde + '&data=lte.' + ate +
       (lojaKey ? '&loja=eq.' + encodeURIComponent(lojaKey) : '') + '&order=data.desc', { ms: ms }).then(_json);
   }
+  // ── Quantidade fora do normal (25/12/2026) ─────────────────────────────────────────────
+  // Bangu 16/12: 685 Baiões com Legumes num dia (o maior outro dia: 1), e o estoque baixou os
+  // ingredientes todos. Pergunta antes de assinar; nunca impede. Compara com os 28 dias anteriores da
+  // PRÓPRIA loja (rpc gn_vendidos_normal): 4× o maior dia, a partir de 20; item que não vendeu nenhum,
+  // a partir de 50 (cardápio novo). Menos de 14 dias lançados: não compara. Falhou: segue como antes.
+  var NORMAL = { X: 4, MIN: 20, MIN_NOVO: 50, DIAS: 14 };
+  function buscarNormal(lojaKey, dataISO) {
+    return _fetch(SB_URL + '/rest/v1/rpc/gn_vendidos_normal', { method: 'POST', ms: LIMITE_MS, body: JSON.stringify({ p_loja: lojaKey, p_dia: dataISO }) }).then(_json)
+      .then(function (r) { return r && r.itens && r.dias >= NORMAL.DIAS ? r : null; }).catch(function () { return null; });
+  }
+  function foraDoNormal(itens, normal) {
+    if (!normal || !normal.itens || !(normal.dias >= NORMAL.DIAS)) return [];
+    return Object.keys(itens || {}).map(function (id) {
+      var it = itens[id] || {}, q = Number(it.q) || 0, m = normal.itens[id] || [0, 0], a = Number(m[0]) || 0, b = Number(m[1]) || 0;
+      // Um erro antigo não vira o normal: maior dia muito longe do segundo não serve de régua.
+      var ref = a >= NORMAL.MIN && a >= NORMAL.X * Math.max(b, 1) ? b : a;
+      if (/^EMBALAGEM/i.test(it.nome || '') || q < (ref > 0 ? NORMAL.MIN : NORMAL.MIN_NOVO) || q < NORMAL.X * ref) return null;
+      return { id: id, nome: it.nome, q: q, qd: Number(it.qd) || 0, ref: ref };
+    }).filter(Boolean).sort(function (x, y) { return y.q / Math.max(y.ref, 1) - x.q / Math.max(x.ref, 1); });
+  }
+
   function salvar(lojaKey, dataISO, itens, u, extra) {
     extra = extra || {};
     var corpo = { loja: lojaKey, data: dataISO, itens: itens, totais: calcTotais(itens),
@@ -434,6 +455,8 @@
   // Formulário: carrega cadastro e o que já foi lançado no dia.
   function _abrirForm(dataISO, libera) {
     _montar('<div style="padding:30px;text-align:center;color:rgba(232,234,237,.6);font-size:13px">Carregando…</div>');
+    var est = _estado; est.normal = null;   // chega em segundo plano; a tela não espera
+    buscarNormal(est.loja, dataISO).then(function (n) { est.normal = n ? { dia: dataISO, v: n } : null; });
     return Promise.all([buscarCadastro(false, LIMITE_MS), buscarLancamentos(_estado.loja, dataISO, dataISO, LIMITE_MS)]).then(function (r) {
       var cad = r[0] || [], lanc = (r[1] || [])[0] || null, ini = _qtdsDe(lanc), mostra = ini;
       _rascLimpar();
@@ -599,8 +622,38 @@
       var l = ler();
       if (l.ruim) { _overlay.querySelector('#gv-err').textContent = 'Só números inteiros (quantidade vendida).'; l.ruim.focus(); return; }
       if (!libera.atrasado && !dentroDoPrazo(dataISO, null, _estado.loja)) { _overlay.querySelector('#gv-err').textContent = 'O prazo deste dia já passou (' + PRAZO_H + 'h). Precisa da liberação da supervisão.'; return; }
-      _telaAssinar(dataISO, cadTodo, cad, l.qtds, libera, lanc, l.qtdsD, rasc);
+      var seguir = function () { _telaAssinar(dataISO, cadTodo, cad, l.qtds, libera, lanc, l.qtdsD, rasc); };
+      var n = _estado.normal, vistos = _estado.foraVistos = _estado.foraVistos || {};
+      var fora = n && n.dia === dataISO ? foraDoNormal(montarItens(cad, l.qtds, l.qtdsD), n.v).filter(function (f) { return vistos[dataISO + f.id] !== f.q; }) : [];
+      if (!fora.length) { seguir(); return; }
+      _telaConfira(fora, function () { fora.forEach(function (f) { vistos[dataISO + f.id] = f.q; }); seguir(); }, function () {
+        _telaForm(dataISO, cadTodo, l.qtds, libera, lanc, l.qtdsD, rasc);
+        fora.forEach(function (f, i) {
+          _overlay.querySelectorAll('.gv-q, .gv-qd').forEach(function (el) {
+            if (el.dataset.id !== f.id || (el.className === 'gv-qd' && !f.qd)) return;
+            el.style.borderColor = '#f87171';
+            if (!i && el.className === 'gv-q') { el.scrollIntoView({ block: 'center' }); el.focus(); }
+          });
+        });
+      });
     };
+  }
+
+  // Só aparece quando há número fora do normal. Os dois botões seguem: um corrige, o outro assina.
+  function _telaConfira(fora, certo, corrigir) {
+    var s = fora.length > 1;
+    _montar('<div id="gv-confira" style="font-size:17px;font-weight:800;margin-bottom:2px">🔎 Confira ' + (s ? 'estes números' : 'este número') + '</div>' +
+      '<div style="font-size:12.5px;color:rgba(232,234,237,.7);line-height:1.5;margin-bottom:10px">Muito acima do que a loja costuma vender. Confira no relatório do caixa antes de assinar.</div>' +
+      fora.map(function (f) {
+        return '<div class="gv-fora" data-id="' + _esc(f.id) + '" style="background:rgba(250,204,21,.10);border:1px solid rgba(250,204,21,.35);border-radius:10px;padding:10px 12px;margin-bottom:8px">' +
+          '<div style="font-size:13px;font-weight:700">' + _esc(f.nome) + '</div><div style="font-size:22px;font-weight:800;color:#facc15">' + _num(f.q) + '</div>' +
+          '<div style="font-size:12px;color:rgba(232,234,237,.7)">' + (f.qd ? 'salão ' + _num(f.q - f.qd) + ' + delivery ' + _num(f.qd) + '<br>' : '') +
+          (f.ref ? 'maior dia nas últimas 4 semanas: <b>' + _num(f.ref) + '</b>' : 'quase não vendeu nas últimas 4 semanas') + '</div></div>';
+      }).join('') +
+      '<div style="display:grid;grid-template-columns:1fr 1.2fr;gap:8px;margin-top:12px"><button id="gv-certo" style="' + CSS_BTN2 + '">Está certo, assinar</button>' +
+      '<button id="gv-corrigir" style="' + CSS_BTN + ';background:#facc15;color:#1a1d23">Corrigir</button></div>');
+    _overlay.querySelector('#gv-certo').onclick = certo;
+    _overlay.querySelector('#gv-corrigir').onclick = corrigir;
   }
 
   function _telaAssinar(dataISO, cadTodo, cad, qtds, libera, lanc, qtdsD, rasc) {
@@ -808,7 +861,7 @@
   window.gnVendidos = {
     INICIO: INICIO, PRAZO_H: PRAZO_H, CARNES: CARNES, GRUPOS: GRUPOS, GRUPOS_EXTRA: GRUPOS_EXTRA, itensDoDia: itensDoDia,
     prazoDe: prazoDe, dentroDoPrazo: dentroDoPrazo, calcularPendencias: calcularPendencias,
-    calcTotais: calcTotais, montarItens: montarItens,
+    calcTotais: calcTotais, montarItens: montarItens, foraDoNormal: foraDoNormal,
     buscarCadastro: buscarCadastro, buscarLancamentos: buscarLancamentos, salvar: salvar,
     buscarLiberacoes: buscarLiberacoes, registrarLiberacao: registrarLiberacao, aplicarLiberacoes: aplicarLiberacoes,
     abrirLancamento: abrirLancamento, renderAba: renderAba, verificarAgora: verificarAgora, fechar: fechar,

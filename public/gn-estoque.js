@@ -551,7 +551,7 @@
           });
           return { loja: l, A: a, F: f, res: res };
         });
-      })).then(function (porLoja) { return { ini: ini, hoje: hoje, lojas: porLoja }; });
+      })).then(function (porLoja) { return { ini: ini, hoje: hoje, lojas: porLoja, vend: r[4], cad: r[3], fd: r[6] }; });
     });
   }
 
@@ -586,9 +586,9 @@
     var nomes = d.vinc.filter(function (v) { return (v.origens || []).some(function (o) { return o !== 'ficha'; }); });
     var nNomes = nomes.filter(function (v) { return v.status === 'conferir' || v.status === 'sem_vinculo'; }).length;
     var semPend = semanaIni(addDias(d.hoje, -7)), nEnt = d.pend.filter(function (p) { return String(p.semana).slice(0, 10) >= addDias(semPend, -7); }).reduce(function (s, p) { return s + (+p.n || 0); }, 0);
-    var vistas = [['painel', '📊 Painel'], ['semana', '🧮 Semana'], ['minimo', '📉 Mínimo'], ['rel', '🖨 Relatórios'], ['contagem', '🗓 Contagem da semana'], ['entregas', '🚚 Entregas sem conferência' + (nEnt ? ' (' + nEnt + ')' : '')], ['peso', '🧾 Entrega × Nota'], ['conv', '⚖️ Conversões' + (nConf ? ' (' + nConf + ')' : '')], ['nomes', '🔗 Nomes de avarias/transf.' + (nNomes ? ' (' + nNomes + ')' : '')]];
+    var vistas = [['painel', '📊 Painel'], ['semana', '🧮 Semana'], ['minimo', '📉 Mínimo'], ['fichareal', '⚖️ Ficha × real'], ['rel', '🖨 Relatórios'], ['contagem', '🗓 Contagem da semana'], ['entregas', '🚚 Entregas sem conferência' + (nEnt ? ' (' + nEnt + ')' : '')], ['peso', '🧾 Entrega × Nota'], ['conv', '⚖️ Conversões' + (nConf ? ' (' + nConf + ')' : '')], ['nomes', '🔗 Nomes de avarias/transf.' + (nNomes ? ' (' + nNomes + ')' : '')]];
     var html = cab + '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px">' + vistas.map(function (v) { return chip(st.vista === v[0], 'data-est-vista="' + v[0] + '"', v[1]); }).join('') + '</div>';
-    html += '<div class="est-corpo">' + (st.vista === 'painel' ? vPainel(st) : st.vista === 'minimo' ? '<div class="est-minimo"></div>' : st.vista === 'rel' ? vRel(el, st) : st.vista === 'semana' ? vSemana(el, st) : st.vista === 'contagem' ? vContagem(d) : st.vista === 'entregas' ? vEntregas(d) : st.vista === 'peso' ? '<div class="est-peso"></div>' : st.vista === 'conv' ? vConv(st, d) : vNomes(st, d, nomes)) + '</div>';
+    html += '<div class="est-corpo">' + (st.vista === 'painel' ? vPainel(st) : st.vista === 'minimo' ? '<div class="est-minimo"></div>' : st.vista === 'fichareal' ? '<div class="est-fichareal"></div>' : st.vista === 'rel' ? vRel(el, st) : st.vista === 'semana' ? vSemana(el, st) : st.vista === 'contagem' ? vContagem(d) : st.vista === 'entregas' ? vEntregas(d) : st.vista === 'peso' ? '<div class="est-peso"></div>' : st.vista === 'conv' ? vConv(st, d) : vNomes(st, d, nomes)) + '</div>';
     el.innerHTML = html;
     el.querySelectorAll('[data-est-vista]').forEach(function (b) { b.onclick = function () { st.vista = b.getAttribute('data-est-vista'); desenhar(el); }; });
     el.querySelectorAll('[data-est-filtro]').forEach(function (b) { b.onclick = function () { st.filtro = b.getAttribute('data-est-filtro'); desenhar(el); }; });
@@ -610,6 +610,7 @@
     });
     ligarRel(el, st);
     var emn = el.querySelector('.est-minimo'); if (emn) { if (window.gnEstoqueMinimo) window.gnEstoqueMinimo.painel(emn); else emn.textContent = 'Indisponível (arquivo não carregou).'; }
+    var efr = el.querySelector('.est-fichareal'); if (efr) { if (window.gnFichaReal) window.gnFichaReal.painel(efr, { prontas: st.sem }); else efr.textContent = 'Indisponível (arquivo não carregou).'; }
     var epe = el.querySelector('.est-peso'); if (epe) { if (window.gnEntregaPeso) window.gnEntregaPeso.painel(epe, { cores: C, chave: SB_KEY }); else epe.textContent = 'Indisponível (arquivo não carregou).'; }
     el.querySelectorAll('[data-pn-loja]').forEach(function (b) { b.onclick = function () { st.vista = 'semana'; st.semLoja = b.getAttribute('data-pn-loja'); desenhar(el); window.scrollTo && el.scrollIntoView && el.scrollIntoView({ block: 'start' }); }; });
     if (st.vista === 'semana' || st.vista === 'painel') {

@@ -115,6 +115,23 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (!c
   await preparar([CEB()], { qtd: [6], val: [750], hist: [HIST({ q: 6, cat: 'cat-ceb', em: '2026-12-15T15:00:00Z' })] }); await rodar(); s = await estado();
   check('cebola: 6 de novo na mesma nota, com pedido de 10: avisa', avisou(s) && /já foi confirmada/.test(s.confirms[0]), JSON.stringify(s.confirms));
 
+  // 7b. Unidades no lugar de caixas (25/12/2026): Stella Pure Gold, pedido 1 CX, conferido 24.
+  const STE = (o, c) => PROV(Object.assign({ catalogo_id: 'cat-ste', qtd_prevista: 1, valor_previsto: 6.34, gn_catalogo: Object.assign({ produto: 'ESTELLA PURE GOLD LN', und: 'CX', und_por_caixa: 24, item_id: 512, origem_item_id: null }, c) }, o));
+  await preparar([STE()], { qtd: [24], val: [146.03] }); await rodar(); s = await estado();
+  check('24 CX no lugar de 24 unidades: avisa e diz quanto pôr', avisou(s) && /Parece quantidade em unidades/.test(s.confirms[0]) && /ponha 1 na quantidade/.test(s.confirms[0]) && /576,00 unidades/.test(s.confirms[0]), s.confirms[0]);
+  check('OK confirma assim mesmo e fica escrito', !s.alert && s.recs.length === 1 && /CAIXA X UNIDADE CONFERIDA POR LUIZ/.test(s.recs[0].p_obs || ''), JSON.stringify(s.recs));
+  await preparar([STE()], { qtd: [24], val: [146.03], respostas: [false] }); await rodar(); s = await estado();
+  check('Cancelar no aviso de caixa: nada gravado', s.recs.length === 0 && s.confirms.length === 1, JSON.stringify(s));
+  for (const [nome, o, c, q] of [['1 caixa', {}, {}, 1], ['30 caixas pedidas e recebidas', { qtd_prevista: 30, valor_previsto: 190 }, {}, 30], ['24 pedidas, 24 recebidas', { qtd_prevista: 24, valor_previsto: 152 }, {}, 24], ['pediu 2, vieram 8 de caixa com 6 (Guaraná Jesus)', { qtd_prevista: 2, valor_previsto: 12.6 }, { und_por_caixa: 6 }, 8], ['item sem unidades por caixa', {}, { und_por_caixa: null }, 24]]) {
+    await preparar([STE(o, c)], { qtd: [q], val: [q * 6.2] }); await rodar(); s = await estado();
+    check('caixa × unidade, ' + nome + ': não avisa', s.recs.length === 1 && !avisou(s), JSON.stringify(s.confirms));
+  }
+  await preparar([STE(), PROV({ id: 'prov-2', catalogo_id: 'cat-x', qtd_prevista: 2, valor_previsto: 20, gn_catalogo: { produto: 'Copo', und: 'CX', und_por_caixa: 10, item_id: 900, origem_item_id: null } })], { qtd: [24, 2], val: [146.03, 20] });
+  await page.evaluate(async (f) => { confirmarFornecedorTudo(f, '2026-12-22'); await _epProcessarFila(); }, FORN); s = await estado();
+  check('lote: a caixa suspeita fica pra confirmar sozinha', /ESTELLA PURE GOLD LN — quantidade parece em unidades/.test(s.confirms[0] || '') && s.recs.length === 1 && s.recs[0].p_prov === 'prov-2', JSON.stringify(s));
+  // O app pede unidades por caixa ao carregar a Entrega (sem isso a regra fica muda).
+  check('a leitura da Entrega traz und_por_caixa', /status=eq\.AGUARDANDO&select=\*,gn_catalogo\([^)]*und_por_caixa/.test(require('fs').readFileSync(LOJAS, 'utf8')));
+
   // 8. "Chegou tudo certo": o suspeito fica pra confirmar um a um, o resto vai.
   await preparar([PROV(), PROV({ id: 'prov-2', catalogo_id: 'cat-seca', qtd_prevista: 20, valor_previsto: 698, gn_catalogo: { produto: 'Carne Seca', und: 'KG', item_id: 209, origem_item_id: null } })], { qtd: [199.301, 20] });
   await page.evaluate(async (f) => { await _epCarregarPrecoRef(); confirmarFornecedorTudo(f, '2026-12-22'); await _epProcessarFila(); }, FORN); s = await estado();

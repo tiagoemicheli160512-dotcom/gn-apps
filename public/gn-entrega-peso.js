@@ -14,6 +14,9 @@
       dois pedidos do mesmo item é normal, então só avisa quando a quantidade não é a do pedido;
       nas carnes, também quando a outra confirmação foi noutro dia (menos o restante de parcial).
       Nos outros itens a quantidade tem que ser a MESMA (número de nota inventado se repete).
+   3. UNIDADES NO LUGAR DE CAIXAS (25/12/2026): item em caixa conferido em número redondo de caixas
+      (24, 48…) e 3× ou mais do que foi pedido. Stella Pure Gold: pedido 1 CX, conferido 24, e o
+      estoque ganhava 576 garrafas. Desde 01/09: 2 recebimentos, os dois errados.
    Se este arquivo não carregar, a Entrega confirma como antes. Maglia fora. */
 (function () {
   'use strict';
@@ -50,6 +53,14 @@
     var ref = refs.slice().sort(function (a, b) { return longe(a) - longe(b); })[0];
     if (longe(ref) <= TOL_PRECO) return null;
     return { pu: pu, ref: ref, pesoPeloValor: valor / ref, valorPeloPeso: qtd * ref };
+  }
+
+  // Pediu em caixa e digitou as unidades. null = normal, ou sem como conferir.
+  function unidadePorCaixa(qtd, prev, porCaixa) {
+    qtd = num(qtd); prev = num(prev); porCaixa = num(porCaixa);
+    if (!(porCaixa >= 4) || !(prev > 0) || !(qtd >= 3 * prev)) return null;
+    var cx = qtd / porCaixa;
+    return cx >= 1 && Math.abs(cx - Math.round(cx)) < 0.001 ? { caixas: Math.round(cx), porCaixa: porCaixa, unidades: qtd * porCaixa } : null;
   }
 
   // novo e anteriores: { id, loja, cat, nf, qtd, prev, ts (ms), resto, carne }. null = não é repetida.
@@ -223,5 +234,5 @@
     return ir();
   }
 
-  window.gnEntregaPeso = { ITENS: ITENS, itemDoCatalogo: itemDoCatalogo, itemDaNota: itemDaNota, tokens: tokens, pesoValor: pesoValor, repetida: repetida, comparar: comparar, montar: montar, painel: painel, DIAS_REPETIDA: DIAS_REPETIDA };
+  window.gnEntregaPeso = { ITENS: ITENS, itemDoCatalogo: itemDoCatalogo, itemDaNota: itemDaNota, tokens: tokens, pesoValor: pesoValor, unidadePorCaixa: unidadePorCaixa, repetida: repetida, comparar: comparar, montar: montar, painel: painel, DIAS_REPETIDA: DIAS_REPETIDA };
 })();
