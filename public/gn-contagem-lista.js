@@ -6,14 +6,15 @@
    (mesmo pedidoAll, mesmo autoSave, mesma fila de envio); quem envia continua sendo a ⚡ Urgência
    e o ✅ Finalizar da aba Pedido, com os avisos e senhas deles. Fechar aqui volta pra lá.
 
-   Quem vê o botão: a loja que está em PILOTO, a partir da data dela, e o mestre em qualquer
-   loja. Tirar a loja do PILOTO tira o botão; o que foi contado fica, porque é o mesmo dado.
+   Quem vê o botão: todas as lojas a partir de REGRA.desde (decisão do dono, 25/12/2026), menos
+   as de REGRA.fora; o mestre vê sempre. Deu problema numa loja: põe o nome dela em `fora` e o botão
+   some; o que foi contado fica, porque é o mesmo dado.
    Teste: tests/e2e/e2e_contagem_lista.js. */
 (function () {
   'use strict';
   if (window.gnContagemLista) return;
 
-  var PILOTO = {};   // { 'NOME EM GN_LOJAS': 'AAAA-MM-DD em que começa' }
+  var REGRA = { desde: '2027-01-04', fora: ['MAGLIA'] };   // nomes como em LOJAS do gn-lojas.html
   var E = null;      // { chave, grupo, falta, busca } enquanto a tela está aberta
   var _ultimo = null;
 
@@ -36,7 +37,7 @@
   function zerado(e) { return !!(e && e._zero && !temNumero(e)); }
   function contado(e) { return temNumero(e) || zerado(e); }
   function duasMedidas(p) { return p.und === 'CX' || p.und === 'BB'; }
-  function liberado(l, cargo, dia) { return cargo === 'mestre' || !!(l && PILOTO[l] && dia >= PILOTO[l]); }
+  function liberado(l, cargo, dia) { return cargo === 'mestre' || !!(l && REGRA.fora.indexOf(String(l).toUpperCase()) < 0 && dia >= REGRA.desde); }
 
   // ── O que a tela lê do app ─────────────────────────────────────────────────────────
   function trava() { return !!(_urgPendente && _urgAplicavel()); }
@@ -263,6 +264,6 @@
     var antes = window.render;
     window.render = function () { var r = antes.apply(this, arguments); try { acompanhar(); } catch (e) { window.gnLogError && window.gnLogError('contagemLista', e); } return r; };
   }
-  window.gnContagemLista = { abrir: abrir, fechar: fechar, botao: botao, ler: ler, contado: contado, zerado: zerado, liberado: liberado, PILOTO: PILOTO };
+  window.gnContagemLista = { abrir: abrir, fechar: fechar, botao: botao, ler: ler, contado: contado, zerado: zerado, liberado: liberado, REGRA: REGRA };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ligar); else ligar();
 })();

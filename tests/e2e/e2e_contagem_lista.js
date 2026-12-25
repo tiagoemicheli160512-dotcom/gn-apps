@@ -3,7 +3,7 @@
 // O que este teste protege, nesta ordem:
 //   1. O número gravado é o MESMO que a tela de sempre gravaria, no mesmo lugar, e sai igual no envio.
 //   2. Vazio não é zero: abrir, passear e apagar nunca marcam item como contado; "Zero" marca.
-//   3. Fora do piloto nada muda: sem botão e com a tela de sempre.
+//   3. Antes da data, e na Maglia, nada muda: sem botão e com a tela de sempre.
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
 const ARQ = process.env.ARQ_LOJAS || CAMINHOS.pub('gn-lojas.html');
@@ -22,9 +22,8 @@ async function abrir(browser, w, hgt) {
   return { ctx, page, erros };
 }
 const entrar = (page, o) => page.evaluate(o => {
-  o = Object.assign({ cargo: 'gerente', loja: 'PEDREIRA', piloto: '2020-01-01' }, o);
-  Object.keys(gnContagemLista.PILOTO).forEach(k => delete gnContagemLista.PILOTO[k]);
-  if (o.piloto) gnContagemLista.PILOTO.PEDREIRA = o.piloto;
+  o = Object.assign({ cargo: 'gerente', loja: 'PEDREIRA', desde: '2020-01-01' }, o);
+  gnContagemLista.REGRA.desde = o.desde;
   // Quatro itens de duas categorias: KG, CX, UN — e um em outra categoria.
   if (!window.__cat) window.__cat = true, PRODUTOS_PEDIDO.splice(0, PRODUTOS_PEDIDO.length,
     { item: 9001, produto: 'CARNE DE SOL', und: 'KG', grupo: 'CARNES', fornecedor: 'F', subgrupo: '', custo: 40 },
@@ -46,11 +45,13 @@ const txt = (page, s) => page.locator(s).innerText();
     const { page, erros } = await abrir(browser, 360, 740);
     // ══ 1. Quem vê ═════════════════════════════════════════════════════════════
     const tem = async o => { await entrar(page, o); return page.locator(BOTAO).count(); };
-    check('a loja do piloto vê o botão', await tem({}) === 1);
-    check('antes da data do piloto, não', await tem({ piloto: '2999-01-01' }) === 0);
-    check('loja fora do piloto, não', await tem({ loja: 'BANGU' }) === 0 && await tem({ piloto: null }) === 0);
-    check('fora do piloto, a tela de sempre continua lá', await page.locator('[data-pid="9001"] input').count() === 1);
-    check('o mestre vê em qualquer loja', await tem({ cargo: 'mestre', loja: 'BANGU', piloto: null }) === 1);
+    const dia = await page.evaluate(() => { const L = gnContagemLista.liberado, v = d => LOJAS.filter(l => L(l, 'gerente', d)).length; return [v('2027-01-03'), v('2027-01-04'), LOJAS.length, L('MAGLIA', 'gerente', '2027-01-04')]; });
+    check('todas as lojas a partir de 04/01/2027, menos a Maglia', dia[0] === 0 && dia[1] === dia[2] - 1 && dia[3] === false, dia);
+    check('a loja vê o botão', await tem({}) === 1 && await tem({ loja: 'BANGU' }) === 1 && await tem({ cargo: 'estoquista' }) === 1);
+    check('Maglia, não', await tem({ loja: 'MAGLIA' }) === 0);
+    check('antes da data, não', await tem({ desde: '2999-01-01' }) === 0);
+    check('antes da data, a tela de sempre continua lá', await page.locator('[data-pid="9001"] input').count() === 1);
+    check('o mestre vê antes da data', await tem({ cargo: 'mestre', desde: '2999-01-01' }) === 1);
     check('semana finalizada: sem botão', await tem({ final: true }) === 0);
 
     // ══ 2. Leitura do número ═══════════════════════════════════════════════════

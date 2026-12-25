@@ -1154,7 +1154,8 @@ Tela "📋 Contar em lista" (`public/gn-contagem-lista.js`), prévia aprovada pe
 separado de vazio, quantos faltam por categoria, "Só o que falta", busca e 🧮. **É outra tela para os mesmos
 números**: grava por `setPedidoVal`, não envia nada (Urgência e Finalizar continuam na aba Pedido) e a tela de sempre
 segue inteira embaixo.
-- Quem vê: loja em `PILOTO` (`{ 'NOME EM GN_LOJAS': 'AAAA-MM-DD' }`, a partir da data) e o mestre em qualquer loja.
+- Quem vê: todas as lojas a partir de 04/01/2027 (`REGRA.desde`), menos a Maglia (`REGRA.fora`); o mestre já vê. Problema
+  numa loja: nome dela em `REGRA.fora`.
   Some com a semana finalizada; com a urgência de pé, mostra só os itens dela.
 - "Zero" grava 0 contado + `_zero` na linha do `pedidoAll`; `_pedidoZeroDito` tira o item das cobranças "falta contar" e
   "ficou sem contagem". O zero da tela de sempre continua cobrado, porque lá apagar o campo também vira 0.
