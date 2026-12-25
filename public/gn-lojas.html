@@ -1891,7 +1891,7 @@ function _reaplicarVinculosEntradas() {
   Object.keys(entradasAll).forEach(k => {
     if (!k.startsWith(loja + '|')) return;
     (entradasAll[k]||[]).forEach(e => {
-      if (!e.nfDesc) return;
+      if (!e.nfDesc || e.itemDaLoja) return;
       const alvo = nfMapeamentos[e.nfDesc];
       if (!alvo) return;
       const alvoUp = alvo.trim().toUpperCase();
@@ -3968,26 +3968,39 @@ function salvarTodosMinimos() {
   showToast('✅ Mínimos salvos!');
 }
 
+// Mudar ou apagar vínculo que já existe vale pra rede inteira: só mestre e compras (25/12/2026). A loja
+// continua criando o do item novo (sem isso a nota por XML não entra) e corrigindo a própria nota.
+function _podeMudarVinculo(u) {
+  const c = String(((u || usuarioAtual) || {}).cargo || '').toLowerCase();
+  return c === 'mestre' || c === 'compras';
+}
+// Grava só as linhas mexidas: o vínculo que chegou de uma loja com a tela aberta não se perde. O apagado
+// fica marcado (nfMapeamentosRemovidos), senão outro aparelho, com a cópia em memória, trazia de volta.
 function salvarVinculos() {
+  if (!_podeMudarVinculo()) { showToast('🚫 Só mestre e compras mudam vínculos.'); return; }
   const validos = new Set(getTodosInsumos());
-  const newMap = {};
-  const invalidos = [];
+  const invalidos = [], apagar = [], gravar = [];
   document.querySelectorAll('.vinc-row').forEach(row => {
     const keyEl = row.querySelector('.vinc-key-input');
     const valEl = row.querySelector('.vinc-val-input');
     if (!keyEl || !valEl) return;
-    const newKey = keyEl.value.trim().toUpperCase();
-    const val = valEl.value.trim().toUpperCase();
-    if (!newKey || !val) return;
-    if (validos.has(val)) newMap[newKey] = val;
-    else invalidos.push(newKey + ' → "' + val + '"');
+    const deK = keyEl.dataset.vincOriginalKey, deV = valEl.dataset.vincOriginalVal;
+    // campo não tocado fica como estava, inclusive com minúscula (a nota procura o nome exato)
+    const k = keyEl.value === deK ? deK : keyEl.value.trim().toUpperCase();
+    const v = valEl.value === deV ? deV : valEl.value.trim().toUpperCase();
+    if (k === deK && v === deV) return;
+    if (k && v && v !== deV && !validos.has(v)) { invalidos.push(k + ' → "' + v + '"'); return; }
+    if (!k || !v || k !== deK) apagar.push([deK, deV]);
+    if (k && v) gravar.push([k, v]);
   });
-  nfMapeamentos = newMap;
-  sbPushMasterConfig();
+  apagar.forEach(([k, v]) => { if (nfMapeamentos[k] === v) delete nfMapeamentos[k]; nfMapeamentosRemovidos[k] = v; });
+  gravar.forEach(([k, v]) => _criarVinculoNF(k, v, 'correcao'));
+  const n = new Set(apagar.concat(gravar).map(x => x[0])).size;
+  if (n) sbPushMasterConfig();
   if (invalidos.length) {
     showToast('⚠️ ' + invalidos.length + ' vínculo(s) não salvos — insumo não existe na lista: ' + invalidos.slice(0, 3).join(', ') + (invalidos.length > 3 ? '…' : ''));
   } else {
-    showToast('✅ Vínculos salvos — aplicados em todas as lojas!');
+    showToast(n ? '✅ Vínculos salvos — aplicados em todas as lojas!' : 'Nada mudou.');
   }
   render();
 }
@@ -4258,12 +4271,31 @@ function abrirImportXMLNF() {
 // Painel (gn_nf_vinculos_log). origem: nota | lote_nota | sugestao | revisao | xml_manual |
 // correcao. Devolve true se o vínculo mudou.
 let _vincLogFila = [], _vincLogTimer = null;
+// Já existe vínculo pra OUTRO item e quem mexe (ou quem deu a senha) não é mestre nem compras. Vínculo pra
+// item que não existe mais no cadastro não trava: ninguém o enxerga e toda nota cairia fora do Estoque.
+function _vinculoTravado(desc, insumo, autor) {
+  const atual = nfMapeamentos[desc];
+  if (!atual || atual === insumo || _podeMudarVinculo() || _podeMudarVinculo(autor || {})) return false;
+  return !getProdutosPedidoOrdenados().length || _insumosCadastrados().includes(atual.trim().toUpperCase());
+}
+// Corrige o nome no lançamento. Vínculo travado = vale só neste lançamento (itemDaLoja: a puxada não
+// pode devolver o nome do vínculo por cima).
+function _corrigirItemEVinculo(e, novoNome, origem, autor) {
+  e.insumo = novoNome;
+  if (!e.nfDesc) return false;
+  if (_vinculoTravado(e.nfDesc, novoNome, autor)) { e.itemDaLoja = true; return false; }
+  delete e.itemDaLoja;
+  return _criarVinculoNF(e.nfDesc, novoNome, origem, { nf: e.nf, fornecedor: e.fornecedor, autor });
+}
+const _MSG_VINC_LOJA = ' — só nesta nota. O vínculo de todas as lojas não mudou; se estiver errado, avise o Compras';
 function _criarVinculoNF(desc, insumo, origem, extra) {
   if (!desc || !insumo || nfMapeamentos[desc] === insumo) return false;
+  const autor = extra && extra.autor;
+  if (_vinculoTravado(desc, insumo, autor)) return false;
   nfMapeamentos[desc] = insumo;
   // Refazer de propósito um vínculo que o Compras tinha desfeito tira a marca.
   if (nfMapeamentosRemovidos[desc] === insumo) delete nfMapeamentosRemovidos[desc];
-  _vincLogFila.push(Object.assign({ descricao: desc, insumo, origem, loja, por: (usuarioAtual && usuarioAtual.nome) || loja }, extra || {}));
+  _vincLogFila.push(Object.assign({ descricao: desc, insumo, origem, loja, por: (autor && autor.nome) || (usuarioAtual && usuarioAtual.nome) || loja }, extra || {}, { autor: undefined }));
   clearTimeout(_vincLogTimer);
   _vincLogTimer = setTimeout(_enviarLogVinculos, 800);
   return true;
@@ -7248,10 +7280,11 @@ const GUIA_SECOES = [
       + _guiaCallout('danger','🔐','Insumo desconhecido sem vínculo cadastrado pede uma senha master pra liberar — evita cadastro solto sem revisão.')
   },
   { id:'vinculos', num:'09', titulo:'Vínculos', roles:['gestao','master'],
-    resumo:'Editor do De-Para entre os itens da nota fiscal (NF-e) e os insumos do cadastro — o que faz o app reconhecer sozinho a próxima nota do mesmo fornecedor.',
-    corpo: _guiaCallout('warn','🚫','Só libera (sem "Acesso restrito") pra gerente, sub-gerente, supervisor, administrador, compras ou mestre.')
+    resumo:'De-Para entre os itens da nota fiscal (NF-e) e os insumos do cadastro — o que faz o app reconhecer sozinho a próxima nota do mesmo fornecedor.',
+    corpo: _guiaCallout('warn','🔒','<b>Só mestre e compras</b> mudam ou apagam um vínculo, porque ele vale pra todas as lojas. Gerente, sub-gerente, supervisor e administrador consultam; os outros cargos veem "Acesso restrito".')
       + _guiaPlain([
         'Cada linha liga um nome de produto como vem na nota a um insumo do cadastro interno.',
+        'Item novo ganha vínculo sozinho quando a loja lança a nota. Se ele já existe e está errado, a loja corrige só a própria nota, na aba Entradas, e avisa o Compras.',
         'Editar aqui corrige o vínculo pra sempre — a próxima nota do mesmo fornecedor com aquele nome já entra sozinha.',
       ])
   },
@@ -12267,21 +12300,21 @@ function render() {
     } else {
       const mapeamentos = Object.entries(nfMapeamentos).sort((a, b) => a[0].localeCompare(b[0]));
       const todos = getTodosInsumos().sort((a, b) => a.localeCompare(b));
-      const listId = 'vinc-insumos-list';
+      const listId = 'vinc-insumos-list', podeVinc = _podeMudarVinculo(), soLer = podeVinc ? '' : 'readonly tabindex="-1"';
       c.innerHTML = `
       <datalist id="${listId}">${todos.map(n => `<option value="${n}">`).join('')}</datalist>
       <div class="section">
         <div class="sec-row" style="margin-bottom:6px">
           <div>
             <div class="sec-label">🔗 Vínculos NF → Insumo</div>
-            <div style="font-size:11px;color:var(--t2)">${mapeamentos.length} descrições mapeadas · aplica em todas as lojas ao salvar</div>
+            <div style="font-size:11px;color:var(--t2)">${mapeamentos.length} descrições mapeadas · valem para todas as lojas</div>
           </div>
-          <button onclick="salvarVinculos()" style="background:linear-gradient(135deg,#10b981,#059669);border:none;border-radius:10px;padding:8px 14px;color:#fff;font-size:12px;font-weight:800;cursor:pointer;flex-shrink:0">✅ Salvar</button>
+          ${podeVinc ? `<button onclick="salvarVinculos()" style="background:linear-gradient(135deg,#10b981,#059669);border:none;border-radius:10px;padding:8px 14px;color:#fff;font-size:12px;font-weight:800;cursor:pointer;flex-shrink:0">✅ Salvar</button>` : '<span style="font-size:11px;font-weight:800;color:var(--t2);flex-shrink:0">🔒 Só consulta</span>'}
         </div>
         <div style="font-size:11px;color:var(--t3);margin-bottom:12px;line-height:1.5">
           Cada linha mostra como um produto do XML da NF-e é vinculado ao insumo correspondente no app.
-          Corrija vínculos errados aqui e clique <strong style="color:var(--t2)">Salvar</strong> — aplicará em <strong style="color:var(--t2)">todas as lojas</strong> de uma vez.
-          Deixar o campo em branco remove o vínculo.
+          ${podeVinc ? `Corrija vínculos errados aqui e clique <strong style="color:var(--t2)">Salvar</strong> — aplicará em <strong style="color:var(--t2)">todas as lojas</strong> de uma vez.
+          Deixar o campo em branco remove o vínculo.` : 'Só mestre e compras mudam vínculos. Achou um errado? Avise o Compras. Na nota da sua loja você continua corrigindo pela aba Entradas.'}
         </div>
         <div class="search-bar" style="margin-bottom:8px">
           <div class="search-wrap">
@@ -12297,8 +12330,8 @@ function render() {
             : mapeamentos.map(([desc, insumo]) => `
               <div class="row-item vinc-row" data-q="${(desc + ' ' + insumo).toLowerCase()}" style="flex-wrap:wrap;gap:6px;align-items:flex-start;padding:10px 12px">
                 <div style="flex:1;min-width:160px;display:flex;flex-direction:column;gap:3px">
-                  <div style="font-size:10px;color:var(--t3);font-weight:600;text-transform:uppercase;letter-spacing:.5px">NF-e <span style="font-size:9px;color:var(--t2);text-transform:none;font-weight:400">(editável)</span></div>
-                  <input class="vinc-key-input" data-vinc-original-key="${desc.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"
+                  <div style="font-size:10px;color:var(--t3);font-weight:600;text-transform:uppercase;letter-spacing:.5px">NF-e ${podeVinc ? '<span style="font-size:9px;color:var(--t2);text-transform:none;font-weight:400">(editável)</span>' : ''}</div>
+                  <input class="vinc-key-input" ${soLer} data-vinc-original-key="${desc.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"
                     value="${desc.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"
                     placeholder="Nome na NF-e…"
                     autocomplete="off" autocorrect="off" spellcheck="false"
@@ -12307,7 +12340,7 @@ function render() {
                 </div>
                 <div style="display:flex;flex-direction:column;gap:3px;min-width:160px;flex:1">
                   <div style="font-size:10px;color:var(--t3);font-weight:600;text-transform:uppercase;letter-spacing:.5px">Insumo no app</div>
-                  <input list="${listId}" class="vinc-val-input"
+                  <input ${podeVinc ? `list="${listId}"` : soLer} class="vinc-val-input" data-vinc-original-val="${insumo.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"
                     value="${insumo.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"
                     placeholder="Buscar ou digitar insumo…"
                     autocomplete="off" autocorrect="off" spellcheck="false"
@@ -16574,12 +16607,14 @@ async function confirmarSenhaMestre() {
 }
 
 let _correcaoId = null;
+let _correcaoAutor = null; // quem digitou a senha
 let _correcaoNome = null; // usado pela correção em lote (painel "não aparece no Estoque")
 
 function pedirCorrecaoEntrada(id) {
   _correcaoId = id;
   _correcaoNome = null;
-  pedirSenhaMestre(function(){
+  pedirSenhaMestre(function(u){
+    _correcaoAutor = u || null;
     const k = _kDaEntrada(_correcaoId);
     const ent = (entradasAll[k]||[]).find(e => e.id === _correcaoId);
     if (!ent) return;
@@ -16604,7 +16639,8 @@ function pedirCorrecaoEntrada(id) {
 function pedirCorrecaoEntradaPorNome(nomeErrado) {
   _correcaoId = null;
   _correcaoNome = nomeErrado;
-  pedirSenhaMestre(function(){
+  pedirSenhaMestre(function(u){
+    _correcaoAutor = u || null;
     document.getElementById('correcaoAtual').textContent = nomeErrado;
     document.getElementById('correcaoErro').textContent = '';
     const sel = document.getElementById('correcaoSelect');
@@ -16629,25 +16665,24 @@ function confirmarCorrecao() {
     _correcaoNome = null;
     if (novoNome === nomeErrado) { fecharCorrecaoModal(); return; }
     fecharCorrecaoModal();
-    _corrigirEntradasPorNome(nomeErrado, novoNome);
+    _corrigirEntradasPorNome(nomeErrado, novoNome, false, 'correcao', _correcaoAutor);
     return;
   }
   _confirmarCorrecaoUnica(_kDaEntrada(_correcaoId), novoNome);
 }
 // Troca o nome de todas as entradas da semana que estão com `nomeErrado` e grava o vínculo
 // da descrição da nota (vale pras próximas notas, em todas as lojas).
-function _corrigirEntradasPorNome(nomeErrado, novoNome, silencioso, origem) {
+function _corrigirEntradasPorNome(nomeErrado, novoNome, silencioso, origem, autor) {
   const k = lojaKey();
   {
     const afetadas = (entradasAll[k]||[]).filter(e => e.insumo === nomeErrado);
     let totalQtd = 0, vinculoNovo = false;
     afetadas.forEach(e => {
-      e.insumo = novoNome;
       totalQtd += (e.qtd||0);
       // Mesmo vínculo global gravado na correção de item único — sem isso, a mesma
       // descrição de NF-e volta a cair como "não reconhecido" nas outras lojas (e nesta
       // também, na próxima nota), exigindo corrigir de novo toda semana em cada loja.
-      if (e.nfDesc && _criarVinculoNF(e.nfDesc, novoNome, origem || 'correcao', { nf: e.nf, fornecedor: e.fornecedor })) vinculoNovo = true;
+      if (_corrigirItemEVinculo(e, novoNome, origem || 'correcao', autor)) vinculoNovo = true;
     });
     if (estIniAll[k]) {
       if (estIniAll[k][nomeErrado] !== undefined) estIniAll[k][nomeErrado] = Math.max(0, (estIniAll[k][nomeErrado]||0) - totalQtd);
@@ -16655,7 +16690,7 @@ function _corrigirEntradasPorNome(nomeErrado, novoNome, silencioso, origem) {
     }
     if (vinculoNovo) sbPushMasterConfig();
     autoSave(); render();
-    if (!silencioso) showToast('✅ ' + afetadas.length + ' lançamento(s) corrigido(s) para "' + novoNome + '"' + (vinculoNovo ? ' — vínculo salvo pras próximas notas em todas as lojas' : ''));
+    if (!silencioso) showToast('✅ ' + afetadas.length + ' lançamento(s) corrigido(s) para "' + novoNome + '"' + (vinculoNovo ? ' — vínculo salvo pras próximas notas em todas as lojas' : afetadas.some(e => e.itemDaLoja) ? _MSG_VINC_LOJA : ''));
     return afetadas.length;
   }
 }
@@ -16668,13 +16703,12 @@ function _confirmarCorrecaoUnica(k, novoNome) {
       estIniAll[k][ent.insumo] = Math.max(0, (estIniAll[k][ent.insumo]||0) - (ent.qtd||0));
     estIniAll[k][novoNome] = (estIniAll[k][novoNome]||0) + (ent.qtd||0);
   }
-  ent.insumo = novoNome;
-  const vinculoNovo = !!(ent.nfDesc && _criarVinculoNF(ent.nfDesc, novoNome, 'correcao', { nf: ent.nf, fornecedor: ent.fornecedor }));
+  const vinculoNovo = _corrigirItemEVinculo(ent, novoNome, 'correcao', _correcaoAutor);
   _correcaoId = null;
   fecharCorrecaoModal();
   if (vinculoNovo) sbPushMasterConfig();
   autoSave(); render();
-  showToast('✅ Item corrigido para "' + novoNome + '"' + (vinculoNovo ? ' — vínculo salvo pras próximas notas' : ''));
+  showToast('✅ Item corrigido para "' + novoNome + '"' + (vinculoNovo ? ' — vínculo salvo pras próximas notas' : ent.itemDaLoja ? _MSG_VINC_LOJA : ''));
 }
 
 function fecharCorrecaoModal() {
