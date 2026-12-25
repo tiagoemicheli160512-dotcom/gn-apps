@@ -2,6 +2,8 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
+<!-- 🧪 Testar travas (gn-testar-travas.html): só age dentro do quadro do teste. Tem que ser o 1º script. -->
+<script>if(window.name==='gn-teste'&&window.parent!==window)try{window.parent.__gnTeste.iniciar(window)}catch(e){window.stop();document.documentElement.innerHTML='';throw e}</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GN Caixa</title>
 <!-- Antes do <style>: aplica o tema na hora, senão o app abre claro e pisca. -->
@@ -661,6 +663,7 @@ input[type=date], .card input[type=date] { background:var(--graf2) !important; c
 .cb-app{font-size:10.5px;text-align:right;color:var(--ouro);white-space:nowrap;font-variant-numeric:tabular-nums}
 .cb-in-cab{font-size:9px;text-align:center;white-space:nowrap}
 .cb-linha.soma .cb-in-cab{font-size:10.5px;font-variant-numeric:tabular-nums}
+.cb-in.falta{border-color:var(--warn,#D97706)!important;background:rgba(217,119,6,.10)}
 .cb-in{
   width:100%;min-width:0;background:var(--graf3);border:1px solid var(--linha);
   color:var(--txt);font-family:inherit;font-size:11.5px;font-weight:bold;
@@ -854,7 +857,9 @@ select option { background: var(--graf2); color: var(--txt); }
 <script src="gn-armazenamento.js"></script>
 <script src="gn-lojas-config.js"></script>
 <script src="gn-travas-registro.js"></script>
+<script src="gn-cartao.js"></script>
 <script src="gn-escala-acesso.js"></script>
+<script src="gn-folgas-domingo.js"></script>
 <script src="gn-desperdicio-acesso.js"></script>
 <script src="gn-vendidos.js"></script>
 <script src="gn-validade-acesso.js"></script>
@@ -1678,14 +1683,22 @@ function $(id) { return document.getElementById(id); }
 // ⚠ Gravação nova numa dessas tabelas tem que ter esta forma: tabela pura no POST, e
 // tabela?id=eq.<id> no PATCH/DELETE. Outra forma cai no caminho direto e o banco recusa.
 const _CX_GRAVA = /^(gn_caixa_(?:fechamento|comprovante|despesa|suprimento|gorjeta|cancelamento|transferencia))(?:\?id=eq\.([^&]+))?$/;
+// Gravações nas tabelas do caixa: quantas estão no ar e quantas já houve. A atualização de 30 s
+// usa isso pra jogar fora a resposta que saiu antes de um lançamento (ver refreshCaixaVivo).
+let _cxGravando = 0, _cxGravacoes = 0;
 async function sb(path, opts = {}) {
-  const alvo = opts.method && opts.method !== 'GET' ? _CX_GRAVA.exec(path) : null;
-  return alvo ? _cxGravar(path, alvo[1], alvo[2] || null, opts) : _sbDireto(path, opts);
+  if (!opts.method || opts.method === 'GET' || !/^gn_caixa_/.test(path)) return _sbDireto(path, opts);
+  // No "Testar travas" nada é gravado e a pessoa é de mentira: sem crachá e sem pedir senha.
+  const alvo = window.__gnTesteLigado ? null : _CX_GRAVA.exec(path);
+  _cxGravando++; _cxGravacoes++;
+  try { return await (alvo ? _cxGravar(path, alvo[1], alvo[2] || null, opts) : _sbDireto(path, opts)); }
+  finally { _cxGravando--; _cxGravacoes++; }
 }
 
 let _cxPedindo = null;        // um quadro de senha por vez, mesmo com várias gravações juntas
 let _cxSemSenha = false;      // cancelou a senha: não insiste enquanto o caminho direto funciona
 let _cxDiretoFechado = false; // o banco já recusou a gravação direta neste aparelho
+let _cxFundo = false;         // fila reenviada sozinha a cada 30 s: quem cancelou a senha não é perguntado de novo
 async function _cxCracha() {
   const u = S.user;
   if (!u || u.id == null || !window.gnCrachaGarantir) return null;
@@ -1693,7 +1706,7 @@ async function _cxCracha() {
   if (t) return t;
   // Sem internet não dá pra conferir senha: cai na fila offline, como sempre.
   if (navigator.onLine === false) throw new Error('Sem conexão.');
-  if (_cxSemSenha && !_cxDiretoFechado) return null;
+  if (_cxSemSenha && (!_cxDiretoFechado || _cxFundo)) return null;
   if (!_cxPedindo) {
     _cxPedindo = window.gnCrachaGarantir({ usuarioId: u.id, nome: u.nome, app: 'gn-caixa' })
       .finally(() => { _cxPedindo = null; });
@@ -1961,6 +1974,7 @@ async function carregarFilhos() {
   _carregarGarconsEscala();   // sem await: a lista de garçons não segura a abertura do caixa
   S.cancel = cancel || [];
   S.transf = transf || [];
+  _pfJuntarPendentes();
   S._saidasFechId = fid;
   const conferencias = lojaConf?.[0]?.all_data?.caixa_conferencias || {};
   S.confAtual = conferencias[fid] || null;
@@ -1978,6 +1992,9 @@ async function carregarFilhos() {
     }
   } catch(_) {}
   setTimeout(_pfBadge, 0);
+  // Fila que ficou de antes (app fechado sem internet): só o evento 'online' reenviava, então
+  // reabrir com a internet já de volta deixava o lançamento parado no aparelho.
+  if (!S.modoConsulta && _pfLoad().length) flushPending();
 }
 
 // Atualização em segundo plano do caixa aberto — pega comprovantes/saídas lançados
@@ -1988,6 +2005,9 @@ async function refreshCaixaVivo() {
   if (!S.fech || S.modoConsulta) return;
   try {
     const fid = S.fech.id;
+    if (_pfLoad().length) { _cxFundo = true; try { await flushPending(); } finally { _cxFundo = false; } }
+    if (!S.fech || S.fech.id !== fid || _cxGravando) return;
+    const _gravAntes = _cxGravacoes;
     const [f, c, s, n, d, cancel, transf] = await Promise.all([
       sb(`gn_caixa_fechamento?id=eq.${fid}&select=*`),
       sb(`gn_caixa_comprovante?fechamento_id=eq.${fid}&select=*&order=criado_em`),
@@ -1997,6 +2017,9 @@ async function refreshCaixaVivo() {
       sb(`gn_caixa_cancelamento?fechamento_id=eq.${fid}&select=*&order=criado_em`).catch(() => null),
       sb(`gn_caixa_transferencia?fechamento_id=eq.${fid}&select=*&order=criado_em`).catch(() => null),
     ]);
+    // Alguém lançou, corrigiu ou trocou de caixa enquanto esta leitura estava no ar: ela é de
+    // antes, e aplicar tiraria da tela o que acabou de ser lançado. A próxima vem em 30 s.
+    if (!S.fech || S.fech.id !== fid || _cxGravando || _cxGravacoes !== _gravAntes) return;
     // Lançamento ainda na fila offline não pode ser varrido pelo que voltou do servidor.
     if (cancel) S.cancel = cancel.concat(S.cancel.filter(x => x._pendente));
     if (transf) S.transf = transf.concat(S.transf.filter(x => x._pendente));
@@ -2026,6 +2049,7 @@ async function refreshCaixaVivo() {
     } catch(_) {}
     S._saidasFechId = fid;
     S.supr = n || []; S.notas10 = d || [];
+    _pfJuntarPendentes();
     renderTudo();
     if (!$('pane-fechar').classList.contains('hidden')) renderFechar();
   } catch(e) {}
@@ -2257,7 +2281,7 @@ function renderTudo() {
     : '<div class="vazio">Nenhuma saída.</div>';
 
   $('listaSupr').innerHTML = S.supr.length ? S.supr.slice().reverse().map(s =>
-    `<div class="linha-item"><div class="desc">Nota<small>${s.descricao || ''}</small></div>
+    `<div class="linha-item"><div class="desc">Nota<small>${escHtmlCx(s.descricao || '')}</small></div>
     <div class="val">${money(s.valor)}${_pend(s)}</div><button class="del" onclick="excluir('gn_caixa_suprimento','${s.id}','supr')">✕</button></div>`).join('')
     : '<div class="vazio">Fundo todo em dinheiro.</div>';
 
@@ -2648,7 +2672,9 @@ function renderPreFechamento() {
     const temTransf = !transferenciaPendente() && transfSemFoto === 0;
     const temNota10 = !nota10Pendente();
     const temDelivery = !deliveryPendente();
-    const allOk = temValor && temRepique && temSistema && temFotoSistema && temFotos && temBuffet && temJust && temCancel && temTransf && temNota10 && temDelivery && isFechado;
+    const confExigida = !!(window.gnConfBandeiraExigida && window.gnConfBandeiraExigida(S.loja, S.fech.data));
+    const confFalta = confBandeirasFaltando().length;
+    const allOk = temValor && temRepique && temSistema && temFotoSistema && temFotos && temBuffet && temJust && temCancel && temTransf && temNota10 && temDelivery && !confFalta && isFechado;
     const semFotoCount = S.saidas.filter(s => !s.foto || s.foto.trim() === '').length;
     preChk.innerHTML = `<div style="background:var(--graf3);border:1px solid ${allOk?'var(--ok)':'var(--linha)'};border-radius:8px;padding:10px 14px;margin-bottom:12px">
       <div style="font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">Pré-fechamento</div>
@@ -2656,6 +2682,7 @@ function renderPreFechamento() {
       ${ck(temValor, 'Valor encontrado preenchido')}
       ${ck(temRepique, 'Repique informado')}
       ${ck(temSistema, 'Total do sistema conferido')}
+      ${confExigida ? ck(!confFalta, confFalta ? `Sistema por bandeira — falta${confFalta === 1 ? '' : 'm'} ${confFalta}` : 'Sistema por bandeira preenchido') : ''}
       ${ck(temFotoSistema, 'Foto do caixa do sistema')}
       ${ck(temFotos, semFotoCount > 0 ? `Fotos dos comprovantes (${semFotoCount} sem foto)` : 'Fotos dos comprovantes')}
       ${cancelamentoExigido() ? ck(temCancel,
@@ -2751,6 +2778,13 @@ function calcDifSistema() {
 // abrir dez modais, um por bandeira, é o que fazia ninguém conferir. O mesmo número vive
 // também dentro do Conferir de cada bandeira; os dois leem e gravam o mesmo lugar.
 let _confVerTodas = false;
+// Bandeira com lançamento no app e sem o valor do sistema — trava o fechamento (pedido do dono,
+// 23/12/2026). Só exige o preenchimento: diferença é mostrada, não impede fechar.
+function confBandeirasFaltando() {
+  if (!S.fech || !window.gnConfBandeiraExigida || !window.gnConfBandeiraExigida(S.loja, S.fech.data)) return [];
+  const mapa = S.fech.conferencia_loja || {};
+  return ENTRADAS.filter(b => totEntradaK(b.k) > 0 && mapa[b.k] == null).map(b => b.k);
+}
 function _confToggleTodas(){ _confVerTodas = !_confVerTodas; renderConfBandeiras(); }
 
 function renderConfBandeiras() {
@@ -2772,6 +2806,7 @@ function renderConfBandeiras() {
   const ocultas = ENTRADAS.length - visiveis.length;
 
   let somaSistema = 0, somaApp = 0, nDiverg = 0;
+  const faltando = confBandeirasFaltando();
   const linhas = visiveis.map(b => {
     const app = totEntradaK(b.k);
     const sis = mapa[b.k] != null ? Number(mapa[b.k]) : null;
@@ -2785,7 +2820,7 @@ function renderConfBandeiras() {
     return `<div class="cb-linha${dif != null && !bate ? ' ruim' : ''}">
         <div class="cb-nm">${b.k}</div>
         <div class="cb-app" title="Lançado no app">${money(app)}</div>
-        <input class="cb-in" type="text" inputmode="decimal" placeholder="sistema"
+        <input class="cb-in${faltando.includes(b.k) ? ' falta' : ''}" type="text" inputmode="decimal" placeholder="sistema"
           value="${sis != null ? String(sis.toFixed(2)).replace('.', ',') : ''}"
           onchange="salvarEsperadoLoja(this.value, '${b.k.replace(/'/g, "\\'")}')">
         <div class="cb-dif" style="color:${cor}">${txtDif}</div>
@@ -2814,6 +2849,8 @@ function renderConfBandeiras() {
   box.innerHTML = `
     <div class="cb-ajuda">Lance aqui o que o <b>sistema</b> mostra em cada bandeira. A diferença
       aparece na hora, e a bandeira que não fechar fica marcada.</div>
+    ${faltando.length ? `<div class="cb-nota alerta" id="cbFalta">✍️ <b>Obrigatório pra fechar:</b> falta o valor do sistema em
+      ${faltando.length === 1 ? '<b>1 bandeira</b>' : `<b>${faltando.length} bandeiras</b>`} (${faltando.join(', ')}). Se o sistema não mostra nada nela, digite 0.</div>` : ''}
     <div class="cb-cab"><div class="cb-nm">Bandeira</div><div class="cb-app">No app</div>
       <div class="cb-in-cab">No sistema</div><div class="cb-dif">Dif.</div></div>
     ${linhas || '<div class="cb-vazio">Nenhum recebimento lançado ainda.</div>'}
@@ -3058,6 +3095,9 @@ async function fecharCaixa() {
     erros.push('• Valor Encontrado em Caixa não preenchido');
   if ($('totalSistema').value.trim() === '')
     erros.push('• Total Real do Sistema não preenchido');
+  const semSistema = confBandeirasFaltando();
+  if (semSistema.length)
+    erros.push(`• Sistema por bandeira: falta o valor do sistema em ${semSistema.join(', ')} (Conferência por Bandeira; digite 0 se o sistema não mostra nada)`);
   if (!S.fech?.foto_sistema)
     erros.push('• Foto do Caixa do Sistema não anexada');
   // Ou houve cancelamento e ele está lançado, ou alguém assina que não houve. Silêncio
@@ -3141,6 +3181,12 @@ async function fecharCaixa() {
   // e pro rateio da semana, e desfazer depois é conserto em três lugares.
   if (!_confirmarRepique(rq)) { $('repiqueInput').focus(); return; }
   if (!(await _confirmarTotalSistema(sistema))) { $('totalSistema').focus(); return; }
+  // Lançamento guardado sem internet sobe antes de fechar, senão o caixa fecha faltando.
+  if (_pfLoad().length) {
+    await flushPending();
+    const n = _pfLoad().length;
+    if (n && !confirm(`⚠️ ${n} lançamento(s) ainda estão só neste aparelho, sem subir pro banco.\n\nSe fechar agora, o Check-list fica sem eles até a internet voltar.\n\nFechar mesmo assim?`)) return;
+  }
   try {
     const u = await sb(`gn_caixa_fechamento?id=eq.${S.fech.id}`, {
       method: 'PATCH', prefer: 'return=representation',
@@ -3460,21 +3506,19 @@ async function confirmarResolverDiverg() {
   btn.disabled = true; btn.textContent = 'Salvando...';
   try {
     const comKey = LOJA_COM_MAP[S.loja] || S.loja;
-    const lojaRow = await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`);
-    const allData = lojaRow?.[0]?.all_data || {};
-    const conferencias = allData.caixa_conferencias || {};
-    const conf = conferencias[S.fech.id];
-    if (!conf || !conf.tem_divergencia) { fecharModalResolverDiverg(); return; }
-    conf.divergencia_resolvida = {
-      resolvido_em: new Date().toISOString(),
-      resolvido_por: S.user?.nome || 'Usuário',
-      obs: $('resolverDivergObs').value.trim(),
-    };
-    conferencias[S.fech.id] = conf;
-    await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}`, {
-      method: 'PATCH',
-      body: { all_data: { ...allData, caixa_conferencias: conferencias } }
-    });
+    let conf = null;
+    const gravou = await gnAllDataMudar({ url: SB_URL, key: SB_KEY, loja: comKey, mudar: allData => {
+      const conferencias = allData.caixa_conferencias || {};
+      conf = conferencias[S.fech.id];
+      if (!conf || !conf.tem_divergencia) return null;
+      conf.divergencia_resolvida = {
+        resolvido_em: new Date().toISOString(),
+        resolvido_por: S.user?.nome || 'Usuário',
+        obs: $('resolverDivergObs').value.trim(),
+      };
+      return { ...allData, caixa_conferencias: conferencias };
+    } });
+    if (!gravou) { fecharModalResolverDiverg(); return; }
     S.confAtual = conf;
     fecharModalResolverDiverg();
     toast('📝 Divergência marcada como identificada');
@@ -3789,9 +3833,14 @@ async function excluir(tabela, id, arr) {
   // 22 das 40 primeiras fotos órfãs lá (ver comentário em onFotoSaidaChange).
   const fotoDoItem = item && item.foto ? item.foto : null;
   if (item?._pendente) {
+    // O lançamento pode já estar no banco (a internet caiu depois de gravar, ou a fila está
+    // mandando agora): tirar só da fila deixaria ele lá. O id é o mesmo nos dois lados, então
+    // vai um DELETE no lugar — de linha que não existe, não faz nada.
     _pfDequeue(id);
+    _pfEnqueue({ tempId: uuid(), realId: id, tabela, method: 'DELETE' });
     S[arr] = S[arr].filter(x => x.id !== id);
     renderTudo(); toast('Excluído');
+    flushPending();
     return;
   }
   try {
@@ -4125,29 +4174,40 @@ function _confEsperadoLoja(k) {
   return (v === null || v === undefined || v === '') ? null : Number(v);
 }
 
-// Campo vazio APAGA a anotação, em vez de gravar zero: "não anotei" não é "anotei R$ 0,00",
-// e zero faria a tela cobrar o total inteiro como se estivesse faltando.
+// Campo vazio APAGA a anotação, em vez de gravar zero: "não anotei" não é "anotei R$ 0,00".
+// Zero DIGITADO é resposta (desde 23/12/2026, com o campo obrigatório): o app tem a bandeira e
+// o sistema não — é uma diferença de verdade, e a tela tem que mostrar.
+let _confLojaFila = Promise.resolve();
 async function salvarEsperadoLoja(txt, bandeira) {
   const k = bandeira || S.bandAtiva;
   if (!k || !S.fech) return;
   const cru = String(txt == null ? '' : txt).trim();
-  const v = cru === '' ? null : parseMoney(cru);
+  const v = !/\d/.test(cru) ? null : parseMoney(cru);
   const mapa = { ...(S.fech.conferencia_loja || {}) };
-  if (v === null || !(v > 0)) delete mapa[k]; else mapa[k] = v;
+  if (v === null) delete mapa[k]; else mapa[k] = v;
   S.fech.conferencia_loja = Object.keys(mapa).length ? mapa : {};
   // O mesmo número aparece em dois lugares (a lista do Fechar e o modal da bandeira).
   // Redesenhar os dois mantém a conta igual nos dois — ver duas respostas diferentes pro
   // mesmo caixa é o jeito mais rápido de a loja parar de confiar na tela.
   if (S.bandAtiva && !$('modalBand').classList.contains('hidden')) renderConferir();
   renderConfBandeiras();
-  try {
-    await sb(`gn_caixa_fechamento?id=eq.${S.fech.id}`,
-      { method: 'PATCH', prefer: 'return=minimal', body: { conferencia_loja: S.fech.conferencia_loja } });
-  } catch (e) {
-    _pfEnqueue({ tempId: uuid(), tabela: 'gn_caixa_fechamento', method: 'PATCH',
-                 realId: S.fech.id, body: { conferencia_loja: S.fech.conferencia_loja } });
-    toast('⚠️ Offline — anotação salva localmente');
-  }
+  const fid = S.fech.id;
+  // Uma por vez, e sempre em cima do que está no banco: outro aparelho pode ter anotado outra
+  // bandeira, e mandar o mapa daqui inteiro apagava a dele.
+  _confLojaFila = _confLojaFila.then(async () => {
+    const aplicar = base => { const m = { ...(base || {}) }; if (v === null) delete m[k]; else m[k] = v; return m; };
+    try {
+      const at = await sb(`gn_caixa_fechamento?id=eq.${fid}&select=conferencia_loja`);
+      const daqui = S.fech && S.fech.id === fid ? S.fech.conferencia_loja : {};
+      const novo = aplicar(at && at[0] ? at[0].conferencia_loja : daqui);
+      await sb(`gn_caixa_fechamento?id=eq.${fid}`, { method: 'PATCH', prefer: 'return=minimal', body: { conferencia_loja: novo } });
+    } catch (e) {
+      _pfEnqueue({ tempId: uuid(), tabela: 'gn_caixa_fechamento', method: 'PATCH', realId: fid,
+                   confLoja: { k, v }, body: { conferencia_loja: S.fech && S.fech.id === fid ? S.fech.conferencia_loja : aplicar({}) } }, fid);
+      toast('⚠️ Offline — anotação salva localmente');
+    }
+  });
+  await _confLojaFila;
 }
 
 function _mostrarPaneLancar() {
@@ -4353,11 +4413,11 @@ async function confirmarBand() {
   if (_confirmarBandEmVoo) return;
   const v = parseMoney($('modalVal').value); if (v <= 0) { toast('Valor inválido'); return; }
   _confirmarBandEmVoo = true;
-  const body = { fechamento_id: S.fech.id, bandeira: S.bandAtiva, valor: v };
+  const body = { id: uuid(), fechamento_id: S.fech.id, bandeira: S.bandAtiva, valor: v };
   fecharModal();
   try {
-    const row = await sb('gn_caixa_comprovante', { method: 'POST', prefer: 'return=representation', body });
-    S.comprovantes.push(row[0]);
+    const row = await _cxInserir('gn_caixa_comprovante', body);
+    _cxPor('comprovantes', row);
     // "Dia sem delivery" e um iFood/Online lançado não podem coexistir — igual à nota sem 10%.
     if (_ehBandeiraDelivery(body.bandeira) && semDeliveryDeclarado()) await desfazerSemDelivery();
     renderTudo(); toast('Lançado ' + money(v));
@@ -4365,9 +4425,7 @@ async function confirmarBand() {
     // (corrigindo um esquecimento) também precisa refletir no Check-list/comissão.
     if (S.fech?.data) sincronizarChecklist(S.fech.data).catch(()=>{});
   } catch(e) {
-    const tempId = uuid();
-    S.comprovantes.push({id:tempId,_pendente:true,fechamento_id:S.fech.id,bandeira:S.bandAtiva,valor:v});
-    _pfEnqueue({tempId,tabela:'gn_caixa_comprovante',method:'POST',body});
+    _pfGuardar('gn_caixa_comprovante', body);
     if (_ehBandeiraDelivery(body.bandeira) && semDeliveryDeclarado()) await desfazerSemDelivery();
     renderTudo(); toast('⚠️ Offline — salvo localmente');
   } finally {
@@ -4507,19 +4565,17 @@ async function addSaida() {
     return;
   }
   _addSaidaEmVoo = true;
-  const body = { fechamento_id: S.fech.id, categoria: cat, nome: $('saidaNome').value.trim() || null, valor: v, justificativa: just || null };
+  const body = { id: uuid(), fechamento_id: S.fech.id, categoria: cat, nome: $('saidaNome').value.trim() || null, valor: v, justificativa: just || null };
   $('saidaVal').value = ''; $('saidaNome').value = ''; $('saidaJust').value = '';
   _syncSaidaAvisoCat();
   try {
-    const row = await sb('gn_caixa_despesa', { method: 'POST', prefer: 'return=representation', body });
-    S.saidas.push(row[0]); renderTudo(); toast('Saída registrada');
+    const row = await _cxInserir('gn_caixa_despesa', body);
+    _cxPor('saidas', row); renderTudo(); toast('Saída registrada');
     // Idem exclusão (ver excluir()) — uma saída adicionada com o caixa já fechado também
     // precisa refletir no Check-list/comissão.
     if (S.fech?.data) sincronizarChecklist(S.fech.data).catch(()=>{});
   } catch(e) {
-    const tempId = uuid();
-    S.saidas.push({id:tempId,_pendente:true,fechamento_id:S.fech.id,categoria:body.categoria,nome:body.nome,valor:v,justificativa:body.justificativa});
-    _pfEnqueue({tempId,tabela:'gn_caixa_despesa',method:'POST',body});
+    _pfGuardar('gn_caixa_despesa', body);
     renderTudo(); toast('⚠️ Offline — salvo localmente');
   } finally {
     _addSaidaEmVoo = false;
@@ -4528,15 +4584,13 @@ async function addSaida() {
 
 async function addSuprNota() {
   const v = parseMoney($('suprVal').value); if (v <= 0) { toast('Valor inválido'); return; }
-  const body = { fechamento_id: S.fech.id, descricao: $('suprDesc').value.trim() || null, valor: v };
+  const body = { id: uuid(), fechamento_id: S.fech.id, descricao: $('suprDesc').value.trim() || null, valor: v };
   $('suprVal').value = ''; $('suprDesc').value = '';
   try {
-    const row = await sb('gn_caixa_suprimento', { method: 'POST', prefer: 'return=representation', body });
-    S.supr.push(row[0]); renderTudo(); toast('Nota add');
+    const row = await _cxInserir('gn_caixa_suprimento', body);
+    _cxPor('supr', row); renderTudo(); toast('Nota add');
   } catch(e) {
-    const tempId = uuid();
-    S.supr.push({id:tempId,_pendente:true,fechamento_id:S.fech.id,descricao:body.descricao,valor:v});
-    _pfEnqueue({tempId,tabela:'gn_caixa_suprimento',method:'POST',body});
+    _pfGuardar('gn_caixa_suprimento', body);
     renderTudo(); toast('⚠️ Offline — salvo localmente');
   }
 }
@@ -4689,8 +4743,8 @@ async function addCancelamento() {
   // lançar um cancelamento no nome de quem não autorizou.
   const body = { fechamento_id: S.fech.id, valor: v, motivo, motivo_categoria: categoria, autorizado_por: u.nome };
   try {
-    const row = await sb('gn_caixa_cancelamento', { method: 'POST', prefer: 'return=representation', body });
-    S.cancel.push(row[0]);
+    const row = await _cxInserir('gn_caixa_cancelamento', _cxMesmaTentativa(body));
+    _cxPor('cancel', row);
     $('cancelVal').value = ''; $('cancelMotivo').value = ''; $('cancelAutorNome').value = ''; $('cancelAutorSenha').value = '';
     $('cancelCategoria').selectedIndex = 0;
     // "Dia sem cancelamento" e um cancelamento lançado não podem coexistir.
@@ -4830,8 +4884,8 @@ async function addTransferencia() {
   if (erro) { $('transfMsg').textContent = erro; return; }
   const body = { fechamento_id: S.fech.id, mesa_origem: origem, mesa_destino: destino, motivo, autorizado_por: u.nome };
   try {
-    const row = await sb('gn_caixa_transferencia', { method: 'POST', prefer: 'return=representation', body });
-    S.transf.push(row[0]);
+    const row = await _cxInserir('gn_caixa_transferencia', _cxMesmaTentativa(body));
+    _cxPor('transf', row);
     $('transfOrigem').value = ''; $('transfDestino').value = ''; $('transfMotivo').value = '';
     $('transfAutorNome').value = ''; $('transfAutorSenha').value = '';
     // "Dia sem transferência" e uma transferência lançada não podem coexistir.
@@ -4933,18 +4987,16 @@ function _limparGarcom() {
 async function addNota10() {
   const v = parseMoney($('dezVal').value); if (v <= 0) { toast('Valor inválido'); return; }
   const garcom = _garcomEscolhido(); if (garcom === false) return;
-  const body = { fechamento_id: S.fech.id, mesa: $('dezMesa').value.trim() || null, garcom, valor: v };
+  const body = { id: uuid(), fechamento_id: S.fech.id, mesa: $('dezMesa').value.trim() || null, garcom, valor: v };
   $('dezVal').value = ''; $('dezMesa').value = ''; _limparGarcom();
   try {
-    const row = await sb('gn_caixa_gorjeta', { method: 'POST', prefer: 'return=representation', body });
-    S.notas10.push(row[0]);
+    const row = await _cxInserir('gn_caixa_gorjeta', body);
+    _cxPor('notas10', row);
     // "Dia sem nota sem 10%" e uma nota lançada não podem coexistir — igual ao cancelamento.
     if (semNota10Declarado()) await desfazerSemNota10();
     renderTudo(); toast('Nota add');
   } catch(e) {
-    const tempId = uuid();
-    S.notas10.push({id:tempId,_pendente:true,fechamento_id:S.fech.id,mesa:body.mesa,garcom:body.garcom,valor:v});
-    _pfEnqueue({tempId,tabela:'gn_caixa_gorjeta',method:'POST',body});
+    _pfGuardar('gn_caixa_gorjeta', body);
     // Mesmo offline a contradição não pode ficar na tela: a nota já está lançada aqui.
     if (semNota10Declarado()) await desfazerSemNota10();
     renderTudo(); toast('⚠️ Offline — salvo localmente');
@@ -5611,11 +5663,61 @@ document.getElementById('dezVal').addEventListener('keydown', e => { if (e.key =
 document.addEventListener('keydown', e => { if (e.key === 'Escape') fecharModal(); });
 
 // ─── FILA OFFLINE ─────────────────────────────────────────────
-function _pfKey(){ return 'gn_cx_pend_'+(S.fech?.id||''); }
-function _pfLoad(){ try{ return JSON.parse(localStorage.getItem(_pfKey())||'[]'); }catch(_){ return []; } }
-function _pfSave(q){ try{ localStorage.setItem(_pfKey(),JSON.stringify(q)); }catch(_){} }
-function _pfEnqueue(item){ const q=_pfLoad(); q.push(item); _pfSave(q); _pfBadge(); }
-function _pfDequeue(tempId){ _pfSave(_pfLoad().filter(i=>i.tempId!==tempId)); _pfBadge(); }
+// Cada lançamento nasce com o id dele AQUI no aparelho, e o banco não aceita o mesmo id duas
+// vezes. Antes o id vinha do banco: se a internet caía depois de gravar e antes da resposta, o
+// app guardava na fila e mandava de novo, e o comprovante entrava em dobro (Nova Iguaçu,
+// 04/11/2026: 7 comprovantes, R$ 3.987,28 a mais).
+function _pfKey(fid){ return 'gn_cx_pend_'+(fid||S.fech?.id||''); }
+function _pfLoad(fid){ try{ return JSON.parse(localStorage.getItem(_pfKey(fid))||'[]'); }catch(_){ return []; } }
+function _pfSave(q,fid){ try{ localStorage.setItem(_pfKey(fid),JSON.stringify(q)); }catch(_){} }
+function _pfEnqueue(item,fid){ const q=_pfLoad(fid); q.push(item); _pfSave(q,fid); _pfBadge(); }
+function _pfDequeue(tempId,fid){ _pfSave(_pfLoad(fid).filter(i=>i.tempId!==tempId),fid); _pfBadge(); }
+// Grava um lançamento. "Já existe esse id" = a tentativa anterior chegou: vale a linha do banco.
+async function _cxInserir(tabela, body){
+  // A coluna `tipo` do suprimento é obrigatória no banco e o app nunca mandou: toda nota era
+  // recusada, virava "offline" e segurava a fila atrás dela. Aqui (e não no addSuprNota) pra
+  // valer também pra nota que já está presa na fila de um aparelho.
+  if(tabela==='gn_caixa_suprimento'&&!body.tipo) body={...body,tipo:'nota'};
+  try{
+    const row=await sb(tabela,{method:'POST',prefer:'return=representation',body});
+    return (row&&row[0])||body;
+  }catch(e){
+    if(!body.id||!/23505|duplicate key/i.test(e.message||'')) throw e;
+    const row=await sb(`${tabela}?id=eq.${body.id}&select=*`);
+    return (row&&row[0])||body;
+  }
+}
+// Põe na lista da tela, trocando a versão de mesmo id (a pendente vira a gravada, sem dobrar).
+function _cxPor(arr, row){
+  if(!row||(row.fechamento_id&&S.fech&&row.fechamento_id!==S.fech.id)) return;
+  const i=S[arr].findIndex(x=>String(x.id)===String(row.id));
+  if(i>=0) S[arr][i]=row; else S[arr].push(row);
+}
+// Sem internet: vai pra fila do caixa DELE (body.fechamento_id) e fica na tela como pendente.
+function _pfGuardar(tabela, body){
+  const arr=_arrPorTabela(tabela);
+  const ja=S[arr].find(x=>String(x.id)===String(body.id));
+  if(ja&&!ja._pendente) return;   // gravou, e o que falhou foi o passo seguinte
+  _pfEnqueue({tempId:body.id,tabela,method:'POST',body},body.fechamento_id);
+  _cxPor(arr,{...body,_pendente:true});
+}
+// A tela depois de ler o banco: soma o que ainda está na fila e tira o que está pra ser excluído.
+function _pfJuntarPendentes(){
+  _pfLoad().forEach(i=>{
+    const arr=_arrPorTabela(i.tabela); if(!arr) return;
+    if(i.method==='DELETE') S[arr]=S[arr].filter(x=>String(x.id)!==String(i.realId));
+    else if(i.method==='PATCH') S[arr]=S[arr].map(x=>String(x.id)===String(i.realId)?{...x,...i.body}:x);
+    else if(!S[arr].some(x=>String(x.id)===String(i.tempId))) S[arr].push({...i.body,id:i.tempId,_pendente:true});
+  });
+}
+// Cancelamento e transferência não têm fila: quem tenta de novo é a pessoa. Repetindo o MESMO
+// lançamento depois de uma falha, vai o mesmo id — se o primeiro tinha gravado, não dobra.
+let _cxTentativa = null;
+function _cxMesmaTentativa(body){
+  const txt=JSON.stringify(body);
+  if(!_cxTentativa||_cxTentativa.txt!==txt) _cxTentativa={txt,id:uuid()};
+  return {id:_cxTentativa.id,...body};
+}
 function _pfBadge(){
   const q=_pfLoad(); const b=$('offline-banner');
   if(!b) return;
@@ -5628,56 +5730,50 @@ function _arrPorTabela(tabela){
   if(tabela==='gn_caixa_suprimento') return 'supr';
   if(tabela==='gn_caixa_gorjeta') return 'notas10';
   if(tabela==='gn_caixa_cancelamento') return 'cancel';
+  if(tabela==='gn_caixa_transferencia') return 'transf';
   return null;
 }
-// Um envio da fila por vez: a internet voltando e o botão Salvar podem chamar quase juntos, e
-// cada um lia a fila inteira e lançava tudo de novo. Quem chega no meio espera o mesmo envio.
-let _pfEnviando = null;
+// Um reenvio por vez: "Salvar" junto com a volta da internet mandava a fila duas vezes. E a fila
+// é relida a cada item — antes ela era regravada no fim com a cópia do começo, e o que fosse
+// lançado no meio sumia.
+let _pfRodando = null;
 function flushPending(){
-  if(!_pfEnviando) _pfEnviando=_pfEnviarFila().finally(()=>{ _pfEnviando=null; });
-  return _pfEnviando;
+  if(!_pfRodando) _pfRodando=_flushPendingAgora().finally(()=>{ _pfRodando=null; });
+  return _pfRodando;
 }
-async function _pfEnviarFila(){
-  if(!S.fech?.id) return;
-  const q=_pfLoad(); if(!q.length) return;
-  // Lançamento guardado pelo app antigo não tem id. Ganha um AGORA, gravado na fila antes de
-  // enviar: se a resposta se perder, o próximo envio leva o mesmo id e o banco não duplica.
-  if(q.some(i=>i.method==='POST'&&i.body&&!i.body.id)){
-    q.forEach(i=>{ if(i.method==='POST'&&i.body&&!i.body.id) i.body.id=uuid(); });
-    _pfSave(q);
-  }
-  // No fim tira da fila só o que subiu: lançamento feito DURANTE o envio (ou outro caixa aberto
-  // no meio) não pode ser sobrescrito pela lista lida lá no começo.
-  const chave=_pfKey(), subiu=new Set();
-  for(const item of q){
+async function _flushPendingAgora(){
+  const fid=S.fech?.id;
+  if(!fid||!_pfLoad(fid).length) return;
+  const aqui=()=>S.fech&&S.fech.id===fid;
+  let mexeuValor=false, item;
+  while((item=_pfLoad(fid)[0])){
+    const arrKey=_arrPorTabela(item.tabela);
     try{
       if(item.method==='DELETE'){
         await sb(`${item.tabela}?id=eq.${item.realId}`,{method:'DELETE',prefer:'return=minimal'});
-        const arrKey=_arrPorTabela(item.tabela);
-        if(arrKey) S[arrKey]=S[arrKey].filter(r=>String(r.id)!==String(item.realId));
+        if(arrKey&&aqui()) S[arrKey]=S[arrKey].filter(r=>String(r.id)!==String(item.realId));
       } else if(item.method==='PATCH'){
         // Sem este ramo, um PATCH enfileirado caía no POST lá embaixo e CRIAVA uma linha
         // nova em vez de atualizar a existente — num fechamento, um segundo fechamento
         // do mesmo turno.
-        await sb(`${item.tabela}?id=eq.${item.realId}`,{method:'PATCH',prefer:'return=minimal',body:item.body});
-      } else {
-        const row=await sb(item.tabela,{method:'POST',prefer:'return=representation',body:item.body});
-        const arrKey=_arrPorTabela(item.tabela);
-        if(arrKey&&row[0]){
-          // Se o lançamento já tinha gravado (só a resposta se perdeu), a atualização de 30 s
-          // pode ter trazido a linha: tira a repetida antes de trocar a pendente por ela.
-          S[arrKey]=S[arrKey].filter(r=>String(r.id)!==String(row[0].id));
-          const idx=S[arrKey].findIndex(r=>r.id===item.tempId);
-          if(idx>=0) S[arrKey][idx]={...row[0]};
-          else S[arrKey].push(row[0]);
+        let body=item.body;
+        if(item.confLoja){
+          const at=await sb(`${item.tabela}?id=eq.${item.realId}&select=conferencia_loja`);
+          if(at&&at[0]){ const m={...(at[0].conferencia_loja||{})}; const {k,v}=item.confLoja; if(v==null) delete m[k]; else m[k]=v; body={conferencia_loja:m}; }
         }
+        await sb(`${item.tabela}?id=eq.${item.realId}`,{method:'PATCH',prefer:'return=minimal',body});
+      } else {
+        const row=await _cxInserir(item.tabela,{...item.body,id:item.body.id||item.tempId});
+        // Se saiu da fila no meio, a pessoa excluiu: o DELETE dela já está na fila, logo atrás.
+        if(arrKey&&aqui()&&_pfLoad(fid).some(i=>i.tempId===item.tempId)) _cxPor(arrKey,row);
       }
-      subiu.add(item.tempId);
     } catch(e){ break; }
+    _pfDequeue(item.tempId,fid);
+    if(item.method!=='PATCH'&&(arrKey==='comprovantes'||arrKey==='saidas')) mexeuValor=true;
   }
-  let rem=[];
-  try{ rem=JSON.parse(localStorage.getItem(chave)||'[]').filter(i=>!subiu.has(i.tempId)); localStorage.setItem(chave,JSON.stringify(rem)); }catch(_){}
-  if(!rem.length){ renderTudo(); toast('✓ Lançamentos sincronizados!'); }
+  if(aqui()&&!_pfLoad(fid).length){ renderTudo(); toast('✓ Lançamentos sincronizados!'); }
+  // Igual ao lançamento com internet: o Check-list acompanha o caixa.
+  if(mexeuValor&&aqui()&&S.fech.data) sincronizarChecklist(S.fech.data).catch(()=>{});
   _pfBadge();
 }
 

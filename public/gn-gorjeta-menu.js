@@ -12,6 +12,12 @@
        equipe, pool de rateio); o Caixa ganha um selo "!" quando há dia já passado da
        semana atual sem bruto lançado.
 
+     • Pool e Saldo Pool ganham a troca de semana (‹ S51 ›), que só existia no Caixa
+       (pedido do Tiago, 23/12/2026: no celular não achava a semana passada no Pool). Ela
+       fica FORA do #content, presa em cima: sair do campo "Valor a distribuir" redesenha o
+       Pool, e um botão lá dentro sumiria no meio do toque. Usa o setSemIdx() de sempre,
+       com a mesma pergunta ao sair da semana atual e a mesma faixa vermelha.
+
    Nada é apagado nem copiado. Os botões chamam o setTab() de sempre, e as telas embaixo
    do número grande são as de sempre (renderSemana, renderFuncs, renderPool...), com os
    mesmos campos, travas, cálculos (calcSemana) e relatórios. Quem vê cada aba continua
@@ -32,11 +38,17 @@
     ['saldo', '🏦', 'Saldo Pool', 'o que ficou retido'], ['backup', '💾', 'Dados', 'cópia e restauração'],
     ['log', '📋', 'Log', 'o que foi mexido'], ['auditoria', '📜', 'Auditoria', 'histórico de alterações'], ['guia', '❓', 'Guia', 'passo a passo do app']];
 
+  var SEMANA_EM = ['pool', 'saldo'];   // abas com a troca de semana no topo
+
   var css = `
   #gjm-menu,#gjm-veu{display:none}
   @media (max-width:767px){
     body.gjm-on #tab-bar{display:none!important}
     html.gjm-on,body.gjm-on{overflow-x:hidden;max-width:100%}
+    /* #app preso na parte VISÍVEL da tela, como os menus dos outros apps. Com o height:100vh de
+       gn-comissoes.html o Android às vezes conta a faixa escondida (barra do navegador/do sistema)
+       e o menu ficava abaixo da borda, sem os ícones (24/12/2026). */
+    body.gjm-on #app{position:fixed;top:0;right:0;bottom:0;left:0;height:auto}
     body.gjm-on .header{flex-wrap:wrap;row-gap:6px}
     body.gjm-on #gjm-menu{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));flex-shrink:0;width:100%;box-sizing:border-box;
       background:var(--bg2);border-top:1px solid var(--bd);box-shadow:0 -4px 16px rgba(0,0,0,.06);
@@ -54,6 +66,8 @@
        sobem para cima do menu, senão cobrem os botões. */
     body.gjm-on #gn-vendahist-faixa{bottom:calc(80px + env(safe-area-inset-bottom,0px))!important}
     body.gjm-on #gn-deploy-update-banner{bottom:calc(86px + env(safe-area-inset-bottom,0px))!important}
+    /* A pergunta "Sair da semana atual?" fica por cima dessas faixas, que tapavam o aviso dela. */
+    body.gjm-on .sem-overlay{z-index:2147483001}
 
     body.gjm-on #gjm-veu.on{display:flex;position:fixed;inset:0;z-index:300;background:rgba(0,0,0,.45);align-items:flex-end;justify-content:center}
     #gjm-veu .gjm-folha{background:var(--bg);width:100%;max-width:520px;border-radius:22px 22px 0 0;padding:8px 14px calc(18px + env(safe-area-inset-bottom,0px));max-height:85vh;overflow-y:auto;box-sizing:border-box}
@@ -66,6 +80,11 @@
     #gjm-veu button .t{flex:1;min-width:0}
     #gjm-veu button .t b{display:block;font-size:14.5px}
     #gjm-veu button .t span{display:block;font-size:12px;color:var(--gy)}
+
+    body.gjm-on #gjm-semana{margin:0;padding:10px 14px;flex-shrink:0;background:var(--bg)}
+    #gjm-semana select{min-width:0;min-height:44px;font-family:inherit;font-size:14px;text-align:center;text-align-last:center;text-overflow:ellipsis}
+    #gjm-semana button{min-width:48px;min-height:44px;font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+    #gjm-semana button:disabled{opacity:.35}
 
     .gjm-hero{text-align:center;background:var(--bg2);border:1px solid var(--bd);border-radius:18px;padding:14px 12px 12px;margin:14px 14px 0}
     .gjm-hero .n{font-size:34px;font-weight:900;line-height:1.05;color:var(--txt);font-variant-numeric:tabular-nums}
@@ -108,7 +127,14 @@
       var passados = 0;
       if (typeof calcSemIdxAtual === 'function' && idx === calcSemIdxAtual()) {
         var hoje = new Date(); hoje.setHours(0, 0, 0, 0);
-        sem.days.forEach(function (d) { if (new Date(sem.year, d.m - 1, d.d) < hoje) passados++; });
+        sem.days.forEach(function (d) {
+          var dt = new Date(d.y || sem.year, d.m - 1, d.d);   // d.y: na semana do réveillon, janeiro é do ano seguinte
+          if (!(dt < hoje)) return;
+          // Loja fechada no dia (Natal, Ano Novo): não tem bruto a lançar.
+          var iso = dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2);
+          if (window.gnLojaFechada && window.gnLojaFechada(iso, LOJA)) return;
+          passados++;
+        });
       }
       return { bruto: bruto, dias: dias, base: c.baseTotal, pool: c.poolRateio, dist: wd.dist, pct: c.pct, liq: liq, eleg: eleg, nomes: nomes, falta: falta, faltando: Math.max(0, passados - dias) };
     } catch (e) { return null; }
@@ -123,6 +149,74 @@
     if (aba === 'pool') return '<div class="gjm-hero" id="gjm-hero"><div class="n or">' + brl(n.pool) + '</div><div class="l">pool de rateio</div><div class="s">' +
       (n.dist === 'NÃO' ? '<b class="am">Distribuir: NÃO, fica retido</b>' : 'Distribuir: SIM') + ' · ' + Math.round((n.pct || 0) * 100) + '% distribuído</div></div>';
     return '';
+  }
+
+  // Troca de semana no topo (Pool e Saldo Pool). Só navega: quem muda a semana é o setSemIdx().
+  function barraSemana(aba) {
+    var el = document.getElementById('gjm-semana'), ct = document.getElementById('content');
+    if (SEMANA_EM.indexOf(aba) < 0 || !ct || !ct.parentNode) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement('div'); el.id = 'gjm-semana'; el.className = 'wnav';
+      el.innerHTML = '<button type="button" data-gjm-sem="-1" aria-label="Semana anterior">‹</button>' +
+        '<select aria-label="Semana"></select><button type="button" data-gjm-sem="1" aria-label="Próxima semana">›</button>';
+      el.addEventListener('click', function (e) {
+        var b = e.target.closest('button[data-gjm-sem]'); if (b) setSemIdx(state.semIdx + Number(b.getAttribute('data-gjm-sem')));
+      });
+      el.querySelector('select').addEventListener('change', function () { setSemIdx(Number(this.value)); });
+    }
+    // Sempre acima da faixa "não está na semana atual", para não pular de lugar quando ela aparece.
+    var antes = document.getElementById('avisoSemanaFora') || ct;
+    if (el.nextElementSibling !== antes) ct.parentNode.insertBefore(el, antes);
+    var sel = el.querySelector('select'), atual = String(calcSemIdxAtual());
+    if (el.getAttribute('data-atual') !== atual) {
+      var anos = [], porAno = {};
+      CAL.forEach(function (w, i) {
+        if (!porAno[w.year]) { porAno[w.year] = ''; anos.push(w.year); }
+        porAno[w.year] += '<option value="' + i + '">S' + String(w.num).padStart(2, '0') + ' · ' + esc(w.header) + (String(i) === atual ? ' · atual' : '') + '</option>';
+      });
+      sel.innerHTML = anos.map(function (a) { return '<optgroup label="' + a + '">' + porAno[a] + '</optgroup>'; }).join('');
+      el.setAttribute('data-atual', atual);
+    }
+    // Cancelar a pergunta deixa o seletor na semana recusada: aqui ele volta para a da tela.
+    if (sel.value !== String(state.semIdx)) sel.value = String(state.semIdx);
+    el.querySelector('[data-gjm-sem="-1"]').disabled = state.semIdx <= 0;
+    el.querySelector('[data-gjm-sem="1"]').disabled = state.semIdx >= CAL.length - 1;
+  }
+
+  // Antes de mudar de semana, o campo em edição é gravado na semana em que foi digitado. Sem
+  // isto, no aparelho em que o toque no botão não tira o foco (iPhone), o redesenho tirava o
+  // campo da tela já com a semana nova e o valor ia para a semana errada.
+  function gravarCampoAberto() {
+    var a = document.activeElement, ct = document.getElementById('content');
+    if (a && ct && ct.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName)) a.blur();
+  }
+  // Saldo Pool: valor, motivo e obs. da saída só gravam no "+ Registrar saída", e qualquer
+  // redesenho (troca de semana, sincronização de 25 s que esperava a pessoa sair do campo)
+  // apagava o que estava digitado. Cada campo tem o número da própria semana no id, então volta
+  // para o mesmo lugar. Registrar a saída limpa o formulário pelo renderSaldo(), que não passa aqui.
+  // Vale também no computador e com o menu desligado: não muda o desenho, só não perde o digitado.
+  var lojaDesenhada = null;
+  function guardarSaidas() {
+    if (abaAtual() !== 'saldo' || lojaDesenhada !== LOJA) return null;
+    return Array.prototype.filter.call(document.querySelectorAll('#content .saida-form input[id]'), function (i) { return i.value; })
+      .map(function (i) { return [i.id, i.value]; });
+  }
+  function devolverSaidas(l) {
+    if (l && abaAtual() === 'saldo') l.forEach(function (x) { var i = document.getElementById(x[0]); if (i && !i.value) i.value = x[1]; });
+  }
+  function embrulharTroca() {
+    var orig = window.setSemIdx;
+    if (typeof orig !== 'function' || orig.__gjm) return;
+    var novo = function () {
+      if (!ligado()) return orig.apply(this, arguments);
+      gravarCampoAberto();
+      var antes = state.semIdx;
+      var r = orig.apply(this, arguments);
+      if (state.semIdx !== antes && abaAtual() === 'pool') document.getElementById('content').scrollTop = 0;
+      return r;
+    };
+    novo.__gjm = true;
+    window.setSemIdx = novo;
   }
 
   function garantirMenu() {
@@ -151,9 +245,10 @@
     classe(document.documentElement, 'gjm-on', on);
     classe(document.body, 'gjm-on', on);
     var velho = document.getElementById('gjm-hero');
-    if (!on) { if (velho) velho.remove(); fecharMais(); return; }
+    if (!on) { if (velho) velho.remove(); barraSemana(''); fecharMais(); return; }
     var menu = garantirMenu(); if (!menu) return;
     var aba = abaAtual(), n = numeros();
+    barraSemana(aba);
     var naMais = MAIS.some(function (m) { return m[0] === aba; });
     html(menu, MENU.filter(function (m) { return permitida(m[0]); }).map(function (m) {
       var on2 = m[0] === aba || (m[0] === 'mais' && naMais);
@@ -186,9 +281,15 @@
 
   // Todo redesenho passa pelo render() de sempre; o menu vem logo depois.
   function embrulhar() {
+    embrulharTroca();
     var orig = window.render;
     if (typeof orig !== 'function' || orig.__gjm) return;
-    var novo = function () { var r = orig.apply(this, arguments); try { atualizar(); } catch (e) {} return r; };
+    var novo = function () {
+      var digitado = null; try { digitado = guardarSaidas(); } catch (e) {}
+      var r = orig.apply(this, arguments);
+      try { devolverSaidas(digitado); lojaDesenhada = LOJA; atualizar(); } catch (e) {}
+      return r;
+    };
     novo.__gjm = true;
     window.render = novo;
   }

@@ -78,9 +78,10 @@ const PED = { id: 'prov-cam', pedido_id: 'ped-1', catalogo_id: 'c-cam', loja_slu
   check('quem não tem a aba Entrega não recebe a pergunta', !semAba.modal && !semAba.consultouPedidos, semAba);
 
   // As regras de nome têm que ser as MESMAS do Check-list (é por elas que a nota vira entrada de carne).
-  const corpo = (txt, nome) => { const i = txt.indexOf('const ' + nome + ' = {'); return i < 0 ? null : txt.slice(txt.indexOf('{', i), txt.indexOf('};', i) + 1).replace(/\\\\/g, '\\').replace(/\s+/g, ''); };
-  const a = corpo(fs.readFileSync(CHK, 'utf8'), 'CARNES_ENTRADA_MATCH'), b = corpo(fs.readFileSync(LOJAS, 'utf8'), 'CARNES_NF_MATCH');
-  check('regras de nome da carne iguais às do Check-list (CARNES_ENTRADA_MATCH)', a && b && a === b, { checklist: a, lojas: b });
+  // Desde 24/12/2026 moram num lugar só (GN_CARNE_ENTRADA_MATCH): os dois apps apontam pra lá.
+  const a = fs.readFileSync(CHK, 'utf8').includes('const CARNES_ENTRADA_MATCH = window.GN_CARNE_ENTRADA_MATCH;');
+  const b = fs.readFileSync(LOJAS, 'utf8').includes('const CARNES_NF_MATCH = window.GN_CARNE_ENTRADA_MATCH;');
+  check('regras de nome da carne: uma lista só, a mesma no Check-list e no Lojas', a && b, { checklist: a, lojas: b });
   check('nenhum erro de JavaScript', erros.length === 0, erros);
   console.log(`\n${ok} OK, ${falhou} falhou`); await browser.close(); process.exit(falhou ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

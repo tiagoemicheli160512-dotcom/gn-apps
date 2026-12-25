@@ -2,6 +2,8 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
+<!-- 🧪 Testar travas (gn-testar-travas.html): só age dentro do quadro do teste. Tem que ser o 1º script. -->
+<script>if(window.name==='gn-teste'&&window.parent!==window)try{window.parent.__gnTeste.iniciar(window)}catch(e){window.stop();document.documentElement.innerHTML='';throw e}</script>
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0">
 <title>GN Manutenção</title>
 <!-- Antes do <style>: aplica o tema na hora, senão o app abre claro e pisca. -->
@@ -321,7 +323,9 @@ body{background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSys
 <script src="gn-armazenamento.js"></script>
 <script src="gn-lojas-config.js"></script>
 <script src="gn-travas-registro.js"></script>
+<script src="gn-cartao.js"></script>
 <script src="gn-escala-acesso.js"></script>
+<script src="gn-folgas-domingo.js"></script>
 <script src="gn-desperdicio-acesso.js"></script>
 <script src="gn-vendidos.js"></script>
 <script src="gn-validade-acesso.js"></script>
@@ -958,9 +962,20 @@ function getItensFiltradosPorLojaEPeriodo(){
   else if(S.lojaFiltro!=='Todas') items=items.filter(m=>m._loja===S.lojaFiltro);
   return items;
 }
+// Lista de chamados (e números dos botões de tipo): chamado que ainda não foi resolvido entra
+// em QUALQUER período — "Esta semana", "Sem. passada" e "Este mês" escondiam os abertos mais
+// antigos (pedido do Tiago, 22/12/2026: "Fazer assim mesmo"). O período segue valendo para os
+// resolvidos; Relatórios e o texto do WhatsApp continuam com getItensFiltradosPorLojaEPeriodo.
+function getItensChamados(){
+  const {from,to}=getPeriodoDates();
+  let items=S.itens.filter(m=>m.status!=='Resolvido' || (m._data>=from&&m._data<=to));
+  if(!isMaster()) items=items.filter(m=>m._loja===S.usuario.loja);
+  else if(S.lojaFiltro!=='Todas') items=items.filter(m=>m._loja===S.lojaFiltro);
+  return items;
+}
 
 function renderBotNav(){
-  const base=getItensFiltradosPorLojaEPeriodo();
+  const base=getItensChamados();
   const abas=[{ key:'Guia', icon:'📖', label:'Guia', pend:0 }];
   abas.push(...TIPOS.map(t=>({
     key:t.key, icon:t.icon, label:t.key.split('/')[0],
@@ -1132,7 +1147,7 @@ function renderLista(){
   if(S.filtro==='Auditoria'){ renderAuditoriaPanel(); return; }
   if(S.filtro==='Registrar'){ renderRegistrarPanel(); return; }
   if(S.filtro==='Guia'){ renderGuiaPanel(); return; }
-  let items=getItensFiltradosPorLojaEPeriodo();
+  let items=getItensChamados();
   const todos=S.filtro==='Todos';   // menu de baixo do celular: todos os tipos juntos
   items=items.filter(m=>todos||(m.tipo||'Estrutura')===S.filtro);
   // Busca rápida
@@ -1182,31 +1197,33 @@ async function salvarStatus(loja, data, itemId){
   const sel=$(`sel-${itemId}`); if(!sel) return;
   const novoStatus=sel.value;
   try{
-    const rows=await sb(`checklist_diario?data_operacao=eq.${data}&loja=eq.${encodeURIComponent(loja)}&select=manutencao`);
-    if(!rows.length){ toast('Registro não encontrado'); return; }
-    const arr=Array.isArray(rows[0].manutencao)?rows[0].manutencao:[];
-    const idx=arr.findIndex(m=>String(m.id)===String(itemId));
-    if(idx<0){ toast('Item não encontrado'); return; }
-    if(novoStatus==='Resolvido'&&arr[idx].status!=='Resolvido') arr[idx].resolved_at=new Date().toISOString();
-    // Resolvido não precisa mais da foto pra auditoria — apaga pra otimizar espaço
-    // (mesmo padrão do app RH/Financeiro pro caixa conferido).
-    const fotoAntiga=arr[idx].fotoBase64;
-    if(novoStatus==='Resolvido') arr[idx].fotoBase64='';
-    arr[idx].status=novoStatus;
-    await sb(`checklist_diario?data_operacao=eq.${data}&loja=eq.${encodeURIComponent(loja)}`,{
-      method:'PATCH', prefer:'return=minimal', body:{manutencao:arr}
-    });
+    let item=null, fotoAntiga='', achouLinha=false;
+    // Relê e grava só se a linha não mudou no meio: o Check-list da loja grava a lista inteira.
+    await gnLinhaMudar({ url:SB_URL, key:SB_KEY, tabela:'checklist_diario', filtro:`data_operacao=eq.${data}&loja=eq.${encodeURIComponent(loja)}`, colunas:'manutencao', mudar:linha=>{
+      achouLinha=true;
+      const arr=Array.isArray(linha.manutencao)?linha.manutencao:[];
+      item=arr.find(m=>String(m.id)===String(itemId))||null;
+      if(!item) return null;
+      if(novoStatus==='Resolvido'&&item.status!=='Resolvido') item.resolved_at=new Date().toISOString();
+      // Resolvido não precisa mais da foto pra auditoria — apaga pra otimizar espaço
+      // (mesmo padrão do app RH/Financeiro pro caixa conferido).
+      fotoAntiga=item.fotoBase64;
+      if(novoStatus==='Resolvido') item.fotoBase64='';
+      item.status=novoStatus;
+      return {manutencao:arr};
+    }});
+    if(!item){ toast(achouLinha?'Item não encontrado':'Registro não encontrado'); return; }
     if(novoStatus==='Resolvido'&&fotoAntiga) window.gnDeleteFotoStorage(SB_URL,SB_KEY,fotoAntiga);
     // Louça resolvida é reposição: pergunta quantas foram entregues e devolve ao saldo da
     // loja. É a metade que fecha o ciclo — sem ela o saldo só cai, e em dois meses vira um
     // número que ninguém leva a sério. Depois do PATCH do status: se a gravação do saldo
     // falhar, o status continua salvo (o conserto aconteceu de verdade) e é só a reposição
     // que fica pra lançar — o contrário deixaria o item eternamente pendente.
-    if(novoStatus==='Resolvido' && arr[idx].tipo==='Utensílio / Louça' && !arr[idx].reposicao_aplicada){
-      await _reporSaldoUtensilio(loja, data, itemId, arr[idx]);
+    if(novoStatus==='Resolvido' && item.tipo==='Utensílio / Louça' && !item.reposicao_aplicada){
+      await _reporSaldoUtensilio(loja, data, itemId, item);
     }
     const local=S.itens.find(m=>String(m.id)===String(itemId)&&m._loja===loja&&m._data===data);
-    if(local){ local.status=novoStatus; local.fotoBase64=arr[idx].fotoBase64; }
+    if(local){ local.status=novoStatus; local.fotoBase64=item.fotoBase64; }
     _logAuditoriaManut('ALTERAR_STATUS',{loja,setor:local?.setor||'',status:novoStatus});
     _lastIds=new Set(S.itens.filter(m=>m.status!=='Resolvido').map(m=>`${m._loja}:${m._data}:${m.id}`));
     atualizarTituloTab(S.itens.filter(m=>m.status!=='Resolvido').length);
@@ -1245,36 +1262,30 @@ async function _reporSaldoUtensilio(loja, data, itemId, item){
   if(n===0) return;
   const comKey=CHK_TO_COM[loja]||loja;
   try{
-    const rows=await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`);
-    const allData=(rows.length&&rows[0].all_data)||{};
-    const saldos=(allData.utensilios_saldo&&typeof allData.utensilios_saldo==='object')?allData.utensilios_saldo:{};
     const agora=new Date().toISOString();
     const quem=(S.usuario&&S.usuario.nome)||'manutenção';
-    // Peça que nunca passou pelo controle da loja: a reposição abre a linha com o que foi
-    // entregue. Melhor que descartar — é quantidade real que entrou na loja.
-    const reg=saldos[chave]||{nome:nome||chave, qtd:0, inicial:0, inicial_em:agora, inicial_por:quem};
-    reg.qtd=(parseFloat(reg.qtd)||0)+n;
-    if(nome) reg.nome=nome;
-    reg.atualizado_em=agora; reg.atualizado_por=quem;
-    saldos[chave]=reg;
-    await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}`,{
-      method:'PATCH',prefer:'return=minimal',body:{all_data:{...allData,utensilios_saldo:saldos}}
-    });
+    let reg;
+    await gnAllDataMudar({ url:SB_URL, key:SB_KEY, loja:comKey, mudar:allData=>{
+      const saldos=(allData.utensilios_saldo&&typeof allData.utensilios_saldo==='object')?allData.utensilios_saldo:{};
+      // Peça que nunca passou pelo controle da loja: a reposição abre a linha com o que foi
+      // entregue. Melhor que descartar — é quantidade real que entrou na loja.
+      reg=saldos[chave]||{nome:nome||chave, qtd:0, inicial:0, inicial_em:agora, inicial_por:quem};
+      reg.qtd=(parseFloat(reg.qtd)||0)+n;
+      if(nome) reg.nome=nome;
+      reg.atualizado_em=agora; reg.atualizado_por=quem;
+      saldos[chave]=reg;
+      return {...allData,utensilios_saldo:saldos};
+    }});
     // Marca no próprio item que a reposição já entrou, pra um segundo "Resolvido" não somar
     // de novo (o status pode ser remarcado).
-    const rows2=await sb(`checklist_diario?data_operacao=eq.${data}&loja=eq.${encodeURIComponent(loja)}&select=manutencao`);
-    if(rows2.length){
-      const arr2=Array.isArray(rows2[0].manutencao)?rows2[0].manutencao:[];
-      const i2=arr2.findIndex(m=>String(m.id)===String(itemId));
-      if(i2>=0){
-        arr2[i2].reposicao_aplicada=true;
-        arr2[i2].reposicao_qtd=n;
-        await sb(`checklist_diario?data_operacao=eq.${data}&loja=eq.${encodeURIComponent(loja)}`,{
-          method:'PATCH',prefer:'return=minimal',body:{manutencao:arr2}
-        });
-        if(item) { item.reposicao_aplicada=true; item.reposicao_qtd=n; }
-      }
-    }
+    const marcou=await gnLinhaMudar({ url:SB_URL, key:SB_KEY, tabela:'checklist_diario', filtro:`data_operacao=eq.${data}&loja=eq.${encodeURIComponent(loja)}`, colunas:'manutencao', mudar:linha=>{
+      const arr2=Array.isArray(linha.manutencao)?linha.manutencao:[];
+      const it2=arr2.find(m=>String(m.id)===String(itemId));
+      if(!it2) return null;
+      it2.reposicao_aplicada=true; it2.reposicao_qtd=n;
+      return {manutencao:arr2};
+    }});
+    if(marcou&&item){ item.reposicao_aplicada=true; item.reposicao_qtd=n; }
     _logAuditoriaManut('REPOR_UTENSILIO',{loja,peca:nome,qtd:n,saldo:reg.qtd});
     toast(`Reposição de ${n} lançada. Saldo da loja: ${reg.qtd}`);
   }catch(e){
@@ -1288,24 +1299,23 @@ async function salvarStatusOficial(loja, itemId){
   const novoStatus=sel.value;
   const comKey=CHK_TO_COM[loja]||loja;
   try{
-    const rows=await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`);
-    if(!rows.length){ toast('Loja não encontrada'); return; }
-    const allData=rows[0].all_data||{};
-    const items=Array.isArray(allData.manut_oficial_items)?allData.manut_oficial_items:[];
-    const idx=items.findIndex(m=>String(m.id)===String(itemId));
-    if(idx<0){ toast('Item não encontrado'); return; }
-    if(novoStatus==='Resolvido'&&items[idx].status!=='Resolvido') items[idx].resolved_at=new Date().toISOString();
-    // Resolvido não precisa mais da foto pra auditoria — apaga pra otimizar espaço
-    // (mesmo padrão do app RH/Financeiro pro caixa conferido).
-    const fotoAntiga=items[idx].fotoBase64;
-    if(novoStatus==='Resolvido') items[idx].fotoBase64='';
-    items[idx].status=novoStatus;
-    await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}`,{
-      method:'PATCH',prefer:'return=minimal',body:{all_data:{...allData,manut_oficial_items:items}}
-    });
+    let item=null, fotoAntiga='';
+    await gnAllDataMudar({ url:SB_URL, key:SB_KEY, loja:comKey, mudar:allData=>{
+      const items=Array.isArray(allData.manut_oficial_items)?allData.manut_oficial_items:[];
+      item=items.find(m=>String(m.id)===String(itemId))||null;
+      if(!item) return null;
+      if(novoStatus==='Resolvido'&&item.status!=='Resolvido') item.resolved_at=new Date().toISOString();
+      // Resolvido não precisa mais da foto pra auditoria — apaga pra otimizar espaço
+      // (mesmo padrão do app RH/Financeiro pro caixa conferido).
+      fotoAntiga=item.fotoBase64;
+      if(novoStatus==='Resolvido') item.fotoBase64='';
+      item.status=novoStatus;
+      return {...allData,manut_oficial_items:items};
+    }});
+    if(!item){ toast('Item não encontrado'); return; }
     if(novoStatus==='Resolvido'&&fotoAntiga) window.gnDeleteFotoStorage(SB_URL,SB_KEY,fotoAntiga);
     const local=S.itens.find(m=>String(m.id)===String(itemId));
-    if(local){ local.status=novoStatus; local.fotoBase64=items[idx].fotoBase64; if(novoStatus==='Resolvido'&&!local.resolved_at) local.resolved_at=new Date().toISOString(); }
+    if(local){ local.status=novoStatus; local.fotoBase64=item.fotoBase64; if(novoStatus==='Resolvido'&&!local.resolved_at) local.resolved_at=new Date().toISOString(); }
     _logAuditoriaManut('ALTERAR_STATUS',{loja,setor:local?.setor||'',status:novoStatus});
     _lastIds=new Set(S.itens.filter(m=>m.status!=='Resolvido').map(m=>`${m._loja}:${m._data}:${m.id}`));
     atualizarTituloTab(S.itens.filter(m=>m.status!=='Resolvido').length);
@@ -1317,16 +1327,15 @@ async function salvarStatusOficial(loja, itemId){
 async function confirmarResolucao(itemId, loja){
   const comKey=CHK_TO_COM[loja]||loja;
   try{
-    const rows=await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`);
-    if(!rows.length){ toast('Loja não encontrada'); return; }
-    const allData=rows[0].all_data||{};
-    const items=Array.isArray(allData.manut_oficial_items)?allData.manut_oficial_items:[];
-    const idx=items.findIndex(m=>String(m.id)===String(itemId));
-    if(idx<0){ toast('Item não encontrado'); return; }
-    items[idx].confirmado_loja=true;
-    await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}`,{
-      method:'PATCH',prefer:'return=minimal',body:{all_data:{...allData,manut_oficial_items:items}}
-    });
+    let item=null;
+    await gnAllDataMudar({ url:SB_URL, key:SB_KEY, loja:comKey, mudar:allData=>{
+      const items=Array.isArray(allData.manut_oficial_items)?allData.manut_oficial_items:[];
+      item=items.find(m=>String(m.id)===String(itemId))||null;
+      if(!item) return null;
+      item.confirmado_loja=true;
+      return {...allData,manut_oficial_items:items};
+    }});
+    if(!item){ toast('Item não encontrado'); return; }
     const local=S.itens.find(m=>String(m.id)===String(itemId));
     if(local) local.confirmado_loja=true;
     _logAuditoriaManut('CONFIRMAR_RESOLUCAO_LOJA',{loja,setor:local?.setor||''});
@@ -2045,7 +2054,7 @@ const GUIA_SECOES = [
   { id:'registrar', num:'07', titulo:'Registrar (Oficial)', roles:['master'],
     resumo:'Onde o master cria uma manutenção "Oficial" pra uma loja — o item mais formal, com foto e prioridade.',
     corpo: _guiaSteps([
-      'Escolha a loja, o tipo, a prioridade (Normal/Urgente) e preencha setor + descrição.',
+      'Escolha a loja, o tipo, a prioridade (Normal/Urgente) e preencha o setor e a descrição (obrigatória, pelo menos 10 letras: é o que a loja lê para confirmar o conserto).',
       'Anexe foto se quiser (abre a câmera direto no celular).',
       'Salve — o item aparece na aba do tipo correspondente com o selo "📋 Oficial".',
     ]) + _guiaCallout('info','ℹ️','Se o formulário for perdido (ex.: app fechar ao tirar foto), um rascunho é salvo automaticamente e recuperado na próxima vez que você abrir o app — vale por 12h.')
@@ -2129,8 +2138,9 @@ function renderRegistrarPanel(){
       <input class="gasto-input" type="text" id="of-setor" placeholder="Ex: Cozinha, Salão, Frigorífico">
     </div>
     <div class="gasto-field">
-      <label class="gasto-label">Descrição</label>
-      <textarea class="gasto-input" id="of-desc" rows="3" placeholder="Descreva o problema ou manutenção realizada…"></textarea>
+      <label class="gasto-label" for="of-desc">Descrição *</label>
+      <textarea class="gasto-input" id="of-desc" rows="3" placeholder="Ex: Freezer da cozinha não está gelando" aria-describedby="of-desc-erro" oninput="_ofDescErro('')"></textarea>
+      <div id="of-desc-erro" role="alert" style="display:none;margin-top:5px;font-size:12px;font-weight:700;color:#B91C1C"></div>
     </div>
     <div class="gasto-field">
       <label class="gasto-label">Foto</label>
@@ -2232,6 +2242,21 @@ function renderRegistrarPanel(){
 function abrirOfForm(){ S._ofFormOpen=true; renderRegistrarPanel(); }
 function cancelOfForm(){ S._ofFormOpen=false; S._ofFotoB64=null; S._ofLojaSel=''; S._ofTipoSel=''; S._ofPriorSel='Normal'; S._ofSetorVal=''; S._ofDescVal=''; limparRascunhoOf(); renderRegistrarPanel(); }
 
+// Descrição obrigatória, a mesma regra do Check-list (_manutDescFalta, 10 letras): em 06/08/2026 um registro
+// de "Estrutura" saiu sem descrição nem setor pra Nova América, e a loja ficou com um "Confirmar
+// que foi resolvido" sem saber de quê (23/12/2026).
+function _ofDescValidar(txt){
+  const t=String(txt||'').trim();
+  if(!t) return 'Escreva o que precisa de conserto. A loja vê esse texto na hora de confirmar.';
+  if(t.length<10) return 'Escreva um pouco mais (pelo menos 10 letras).';
+  return '';
+}
+function _ofDescErro(msg){
+  const e=$('of-desc-erro'), c=$('of-desc');
+  if(e){ e.textContent=msg; e.style.display=msg?'block':'none'; }
+  if(c){ c.style.borderColor=msg?'#B91C1C':''; if(msg) c.setAttribute('aria-invalid','true'); else c.removeAttribute('aria-invalid'); }
+}
+
 let _savingOf=false;
 async function salvarRegistro(){
   if(_savingOf) return;
@@ -2241,6 +2266,8 @@ async function salvarRegistro(){
   const setor=(document.getElementById('of-setor')?.value||'').trim();
   const desc=(document.getElementById('of-desc')?.value||'').trim();
   const prior=document.getElementById('of-prior')?.value||'Normal';
+  const erroDesc=_ofDescValidar(desc);
+  if(erroDesc){ _ofDescErro(erroDesc); toast('Falta a descrição'); $('of-desc')?.focus(); return; }
   _savingOf=true;
   const btn=document.getElementById('of-save-btn');
   if(btn){ btn.disabled=true; btn.textContent='Salvando…'; }
@@ -2256,25 +2283,17 @@ async function salvarRegistro(){
   const comKey=CHK_TO_COM[loja]||loja;
   const newItem={
     id:'of_'+Date.now()+'_'+Math.random().toString(36).slice(2,6),
-    tipo, setor:setor||null, descricao:desc||null, status:'Pendente', prioridade:prior,
+    tipo, setor:setor||null, descricao:desc, status:'Pendente', prioridade:prior,
     fotoBase64:fotoUrl,
     created_at:new Date().toISOString(),
     criado_por:S.usuario.nome,
     confirmado_loja:false, resolved_at:null,
   };
   try{
-    const rows=await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`);
-    if(!rows.length){
-      // Linha ainda não existe — cria nova
-      await sb(`gn_lojas`,{method:'POST',prefer:'return=minimal',body:{loja:comKey,all_data:{manut_oficial_items:[newItem]}}});
-    } else {
-      const allData=rows[0].all_data||{};
+    await gnAllDataMudar({ url:SB_URL, key:SB_KEY, loja:comKey, criar:true, mudar:allData=>{
       const items=Array.isArray(allData.manut_oficial_items)?allData.manut_oficial_items:[];
-      items.push(newItem);
-      await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}`,{
-        method:'PATCH',prefer:'return=minimal',body:{all_data:{...allData,manut_oficial_items:items}}
-      });
-    }
+      return {...allData,manut_oficial_items:[...items,newItem]};
+    }});
     S._ofFotoB64=null; S._ofFormOpen=false; S._ofLojaSel=''; S._ofTipoSel=''; S._ofPriorSel='Normal'; S._ofSetorVal=''; S._ofDescVal='';
     limparRascunhoOf();
     const dt=new Date().toISOString().split('T')[0];
@@ -2289,15 +2308,13 @@ async function excluirRegistroOficial(itemId, loja){
   if(!confirm('Excluir este registro?')) return;
   const comKey=CHK_TO_COM[loja]||loja;
   try{
-    const rows=await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`);
-    if(!rows.length){ toast('Loja não encontrada'); return; }
-    const allData=rows[0].all_data||{};
-    const itemsAtuais=Array.isArray(allData.manut_oficial_items)?allData.manut_oficial_items:[];
-    const itemExcluido=itemsAtuais.find(m=>String(m.id)===String(itemId));
-    const items=itemsAtuais.filter(m=>String(m.id)!==String(itemId));
-    await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}`,{
-      method:'PATCH',prefer:'return=minimal',body:{all_data:{...allData,manut_oficial_items:items}}
-    });
+    let itemExcluido=null;
+    const ok=await gnAllDataMudar({ url:SB_URL, key:SB_KEY, loja:comKey, mudar:allData=>{
+      const itemsAtuais=Array.isArray(allData.manut_oficial_items)?allData.manut_oficial_items:[];
+      itemExcluido=itemsAtuais.find(m=>String(m.id)===String(itemId));
+      return {...allData,manut_oficial_items:itemsAtuais.filter(m=>String(m.id)!==String(itemId))};
+    }});
+    if(!ok){ toast('Loja não encontrada'); return; }
     if(itemExcluido?.fotoBase64) window.gnDeleteFotoStorage(SB_URL,SB_KEY,itemExcluido.fotoBase64);
     S.itens=S.itens.filter(m=>String(m.id)!==String(itemId));
     _logAuditoriaManut('EXCLUIR_MANUTENCAO_OFICIAL',{loja,setor:itemExcluido?.setor||'',descricao:itemExcluido?.descricao||''});

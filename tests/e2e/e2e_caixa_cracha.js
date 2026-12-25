@@ -29,6 +29,9 @@ function banco(fechado) {
   b.uuid = () => '00000000-0000-4000-8000-' + String(++b.n).padStart(12, '0');
   b.cracha = u => { const k = b.uuid(); b.crachas[k] = u; return k; };
   const erro = (st, code, message) => ({ st, corpo: { code, message } });
+  // Igual ao banco de verdade: a coluna tipo do suprimento é obrigatória.
+  const semTipo = (tab, acao, d) => tab === 'gn_caixa_suprimento' && acao === 'POST' && !(d || {}).tipo && erro(400, '23502', 'null value in column "tipo" of relation "gn_caixa_suprimento" violates not-null constraint');
+  b.semTipo = semTipo;
   b.gravar = (tab, acao, id, dados) => {
     const l = b.t[tab];
     if (acao === 'POST') {
@@ -48,6 +51,7 @@ function banco(fechado) {
     if (!u) return erro(403, '28000', 'Sessão expirada — entre de novo no app.');
     if (b.recusa) return erro(b.recusa.st, b.recusa.code, b.recusa.message);
     if (p.p_acao === 'DELETE' && p.p_tabela === 'gn_caixa_fechamento' && (b.t[p.p_tabela].find(x => x.id === p.p_id) || {}).status === 'FECHADO') return erro(400, 'P0001', 'Este caixa já está fechado. Reabra antes de excluir.');
+    const st = semTipo(p.p_tabela, p.p_acao, p.p_dados); if (st) return st;
     let r = b.gravar(p.p_tabela, p.p_acao, p.p_id, p.p_dados);
     if (r === null) { r = b.t[p.p_tabela].filter(x => x.id === p.p_dados.id); if (!r.length) return erro(409, '23505', 'Este caixa já foi aberto em outro aparelho. Toque em abrir de novo.'); }
     return { st: 200, corpo: r };
@@ -74,6 +78,7 @@ function banco(fechado) {
         } else {
           b.direto.push(m + ' ' + alvo);
           if (b.fechado) resp = erro(401, '42501', 'permission denied for table ' + alvo);
+          else if (b.semTipo(alvo, m, corpo())) resp = b.semTipo(alvo, m, corpo());
           else { const x = b.gravar(alvo, m, eq('id'), corpo()); resp = x === null ? erro(409, '23505', 'duplicate key') : { st: 200, corpo: x }; }
         }
       }
@@ -154,13 +159,19 @@ async function diaInteiro(browser, fechado) {
   check(`[${nome}] cancelamento e transferência com assinatura e foto`, ca.autorizado_por === 'Bia' && !!ca.foto && tr.autorizado_por === 'Bia' && !!tr.foto, { ca, tr });
   await page.evaluate(async () => {
     $('fundoInput').value = '650,00'; await salvarFundo();
-    await salvarEsperadoLoja('110,50', 'Pix');
+    await salvarEsperadoLoja('110,50', 'Pix'); await salvarEsperadoLoja('90,00', 'IFOOD');   // obrigatório desde 26/12/2026
     await onFotoSistemaChange({ files: [new Blob(['x'])] });
     $('obsGerenteInput').value = 'tudo certo'; await salvarObsGerente();
     $('repiqueInput').value = '0'; await salvarRepique($('repiqueInput'));
     $('valorEncontrado').value = '500,00'; $('totalSistema').value = '200,50'; await salvarFechamentoParcial();
   });
-  check(`[${nome}] fundo, conferência, foto do sistema, observação e valores`, F().suprimento_inicial === 650 && (F().conferencia_loja || {}).Pix === 110.5 && !!F().foto_sistema && F().obs_gerente === 'tudo certo' && F().total_real === 500 && F().total_sistema === 200.5, F());
+  check(`[${nome}] fundo, conferência, foto do sistema, observação e valores`, F().suprimento_inicial === 650 && (F().conferencia_loja || {}).Pix === 110.5 && F().conferencia_loja.IFOOD === 90 && !!F().foto_sistema && F().obs_gerente === 'tudo certo' && F().total_real === 500 && F().total_sistema === 200.5, F());
+  const contas = () => page.evaluate(() => [totEntradas(), totSaidas(), totalGeral(), totLiquido(), vendaSalao(), fundo()].join());
+  const semNota = await contas();
+  await page.evaluate(async () => { $('suprDesc').value = 'nota de R$ 50'; $('suprVal').value = '50,00'; await addSuprNota(); });
+  const su = b.t.gn_caixa_suprimento;
+  check(`[${nome}] nota do suprimento salva com crachá, sem ampulheta`, su.length === 1 && su[0].valor === 50 && !!su[0].tipo && await page.evaluate(() => S.supr.length === 1 && !S.supr[0]._pendente && _pfLoad().length === 0), su);
+  check(`[${nome}] a nota é só registro: nenhuma conta do caixa muda`, await contas() === semNota, [semNota, await contas()]);
   const fe = await page.evaluate(async () => {
     buffetFaltando = () => []; trioPendenteNoFechamento = async () => []; _confirmarTotalSistema = async () => true;
     $('valorEncontrado').value = '500,00'; $('totalSistema').value = '200,50'; $('repiqueInput').value = '0';
@@ -298,11 +309,41 @@ async function diaInteiro(browser, fechado) {
   check('dois envios da fila ao mesmo tempo: lança uma vez só', b.t.gn_caixa_comprovante.length === 1, b.t.gn_caixa_comprovante);
   b.t.gn_caixa_comprovante.length = 0; await filaAntiga();
   await p.evaluate(async () => { const env = flushPending(); _pfEnqueue({ tempId: 'novo-1', tabela: 'gn_caixa_comprovante', method: 'POST', body: { fechamento_id: S.fech.id, bandeira: 'Pix', valor: 5 } }); await env; });
-  check('lançamento guardado durante o envio não se perde', await p.evaluate(() => _pfLoad().map(i => i.tempId).join()) === 'novo-1' && b.t.gn_caixa_comprovante.length === 1, b.t.gn_caixa_comprovante);
+  check('lançamento guardado durante o envio não se perde: sobe junto', b.t.gn_caixa_comprovante.map(x => x.valor).join() === '88,5' && await p.evaluate(() => _pfLoad().length) === 0, b.t.gn_caixa_comprovante);
   b.t.gn_caixa_comprovante.length = 0; await filaAntiga();
   b.rede = 'sem-resposta'; await p.evaluate(() => flushPending());
   b.rede = 'ok'; await p.evaluate(() => flushPending());
   check('fila do app antigo com a resposta perdida: lança uma vez só', b.t.gn_caixa_comprovante.length === 1 && await p.evaluate(() => _pfLoad().length) === 0, b.t.gn_caixa_comprovante);
+  await a.ctx.close();
+
+  // ── Nota do suprimento sem internet, e a que já estava presa na fila (sem tipo) ─────────
+  b = banco(true); a = await abrirApp(browser, b, GENTE.ana, true); p = a.page;
+  await abrirTurno(p);
+  await p.evaluate(() => localStorage.setItem('gn_cx_pend_' + S.fech.id, JSON.stringify([
+    { tempId: 'presa-1', tabela: 'gn_caixa_suprimento', method: 'POST', body: { fechamento_id: S.fech.id, descricao: 'presa', valor: 20 } },
+    { tempId: 'atras-1', tabela: 'gn_caixa_comprovante', method: 'POST', body: { fechamento_id: S.fech.id, bandeira: 'Pix', valor: 66 } }])));
+  await p.evaluate(() => refreshCaixaVivo());
+  check('nota do suprimento presa na fila sobe com crachá, e o que estava atrás dela também', b.t.gn_caixa_suprimento.length === 1 && b.t.gn_caixa_comprovante.length === 1 && await p.evaluate(() => _pfLoad().length) === 0, b.t);
+  for (const modo of ['caida', 'sem-resposta']) {
+    b.t.gn_caixa_suprimento.length = 0; b.rede = modo;
+    await p.evaluate(async () => { S.supr = []; $('suprDesc').value = 'troco'; $('suprVal').value = '30,00'; await addSuprNota(); });
+    const pend = await p.evaluate(() => S.supr.map(x => !!x._pendente).join());
+    b.rede = 'ok'; await p.evaluate(() => refreshCaixaVivo());
+    check(`nota do suprimento com a internet caindo (${modo}): fica pendente e sobe uma vez só`, pend === 'true' && b.t.gn_caixa_suprimento.length === 1 && await p.evaluate(() => S.supr.length === 1 && !S.supr[0]._pendente && _pfLoad().length === 0), { pend, s: b.t.gn_caixa_suprimento });
+  }
+  check('suprimento: nada gravou direto na tabela', b.direto.length === 0, b.direto);
+  // ── A fila reenviada sozinha a cada 30 s não fica abrindo o quadro da senha ──────────────
+  await p.evaluate(() => gnCrachaLimpar());
+  l1 = lancar(p, 'Pix', '21,00'); await senha(p, null); await l1;
+  await p.evaluate(() => refreshCaixaVivo()); await p.evaluate(() => refreshCaixaVivo());
+  check('senha cancelada: a atualização de 30 s não pede de novo, e o lançamento segue guardado', await temQuadro(p) === 0 && await p.evaluate(() => _pfLoad().length) === 1);
+  env = p.evaluate(() => forcarSalvarTudo()); await senha(p, 'ana123'); await env;
+  check('…e o botão Salvar pede a senha e sobe', await p.evaluate(() => _pfLoad().length) === 0 && b.t.gn_caixa_comprovante.some(x => x.valor === 21), b.t.gn_caixa_comprovante);
+  // ── "Testar travas": nada é gravado e ninguém tem crachá; não pode pedir senha ───────────
+  await p.evaluate(() => { gnCrachaLimpar(); window.__gnTesteLigado = true; }); b.fechado = false; b.rpc.length = 0; b.direto.length = 0;
+  await lancar(p, 'Pix', '1,00');
+  check('dentro do Testar travas: segue o caminho que o teste segura, sem pedir senha', await temQuadro(p) === 0 && b.rpc.length === 0 && b.direto.length === 1, { rpc: b.rpc, d: b.direto });
+  check('sem erro na página (suprimento)', p.erros.length === 0, p.erros);
   await a.ctx.close();
 
   // ── Supervisão escolhe a loja ──────────────────────────────────────────────────────────
@@ -327,10 +368,14 @@ async function diaInteiro(browser, fechado) {
     window.gnRpcCracha = async () => ({ ok: false, cancelado: true, erro: 'x' });
     await _limparFotosCaixaConferido('fech-9', null, null, 'sis.jpg');
     out.cancelada = out.apagadas.slice();
+    let pediu = 0; window.gnRpcCracha = async () => { pediu++; return { ok: true, data: { foto_sistema: 'sis.jpg' } }; };
+    window.__gnTesteLigado = true; await _limparFotosCaixaConferido('fech-9', null, null, 'sis.jpg'); window.__gnTesteLigado = undefined;
+    out.teste = [pediu, out.apagadas.length].join();
     return out;
   });
   check('RH: tira os links pela função, com quem está logado', r.rpc.length === 1 && r.rpc[0].fn === 'gn_rh_caixa_fotos_limpar' && r.rpc[0].args.p_fechamento_id === 'fech-9' && r.rpc[0].quem.usuarioId === 6, r.rpc);
   check('RH: apaga só os arquivos cujo link saiu', JSON.stringify(r.primeira) === '["sis.jpg","a.jpg","b.jpg"]', r.primeira);
+  check('RH dentro do Testar travas: não pede senha nem apaga foto', r.teste === '0,0', r.teste);
   check('RH: senha cancelada ou erro não apaga foto nenhuma', r.cancelada.length === 0, r.cancelada);
   await ctx.close();
   await browser.close();

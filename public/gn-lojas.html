@@ -2,6 +2,8 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8"/>
+<!-- 🧪 Testar travas (gn-testar-travas.html): só age dentro do quadro do teste. Tem que ser o 1º script. -->
+<script>if(window.name==='gn-teste'&&window.parent!==window)try{window.parent.__gnTeste.iniciar(window)}catch(e){window.stop();document.documentElement.innerHTML='';throw e}</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
@@ -254,7 +256,9 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <script src="gn-armazenamento.js"></script>
 <script src="gn-lojas-config.js"></script>
 <script src="gn-travas-registro.js"></script>
+<script src="gn-cartao.js"></script>
 <script src="gn-escala-acesso.js"></script>
+<script src="gn-folgas-domingo.js"></script>
 <script src="gn-desperdicio-acesso.js"></script>
 <script src="gn-vendidos.js"></script>
 <script src="gn-validade-acesso.js"></script>
@@ -263,6 +267,9 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <script src="gn-semlanc-acesso.js"></script>
 <script src="gn-nf-acesso.js"></script>
 <script src="gn-entrega-acesso.js"></script>
+<script src="gn-entrega-peso.js"></script>
+<script src="gn-contagem-teto.js"></script>
+<script src="gn-contagem-hora.js"></script>
 <script src="gn-venda-hist.js"></script>
 <script src="gn-aval-acesso.js"></script>
 <script src="gn-deploy-update.js"></script>
@@ -1222,7 +1229,9 @@ async function ativarNotificacoesPush() {
     if (perm !== 'granted') { showToast('⚠️ Permissão negada.'); return; }
     const reg = await navigator.serviceWorker.register('/sw.js');
     await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.subscribe({
+    // Aparelho já inscrito (o lembrete do Check-list usa outra chave): aproveita a inscrição — pedir
+    // outra com chave diferente dá erro no navegador.
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
     });
@@ -1496,16 +1505,97 @@ function _mergeListaPorLojaSemana(localFiltrado, cloudMapa, deletedIds) {
   return r;
 }
 
+// Estoque mexido ENQUANTO o envio estava no ar (23/12/2026). O valor reconciliado foi
+// calculado antes do PATCH; trocar o local por ele na resposta apagava, sem aviso, a avaria,
+// a entrada ou o empréstimo lançado nesse intervalo — do aparelho e da nuvem, porque o
+// baseline avançava junto. Aqui entra o reconciliado + o que mudou desde a foto do envio; o
+// baseline fica no que a nuvem recebeu, então essa diferença sobe no envio seguinte.
+function _fotoEst(mapa) {
+  const r = {};
+  Object.keys(mapa || {}).forEach(k => { r[k] = { ...(mapa[k] || {}) }; });
+  return r;
+}
+function _aplicarEstEnviado(merged, foto) {
+  Object.keys(merged).forEach(k => {
+    const agora = estIniAll[k] || {}, antes = foto[k] || {}, novo = { ...merged[k] };
+    new Set([...Object.keys(agora), ...Object.keys(antes)]).forEach(i => {
+      const d = (agora[i] || 0) - (antes[i] || 0);
+      if (d) novo[i] = Math.max(0, (novo[i] || 0) + d);
+    });
+    estIniAll[k] = novo;
+    _estIniAllSync[k] = { ...merged[k] };
+  });
+}
+
+// Um envio por vez em cada loja. Dois juntos (ex.: trocar de app com o envio no ar) partiam do
+// mesmo baseline e o segundo aplicava a mesma diferença de novo: desconto em dobro. O limite de
+// 65 s é a folga das duas chamadas de 30 s — envio preso não segura os próximos pra sempre.
+const _sbFilaEnvio = {};
+function _sbUmPorVez(lojaKey, fn) {
+  const antes = _sbFilaEnvio[lojaKey];
+  const p = antes
+    ? Promise.race([antes, new Promise(ok => setTimeout(ok, 65000))]).then(fn)
+    : fn();
+  const fim = p.then(() => {}, () => {}).then(() => { if (_sbFilaEnvio[lojaKey] === fim) delete _sbFilaEnvio[lojaKey]; });
+  _sbFilaEnvio[lojaKey] = fim;
+  return p;
+}
+
+// Quantos envios com edição de verdade já confirmaram. O sbPull compara o número do começo com
+// o do fim: se subiu, a resposta pode ser de antes do envio e não vale pros campos desta loja.
+// O envio que a própria puxada agenda (sem edição nenhuma) não conta — senão, em internet
+// lenta, uma puxada bloquearia a seguinte.
+let _sbEnviosComEdicao = 0;
+let _sbVersaoDaPuxada = -1;
+
 /* Envia (upsert) os dados desta loja para a nuvem */
 // Busca o all_data mais recente de uma loja direto da nuvem. Usado por sbPush/sbPushLoja
 // pra mesclar antes de gravar — ver comentário em sbPush(). Lança erro se falhar (quem
 // chama deve abortar o push nesse caso, nunca gravar por cima com uma base vazia).
+async function _fetchLinhaAtual(lojaKey) {
+  const rows = await sbRequest("gn_lojas?loja=eq." + encodeURIComponent(lojaKey) + "&select=all_data,rev", { method: "GET" });
+  return { allData: (rows && rows[0] && rows[0].all_data) || {}, rev: rows && rows[0] ? rows[0].rev : null };
+}
+// Grava só se a linha ainda for a que foi lida (`rev`, ver gnLinhaMudar em gn-lojas-config.js).
+// false = outro app gravou no meio: quem chama relê e remonta — antes o que ele gravou sumia.
+async function _patchSeAtual(lojaKey, rev, corpo) {
+  const cond = rev != null;
+  const res = await sbRequest("gn_lojas?loja=eq." + encodeURIComponent(lojaKey) + (cond ? "&rev=eq." + rev + "&select=rev" : ""), {
+    method: "PATCH",
+    headers: { "Prefer": cond ? "return=representation" : "return=minimal" },
+    body: JSON.stringify(corpo)
+  });
+  return !cond || !Array.isArray(res) || res.length > 0;
+}
+// O envio não traz nada diferente da nuvem? Ordem das chaves não conta (o jsonb reordena), nem
+// a ordem das listas que são conjuntos — senão dois aparelhos regravariam um ao outro pra sempre.
+const SB_LISTAS_CONJUNTO = ['pedidoCustom', 'pedidoRemovidos', 'pedidoRestaurados'];
+function _sbIgual(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => _sbIgual(x === undefined ? null : x, b[i]));
+  const ka = Object.keys(a).filter(k => a[k] !== undefined), kb = Object.keys(b).filter(k => b[k] !== undefined);
+  return ka.length === kb.length && ka.every(k => Object.prototype.hasOwnProperty.call(b, k) && _sbIgual(a[k], b[k]));
+}
+function _sbNadaMudou(base, payload) {
+  const texto = x => JSON.stringify(x, x && typeof x === 'object' ? Object.keys(x).sort() : undefined);
+  const ordenada = l => (Array.isArray(l) ? l.slice() : []).sort((x, y) => texto(x) < texto(y) ? -1 : 1);
+  return Object.keys(payload).every(k => SB_LISTAS_CONJUNTO.includes(k)
+    ? Array.isArray(base[k]) && _sbIgual(ordenada(payload[k]), ordenada(base[k]))
+    : _sbIgual(payload[k], base[k]));
+}
+const SB_TENTATIVAS = 8;
+const _sbEsperaConflito = i => {
+  if (i >= SB_TENTATIVAS - 1) throw new Error("Outro aparelho está gravando ao mesmo tempo.");
+  return new Promise(ok => setTimeout(ok, 60 + Math.random() * 240 * (i + 1)));
+};
 async function _fetchAllDataAtual(lojaKey) {
   const rows = await sbRequest("gn_lojas?loja=eq." + encodeURIComponent(lojaKey) + "&select=all_data", { method: "GET" });
   return (rows && rows[0] && rows[0].all_data) || {};
 }
 
-async function sbPush() {
+function sbPush() {
   if (sbRetryTimer) { clearTimeout(sbRetryTimer); sbRetryTimer = null; }
   // Marca uma edição pendente aqui dentro (não só em sbScheduleSync) porque várias ações
   // (Saída pra Terceiros, Empréstimo, quitação, pagamento em dinheiro) chamam sbPush()
@@ -1515,7 +1605,14 @@ async function sbPush() {
   // da nuvem enquanto o push ainda estava em voo — apagando silenciosamente o que acabou
   // de ser registrado (ex.: Saída pra Terceiros sumindo minutos depois de criada).
   sbEditVersion++;
+  const lojaDoEnvio = loja;
+  return _sbUmPorVez(lojaDoEnvio, () => _sbPushAgora(lojaDoEnvio));
+}
+// `loja` aqui é a do pedido de envio, não a da tela: na fila (ou no meio das chamadas) quem
+// troca de loja não pode levar o envio de uma pra linha da outra.
+async function _sbPushAgora(loja) {
   const versionAoIniciar = sbEditVersion;
+  const soDaPuxada = versionAoIniciar === _sbVersaoDaPuxada + 1;
   const statusAntes = sbStatus;
   try {
     sbStatus = "conectando"; updateSyncIndicator();
@@ -1524,8 +1621,11 @@ async function sbPush() {
     // caixa_conferencias, fotos_caixa_sistema etc.), fora do payload conhecido aqui.
     // Sobrescrever sem mesclar apagava esses campos silenciosamente a cada autosave —
     // era o motivo do card "Enviar XML do mês" no painel voltar mesmo já confirmado.
-    const baseAllData = await _fetchAllDataAtual(loja);
-    const estIniAllMerged = _mergeEstIniAllPorDelta(filterByLoja(estIniAll, loja), baseAllData.estIniAll);
+    let estIniAllMerged, estFoto;
+    for (let tent = 0; ; tent++) {
+    const { allData: baseAllData, rev } = await _fetchLinhaAtual(loja);
+    estFoto = _fotoEst(estIniAll);
+    estIniAllMerged = _mergeEstIniAllPorDelta(filterByLoja(estIniAll, loja), baseAllData.estIniAll);
     const payload = {
       // estIniAll: mescla por delta, não por chave (ver _mergeEstIniAllPorDelta). vendasAll/
       // contAll/pedidoAll: mescla item a item com a nuvem — não substitui a semana inteira
@@ -1545,7 +1645,10 @@ async function sbPush() {
       pedidoAll:   _mergeMapaAninhadoPorLoja(filterByLoja(pedidoAll, loja), baseAllData.pedidoAll),
       minAll: { [loja]: { ...((baseAllData.minAll||{})[loja]), ...(minAll[loja] || {}) } },
       fatoresConversao, mapeamentoPedido,
-      pedidoCustom, pedidoRemovidos, pedidoRestaurados, pedidoConfs: filterByLoja(pedidoConfs, loja),
+      pedidoCustom, pedidoRemovidos, pedidoRestaurados,
+      // Também mescla (23/12/2026): quem abria o app e enviava antes da 1ª puxada trocava o
+      // histórico de confirmações da nuvem por um vazio (Boulevard, Nova América e São Gonçalo).
+      pedidoConfs: _mergeListaPorLojaSemana(filterByLoja(pedidoConfs, loja), baseAllData.pedidoConfs),
       avariasAll: { [loja]: (avariasAll[loja] = _mergeAvariasPorId(avariasAll[loja], (baseAllData.avariasAll||{})[loja], _pendingDelIds.avariasAll)) },
       devolucoesAll: { [loja]: _mergeArrPorId(devolucoesAll[loja], (baseAllData.devolucoesAll||{})[loja], _pendingDelIds.devolucoesAll) },
       // urgenciaTemplate NÃO entra aqui de propósito — é só espelho do que o app Estoque e
@@ -1555,18 +1658,23 @@ async function sbPush() {
       // minutos antes no outro app.
     };
     const mergedAllData = { ...baseAllData, ...payload };
-    await sbRequest("gn_lojas?loja=eq." + encodeURIComponent(loja), {
-      method: "PATCH",
-      headers: { "Prefer": "return=minimal" },
-      body: JSON.stringify({ all_data: mergedAllData, updated_at: new Date().toISOString(), updated_by: loja + (usuarioAtual ? '/' + usuarioAtual.nome : '') })
-    });
+    if (rev != null && _sbNadaMudou(baseAllData, payload)) break;   // igual ao que está na nuvem
+    const revVisto = _sbRevVisto[loja];
+    if (await _patchSeAtual(loja, rev, { all_data: mergedAllData, updated_at: new Date().toISOString(), updated_by: loja + (usuarioAtual ? '/' + usuarioAtual.nome : '') })) {
+      // Ninguém gravou entre a última puxada e este envio: a linha nova é a que está aqui. Se
+      // gravou, o rev visto fica velho e a próxima puxada traz o que o outro aparelho lançou.
+      if (rev != null && revVisto === rev && _sbRevVisto[loja] === rev) _sbRevVisto[loja] = rev + 1;
+      break;
+    }
+    await _sbEsperaConflito(tent);
+    }
     sbStatus = "online"; sbLastError = "";
     // Atualiza o estIniAll local com o valor reconciliado (delta reaplicado sobre a nuvem
     // fresca) e marca essa cópia como o novo baseline conhecido — só depois do PATCH
     // confirmar, senão uma falha de rede deixaria o baseline avançado sem o dado ter
     // realmente chegado na nuvem, incorrendo o próximo cálculo de delta.
-    Object.assign(estIniAll, estIniAllMerged);
-    Object.keys(estIniAllMerged).forEach(k => { _estIniAllSync[k] = { ...estIniAllMerged[k] }; });
+    _aplicarEstEnviado(estIniAllMerged, estFoto);
+    if (!soDaPuxada) _sbEnviosComEdicao++;
     if (statusAntes === 'erro') showToast('✅ Sincronizado com a nuvem novamente.', '', 2500);
     // Só marca como sincronizado até a versão que existia quando este push começou —
     // se o usuário editou de novo enquanto a requisição estava em voo, sbEditVersion já
@@ -1588,13 +1696,17 @@ async function sbPush() {
 
 /* Push de uma loja específica — usado em transferências para enviar crédito/débito
    diretamente na linha da loja destino/origem no Supabase */
-async function sbPushLoja(lojaAlvo) {
+function sbPushLoja(lojaAlvo) { return _sbUmPorVez(lojaAlvo, () => _sbPushLojaAgora(lojaAlvo)); }
+async function _sbPushLojaAgora(lojaAlvo) {
   // Mesma mesclagem de sbPush() — essa função grava na linha de OUTRA loja (destino da
   // transferência), que pode ter campos próprios (xml_enviado_mes etc.) gravados por
   // outros apps, além de avariasAll/transferAll próprios dela que este aparelho não tem
   // como saber sem buscar antes.
-  const baseAllData = await _fetchAllDataAtual(lojaAlvo);
-  const estIniAllMergedAlvo = _mergeEstIniAllPorDelta(filterByLoja(estIniAll, lojaAlvo), baseAllData.estIniAll);
+  let estIniAllMergedAlvo, estFoto;
+  for (let tent = 0; ; tent++) {
+  const { allData: baseAllData, rev } = await _fetchLinhaAtual(lojaAlvo);
+  estFoto = _fotoEst(estIniAll);
+  estIniAllMergedAlvo = _mergeEstIniAllPorDelta(filterByLoja(estIniAll, lojaAlvo), baseAllData.estIniAll);
   const payload = {
     estIniAll:   estIniAllMergedAlvo,
     vendasAll:   _mergeMapaAninhadoPorLoja(filterByLoja(vendasAll, lojaAlvo), baseAllData.vendasAll),
@@ -1604,7 +1716,8 @@ async function sbPushLoja(lojaAlvo) {
     pedidoAll:   _mergeMapaAninhadoPorLoja(filterByLoja(pedidoAll, lojaAlvo), baseAllData.pedidoAll),
     minAll: { [lojaAlvo]: { ...((baseAllData.minAll||{})[lojaAlvo]), ...(minAll[lojaAlvo] || {}) } },
     fatoresConversao, mapeamentoPedido,
-    pedidoCustom, pedidoRemovidos, pedidoRestaurados, pedidoConfs: filterByLoja(pedidoConfs, lojaAlvo),
+    pedidoCustom, pedidoRemovidos, pedidoRestaurados,
+    pedidoConfs: _mergeListaPorLojaSemana(filterByLoja(pedidoConfs, lojaAlvo), baseAllData.pedidoConfs),
     // Necessário pro pagamento de transferência em dinheiro: quando a loja que NÃO é a
     // sessão atual recebe o registro de avaria (pagamento pro Financeiro validar), ele só
     // existe em memória local — sem isso aqui, sbPushLoja nunca levava esse registro pro
@@ -1612,23 +1725,58 @@ async function sbPushLoja(lojaAlvo) {
     avariasAll: { [lojaAlvo]: (avariasAll[lojaAlvo] = _mergeAvariasPorId(avariasAll[lojaAlvo], (baseAllData.avariasAll||{})[lojaAlvo], _pendingDelIds.avariasAll)) },
   };
   const mergedAllData = { ...baseAllData, ...payload };
-  await sbRequest("gn_lojas?loja=eq." + encodeURIComponent(lojaAlvo), {
-    method: "PATCH",
-    headers: { "Prefer": "return=minimal" },
-    body: JSON.stringify({ all_data: mergedAllData, updated_at: new Date().toISOString(), updated_by: loja + "→" + lojaAlvo })
-  });
-  Object.assign(estIniAll, estIniAllMergedAlvo);
-  Object.keys(estIniAllMergedAlvo).forEach(k => { _estIniAllSync[k] = { ...estIniAllMergedAlvo[k] }; });
+  if (await _patchSeAtual(lojaAlvo, rev, { all_data: mergedAllData, updated_at: new Date().toISOString(), updated_by: loja + "→" + lojaAlvo })) break;
+  await _sbEsperaConflito(tent);
+  }
+  _aplicarEstEnviado(estIniAllMergedAlvo, estFoto);
 }
 
-/* Busca dados de TODAS as lojas da nuvem e mescla no estado local */
+// Puxada leve (23/12/2026). A cada 20 s cada aparelho baixava o all_data de TODAS as lojas
+// (≈15 MB) e, no fim, regravava a própria linha inteira mesmo sem mudança — o banco reiniciou
+// 3 vezes nesse dia. Agora a puxada automática lê só o `rev` de cada linha (sobe 1 a cada
+// gravação) e baixa as que mudaram desde a última vez que ESTE aparelho aplicou. A da abertura
+// e a do botão Sincronizar continuam completas.
+let _sbRevVisto = {};          // linha -> rev já aplicado por inteiro neste aparelho
+let _sbPuxadaNoAr = 0;         // início da puxada automática em andamento
+let _sbSalvouNaPuxada = 0;
+const SB_SALVAR_SEM_NOVIDADE_MS = 120000;
+async function _sbLinhasPraPuxar(silent) {
+  const completa = () => sbRequest("gn_lojas?select=loja,all_data,updated_at,rev", { method: "GET" });
+  if (!silent || !Object.keys(_sbRevVisto).length) return completa();
+  const revs = await sbRequest("gn_lojas?select=loja,rev", { method: "GET" });
+  if (!Array.isArray(revs) || revs.some(x => x.rev == null)) return completa();
+  const mudou = revs.filter(x => _sbRevVisto[x.loja] !== x.rev).map(x => x.loja);
+  if (!mudou.length) return [];
+  if (mudou.length > 20) return completa();
+  const lista = mudou.map(l => '"' + String(l).replace(/["\\]/g, '\\$&') + '"').join(',');
+  // Mais nova por último: nas configurações repetidas em cada linha, vale a última gravada.
+  return sbRequest("gn_lojas?select=loja,all_data,updated_at,rev&loja=in.(" + encodeURIComponent(lista) + ")&order=updated_at", { method: "GET" });
+}
+// Linha de uma loja pode guardar cópia antiga de outra (a de São Gonçalo tem semanas da Caxias).
+// Dado de loja só vem da linha da própria loja: a cópia cobria o certo e, com a Caxias aberta,
+// subia pra nuvem misturada com ele. Em 23/12/2026 nenhuma cópia tinha algo que a dona não tem.
+const _sbCopiaDeOutra = (chave, dona) => { const l = chave.split('|')[0]; return l !== dona && LOJAS.includes(l); };
+function _sbJuntar(alvo, dados, dona) {
+  Object.keys(dados || {}).forEach(k => { if (!_sbCopiaDeOutra(k, dona)) alvo[k] = dados[k]; });
+}
+
+/* Busca na nuvem as lojas que mudaram (todas, na abertura) e mescla no estado local */
 async function sbPull(silent) {
+  if (silent && _sbPuxadaNoAr && Date.now() - _sbPuxadaNoAr < 60000) return;   // internet lenta: não empilha
+  const inicio = Date.now(); if (silent) _sbPuxadaNoAr = inicio;
   try {
     if (!silent) { sbStatus = "conectando"; updateSyncIndicator(); }
-    const rows = await sbRequest("gn_lojas?select=loja,all_data,updated_at", { method: "GET" });
+    const enviosAntes = _sbEnviosComEdicao;
+    const rows = await _sbLinhasPraPuxar(silent);
+    // Um envio confirmou enquanto esta puxada estava no ar: a resposta pode ser de antes dele, e
+    // aplicá-la voltava a contagem recém-digitada (e o autoSave do fim regravava a velha).
+    const respostaVelha = _sbEnviosComEdicao !== enviosAntes;
     if (Array.isArray(rows)) {
       rows.forEach(row => {
         const d = row.all_data || {};
+        // Aplicada pela metade (edição pendente ou envio no ar): não conta como vista, volta na próxima.
+        if (row.rev != null && !_sbFilaEnvio[row.loja] && !(row.loja === loja && (sbTemPendente() || respostaVelha))) _sbRevVisto[row.loja] = row.rev;
+        else delete _sbRevVisto[row.loja];
         // MASTER_CONFIG: fichas e insumos customizados
         if (row.loja === "MASTER_CONFIG") {
           if (d.fichasCustom)  Object.assign(fichasCustom,  d.fichasCustom);
@@ -1648,12 +1796,16 @@ async function sbPull(silent) {
         // nuvem (sbTemPendente), pula o merge dos campos desta mesma loja — senão o
         // polling de 20s (ou um pull manual) sobrescrevia contagem/pedido digitados há
         // poucos segundos com a versão antiga que ainda estava na nuvem.
-        const pulaMeusCamposPendentes = row.loja === loja && sbTemPendente();
+        const pulaMeusCamposPendentes = row.loja === loja && (sbTemPendente() || respostaVelha);
         if (d.estIniAll && !pulaMeusCamposPendentes) {
           // Só aplicar semanas da semana atual em diante (evita valores fantasma de semanas passadas)
           const hoje = getMonday(new Date());
           Object.entries(d.estIniAll).forEach(([key, val]) => {
             const [lojaK, wk] = key.split('|');
+            if (_sbCopiaDeOutra(key, row.loja)) return;
+            // Envio desta loja no ar (empréstimo): ele acerta o estoque na resposta, comparando
+            // com a foto que tirou — trocar o valor no meio contaria a diferença de novo.
+            if (_sbFilaEnvio[lojaK]) return;
             if (!wk) { Object.assign(estIniAll, {[key]: val}); _estIniAllSync[key] = { ...val }; return; }
             // wk format: YYYY-MM-DD
             const wkDate = new Date(wk + 'T00:00:00');
@@ -1667,14 +1819,14 @@ async function sbPull(silent) {
           });
         }
         if (!pulaMeusCamposPendentes) {
-          if (d.vendasAll)   Object.assign(vendasAll,   d.vendasAll);
-          if (d.contAll)     Object.assign(contAll,     d.contAll);
-          if (d.entradasAll) Object.assign(entradasAll, d.entradasAll);
-          if (d.transferAll) Object.assign(transferAll, d.transferAll);
-          if (d.pedidoAll)   Object.assign(pedidoAll,   d.pedidoAll);
-          if (d.pedidoConfs) Object.assign(pedidoConfs, d.pedidoConfs);
-          if (d.avariasAll)  Object.assign(avariasAll,  d.avariasAll);
-          if (d.devolucoesAll) Object.assign(devolucoesAll, d.devolucoesAll);
+          if (d.vendasAll)   _sbJuntar(vendasAll, d.vendasAll, row.loja);
+          if (d.contAll)     _sbJuntar(contAll, d.contAll, row.loja);
+          if (d.entradasAll) _sbJuntar(entradasAll, d.entradasAll, row.loja);
+          if (d.transferAll) _sbJuntar(transferAll, d.transferAll, row.loja);
+          if (d.pedidoAll)   _sbJuntar(pedidoAll, d.pedidoAll, row.loja);
+          if (d.pedidoConfs) _sbJuntar(pedidoConfs, d.pedidoConfs, row.loja);
+          if (d.avariasAll)  _sbJuntar(avariasAll, d.avariasAll, row.loja);
+          if (d.devolucoesAll) _sbJuntar(devolucoesAll, d.devolucoesAll, row.loja);
         }
         if (d.urgenciaTemplate) Object.assign(urgenciaTemplate, d.urgenciaTemplate);
         // Lista única de urgência (ver urgenciaGlobal). Linha própria de propósito: o
@@ -1708,12 +1860,20 @@ async function sbPull(silent) {
     // As cópias que acabaram de chegar das várias linhas podem discordar entre si — alinha
     // antes de qualquer render ou cálculo (ver reconciliarTransferAll).
     reconciliarTransferAll();
-    _reaplicarVinculosEntradas();
-    autoSave();
+    const trocouNome = _reaplicarVinculosEntradas();
+    const semEdicao = !sbTemPendente();
+    // Nada novo na nuvem: não há o que guardar nem reenviar (de 2 em 2 min salva por garantia).
+    if (!Array.isArray(rows) || rows.length || trocouNome || Date.now() - _sbSalvouNaPuxada >= SB_SALVAR_SEM_NOVIDADE_MS) {
+      _sbSalvouNaPuxada = Date.now();
+      autoSave();
+      if (semEdicao) _sbVersaoDaPuxada = sbEditVersion;
+    }
     if (!silent) render();
   } catch(e) {
     sbStatus = "erro"; sbLastError = e.message || String(e);
     updateSyncIndicator();
+  } finally {
+    if (silent && _sbPuxadaNoAr === inicio) _sbPuxadaNoAr = 0;
   }
 }
 
@@ -1743,6 +1903,7 @@ function _reaplicarVinculosEntradas() {
     });
   });
   if (mudou) showToast('✅ Alguns itens da Entrada foram atualizados com o vínculo já confirmado pelo Compras.');
+  return mudou;
 }
 
 /* Agenda envio (debounce) após qualquer alteração local */
@@ -1813,7 +1974,7 @@ async function loadChecklistFat() {
 }
 
 /* Liga o polling automático para captar mudanças de outras lojas.
-   Cada puxada traz o all_data de TODAS as linhas de gn_lojas (≈14 MB de JSON em 12/2026).
+   Desde 23/12/2026 cada puxada baixa só as linhas que mudaram (ver _sbLinhasPraPuxar).
    Com o app em segundo plano (outro app na frente, tela apagada) ninguém está olhando:
    pula a puxada (11/12/2026). Ao voltar pra frente, puxa na hora se a última foi há mais
    de 20 s — quem volta vê o mesmo dado fresco de antes. Gravação (sbPush) não muda: o que
@@ -1869,7 +2030,10 @@ function addDays(d, n) {
   r.setDate(r.getDate() + n);
   return r;
 }
+// 'AAAA-MM-DD' puro o navegador lê como meia-noite em Londres: no Brasil virava o dia anterior (barris,
+// validade do barril e vencimento de boleto, 25/12/2026). Meio-dia daqui não muda de dia.
 function fmt(d) {
+  if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) d += 'T12:00:00';
   return new Date(d).toLocaleDateString("pt-BR");
 }
 function wkKey(d) {
@@ -5061,12 +5225,7 @@ function addEntrada(insumo, dataNF, nf, fornecedor, qtd, custoUnit, fotoBase64, 
    quantidade da nota já no campo. Nada é confirmado sozinho: a confirmação continua a da
    Entrega (nota, quantidade, "tem certeza"). Mesmas regras de nome do Check-list
    (CARNES_ENTRADA_MATCH em gn-checklist.html — e2e_entrada_carne_pedido confere que batem). */
-const CARNES_NF_MATCH = {
-  carne_sol:  { inc:[/CARNE\s*DE\s*SOL/], exc:[] },
-  carne_seca: { inc:[/CARNE\s*SECA/],     exc:[] },
-  picanha:    { inc:[/PICANHA/],          exc:[/SU[IÍ]NA/] },
-  camarao:    { inc:[/CAMAR[AÃ]O/],       exc:[/XIQUE/] },
-};
+const CARNES_NF_MATCH = window.GN_CARNE_ENTRADA_MATCH;
 const CARNES_NF_ROTULO = { carne_sol: '🥩 Carne de sol', carne_seca: '🥩 Carne seca', picanha: '🥩 Picanha', camarao: '🦐 Camarão' };
 function _carneDoInsumo(nome) {
   const n = String(nome || '').toUpperCase();
@@ -5606,7 +5765,7 @@ function avancarSemana() {
 
 /* ═══════════ SALVAR / CARREGAR (localStorage) ═══════════ */
 let SAVE_KEY = "gn_estoque_v1"; // ajustado por loja quando o arquivo é travado (ver patch de loja fixa)
-const APP_VERSION = "2026-06-24-v44"; // ALTERAR a cada nova versão para forçar limpeza de dados antigos
+const APP_VERSION = "2026-06-24-v44"; // mudar só limpa os caches das travas (ver LIMPEZA POR VERSÃO)
 
 /* ── O QUE VAI PRO NAVEGADOR ───────────────────────────────────────────────────────────
    "Erro ao salvar: Setting the value of 'gn_estoque_v1' exceeded the quota."
@@ -7795,9 +7954,72 @@ function setPedidoVal(itemId, field, val) {
       if (!aindaTem) delete pedidoAll[k][itemId]._contado;
     } else {
       pedidoAll[k][itemId]._contado = true;
+      _tetoContagem('adiantar');
     }
   }
   autoSave();
+}
+
+// Abre a categoria do item e tira busca/filtro, pra ele existir na tela (botão Corrigir do aviso
+// de contagem). Com a trava da urgência de pé, só troca a categoria dentro dela.
+function _pedidoMostrarItem(itemId) {
+  const p = getProdutosPedidoOrdenados().find(x => String(x.item) === String(itemId));
+  if (!p) return;
+  busca = '';
+  window._pedidoFiltro = ''; window._pedidoGrupo = p.grupo;
+  window._urgGrupo = _urgGrupoDe(p);
+  render();
+}
+
+// Número que não tinha como ser (gn-contagem-teto.js, 24/12/2026). SÓ AVISA, na prévia de
+// Urgência/Finalizar: nada aqui trava, espera ou muda o que é enviado. Sem o arquivo, sem
+// internet, em SP ou na Maglia, a prévia é a de sempre.
+function _tetoContagem(acao, modal, modo) {
+  try {
+    const T = window.gnContagemTeto;
+    if (!T || !loja || !T.valeNaLoja(loja, _regiaoDaLoja())) return;
+    const agora = new Date();
+    const o = {
+      modal, modo,
+      // Todos os itens do pedido, contados ou não: é daqui que sai "item caro sem contagem".
+      todos: () => {
+        const pedido = getPedido();
+        return getProdutosPedidoOrdenados().map(p => {
+          const e = pedido[p.item] || {};
+          return { item: p.item, catalogoId: _resolverCatalogoId(p), produto: p.produto, custo: p.custo, contado: !!e._contado || _pedidoPreenchido(e) };
+        });
+      },
+      loja_slug: LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_'),
+      segunda: wkKey(getMonday(agora)), hoje: wkKey(agora),
+      pedir: path => sbRequest(path, { method: 'GET' }),
+      itens: () => {
+        const pedido = getPedido();
+        return getProdutosPedidoOrdenados().filter(p => _pedidoPreenchido(pedido[p.item] || {})).map(p => ({
+          item: p.item, catalogoId: _resolverCatalogoId(p), produto: p.produto, und: p.und, custo: p.custo,
+          destino: mapeamentoPedido[String(p.item)] || p.produto, fator: getFatorPedido(p),
+          cx: pedido[p.item].cx, avulso: pedido[p.item].und,
+        }));
+      },
+      transf: () => Object.keys(transferAll || {}).filter(k => k.indexOf(loja + '|') === 0)
+        .flatMap(k => transferAll[k] || []).filter(t => t && t.destino === loja && t.status !== 'cancelado'),
+    };
+    if (acao === 'adiantar') { T.adiantar(o); return; }
+    _carregarCatalogo().then(() => T.naPrevia(o)).catch(() => {});
+  } catch (e) {}
+}
+
+// "A que horas contaram?" (gn-contagem-hora.js, 24/12/2026). A loja conta de manhã e manda à tarde; a
+// conta do estoque usava a hora do envio. Só pergunta: sem resposta, sem internet ou sem o arquivo, o
+// envio é o de sempre.
+function _horaContagem(modal, contados) {
+  try {
+    const H = window.gnContagemHora, alvo = modal && modal.querySelector('[data-gn-hora]');
+    if (!H || !alvo || !loja) return;
+    H.montar(alvo, {
+      loja, loja_slug: LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_'), contados,
+      quem: usuarioAtual ? usuarioAtual.nome : '',
+    });
+  } catch (e) {}
 }
 
 /* Calcula total em unidades base: (cx × fator) + und_avulsas */
@@ -9146,11 +9368,11 @@ function _itensZeradosLoja() {
 // mesmo, sem fechar o modal e caçar o item na lista.
 function _htmlAvisoZeradosLoja(itens) {
   if (!itens.length) return '';
-  return '<div style="margin:12px 16px 0;background:var(--fill-sutil2);border:1px solid #D97706;border-radius:12px;padding:10px 12px">'
-    + '<div style="font-size:12px;font-weight:800;color:var(--txt-amber);margin-bottom:8px">⚠️ ' + itens.length + ' item(ns) com pedido/estoque anterior ficaram sem contagem essa semana — confere se não foi esquecimento:</div>'
+  return '<div data-zerados style="margin:12px 16px 0;background:var(--fill-sutil2);border:1px solid #D97706;border-radius:12px;padding:10px 12px">'
+    + '<div style="font-size:12px;font-weight:800;color:var(--txt-amber);margin-bottom:8px">⚠️ <span data-zerados-n>' + itens.length + '</span> item(ns) com pedido/estoque anterior ficaram sem contagem essa semana — confere se não foi esquecimento:</div>'
     + '<div style="display:flex;flex-direction:column;gap:8px;max-height:32vh;overflow-y:auto">'
     + itens.map(function(it, i) {
-      return '<div class="zerado-loja-row" id="zerado-loja-row-' + i + '" style="background:var(--s2);border:1px solid #FDE68A;border-radius:8px;padding:8px 10px">'
+      return '<div class="zerado-loja-row" data-item="' + it.item + '" id="zerado-loja-row-' + i + '" style="background:var(--s2);border:1px solid #FDE68A;border-radius:8px;padding:8px 10px">'
         + '<div style="font-size:12px;font-weight:700;color:var(--t1);margin-bottom:4px">' + it.produto + '</div>'
         + '<div style="display:flex;gap:10px;font-size:10px;color:var(--t3);margin-bottom:6px;flex-wrap:wrap">'
         + '<span>Prov.ant: <b>' + it.provAnt + '</b></span>'
@@ -9212,6 +9434,8 @@ function _abrirPreviaConfirmar(modo) {
     + '<div style="font-size:14px;font-weight:800;color:var(--t1);text-align:center">' + tipoLabel + '</div>'
     + '<div style="font-size:11px;color:var(--t3);text-align:center;margin-top:3px">' + itens.length + ' item(s) · R$ ' + totalCusto.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' estimado</div>'
     + '</div>'
+    + '<div data-gn-hora></div>'
+    + '<div data-gn-teto></div>'
     + avisoZerados
     + '<div style="overflow-y:auto;max-height:45vh;padding:4px 16px">' + linhas + '</div>'
     + '<div style="margin:2px 16px 0;padding:9px 12px;background:rgba(220,38,38,.06);border:1px solid rgba(220,38,38,.22);border-left:3px solid #DC2626;border-radius:10px;font-size:11px;color:#991B1B;line-height:1.4">'
@@ -9223,6 +9447,8 @@ function _abrirPreviaConfirmar(modo) {
     + '</div></div>';
   modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
   document.body.appendChild(modal);
+  _tetoContagem('previa', modal, modo);
+  _horaContagem(modal, itens.length);
 }
 
 // Segunda etapa de confirmação, sempre — o modal de prévia (_abrirPreviaConfirmar) já é a
@@ -14382,34 +14608,22 @@ if (typeof LOJA_TRAVADA !== "undefined" && LOJA_TRAVADA) {
   window.changeLoja = function(v) { /* travado */ };
 }
 
-/* ── LIMPEZA FORÇADA POR VERSÃO ──
-   Se a versão do app mudou desde o último uso neste armazenamento,
-   apaga TUDO relacionado ao GN antes de carregar — evita dados
-   fantasma de versões antigas presos no localStorage do navegador. */
+/* ── LIMPEZA POR VERSÃO ──
+   Roda quando a versão do Lojas muda E na primeira vez que o Lojas abre num aparelho.
+   Até 24/12/2026 apagava toda chave "gn_", menos uma lista do que manter. Só que os apps
+   dividem o mesmo armazenamento: sumiam lançamentos do Caixa e do Pedidos esperando internet,
+   a fila da Entrega, rascunhos e o crachá de sessão, e cada chave nova nascia desprotegida.
+   Agora é o contrário (mesma regra do gn-armazenamento.js): lista FECHADA do que pode sair.
+   O que não está nela não é tocado. Só entra aqui o que o app refaz sozinho: a marca de
+   "já conferi agora há pouco" das travas. Nunca pôr aqui fila, rascunho, sessão ou escolha. */
 try {
   const VERSION_KEY = "gn_app_version";
-  // Chaves de login unificado, compartilhadas com os outros apps (gn-home, gn-checklist etc.) —
-  // nunca devem ser apagadas por uma limpeza de versão específica do gn-lojas, senão o usuário
-  // é deslogado do sistema inteiro sempre que este app recebe um deploy.
-  const KEYS_SESSAO_COMPARTILHADA = ["gn_session_v1", "gn_nav_loja", "gn_last_loja"];
-  // Escolhas do aparelho que valem entre versões (ex.: gn_lj_menu = 'antigo' desliga o menu
-  // de baixo do gn-lojas-menu.js). Sem isso, cada versão nova apagaria a escolha.
-  const KEYS_PREFERENCIA_APARELHO = ["gn_lj_menu"];
-  const savedVersion = localStorage.getItem(VERSION_KEY);
-  if (savedVersion !== APP_VERSION) {
-    // Limpar dados GN do localStorage (qualquer chave que comece com "gn_"), exceto a
-    // sessão compartilhada entre apps E qualquer cache "gn_estoque_v1" (com ou sem sufixo
-    // de loja travada — ver SAVE_KEY) — essa é a cópia offline de contagem/pedido/estoque
-    // ainda não confirmada na nuvem (ver leitura de SAVE_KEY logo abaixo). Um deploy podia
-    // coincidir com o meio de uma contagem — apagar esse cache aqui, incondicionalmente, é
-    // o que apagava dado real digitado minutos antes só porque uma versão nova do app
-    // chegou nesse meio-tempo.
-    const keysToRemove = Object.keys(localStorage).filter(k =>
-      k.startsWith("gn_") && !k.startsWith("gn_estoque_v1") && !KEYS_SESSAO_COMPARTILHADA.includes(k) && !KEYS_PREFERENCIA_APARELHO.includes(k)
-    );
-    keysToRemove.forEach(k => localStorage.removeItem(k));
+  const PODE_APAGAR = ["gn_escala_cache", "gn_entregaacesso_cache", "gn_nfacesso_cache", "gn_semlanc_cache",
+    "gn_validade_cache", "gn_utens_min_cache", "gn_avalacesso_cache", "gn_vendahist_cache"];
+  if (localStorage.getItem(VERSION_KEY) !== APP_VERSION) {
+    PODE_APAGAR.forEach(k => localStorage.removeItem(k));
     localStorage.setItem(VERSION_KEY, APP_VERSION);
-    console.log("[GN] Versão atualizada para " + APP_VERSION + " — localStorage limpo (cache de contagem/pedido preservado).");
+    console.log("[GN] Versão atualizada para " + APP_VERSION + " — caches das travas limpos, dados do aparelho preservados.");
   }
 } catch(e) {}
 
@@ -14558,7 +14772,7 @@ async function carregarEntregas(silent) {
     // Semana/Mês/Trimestre (_epHistJanelaDias).
     const desde=new Date(Date.now()-_epHistJanelaDias*86400000).toISOString();
     const [rowsPend,rowsHist]=await Promise.all([
-      sbRequest('gn_provisoes?loja_slug=eq.'+slug+'&status=eq.AGUARDANDO&select=*,gn_catalogo(produto,und,item_id,origem_item_id),gn_pedidos(data_pedido,regiao)&order=data_entrega',{method:'GET'}),
+      sbRequest('gn_provisoes?loja_slug=eq.'+slug+'&status=eq.AGUARDANDO&select=*,gn_catalogo(produto,und,und_por_caixa,item_id,origem_item_id),gn_pedidos(data_pedido,regiao)&order=data_entrega',{method:'GET'}),
       _epFetchHistorico(slug, desde)
     ]);
     provisoesEntrega=rowsPend||[];
@@ -15424,6 +15638,11 @@ function confirmarEntrega(id){
   const chegada=_epChegada(id, prov, novaData||prov.data_entrega);
   if(chegada===undefined) return;
   const chegouEm=chegada.chegouEm;
+  // Peso que não bate com o valor, ou nota que já foi confirmada neste item: só avisa (ver
+  // _epPesoAviso). Depois da pergunta da chegada, que chama esta função de novo — senão o
+  // aviso sairia duas vezes. Preço já conferido acima não pergunta de novo.
+  const avisoPeso=_epPesoAviso(prov, qtdRec, valRec, nota, {parcial:!!parcial, semPreco:!!absurdo});
+  if(avisoPeso && !confirm(avisoPeso.msg)) return;
 
   // Confirmação em 2 etapas — o campo QTD já vem pré-preenchido com a quantidade
   // prevista, então um toque sem querer no botão já confirmava o recebimento inteiro na
@@ -15447,7 +15666,7 @@ function confirmarEntrega(id){
   if (!confirm(`Confirmar recebimento de "${produtoNome}"?\n\nQtd recebida: ${qtdRec} ${und}\nValor: R$ ${valRec.toFixed(2).replace('.',',')}\n${linhaNota}${linhaEntregou}${linhaRessalva}${linhaChegada}` + linhaParcial + (status==='DIVERGENCIA' ? `\n\n⚠️ Diferente do previsto (${qtdPrev} ${und}) — vai registrar como divergência.` : ''))) return;
 
   // 1) Grava na hora no aparelho e 2) trava o item na tela (ver _epEnfileirar).
-  _epEnfileirar(prov, {qtdRec,valRec,diff,status,validado_por,nota,parcial,und,obsQtd,obsPreco,novaData,chegouEm});
+  _epEnfileirar(prov, {qtdRec,valRec,diff,status,validado_por,nota,parcial,und,obsQtd,obsPreco,obsPeso:avisoPeso?avisoPeso.obs:null,novaData,chegouEm});
   showToast(parcial?`📦 Parcial confirmado — ${parcial.restoQtd} ${und} seguem pendentes. Sincronizando…`:(status==='RECEBIDO_OK'?'✅ Confirmado! Sincronizando…':'⚠️ Divergência registrada! Sincronizando…'));
   render();
 
@@ -15469,10 +15688,11 @@ function _epEnfileirar(prov, o){
   _epFilaPendente[loja].push({id,qtdRec:o.qtdRec,valRec:o.valRec,diff:o.diff,status:o.status,validado_por:o.validado_por,
     notaNumero: nota.semNota ? '' : nota.numero,
     notaValor:  nota.semNota ? null : nota.valor,
-    obs: _epObsJuntar(_epObsRecebimento(nota), _epObsItem(prov, o.parcial, o.und), o.obsQtd||null, o.obsPreco||null),
+    obs: _epObsJuntar(_epObsRecebimento(nota), _epObsItem(prov, o.parcial, o.und), o.obsQtd||null, o.obsPreco||null, o.obsPeso||null),
     parcial:o.parcial||null, novaData:o.novaData||null, chegouEm:o.chegouEm||null,
     ts:Date.now(),prov});
   _epFilaSalvar();
+  if(!nota.semNota) _epConfirmadasAqui.push({id, loja:prov.loja_slug, cat:prov.catalogo_id, nf:nota.numero, qtd:o.qtdRec, ts:Date.now()});
   // 2) Trava o item na tela como confirmado (mas sinalizando "sincronizando") — usuário
   // não precisa esperar a rede pra seguir conferindo o resto do pedido.
   _epConfirmadosSessao[id]={...prov,_statusFinal:o.status,_qtdRec:o.qtdRec,_valRec:o.valRec,_syncPendente:true,_parcialResto:o.parcial?o.parcial.restoQtd:null};
@@ -15484,7 +15704,8 @@ function _epEnfileirar(prov, o){
 // Confirmar + 11 "tem certeza". Aqui: uma nota, uma pergunta, todos os itens daquela
 // entrega (fornecedor × data prevista) com a quantidade e o valor que estão nos campos.
 // Fica de fora (e continua pra confirmar um a um): barril (pede validade), entrega parcial
-// marcada, exclusão pedida, carne ou preço fora do normal. A trava não muda.
+// marcada, exclusão pedida, carne ou preço fora do normal, peso que não bate com o valor e nota
+// já confirmada no mesmo item (24/12/2026). A trava não muda.
 let _epLotePendente = null;
 function _epLoteData(p){ return String(p.data_entrega||'').slice(0,10); }
 function _epLoteItens(forn, data){
@@ -15496,7 +15717,7 @@ function _epLoteNum(id, campo, padrao){
   if(!el) return parseFloat(padrao)||0;
   return parseFloat(String(el.value||'0').replace(',','.'))||0;
 }
-function _epLoteSeparar(itens){
+function _epLoteSeparar(itens, nota){
   const vai=[], fica=[];
   itens.forEach(p=>{
     const parc=document.getElementById('ep_parc_'+p.id);
@@ -15507,6 +15728,7 @@ function _epLoteSeparar(itens){
     else if(!(qtdRec>0)) motivo='quantidade zerada';
     else if(_epQtdCarneAbsurda(p, qtdRec)) motivo='quantidade de carne fora do normal';
     else if(_epPrecoAbsurdo(p, qtdRec, valRec)) motivo='preço fora do normal';
+    else { const a=_epPesoAviso(p, qtdRec, valRec, nota, {}); if(a) motivo=a.curto; }
     (motivo?fica:vai).push({p,qtdRec,valRec,motivo});
   });
   return {vai,fica};
@@ -15528,10 +15750,10 @@ function _epLoteBotaoHtml(forn, itens){
 function confirmarFornecedorTudo(forn, data, chegadaResp){
   const itens=_epLoteItens(forn, data);
   if(!itens.length){ showToast('Nenhum item pendente dessa entrega.'); return; }
-  const {vai,fica}=_epLoteSeparar(itens);
+  const nota=_epNotaGet(forn);
+  const {vai,fica}=_epLoteSeparar(itens, nota);
   const listaFica=fica.map(x=>'• '+((x.p.gn_catalogo&&x.p.gn_catalogo.produto)||'item')+' — '+x.motivo).join('\n');
   if(!vai.length){ alert('Nenhum item dessa entrega dá pra confirmar junto:\n\n'+listaFica+'\n\nConfirme cada um no botão dele.'); return; }
-  const nota=_epNotaGet(forn);
   if(!nota){ _epLotePendente={forn,data}; abrirModalNotaEntrega(vai[0].p.id); return; }
   // Entrega de semana passada confirmada depois da segunda: uma pergunta só, vale pra todos.
   const novaDataDe=p=>p.parcial_origem?_epNotaHoje():null;
@@ -15754,6 +15976,71 @@ function _epQtdCarneMsg(prov, qtdRec, a, podeSeguir) {
   if (!podeSeguir) return topo + '\n\nSe chegou isso mesmo, chame o mestre ou compras pra confirmar esta entrega.';
   return topo + '\n\nSe chegou isso mesmo, OK confirma assim mesmo (fica registrado que você conferiu).';
 }
+// ── Peso × valor e nota repetida na Entrega (24/12/2026) ────────────────────
+// Metade da "falta" do estoque do Rio em três semanas era peso digitado errado aqui (regra,
+// números e casos reais em gn-entrega-peso.js). SÓ AVISO: OK confirma e fica escrito no
+// recebimento; Cancelar volta pra corrigir. Sem o arquivo, ou Maglia, não avisa.
+let _epConfirmadasAqui = [];   // confirmadas neste aparelho: o histórico só chega depois do envio
+function _epRecebidosAntes() {
+  const out = _epConfirmadasAqui.slice(), vistos = new Set(out.map(x => x.id));
+  // Fila que ficou de uma abertura anterior (loja sem internet).
+  (_epFilaPendente[loja] || []).forEach(x => {
+    if (!x || !x.prov || vistos.has(x.id)) return;
+    vistos.add(x.id);
+    out.push({ id: x.id, loja: x.prov.loja_slug, cat: x.prov.catalogo_id, nf: x.notaNumero, qtd: x.qtdRec, ts: x.ts || 0 });
+  });
+  (provisoesHistorico || []).forEach(p => {
+    const r = p && _epRec(p);
+    if (!r || vistos.has(p.id)) return;
+    out.push({ id: p.id, loja: p.loja_slug, cat: p.catalogo_id, nf: r.nota_numero, qtd: parseFloat(r.qtd_recebida) || 0, ts: Date.parse(r.validado_em) || 0 });
+  });
+  return out;
+}
+// null = nada a dizer; senão { msg, obs, curto }.
+function _epPesoAviso(prov, qtdRec, valRec, nota, o) {
+  const G = window.gnEntregaPeso;
+  if (!G || !prov || !(qtdRec > 0)) return null;
+  const slug = (typeof LOJA_SLUG !== 'undefined' && LOJA_SLUG[loja]) || String(loja || '').toLowerCase();
+  if (slug === 'maglia' || prov.loja_slug === 'maglia') return null;
+  try {
+    const carne = !!G.itemDoCatalogo(prov.gn_catalogo);
+    const und = (prov.gn_catalogo && prov.gn_catalogo.und) || 'un';
+    const nome = (prov.gn_catalogo && prov.gn_catalogo.produto) || 'este item';
+    const quem = String((usuarioAtual && usuarioAtual.nome) || '').toUpperCase();
+    const qp = parseFloat(prov.qtd_prevista) || 0, vp = parseFloat(prov.valor_previsto) || 0;
+    const partes = [], obs = [], curtos = [];
+    if (carne && !o.semPreco) {
+      const r = _epPrecoRef[prov.catalogo_id];
+      const pv = G.pesoValor(qtdRec, valRec, [r && Number(r[1]) >= EP_PRECO_MIN_COMPRAS ? r[0] : 0, qp > 0 ? vp / qp : 0]);
+      if (pv) {
+        partes.push(`O peso não bate com o valor.\nVocê pôs ${_epPrecoBR(qtdRec)} ${und} por R$ ${_epPrecoBR(valRec)}, que dá R$ ${_epPrecoBR(pv.pu)} por ${und}. O normal é R$ ${_epPrecoBR(pv.ref)}.\n• Se o peso está certo, o valor seria perto de R$ ${_epPrecoBR(pv.valorPeloPeso)}.\n• Se o valor está certo, o peso seria perto de ${_epPrecoBR(pv.pesoPeloValor)} ${und}.`);
+        obs.push(`PESO X VALOR CONFERIDO POR ${quem}: R$ ${_epPrecoBR(pv.pu)} por ${und} (normal R$ ${_epPrecoBR(pv.ref)})`);
+        curtos.push('peso não bate com o valor');
+      }
+    }
+    // Só em caixa; preço absurdo já conferido não pergunta de novo.
+    const cx = !carne && !o.semPreco && !o.parcial && G.unidadePorCaixa ? G.unidadePorCaixa(qtdRec, qp, prov.gn_catalogo && prov.gn_catalogo.und_por_caixa) : null;
+    if (cx) {
+      partes.push(`Parece quantidade em unidades, e aqui é em ${und}.\nO pedido foi de ${_epPrecoBR(qp)} ${und} e você pôs ${_epPrecoBR(qtdRec)} ${und}. Cada ${und} tem ${cx.porCaixa}.\n• Se chegaram ${_epPrecoBR(qtdRec)} unidades, ponha ${cx.caixas} na quantidade.\n• Se chegaram ${_epPrecoBR(qtdRec)} ${und} mesmo, são ${_epPrecoBR(cx.unidades)} unidades.`);
+      obs.push(`CAIXA X UNIDADE CONFERIDA POR ${quem}: ${_epPrecoBR(qtdRec)} ${und} (pedido ${_epPrecoBR(qp)})`);
+      curtos.push('quantidade parece em unidades, não em ' + und);
+    }
+    if (nota && !nota.semNota && !o.parcial) {
+      const rep = G.repetida({ id: prov.id, loja: prov.loja_slug, cat: prov.catalogo_id, nf: nota.numero, qtd: qtdRec, prev: qp, ts: Date.now(), resto: !!prov.parcial_origem, carne }, _epRecebidosAntes());
+      if (rep) {
+        const dia = _epDataBR(new Date(rep.ts - 3 * 3600000).toISOString().slice(0, 10));
+        partes.push(`Esta nota já foi confirmada neste item.\nNota ${nota.numero}: ${_epPrecoBR(rep.qtd)} ${und} confirmados em ${dia}. Agora seriam mais ${_epPrecoBR(qtdRec)} ${und}.\n• Se é a mesma mercadoria, ela entraria em dobro no estoque: ponha 0 na quantidade e no valor.\n• Se a nota cobre os dois pedidos, ponha aqui só o que ainda não foi confirmado.\n• Se é outra entrega, corrija o número da nota.`);
+        obs.push(`NOTA REPETIDA CONFERIDA POR ${quem}: já tinha ${_epPrecoBR(rep.qtd)} ${und} em ${dia}`);
+        curtos.push('nota já confirmada neste item');
+      }
+    }
+    if (!partes.length) return null;
+    return { msg: `⚠️ Confira na nota: "${nome}"\n\n${partes.join('\n\n')}\n\nCancelar volta pra corrigir. Se está tudo certo, OK confirma assim mesmo.`, obs: obs.join(' · '), curto: curtos.join(' e ') };
+  } catch (e) {
+    if (typeof window.gnLogError === 'function') window.gnLogError('lojas:pesoAviso', e);
+    return null;   // aviso nunca impede a loja de receber
+  }
+}
 function _epObsJuntar() {
   const partes = Array.prototype.slice.call(arguments).filter(Boolean);
   return partes.length ? partes.join(' · ') : null;
@@ -15920,59 +16207,46 @@ function _carnesChkSemanaIni(iso){
   d.setDate(d.getDate() - ((d.getDay()+6)%7));
   return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 }
-function _carnesChkDiaKey(iso){
-  const d = new Date(iso+'T12:00:00');
-  return isNaN(d) ? null : ['dom','seg','ter','qua','qui','sex','sab'][d.getDay()];
-}
-// Lança (ou recalcula) a entrada de uma carne no dia da entrega. Sempre recalcula o TOTAL do
-// dia a partir das entregas confirmadas — assim duas entregas da mesma carne no mesmo dia
-// somam, e reconfirmar não duplica. O dia é o da ENTREGA, não o do toque em Confirmar:
-// entrega de quarta confirmada na quinta de manhã é carne que entrou na quarta.
+// Recalcula as entradas de uma carne na semana em que ela CHEGOU, a partir das entregas
+// confirmadas: duas entregas somam e reconfirmar não duplica. Semana e dia saem da mesma regra
+// do Check-list (gnCarneEntradasSemana): a resposta de "chegou antes da contagem?" ou o dia da
+// confirmação — nunca a data marcada no pedido (São Gonçalo, 24/12/2026: 100 kg na semana errada).
 async function _lancarCarneEntregaNoChecklist(prov){
   try{
     if(!prov || !prov.catalogo_id || !prov.data_entrega) return;
+    const lojaReg = loja;   // a tela pode trocar de loja durante as consultas
     const mapa = await _carnesChkResolverIds();
     const carneKey = mapa[prov.catalogo_id];
     if(!carneKey) return;
-    const semanaIni = _carnesChkSemanaIni(prov.data_entrega);
-    const diaKey = _carnesChkDiaKey(prov.data_entrega);
-    if(!semanaIni || !diaKey) return;
-    const chkLoja = CHECKLIST_LOJA_MAP[loja] || loja;
-    const slug = LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_');
-
-    const entregasDia = await sbRequest('gn_provisoes?loja_slug=eq.'+encodeURIComponent(slug)
-      +'&catalogo_id=eq.'+encodeURIComponent(prov.catalogo_id)
-      +'&data_entrega=eq.'+prov.data_entrega
-      +'&select=gn_recebimentos(qtd_recebida)',{method:'GET'});
-    let total = 0;
-    (entregasDia||[]).forEach(p=>{
-      const recs = Array.isArray(p.gn_recebimentos) ? p.gn_recebimentos : (p.gn_recebimentos?[p.gn_recebimentos]:[]);
-      recs.forEach(r=>{ total += parseFloat(r && r.qtd_recebida)||0; });
-    });
-    if(total<=0) return;
-
-    const rows = await sbRequest('checklist_carnes?semana_inicio=eq.'+semanaIni
-      +'&loja=eq.'+encodeURIComponent(chkLoja)+'&select=carnes,semana_fim&limit=1',{method:'GET'});
-    const row = rows && rows[0];
-    const carnes = JSON.parse(JSON.stringify((row && row.carnes) || {}));
-    if(!carnes[carneKey]) carnes[carneKey] = {};
-    const cd = carnes[carneKey];
-    // autoEnt_<dia> é o último valor que a automação pôs ali. Se o campo ainda está nesse
-    // valor, ninguém mexeu à mão e pode atualizar; se foi editado na loja, respeita a edição
-    // (mesma regra usada no Check-list). Nenhum outro campo da semana é tocado.
-    const atual = cd['ent_'+diaKey];
-    const vazio = atual===undefined || atual==='';
-    const aindaDaAutomacao = !vazio && cd['autoEnt_'+diaKey]!==undefined && Number(atual)===Number(cd['autoEnt_'+diaKey]);
-    if(vazio || aindaDaAutomacao) cd['ent_'+diaKey] = total;
-    cd['autoEnt_'+diaKey] = total;
-
-    const dFim = new Date(semanaIni+'T12:00:00'); dFim.setDate(dFim.getDate()+6);
-    const semanaFim = (row && row.semana_fim) || (dFim.getFullYear()+'-'+String(dFim.getMonth()+1).padStart(2,'0')+'-'+String(dFim.getDate()).padStart(2,'0'));
-    await sbRequest('checklist_carnes?on_conflict=semana_inicio,loja',{
-      method:'POST',
-      headers:{'Prefer':'return=minimal,resolution=merge-duplicates'},
-      body:JSON.stringify({semana_inicio:semanaIni, semana_fim:semanaFim, loja:chkLoja, carnes})
-    });
+    const chkLoja = CHECKLIST_LOJA_MAP[lojaReg] || lojaReg;
+    const slug = LOJA_SLUG[lojaReg] || lojaReg.toLowerCase().replace(/ /g, '_');
+    const base = 'gn_provisoes?loja_slug=eq.'+encodeURIComponent(slug)+'&catalogo_id=eq.'+encodeURIComponent(prov.catalogo_id)
+      +'&select=id,data_entrega,gn_recebimentos(qtd_recebida,nota_numero,validado_em,chegou_em)';
+    const esta = await sbRequest(base+'&id=eq.'+encodeURIComponent(prov.id),{method:'GET'});
+    const p0 = (esta||[]).find(p=>p.id===prov.id) || (esta||[])[0];
+    const r0 = p0 && [].concat(p0.gn_recebimentos||[])[0];
+    const chegou = r0 && gnCarneChegada(p0.data_entrega, r0);
+    if(!chegou) return;
+    const semanaIni = gnSegundaDe(chegou), jan = gnCarneJanela(semanaIni);
+    const entregas = await sbRequest(base+'&data_entrega=gte.'+jan.de+'&data_entrega=lte.'+jan.ate,{method:'GET'});
+    // As notas daqui só servem pra dizer o dia (mesmo filtro do Check-list).
+    const m = CARNES_NF_MATCH[carneKey];
+    const notas = (entradasAll[lojaReg+'|'+semanaIni]||[]).filter(e=>{ const n=String(e.insumo||'').toUpperCase();
+        return m.inc.some(re=>re.test(n)) && !m.exc.some(re=>re.test(n)); })
+      .map(e=>({ nf:String(e.nf||'').replace(/\D/g,''), dataNF:e.dataNF, qtd:e.qtd }));
+    const totais = gnCarneEntradasSemana(semanaIni, entregas||[], notas);
+    if(!Object.values(totais).some(v=>v>0)) return;
+    const aplicar = atual=>{
+      const carnes = JSON.parse(JSON.stringify(atual||{}));
+      const cd = carnes[carneKey] = carnes[carneKey] || {};
+      gnCarneAplicarEntradas(cd, totais, false);
+      cd.autoEntEm = new Date().toISOString();
+      return carnes;
+    };
+    await gnLinhaMudar({ url: SB_URL, key: SB_KEY, tabela:'checklist_carnes', colunas:'carnes',
+      filtro:'semana_inicio=eq.'+semanaIni+'&loja=eq.'+encodeURIComponent(chkLoja),
+      mudar: linha=>({ carnes: aplicar(linha.carnes) }),
+      criar: ()=>({ semana_inicio:semanaIni, semana_fim:jan.fim, loja:chkLoja, carnes: aplicar({}) }) });
   }catch(e){
     // Nunca derruba a confirmação da entrega por causa disso — a entrega é o que importa aqui.
     // Se falhar, a aba Carnes recalcula do mesmo jeito quando for aberta (ela lê as entregas

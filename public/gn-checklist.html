@@ -2,6 +2,8 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
+<!-- 🧪 Testar travas (gn-testar-travas.html): só age dentro do quadro do teste. Tem que ser o 1º script. -->
+<script>if(window.name==='gn-teste'&&window.parent!==window)try{window.parent.__gnTeste.iniciar(window)}catch(e){window.stop();document.documentElement.innerHTML='';throw e}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <meta name="theme-color" content="#F5F6F8">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -46,7 +48,9 @@
 <script src="gn-armazenamento.js"></script>
 <script src="gn-lojas-config.js"></script>
 <script src="gn-travas-registro.js"></script>
+<script src="gn-cartao.js"></script>
 <script src="gn-escala-acesso.js"></script>
+<script src="gn-folgas-domingo.js"></script>
 <script src="gn-desperdicio-acesso.js"></script>
 <script src="gn-vendidos.js"></script>
 <script src="gn-validade-acesso.js"></script>
@@ -753,9 +757,9 @@
     backdrop-filter: blur(8px);
   }
   #toast.show { transform: translateY(0) scale(1); opacity: 1; }
-  #toast.success { background: rgba(13,30,13,0.95); border: 1px solid rgba(61,214,140,0.3); color:var(--t1); }
-  #toast.error   { background: rgba(30,10,10,0.95); border: 1px solid rgba(224,82,82,0.3);  color:var(--t1); }
-  #toast.info    { background: rgba(10,14,28,0.95); border: 1px solid rgba(91,141,239,0.3); color:var(--t1); }
+  #toast.success { background: rgba(13,30,13,0.95); border: 1px solid rgba(61,214,140,0.3); color:#fff; }
+  #toast.error   { background: rgba(30,10,10,0.95); border: 1px solid rgba(224,82,82,0.3);  color:#fff; }
+  #toast.info    { background: rgba(10,14,28,0.95); border: 1px solid rgba(91,141,239,0.3); color:#fff; }
 
   /* ===================== SYNC ===================== */
   #sync-dot {
@@ -2618,12 +2622,7 @@ const CARNES_PEDIDO_ITEM_ID = { carne_sol:207, carne_seca:209, picanha:392, cama
 // "CAMARÃO SEM CABEÇA 61/70", "CAMARAO 61/70 P&D CX 12KG"...), então casa por
 // palavra-chave em vez de nome exato. Exclusões evitam falso-positivo (Picanha Suína não
 // é a carne rastreada; Xique de Camarão é petisco pronto, não estoque cru).
-const CARNES_ENTRADA_MATCH = {
-  carne_sol:  { inc:[/CARNE\s*DE\s*SOL/], exc:[] },
-  carne_seca: { inc:[/CARNE\s*SECA/],     exc:[] },
-  picanha:    { inc:[/PICANHA/],          exc:[/SU[IÍ]NA/] },
-  camarao:    { inc:[/CAMAR[AÃ]O/],       exc:[/XIQUE/] },
-};
+const CARNES_ENTRADA_MATCH = window.GN_CARNE_ENTRADA_MATCH;   // fonte única: gn-lojas-config.js (o Lojas usa a mesma)
 // Sub-abas: inicial(2a), entradas(diario), vendas(dom), contagem(dom), resultado(auto)
 // ── ID de item criado na tela ──────────────────────────────────────────────────────
 // Manutencao, utensilios, faltas, retiradas, entradas manuais e parcelas nasciam com
@@ -3085,18 +3084,43 @@ function getComissoesWD(allData, idx){
   return wd;
 }
 async function fetchComissoesAllData(lojaKey){
-  const res = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${lojaKey}&select=all_data`,{headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}});
+  const res = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${lojaKey}&select=all_data,rev`,{headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}});
   if(!res.ok) throw new Error('HTTP '+res.status);
   const rows = await res.json();
-  return (rows.length && rows[0].all_data) ? rows[0].all_data : {};
+  const ad = (rows.length && rows[0].all_data) ? rows[0].all_data : {};
+  if(rows.length && rows[0].rev != null) _comissoesLido.set(ad, { rev: rows[0].rev, texto: JSON.stringify(ad) });
+  return ad;
 }
-async function patchComissoesAllData(lojaKey, allData){
-  const res = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${lojaKey}`,{
-    method:'PATCH',
-    headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json','Prefer':'return=minimal'},
-    body: JSON.stringify({all_data:allData, updated_at:new Date().toISOString(), updated_by:(usuarioLogado&&usuarioLogado.nome)||LOJA})
-  });
-  if(!res.ok) throw new Error('HTTP '+res.status);
+// De cada leitura: o `rev` da linha e o retrato dela (ver gnLinhaMudar em gn-lojas-config.js).
+const _comissoesLido = new WeakMap();
+// Grava a Escala só se a linha ainda for a que foi lida. Se outro aparelho gravou no meio
+// (repique do Caixa, falta, férias), relê e junta as duas edições; o que os dois mudaram no mesmo
+// campo fica com o daqui. `allData` sai atualizado com o resultado. `umaVez`: devolve false no
+// conflito, pra quem prefere refazer a própria conta (a fila da Escala).
+async function patchComissoesAllData(lojaKey, allData, umaVez){
+  for(let i=0;;i++){
+    const lido = _comissoesLido.get(allData);
+    const res = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${lojaKey}${lido?`&rev=eq.${lido.rev}&select=rev`:''}`,{
+      method:'PATCH',
+      headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json','Prefer':lido?'return=representation':'return=minimal'},
+      body: JSON.stringify({all_data:allData, updated_at:new Date().toISOString(), updated_by:(usuarioLogado&&usuarioLogado.nome)||LOJA})
+    });
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    if(!lido) return true;
+    const gravou = await res.json().catch(()=>null);
+    if(!Array.isArray(gravou) || gravou.length){
+      if(gravou && gravou[0] && gravou[0].rev != null) _comissoesLido.set(allData, { rev: gravou[0].rev, texto: JSON.stringify(allData) });
+      return true;
+    }
+    if(umaVez) return false;
+    if(i>=7) throw new Error('outro aparelho está gravando a Escala ao mesmo tempo');
+    await new Promise(z=>setTimeout(z, 60+Math.random()*240*(i+1)));
+    const fresco = await fetchComissoesAllData(lojaKey);
+    const junto = window.gnMesclar3(JSON.parse(lido.texto), allData, fresco);
+    Object.keys(allData).forEach(k=>{ if(!(k in junto)) delete allData[k]; });
+    Object.assign(allData, junto);
+    _comissoesLido.set(allData, _comissoesLido.get(fresco));
+  }
 }
 
 // Cache local da semana atual (para renderizar sem reconsultar a cada tecla)
@@ -3221,17 +3245,10 @@ function _avaliacaoAppPainelHtmlChk(nome, chave){
 // getComissoesFuncsHerdados, que não herda quem está arquivado).
 async function _salvarFuncionariosArquivados(novos){
   const comKey = comissoesLojaKey();
-  const res = await fetch(`${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, {headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}});
-  if(!res.ok) throw new Error('HTTP '+res.status);
-  const rows = await res.json();
-  const allData = (rows[0] && rows[0].all_data) || {};
-  const atual = Array.isArray(allData.funcionarios_arquivados) ? allData.funcionarios_arquivados : [];
-  const patchRes = await fetch(`${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(comKey)}`, {
-    method:'PATCH',
-    headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json','Prefer':'return=minimal'},
-    body: JSON.stringify({all_data: {...allData, funcionarios_arquivados: [...atual, ...novos]}})
-  });
-  if(!patchRes.ok) throw new Error('HTTP '+patchRes.status);
+  await gnAllDataMudar({ url: SB_URL, key: SB_KEY, loja: comKey, mudar: allData => {
+    const atual = Array.isArray(allData.funcionarios_arquivados) ? allData.funcionarios_arquivados : [];
+    return {...allData, funcionarios_arquivados: [...atual, ...novos]};
+  }});
 }
 async function _arquivarContratosEncerrados(){
   if(!comissoesWD) return;
@@ -3371,12 +3388,18 @@ async function _flushComissoesOpsAgora(immediate){
   const idx = comissoesWeekIdx;
   const msgEl = document.getElementById('repique-sync-msg');
   try{
-    const allData = await fetchComissoesAllData(lojaKey);
-    let wd = getComissoesWD(allData, idx);
-    ops.forEach(fn=>{ wd = fn(wd); });
-    wd._lastEdit = Date.now();
-    allData[String(idx)] = wd;
-    await patchComissoesAllData(lojaKey, allData);
+    let wd;
+    for(let i=0;;i++){
+      const allData = await fetchComissoesAllData(lojaKey);
+      wd = getComissoesWD(allData, idx);
+      ops.forEach(fn=>{ wd = fn(wd); });
+      wd._lastEdit = Date.now();
+      allData[String(idx)] = wd;
+      // Outro aparelho gravou no meio: refaz as edições daqui em cima do que ele deixou.
+      if(await patchComissoesAllData(lojaKey, allData, true) !== false) break;
+      if(i>=7) throw new Error('outro aparelho gravando ao mesmo tempo');
+      await new Promise(z=>setTimeout(z, 60+Math.random()*240*(i+1)));
+    }
     comissoesWD = wd;
     // A visão Mensal da Escala busca o all_data uma vez e guarda em escalaAllData. Esse
     // cache só era zerado em loadComissoesData() — ou seja, só ao recarregar o app —
@@ -4735,11 +4758,11 @@ async function carregarFichas(forcar){
   if(el) el.innerHTML = '<div style="text-align:center;padding:30px;color:var(--t2);font-size:12px;">Carregando fichas...</div>';
   _fichasErro = '';
   try{
-    const {data,error} = await sb.from('gn_fichas_tecnicas').select('num,nome,aba,tipo,rendimento,ingredientes,cardapio,status,obs,atualizado_por,atualizado_em').order('num');
+    const {data,error} = await sb.from('gn_fichas_tecnicas').select('num,nome,aba,tipo,rendimento,rendimento_und,ingredientes,cardapio,status,obs,atualizado_por,atualizado_em').order('num');
     if(error) throw error;
     _fichasCache = (data||[]).map(f=>({
       num:f.num, codigo:String(f.num).padStart(3,'0'), nome:f.nome||'', aba:f.aba||'', tipo:f.tipo||'prato',
-      rendimento:f.rendimento, status:f.status, obs:f.obs||'', atualizado_por:f.atualizado_por||'', atualizado_em:f.atualizado_em||'',
+      rendimento:f.rendimento, rendimento_und:f.rendimento_und||'', status:f.status, obs:f.obs||'', atualizado_por:f.atualizado_por||'', atualizado_em:f.atualizado_em||'',
       cardapio:Array.isArray(f.cardapio)?f.cardapio:[],
       insumos:(Array.isArray(f.ingredientes)?f.ingredientes:[]).map(i=>({insumo:i.insumo||'', qtd:i.qtd, unidade:i.und||''})),
     })).sort((a,b)=>(a.aba||a.nome).localeCompare(b.aba||b.nome,'pt-BR'));
@@ -4799,7 +4822,7 @@ function renderFichasTab(busca){
         <span style="font-size:11px;font-weight:700;color:var(--t1);font-family:'JetBrains Mono',monospace;white-space:nowrap;">${_fichaQtd(it.qtd,it.unidade)}</span>
       </div>`;
     }).join('');
-    const rend = f.tipo==='producao' && parseFloat(f.rendimento)>0 ? '<div style="font-size:11px;color:var(--t2);margin-top:6px;">Rendimento: <b style="color:var(--t1)">'+_fichaQtd(f.rendimento,'kg')+'</b></div>' : '';
+    const rend = f.tipo==='producao' && parseFloat(f.rendimento)>0 ? '<div style="font-size:11px;color:var(--t2);margin-top:6px;">Rendimento: <b style="color:var(--t1)">'+_fichaQtd(f.rendimento,f.rendimento_und||'kg')+'</b></div>' : '';
     const card = f.cardapio.length ? '<div style="font-size:11px;color:var(--t2);text-transform:uppercase;letter-spacing:0.5px;margin:10px 0 4px;">No cardápio</div>' +
       f.cardapio.map(c=>'<div style="font-size:11px;color:var(--t1);padding:2px 0;">'+_esc(c.item||'')+(c.cat?' <span style="color:var(--t2)">· '+_esc(c.cat)+'</span>':'')+'</div>').join('') : '';
     const obs = f.obs ? '<div style="font-size:11px;color:var(--t2);margin-top:8px;">Obs.: '+_esc(f.obs)+'</div>' : '';
@@ -6295,10 +6318,86 @@ function _semExcluidosOrigChk(lista, grupo){
   return lista.filter(x => !(x && typeof x === 'object' && del.has(_chaveOrigChk(x))));
 }
 
+// ── A PENDÊNCIA DA VÉSPERA SEMPRE VEM PRO DIA NOVO ───────────────────────────────────
+// Nova América, 01/11/2026: à 00h13 lançaram louça quebrada no dia novo; a herança só rodava
+// com a lista de hoje VAZIA, então 10 consertos em aberto (gesso do teto, puxador da porta…)
+// sumiram sem baixa nem exclusão. Agora o que decide é se HOJE JÁ HERDOU: algum item de hoje
+// tem a mesma chave de origem (_chaveOrigChk) de um item da lista anterior. Se tem, não mexe
+// (o que falta foi tirado hoje); se não tem, soma o que estava em aberto ao que já foi lançado.
+// `retirados` = textos excluídos/recebidos depois daquela lista (auditoria): cada um tira UM
+// item igual — dois "Copo" abertos e um excluído continua sendo um.
+const _textoPendChk = (x, grupo) => (grupo === 'faltas' ? String(x.nome||'') : String(x.setor||'') + '|' + String(x.descricao||''))
+  .trim().toLowerCase().replace(/\s+/g,' ');
+function _pendenciaAbertaChk(x, grupo){
+  if(!x || typeof x !== 'object') return false;
+  return grupo === 'faltas' ? !!(x.nome && String(x.nome).trim()) : !(x.status === 'Resolvido' && x.confirmado_loja);
+}
+function _pendenciasQueFaltam(grupo, hojeLista, anterior, retirados){
+  const ant = (anterior||[]).filter(x => x && typeof x === 'object');
+  const chavesHoje = new Set((hojeLista||[]).map(_chaveOrigChk));
+  if(ant.some(x => chavesHoje.has(_chaveOrigChk(x)))) return [];
+  const tirar = new Map();
+  (retirados||[]).forEach(d => { const k = _textoPendChk(d||{}, grupo); tirar.set(k, (tirar.get(k)||0) + 1); });
+  const abertas = _semExcluidosOrigChk(_dedupPorOrigChk(ant.filter(x => _pendenciaAbertaChk(x, grupo)), grupo), grupo);
+  return abertas.filter(x => {
+    const k = _textoPendChk(x, grupo), n = tirar.get(k)||0;
+    if(n > 0){ tirar.set(k, n - 1); return false; }
+    return true;
+  });
+}
+// Lê o dia anterior e traz o que falta. Devolve true se trouxe alguma coisa. Lista de
+// manutenção vazia não prova nada (o dia pode ter sido criado antes da herança): aí vale a
+// mais nova com itens entre os 7 dias anteriores registrados.
+async function _herdarPendenciasVespera(hoje){
+  const loja = LOJA;
+  const mudou = () => LOJA !== loja || state.data !== hoje;
+  const buscar = n => sb.from('checklist_diario').select('data_operacao,faltas,manutencao')
+    .eq('loja', loja).lt('data_operacao', hoje).order('data_operacao', {ascending:false}).limit(n);
+  let trouxe = false;
+  try{
+    const {data:ontem, error} = await buscar(1).single();
+    if(error || !ontem || mudou()) return false;
+    let fonteManut = ontem;
+    if(!(Array.isArray(ontem.manutencao) && ontem.manutencao.length)){
+      const {data:dias, error:e7} = await buscar(7);
+      if(mudou()) return false;
+      fonteManut = (!e7 && Array.isArray(dias) && dias.find(d => Array.isArray(d.manutencao) && d.manutencao.length)) || ontem;
+    }
+    const grupos = [
+      { g:'faltas', fonte:ontem, acao:'RECEBER_INSUMO', pasta:'checklist-faltas', render:renderFaltas },
+      { g:'manutencao', fonte:fonteManut, acao:'EXCLUIR_MANUTENCAO', pasta:'checklist-manutencao', render:renderManutencao }];
+    for(const {g, fonte, acao, pasta, render} of grupos){
+      if(!_pendenciasQueFaltam(g, state[g], fonte[g], []).length) continue;
+      // O que a loja já tirou depois daquela lista não volta.
+      const desde = new Date(fonte.data_operacao + 'T00:00:00'); desde.setDate(desde.getDate() + 1);
+      const {data:aud, error:eAud} = await sb.from('gn_chk_auditoria').select('detalhes')
+        .eq('loja', loja).eq('acao', acao).gte('criado_em', desde.toISOString()).limit(500);
+      if(mudou()) return trouxe;
+      // Sem saber o que foi tirado, não arrisca devolver item excluído por cima de um dia já
+      // começado: tenta de novo na próxima abertura.
+      if((eAud || !Array.isArray(aud)) && state[g].length) continue;
+      const faltam = _pendenciasQueFaltam(g, state[g], fonte[g], (aud||[]).map(a => a && a.detalhes))
+        .map(x => ({...x, id: novoIdLocalChk(), orig_id: x.orig_id || x.id}));
+      if(!faltam.length) continue;
+      state[g] = [...state[g], ...faltam];
+      trouxe = true;
+      render();
+      if(g === 'manutencao') renderUtensilios();
+      if(await _migrarFotosLegadas(faltam, 'fotoBase64', pasta)) render();
+    }
+  }catch(e){ console.error('Herança das pendências:', e && e.message || e); }
+  return trouxe;
+}
+
 async function _mergeManutFromDb(){
   try{
     const {data:dbRow}=await sb.from('checklist_diario')
       .select('manutencao').eq('loja',LOJA).eq('data_operacao',state.data).single();
+    _mergeManutDaLinha(dbRow);
+  }catch(e){}
+}
+function _mergeManutDaLinha(dbRow){
+  try{
     if(!dbRow||!Array.isArray(dbRow.manutencao)) return;
     const dbMap=new Map(dbRow.manutencao.map(m=>[String(m.id),m]));
     const ord=['Pendente','Em andamento','Resolvido'];
@@ -6329,8 +6428,10 @@ async function refreshManutStatus(){
   if(!_manutEmEdicao()) renderManutencao();
   if(_chkManutFirstRefresh){
     _chkManutFirstRefresh=false;
-    const pend=state.manutencao.filter(m=>!(m.status==='Resolvido'&&m.confirmado_loja)).length;
-    if(pend>0) showToast(`🔧 ${pend} item${pend>1?'s':''} pendente${pend>1?'s':''} de manutenção`,'info');
+    const c=_manutContagem(), partes=[];
+    if(c.conserto) partes.push(`🔧 ${c.conserto} conserto${c.conserto>1?'s':''} pendente${c.conserto>1?'s':''}`);
+    if(c.louca) partes.push(`🍽️ ${c.louca} ${c.louca>1?'utensílios':'utensílio'} esperando reposição`);
+    if(partes.length) showToast(partes.join(' · '),'info');
     return;
   }
   const resolvidos = state.manutencao.filter(m=>m.status==='Resolvido'&&antes[String(m.id)]&&antes[String(m.id)]!=='Resolvido');
@@ -6549,6 +6650,55 @@ function _chkRebasearDia(servRow){
 // opts.silencioso: quem chama ja vai dar a sua propria mensagem (ex.: o salvamento da
 // foto) e dois toasts seguidos so atrapalham. Devolve true/false porque agora tem gente
 // que precisa saber se a gravacao chegou mesmo ao servidor antes de dizer que chegou.
+// Grava a linha do dia (ou das carnes) só se ela ainda for a que foi lida. true = gravou;
+// false = outro aparelho gravou (ou criou a linha) no meio. `lida` sem `rev` (não deu pra ler):
+// grava como antes.
+async function _gravarLinhaSeAtual(tabela, linha, chaves, lida){
+  if(lida && lida.rev != null){
+    let q = sb.from(tabela).update(linha);
+    chaves.forEach(k => { q = q.eq(k, linha[k]); });
+    const {data, error} = await q.eq('rev', lida.rev).select('rev');
+    if(error) throw error;
+    return !Array.isArray(data) || data.length > 0;
+  }
+  if(lida === null){
+    const {error} = await sb.from(tabela).insert(linha);
+    if(error && error.code === '23505') return false;
+    if(error) throw error;
+    return true;
+  }
+  const {error} = await sb.from(tabela).upsert(linha, {onConflict: chaves.join(',')});
+  if(error) throw error;
+  return true;
+}
+// Carnes da semana: relê, mescla e grava. A marca de "apaguei" só sai do que ESTE envio levou —
+// limpar um campo durante o envio não pode ser esquecido, senão o número velho volta.
+async function _carnesGravar(ini, fim){
+  let anterior = null;
+  for(let i = 0; ; i++){
+    let serv;
+    try{
+      const {data, error} = await sb.from('checklist_carnes').select('carnes,rev').eq('semana_inicio',ini).eq('loja',LOJA).maybeSingle();
+      if(!error) serv = data || null;
+    }catch(_){}
+    if(serv?.carnes){
+      // 2ª tentativa: o que veio na 1ª leitura já está no estado e não é edição daqui.
+      if(anterior) stateWeek.carnes = window.gnMesclar3(anterior, stateWeek.carnes, serv.carnes, true);
+      stateWeek.carnes = _mesclarCarnesAntesDeSalvar(serv.carnes);
+      anterior = serv.carnes;
+    }
+    const levou = new Set(_carnesLimpos);
+    const linha = JSON.parse(JSON.stringify({ semana_inicio: ini, semana_fim: fim, loja: LOJA,
+      carnes: stateWeek.carnes, fat: {...stateWeek.fat, meta: stateWeek.metaSemanal} }));
+    if(await _gravarLinhaSeAtual('checklist_carnes', linha, ['semana_inicio','loja'], serv)){
+      levou.forEach(m => { const [c, k] = m.split('|'); if(((linha.carnes[c]||{})[k] ?? '') === '') _carnesLimpos.delete(m); });
+      return levou;
+    }
+    if(i >= 7) throw new Error('outro aparelho está salvando as carnes ao mesmo tempo');
+    await new Promise(z => setTimeout(z, 60 + Math.random() * 240 * (i + 1)));
+  }
+}
+
 async function saveAll(opts){
   let _okServidor = false;
   _captureSupervisaoDOM();
@@ -6571,10 +6721,15 @@ async function saveAll(opts){
     // de uma pessoa) tivesse acabado de salvar. Mesmo mecanismo já usado pras carnes
     // (_mesclarCarnesAntesDeSalvar) e pra manutenção (_mergeManutFromDb), estendido aqui
     // pros demais campos do dia.
+    // Só grava se a linha ainda for a que foi lida aqui (`rev`, ver gnLinhaMudar em
+    // gn-lojas-config.js): com internet lenta, o que outro aparelho ou o Caixa gravasse entre
+    // esta leitura e a gravação era apagado. Mudou no meio → relê, mescla de novo e tenta outra vez.
+    let _veioDeOutro = false, _baseEnviada, _pendNoEnvio;
+    for(let _tent = 0; ; _tent++){
     let _servRow = null, _caixaTemDados = false;
     try {
       const { data, error: eServ } = await sb.from('checklist_diario')
-        .select('dinheiro_caixa,checklist,abertura,fechamento,faltas,retiradas,entradas_manuais,despesas,supervisao,supervisao_cozinha,auditorias_padrao,faltas_funcionarios,iniciado_em,concluido_em,dia_fechado_em,dia_fechado_por,banda,vendas,venda_salao,venda_delivery,repique')
+        .select('rev,manutencao,dinheiro_caixa,checklist,abertura,fechamento,faltas,retiradas,entradas_manuais,despesas,supervisao,supervisao_cozinha,auditorias_padrao,faltas_funcionarios,iniciado_em,concluido_em,dia_fechado_em,dia_fechado_por,banda,vendas,venda_salao,venda_delivery,repique')
         .eq('data_operacao', state.data).eq('loja', LOJA).maybeSingle();
       if (eServ) throw eServ;
       _servRow = data;
@@ -6656,8 +6811,9 @@ async function saveAll(opts){
     // Antes de mesclar: o que este aparelho NÃO mudou desde a última vez que esteve igual
     // ao servidor passa a valer o que está no servidor (ver _chkRebasearDia). Depois disso a
     // mesclagem de sempre roda igual — "o daqui vence" só sobra pro que foi editado aqui.
-    const _veioDeOutro = _chkRebasearDia(_servRow);
+    if(_chkRebasearDia(_servRow)) _veioDeOutro = true;
     if (_servRow) {
+      if(_tent) _mergeManutDaLinha(_servRow);
       state.checklist = _mesclarGrupoChk(state.checklist, _servRow.checklist, 'checklist');
       state.abertura = _mesclarGrupoChk(state.abertura, _servRow.abertura, 'abertura');
       state.fechamento = _mesclarGrupoChk(state.fechamento, _servRow.fechamento, 'fechamento');
@@ -6691,7 +6847,7 @@ async function saveAll(opts){
     // marca de uma foto que o payload dele não carregou — justo a janela que este PR fecha.
     // Tirar só o que foi enviado erra pro lado seguro: sobrar pendência custa nada (a foto
     // local só continua vencendo o vazio do servidor) e o próximo save resolve.
-    const _pendNoEnvio = new Set(_fotoPendente);
+    _pendNoEnvio = new Set(_fotoPendente);
     const _upsert = {
       data_operacao: state.data, loja: LOJA,
       semana_inicio: state.semanaInicio, semana_fim: state.semanaFim,
@@ -6726,10 +6882,15 @@ async function saveAll(opts){
     // de DEPOIS fazia essa edição parecer "igual ao servidor" sem ter subido, e o próximo
     // salvamento a trocava pelo valor do servidor — a mesma janela achada no Gorjetas em
     // 12/11/2026 (e2e_chk_dois_aparelhos seção 10).
-    const _baseEnviada = { chave: _chkBaseChave(), cols: {} };
+    _baseEnviada = { chave: _chkBaseChave(), cols: {} };
     Object.values(CHK_COLS_REBASE).forEach(k => { _baseEnviada.cols[k] = _chkClone(state[k]); });
-    const {error:e1}=await sb.from('checklist_diario').upsert(_upsert,{onConflict:'data_operacao,loja'});
-    if(e1) throw e1;
+    if(await _gravarLinhaSeAtual('checklist_diario', _upsert, ['data_operacao','loja'], _servRow)) break;
+    if(_tent >= 7) throw new Error('outro aparelho está salvando ao mesmo tempo');
+    // O que foi lido já está mesclado no estado: vira o retrato, pra próxima mesclagem saber o
+    // que é edição daqui e o que veio do banco.
+    if(_servRow) _chkBaseTirar(_servRow);
+    await new Promise(z => setTimeout(z, 60 + Math.random() * 240 * (_tent + 1)));
+    }
 
     // Observações das abas: só a que este aparelho mudou (ver _chkObsMudancas). Falha aqui
     // não derruba o salvamento do dia — a observação tenta de novo no próximo.
@@ -6762,20 +6923,11 @@ async function saveAll(opts){
       // bastante a janela de corrida entre dois aparelhos editando a mesma semana (um em
       // Entradas, outro em Contagem, por exemplo): sem isso, o autosave de 30s de um
       // aparelho apagava silenciosamente campos que só o outro tinha em memória.
-      try{
-        const {data:servRow}=await sb.from('checklist_carnes')
-          .select('carnes').eq('semana_inicio',semanaIniCarnes).eq('loja',LOJA).single();
-        if(servRow?.carnes) stateWeek.carnes = _mesclarCarnesAntesDeSalvar(servRow.carnes);
-      }catch(_){}
-      const {error:e2}=await sb.from('checklist_carnes').upsert({
-        semana_inicio: semanaIniCarnes, semana_fim: semanaFimCarnes,
-        loja: LOJA, carnes: stateWeek.carnes, fat: {...stateWeek.fat, meta: stateWeek.metaSemanal}
-      },{onConflict:'semana_inicio,loja'});
-      if(e2) throw e2;
-      // A linha subiu com as limpezas aplicadas: o registro cumpriu o papel. Só aqui — numa
-      // falha de rede ele tem que continuar valendo, senão a próxima mesclagem ressuscita o
-      // valor que a loja já tinha apagado.
-      _carnesLimpos = new Set(); _carnesLimposSalvar();
+      await _carnesGravar(semanaIniCarnes, semanaFimCarnes);
+      // A linha subiu com as limpezas aplicadas: o registro cumpriu o papel (só das que foram
+      // neste envio — ver _carnesGravar). Só aqui — numa falha de rede ele tem que continuar
+      // valendo, senão a próxima mesclagem ressuscita o valor que a loja já tinha apagado.
+      _carnesLimposSalvar();
 
       // contagem_final no Fechamento é SEMPRE a contagem de abertura da 2ª-feira:
       // → limpa contagem_final da semana atual (fechamento vem da 2ª seguinte)
@@ -6817,11 +6969,10 @@ async function saveAll(opts){
               stateWeek.carnes[c.key].inicial=val;
             }
             stateWeek.carnes[c.key].contagem_final='';
+            _carnesLimpos.add(c.key+'|contagem_final');   // apagado de propósito: o banco ainda tem
           });
-          await sb.from('checklist_carnes').upsert({
-            semana_inicio: semanaIniCarnes, semana_fim: semanaFimCarnes,
-            loja: LOJA, carnes: stateWeek.carnes, fat: {...stateWeek.fat, meta: stateWeek.metaSemanal}
-          },{onConflict:'semana_inicio,loja'});
+          await _carnesGravar(semanaIniCarnes, semanaFimCarnes);
+          _carnesLimposSalvar();
           carneTabAtiva='inicial';
           _carneInicialEditando=false;
           showToast('✅ Contagem de 2ª registrada! Confira o estoque inicial abaixo.','success');
@@ -6831,9 +6982,10 @@ async function saveAll(opts){
           const dPrev=new Date(semanaIniCarnes+'T12:00:00');
           dPrev.setDate(dPrev.getDate()-7);
           const prevIni=dPrev.toISOString().slice(0,10);
-          const {data:prevRow}=await sb.from('checklist_carnes')
-            .select('carnes,semana_fim').eq('semana_inicio',prevIni).eq('loja',LOJA).single();
-          if(prevRow){
+          for(let _t=0; _t<8; _t++){
+            const {data:prevRow}=await sb.from('checklist_carnes')
+              .select('carnes,semana_fim,rev').eq('semana_inicio',prevIni).eq('loja',LOJA).maybeSingle();
+            if(!prevRow) break;
             // Propaga linha a linha: só preenche linhas que ainda estão vazias na semana anterior
             const carnesPrev=JSON.parse(JSON.stringify(prevRow.carnes||{}));
             let _propagouPrev=false;
@@ -6845,11 +6997,10 @@ async function saveAll(opts){
               carnesPrev[c.key].contagem_final=val;
               _propagouPrev=true;
             });
-            if(_propagouPrev){
-              await sb.from('checklist_carnes').upsert({
-                semana_inicio:prevIni, semana_fim:prevRow.semana_fim, loja:LOJA, carnes:carnesPrev
-              },{onConflict:'semana_inicio,loja'});
-            }
+            if(!_propagouPrev) break;
+            if(await _gravarLinhaSeAtual('checklist_carnes', {
+              semana_inicio:prevIni, semana_fim:prevRow.semana_fim, loja:LOJA, carnes:carnesPrev
+            }, ['semana_inicio','loja'], prevRow)) break;
           }
         }catch(_){}
       }
@@ -7505,6 +7656,7 @@ async function onDataChange(val){
     renderManutencao();
     autoSave();
   }
+  if(val === hojeLocal() && await _herdarPendenciasVespera(val)) autoSave();
   _atualizarFaltaHoje();
 }
 
@@ -8760,7 +8912,7 @@ function _renderEscalaSemanal(){
   todosSetores.forEach(s=>{
     const lista=gruposSetor[s];
     html+=`<div style="margin-bottom:14px;">
-      <div style="font-size:10px;font-weight:800;color:var(--ouro,#F5D98A);letter-spacing:1px;text-transform:uppercase;padding:6px 10px;background:rgba(245,217,138,.08);border-radius:7px 7px 0 0;border:1px solid rgba(245,217,138,.2);">🏷 ${escHtml(s)} — ${lista.length} func.</div>
+      <div style="font-size:10px;font-weight:800;color:var(--t1);letter-spacing:1px;text-transform:uppercase;padding:6px 10px;background:rgba(245,217,138,.08);border-radius:7px 7px 0 0;border:1px solid rgba(245,217,138,.2);">🏷 ${escHtml(s)} — ${lista.length} func.</div>
       <div style="border:1px solid rgba(245,217,138,.1);border-top:none;border-radius:0 0 7px 7px;overflow:hidden;">${_semanalTabela(lista)}</div>
     </div>`;
   });
@@ -8856,7 +9008,7 @@ function _renderEscalaDiaria(){
   todosSetores.forEach(s=>{
     const lista=sortTurnoD(gruposSetor[s]);
     html+=`<div style="margin-bottom:12px;">
-      <div style="font-size:10px;font-weight:800;color:var(--ouro,#F5D98A);letter-spacing:1px;text-transform:uppercase;padding:6px 10px;background:rgba(245,217,138,.08);border-radius:7px 7px 0 0;border:1px solid rgba(245,217,138,.2);">🏷 ${escHtml(s)} — ${lista.length} func.</div>
+      <div style="font-size:10px;font-weight:800;color:var(--t1);letter-spacing:1px;text-transform:uppercase;padding:6px 10px;background:rgba(245,217,138,.08);border-radius:7px 7px 0 0;border:1px solid rgba(245,217,138,.2);">🏷 ${escHtml(s)} — ${lista.length} func.</div>
       <div style="border:1px solid rgba(245,217,138,.1);border-top:none;border-radius:0 0 7px 7px;overflow:hidden;">${lista.map((f,i)=>_diariaRow(f,i)).join('')}</div>
     </div>`;
   });
@@ -8976,7 +9128,7 @@ async function _renderEscalaMensal(){
     const emp = empMap[nome];
     const tc  = ESCALA_TURNO_COLOR[emp.turno]||'#475569';
     const turnoAbrev = {MANHÃ:'Mnh',TARDE:'Trd',NOITE:'Not',MISTO:'Mix','':'—'}[emp.turno]||(emp.turno||'—').slice(0,3);
-    const setorBadge = emp.setor ? `<span style="font-size:7px;font-weight:700;color:var(--ouro,#F5D98A);background:rgba(245,217,138,.12);border-radius:3px;padding:1px 3px">${escHtml(emp.setor.slice(0,8))}</span>` : '';
+    const setorBadge = emp.setor ? `<span style="font-size:7px;font-weight:700;color:var(--t1);background:rgba(245,217,138,.12);border-radius:3px;padding:1px 3px">${escHtml(emp.setor.slice(0,8))}</span>` : '';
     const cells = diasDoMes.map(d=>{
       const st=emp.dias[`${d.m}-${d.d}`]||'';
       if(!st) return `<td style="text-align:center;padding:2px 1px"><span style="font-size:10px;color:#2d3748">—</span></td>`;
@@ -11111,13 +11263,15 @@ async function _carregarCarnesAutoLojas(force){
     // nota) e o número é o que entrou mesmo, não o que a nota diz.
     const dFim = new Date(semanaIni+'T12:00:00'); dFim.setDate(dFim.getDate()+6);
     const semanaFim = toISO(dFim);
+    // Janela larga: a semana é a da CHEGADA, não a da data marcada no pedido (gnCarneChegada).
+    const jan = window.gnCarneJanela(semanaIni);
     let entregasRows = [];
     if(idsRelevantes.length){
       const {data,error} = await sb.from('gn_provisoes')
-        .select('catalogo_id,data_entrega,gn_recebimentos(qtd_recebida,nota_numero,validado_em)')
+        .select('catalogo_id,data_entrega,gn_recebimentos(qtd_recebida,nota_numero,validado_em,chegou_em)')
         .eq('loja_slug', lojaSlug)
         .in('catalogo_id', idsRelevantes)
-        .gte('data_entrega', semanaIni).lte('data_entrega', semanaFim);
+        .gte('data_entrega', jan.de).lte('data_entrega', jan.ate);
       if(error) throw error;
       entregasRows = data||[];
     }
@@ -11179,64 +11333,13 @@ async function _carregarCarnesAutoLojas(force){
         notasCarne.push({ nf:digitos, dia:diaKey, dataNF:e.dataNF, qtd:parseFloat(e.qtd)||0 });
       });
 
-      // A quantidade da entrega é a conferida na portaria, mas o DIA dela não: data_entrega é
-      // a data em que o pedido foi PROGRAMADO (nas carnes, sempre a segunda) e a carne chega
-      // terça ou quarta. Mostrar a entrada na segunda era o que fazia a loja mexer à mão. A
-      // data real vem, nesta ordem: da nota que casa pelo número; do momento em que a
-      // portaria conferiu; e só então da data programada, que é o último recurso.
-      const porDia = {seg:0,ter:0,qua:0,qui:0,sex:0,sab:0,dom:0};
-      entregasRows.forEach(p=>{
-        if(p.catalogo_id !== catId) return;
-        const recs = Array.isArray(p.gn_recebimentos) ? p.gn_recebimentos : (p.gn_recebimentos?[p.gn_recebimentos]:[]);
-        recs.forEach(r=>{
-          const qtd = parseFloat(r && r.qtd_recebida)||0;
-          if(qtd<=0) return;
-          const digitos = _nfDigitos(r && r.nota_numero);
-          const casada = digitos ? notasCarne.find(n=>n.nf===digitos) : null;
-          const diaKey = (casada && _diaSemanaKeyNaSemana(casada.dataNF, semanaIni, semanaFim))
-                      || _diaSemanaKeyNaSemana(r && r.validado_em, semanaIni, semanaFim)
-                      || _diaSemanaKeyFromISO(p.data_entrega);
-          if(!diaKey || porDia[diaKey]===undefined) return;
-          porDia[diaKey] += qtd;
-        });
-      });
-      const porDiaNota = {seg:0,ter:0,qua:0,qui:0,sex:0,sab:0,dom:0};
-      notasCarne.forEach(n=>{ if(porDiaNota[n.dia]!==undefined) porDiaNota[n.dia] += n.qtd; });
-      // A escolha entre entrega e nota é DA SEMANA, não de cada dia. A entrega é datada pela
-      // data_entrega PROGRAMADA (nas carnes, sempre a segunda) e a nota pela dataNF REAL (a
-      // carne costuma chegar terça ou quarta) — então, decidindo dia a dia, a entrega passava
-      // na segunda e a MESMA mercadoria passava de novo pela nota na terça. Era isso que
-      // duplicava a entrada: a mesma carne entrando duas vezes, em dois dias.
-      const temEntregaConferida = Object.keys(porDia).some(d=>porDia[d]>0);
-      const totaisDia = {};
-      Object.keys(porDia).forEach(d=>{ totaisDia[d] = temEntregaConferida ? porDia[d] : porDiaNota[d]; });
-
-      Object.keys(totaisDia).forEach(d=>{
-        // autoEnt_<dia> guarda o último valor que a automação escreveu naquele dia. Serve pra
-        // duas coisas: a segunda entrega do mesmo dia atualiza o total (o campo ainda está no
-        // valor que a automação pôs), e um número digitado à mão nunca é sobrescrito (o campo
-        // deixou de bater com o que a automação tinha posto). 🔄 Atualizar (force) manda em tudo.
-        const atual = cd['ent_'+d];
-        const vazio = atual===undefined || atual==='';
-        const aindaDaAutomacao = !vazio && cd['autoEnt_'+d]!==undefined && Number(atual)===Number(cd['autoEnt_'+d]);
-        if(totaisDia[d]<=0){
-          // O dia ficou sem fonte nenhuma. Sair daqui sem mexer era o que fazia a duplicação
-          // já gravada ficar pra sempre na tela: o valor velho da automação continuava lá,
-          // sem nada por trás. Limpa o que a automação pôs (e, no 🔄, o que foi digitado),
-          // que é o que desfaz a duplicação sem precisar corrigir loja por loja no banco.
-          if(force || aindaDaAutomacao){
-            if(!vazio && Number(atual)!==0){ cd['ent_'+d]=''; _marcarCarneLimpo(c.key,'ent_'+d); changed=true; }
-            if(cd['autoEnt_'+d]!==undefined){ delete cd['autoEnt_'+d]; _marcarCarneLimpo(c.key,'autoEnt_'+d); changed=true; }
-          }
-          return;
-        }
-        if(force || vazio || aindaDaAutomacao){
-          if(Number(atual)!==totaisDia[d]) changed=true;
-          cd['ent_'+d]=totaisDia[d];
-          _desmarcarCarneLimpo(c.key,'ent_'+d);   // voltou a ter fonte: não é mais limpeza
-        }
-        if(cd['autoEnt_'+d]!==totaisDia[d]){ cd['autoEnt_'+d]=totaisDia[d]; _desmarcarCarneLimpo(c.key,'autoEnt_'+d); changed=true; }
-      });
+      // A quantidade é a conferida na portaria; a semana e o dia são os da chegada, e não os da
+      // data marcada no pedido (regra única em gn-lojas-config.js, a mesma do Lojas › Entrega).
+      const totaisDia = window.gnCarneEntradasSemana(semanaIni,
+        entregasRows.filter(p=>p.catalogo_id===catId), notasCarne);
+      if(window.gnCarneAplicarEntradas(cd, totaisDia, force, (campo, limpou)=>{
+        if(limpou) _marcarCarneLimpo(c.key, campo); else _desmarcarCarneLimpo(c.key, campo);
+      })) changed=true;
       // A hora desta rodada. E o que deixa a mesclagem saber qual aparelho tem a resposta
       // mais nova sobre os dias (ver _mesclarCarnesAntesDeSalvar). Nao liga `changed` por
       // si: senao todo carregamento de semana gravaria a linha de novo sem nada novo.
@@ -12239,13 +12342,11 @@ function _utensilioDe(nome){
 // velha apagaria o que ele acabou de pôr lá. É a mesma lição da escala.
 async function _utensiliosGravar(mutator){
   const ck=comissoesLojaKey();
-  const {data,error}=await sb.from('gn_lojas').select('all_data').eq('loja',ck).maybeSingle();
-  if(error) throw error;
-  const allData=(data&&data.all_data)||{};
-  const atual=allData.utensilios_saldo||{};
-  const novo=mutator(JSON.parse(JSON.stringify(atual)));
-  const {error:e2}=await sb.from('gn_lojas').update({all_data:{...allData, utensilios_saldo:novo}}).eq('loja',ck);
-  if(e2) throw e2;
+  let novo;
+  await gnAllDataMudar({ url:SB_URL, key:SB_KEY, loja:ck, criar:true, mudar: allData=>{
+    novo=mutator(JSON.parse(JSON.stringify(allData.utensilios_saldo||{})));
+    return {...allData, utensilios_saldo:novo};
+  }});
   state.utensiliosSaldo=novo;
   // Cada peça nova pode ser a que completa o mínimo: revê a trava na hora, sem esperar
   // recarregar o app (ver _checarUtensiliosMinimo).
@@ -12360,16 +12461,16 @@ function _utensQuebrasResumo(){
 async function confirmarResolucaoOficial(id){
   try{
     const ck=comissoesLojaKey();
-    const {data,error}=await sb.from('gn_lojas').select('all_data').eq('loja',ck).maybeSingle();
-    if(error||!data){ showToast('Erro ao confirmar','error'); return; }
-    const allData=data.all_data||{};
-    const items=Array.isArray(allData.manut_oficial_items)?allData.manut_oficial_items:[];
-    const idx=items.findIndex(m=>String(m.id)===String(id));
-    if(idx<0){ showToast('Item não encontrado','error'); return; }
-    items[idx].confirmado_loja=true;
-    const {error:e2}=await sb.from('gn_lojas').update({all_data:{...allData,manut_oficial_items:items}}).eq('loja',ck);
-    if(e2){ showToast('Erro ao confirmar','error'); return; }
-    _logAuditoriaChk('CONFIRMAR_MANUTENCAO',{setor:items[idx].setor,descricao:items[idx].descricao});
+    let item=null;
+    await gnAllDataMudar({ url:SB_URL, key:SB_KEY, loja:ck, mudar: allData=>{
+      const items=Array.isArray(allData.manut_oficial_items)?allData.manut_oficial_items:[];
+      item=items.find(m=>String(m.id)===String(id))||null;
+      if(!item) return null;
+      item.confirmado_loja=true;
+      return {...allData,manut_oficial_items:items};
+    }});
+    if(!item){ showToast('Item não encontrado','error'); return; }
+    _logAuditoriaChk('CONFIRMAR_MANUTENCAO',{setor:item.setor,descricao:item.descricao});
     const local=state.manutOficial.find(m=>String(m.id)===String(id));
     if(local) local.confirmado_loja=true;
     renderManutencao();
@@ -12513,6 +12614,16 @@ function _manutCardHtml(m){
 // A louça saiu da aba Manutenção: cada aba mostra só o que é dela, sem item repetido em
 // dois lugares (foi o pedido — "achei confuso, vai ter gente sem conseguir achar").
 function _manutItensEquipamento(){ return (state.manutencao||[]).filter(m=>m.tipo!==MANUT_TIPO_UTENSILIO); }
+// Conserto e louça são contas separadas em todo lugar (aviso do topo e menu de baixo): a louça
+// tem aba própria, e somar as duas dizia "34 de manutenção" com a aba vazia (23/12/2026).
+// conserto inclui o registrado pelo RH/Manutenção; confirmar = resolvido, falta a loja confirmar.
+function _manutContagem(){
+  const aberto = m => m && m.status !== 'Resolvido';
+  const consertos = _manutItensEquipamento().concat(state.manutOficial||[]);
+  return { conserto: consertos.filter(aberto).length,
+    confirmar: consertos.filter(m => m && m.status === 'Resolvido' && !m.confirmado_loja).length,
+    louca: _manutItensUtensilio().filter(aberto).length };
+}
 function _manutItensUtensilio(){  return (state.manutencao||[]).filter(m=>m.tipo===MANUT_TIPO_UTENSILIO); }
 
 /* ── ABA UTENSÍLIOS ────────────────────────────────────────────────────────────────────
@@ -15726,6 +15837,7 @@ const HISTORICO_AUDIT_ACOES = {
   BANDA_NAO_VEIO:           { icon: '⚠️', label: 'Registrou banda não veio',         cor: '#f87171' },
   EXCLUIR_FOTO_FUNC:        { icon: '🗑️', label: 'Excluiu foto de funcionário',      cor: '#f87171' },
   EXCLUIR_FUNCIONARIO:      { icon: '🗑️', label: 'Removeu funcionário da escala',    cor: '#f87171' },
+  FOLGA_NO_BLOQUEIO:        { icon: '🌴', label: 'Marcou folga na tela de bloqueio', cor: '#22d3ee' },
   EFETIVAR_ESCALA_5X2:      { icon: '✅', label: 'Efetivou a escala 5x2',            cor: '#4ade80' },
 };
 
@@ -15740,6 +15852,7 @@ function _formatarDetalhesAuditoriaChk(acao, d){
   if(!d) return '';
   try{
     if(acao==='EFETIVAR_ESCALA_5X2')      return `a partir de ${d.semana_ini||''} — ${d.pessoas||0} pessoas, validada por ${d.validado_por||''}`;
+    if(acao==='FOLGA_NO_BLOQUEIO')        return `${d.dia||''} — ${(d.pessoas||[]).map(p=>p.nome).join(', ')}`;
     if(acao==='EXCLUIR_MANUTENCAO')       return `${d.setor||''} — ${d.descricao||''}${d.motivo?' · motivo: '+d.motivo:''}`;
     if(acao==='CONFIRMAR_MANUTENCAO')     return `${d.setor||''} — ${d.descricao||''}`;
     if(acao==='RECEBER_INSUMO')           return `${d.nome||''}${d.quantidade?' ('+d.quantidade+')':''}`;
@@ -18803,40 +18916,9 @@ async function initAppWithLoja(){
     state.manutencao = _dedupPorOrigChk(carryManutInit, 'manutencao').map((m,i) => ({...m, id: novoIdLocalChk(), orig_id: m.orig_id||m.id}));   // orig_id: a quebra herdada é a MESMA (gn-utensilios-quebras.js)
     renderManutencao();
   }
-  // Fallback Supabase: busca o registro anterior sempre que faltas ou manutenção de
-  // hoje ainda estiverem vazios — independente de já existir registro hoje (outra aba
-  // pode ter salvo o dia antes de a loja abrir Faltas/Manutenção, e a pendência não
-  // pode "sumir" da tela só por isso). Falta some da lista só quando marcada "✓
-  // Recebido" (removeFalta apaga o item); o mesmo vale pra manutenção "Resolvido".
-  if(!state.faltas.length || !state.manutencao.length){
-    try{
-      const {data:ontem,error} = await sb.from('checklist_diario')
-        .select('faltas,manutencao')
-        .eq('loja', LOJA)
-        .lt('data_operacao', hoje)
-        .order('data_operacao', {ascending: false})
-        .limit(1)
-        .single();
-      if(ontem && !error){
-        if(!state.faltas.length && Array.isArray(ontem.faltas)){
-          const carry = ontem.faltas.filter(f => f.nome && f.nome.trim());
-          if(carry.length){
-            state.faltas = _dedupPorOrigChk(carry, 'faltas').map((f,i)=>({...f,id:novoIdLocalChk(),orig_id:f.orig_id||f.id}));
-            await _migrarFotosLegadas(state.faltas, 'fotoBase64', 'checklist-faltas');
-            renderFaltas();
-          }
-        }
-        if(!state.manutencao.length && Array.isArray(ontem.manutencao)){
-          const carry = ontem.manutencao.filter(m => !(m.status === 'Resolvido' && m.confirmado_loja));
-          if(carry.length){
-            state.manutencao = _dedupPorOrigChk(carry, 'manutencao').map((m,i)=>({...m,id:novoIdLocalChk(),orig_id:m.orig_id||m.id}));
-            await _migrarFotosLegadas(state.manutencao, 'fotoBase64', 'checklist-manutencao');
-            renderManutencao();
-          }
-        }
-      }
-    }catch(e){}
-  }
+  // E confere com o servidor, MESMO com a lista de hoje já começada: alguém lançar um prato
+  // quebrado antes desta herança não pode apagar as pendências da véspera.
+  await _herdarPendenciasVespera(hoje);
   if(state.faltas.length || state.manutencao.length) autoSave();
 
   // Garante que todos os dias da semana apareçam no resumo (fonte: checklist_diario)
@@ -18974,9 +19056,7 @@ async function _aberturaRegistrar(acertou){
   const pessoa = _aberturaPessoa();
   if(!pessoa) return;
   try{
-    const { data, error } = await sb.from('gn_lojas').select('all_data').eq('loja', ck).maybeSingle();
-    if(error) throw error;
-    const allData = (data && data.all_data) || {};
+    await gnAllDataMudar({ url: SB_URL, key: SB_KEY, loja: ck, mudar: allData => {
     const reg = JSON.parse(JSON.stringify(allData.abertura_leitura || {}));
     reg[hojeISO] = reg[hojeISO] || {};
     reg[hojeISO][pessoa] = {
@@ -18991,9 +19071,8 @@ async function _aberturaRegistrar(acertou){
     corte.setDate(corte.getDate() - ABERTURA_DIAS_GUARDA);
     const corteISO = corte.toISOString().slice(0,10);
     Object.keys(reg).forEach(d => { if(d < corteISO) delete reg[d]; });
-    const { error: e2 } = await sb.from('gn_lojas')
-      .update({ all_data: { ...allData, abertura_leitura: reg } }).eq('loja', ck);
-    if(e2) throw e2;
+    return { ...allData, abertura_leitura: reg };
+    }});
   }catch(e){
     // De propósito não propaga: a pessoa JÁ viu a tela. Travar a entrada dela porque o meu
     // registro falhou seria punir a loja por um problema que é meu.
@@ -19325,9 +19404,27 @@ async function _chkLojaFechadaNoDia(iso) {
   return !!window.gnLojaFechada(iso, LOJA);
 }
 
+// Dia cobrado: 0 = hoje; 1 = o último dia em que a loja abriu; 2 = o dia aberto antes dele.
+// Num dia comum são ontem e anteontem. Com ontem fechado (26/12, 02/01), a cobrança de "ontem"
+// é a do dia 24 ou 31 — antes ela sumia (24/12/2026, "se faltou alguma informação, tem que
+// cobrar normalmente").
+async function _chkDiaAlvo(diasAtras) {
+  let iso = toISO(new Date());
+  if (!diasAtras) return iso;
+  if (window.gnLojasFechadasPronto) { try { await window.gnLojasFechadasPronto(); } catch (_) {} }
+  for (let i = 0; i < diasAtras; i++) {
+    if (window.gnUltimoDiaAberto) iso = window.gnUltimoDiaAberto(iso, LOJA);
+    else { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - 1); iso = toISO(d); }
+  }
+  return iso;
+}
+// "ontem" nas mensagens — ou a data (24/12), quando o dia cobrado não é o de ontem.
+function _chkDiaTxt(iso) { return !iso || iso === _ontemISOChecklist() ? 'ontem' : iso.slice(8, 10) + '/' + iso.slice(5, 7); }
+// Dia que dá nome à tela de bloqueio: o primeiro cobrado que não é ontem, ou ontem.
+function _chkDiaTxtDe(pends) { const p = (pends || []).find(x => x.dataAlvo && x.quando !== 'hoje' && _chkDiaTxt(x.dataAlvo) !== 'ontem'); return _chkDiaTxt(p && p.dataAlvo); }
+
 async function _carneGapNoDia(diasAtras) {
-  const d = new Date(); d.setDate(d.getDate() - diasAtras);
-  const dataAlvo = toISO(d);
+  const dataAlvo = await _chkDiaAlvo(diasAtras);
   if (CARNE_TRAVA_DESDE > dataAlvo) return null;
   if (await _chkLojaFechadaNoDia(dataAlvo)) return null;
   const diaIdx = (new Date(dataAlvo + 'T12:00:00').getDay() + 6) % 7; // 0=seg..6=dom
@@ -19336,9 +19433,13 @@ async function _carneGapNoDia(diasAtras) {
   const semanaIni = toISO(getSegundaFeira(new Date(dataAlvo + 'T12:00:00')));
   let carnes;
   try {
-    const { data } = await sb.from('checklist_carnes').select('carnes').eq('semana_inicio', semanaIni).eq('loja', LOJA).single();
+    const { data, error } = await sb.from('checklist_carnes').select('carnes').eq('semana_inicio', semanaIni).eq('loja', LOJA).single();
+    // A biblioteca devolve a falha de rede em `error`, sem lançar: sem isto, aparelho sem
+    // internet virava "nada contado" e bloqueio total. PGRST116 = a semana não tem linha
+    // (ninguém contou): essa continua cobrada, como sempre.
+    if (error && error.code !== 'PGRST116') return null;
     carnes = (data && data.carnes) || {};
-  } catch (e) { return null; } // falha de rede/linha inexistente não trava
+  } catch (e) { return null; } // falha de rede não trava
   const faltando = CARNES_DEF.filter(c => {
     const v = carnes[c.key] && carnes[c.key][diaKey];
     return v === '' || v === undefined || v === null;
@@ -19432,9 +19533,10 @@ async function _carnePendenciaDoGap(gap, quando) {
     titulo: quando === 'hoje' ? '🥩 Contagem de carne de hoje — prazo 17h' : '🥩 Contagem de carne pendente',
     mensagem: quando === 'hoje'
       ? 'A contagem de hoje (' + DIAS_LABEL[diaIdx] + ') tem que ser lançada até as ' + CARNE_HORA_LIMITE + 'h e ainda falta: ' + listaFalta + '.'
-      : 'A contagem de ontem (' + DIAS_LABEL[diaIdx] + ') não foi preenchida pra: ' + listaFalta + '.',
+      : 'A contagem de ' + _chkDiaTxt(dataAlvo) + ' (' + DIAS_LABEL[diaIdx] + ') não foi preenchida pra: ' + listaFalta + '.',
     tabAlvo: 'carnes',
     hard,
+    quando, dataAlvo,
     semanaIni, diaKey, diaIdx,
     faltandoKeys: faltando.map(c => c.key),
     // "Ontem" pode cair numa semana diferente da que está carregada em stateWeem — só
@@ -19462,8 +19564,7 @@ async function _carnePendenciaDoGap(gap, quando) {
 // parametrizada usada pelo Carnes (ver _carneGapNoDia) pra saber se o mesmo tipo de gap
 // já estava aberto há 2 dias, sem precisar guardar estado novo.
 async function _bandaGapNoDia(diasAtras) {
-  const d = new Date(); d.setDate(d.getDate() - diasAtras);
-  const dataAlvo = toISO(d);
+  const dataAlvo = await _chkDiaAlvo(diasAtras);
   if (BANDA_TRAVA_DESDE > dataAlvo) return null;
   if (await _chkLojaFechadaNoDia(dataAlvo)) return null;
   const slug = _triosLojaSlug();
@@ -19497,13 +19598,13 @@ async function _checarBandaPendenteOntem() {
   const hard = !!(gapAnteontem && gapAnteontem.pendente && gapAnteontem.dataAlvo >= BANDA_HARD_TRAVA_DESDE);
   return {
     chave: 'banda',
-    titulo: '🎵 Banda de ontem sem confirmação',
+    titulo: '🎵 Banda de ' + _chkDiaTxt(ontem) + ' sem confirmação',
     mensagem: gap.presencaPendente
-      ? 'A presença da banda de ontem ainda não foi confirmada.'
-      : 'O couvert da banda de ontem ainda não foi lançado.',
+      ? 'A presença da banda de ' + _chkDiaTxt(ontem) + ' ainda não foi confirmada.'
+      : 'O couvert da banda de ' + _chkDiaTxt(ontem) + ' ainda não foi lançado.',
     tabAlvo: 'banda',
     hard,
-    ontem,
+    ontem, dataAlvo: ontem,
     // O card de banda sempre opera sobre state.data (a "Banda de hoje" é, na real, a banda
     // do dia selecionado em Dados) — sem trocar state.data pra ontem primeiro, "Resolver"
     // levaria pra aba Banda mostrando a apresentação de HOJE, não a pendência de ontem.
@@ -19519,8 +19620,7 @@ async function _checarBandaPendenteOntem() {
 // Resolve o gap de escala pro dia "diasAtras" dias antes de hoje — mesmo padrão
 // parametrizado do Carnes/Banda.
 async function _escalaGapNoDia(diasAtras) {
-  const d = new Date(); d.setDate(d.getDate() - diasAtras);
-  const dataAlvo = toISO(d);
+  const dataAlvo = await _chkDiaAlvo(diasAtras);
   if (ESCALA_TRAVA_DESDE > dataAlvo) return null;
   if (await _chkLojaFechadaNoDia(dataAlvo)) return null;
   const idx = comissoesSemIdx(dataAlvo);
@@ -19577,8 +19677,8 @@ async function _checarEscalaPendenteOntem() {
   const hard = !!(gapAnteontem && gapAnteontem.faltando.length && gapAnteontem.dataAlvo >= ESCALA_HARD_TRAVA_DESDE);
   return {
     chave: 'escala',
-    titulo: '📅 Escala de ontem sem horário',
-    mensagem: 'Sem horário (entrada/saída) cadastrado ontem pra: ' + faltando.map(f => f.nome).join(', ') + '.',
+    titulo: '📅 Escala de ' + _chkDiaTxt(ontem) + ' sem horário',
+    mensagem: 'Sem horário (entrada/saída) cadastrado ' + (_chkDiaTxt(ontem) === 'ontem' ? 'ontem' : 'em ' + _chkDiaTxt(ontem)) + ' pra: ' + faltando.map(f => f.nome).join(', ') + '.',
     // A aba Escala é só um painel de leitura (diária/semanal/mensal, sem nenhum <input>)
     // — o horário de entrada/saída só é editável nos cards de funcionário da aba Dados
     // (renderComissoesFuncs/#func-lista). Mandar pra 'escala' aqui travava a correção
@@ -19586,7 +19686,7 @@ async function _checarEscalaPendenteOntem() {
     // ficam liberados durante o bloqueio soft).
     tabAlvo: 'dados',
     hard,
-    ontem, diaIdx,
+    ontem, dataAlvo: ontem, diaIdx,
     faltandoNomes: faltando.map(f => f.nome),
     // A Escala também opera sobre o dia/semana selecionados (onDataChange recarrega
     // comissoesWD pra semana de "ontem") — mesmo raciocínio já usado pra Banda. Depois
@@ -19952,6 +20052,7 @@ async function _atualizarPendenciasEssenciais() {
     ]);
   } catch (e) { resultados = null; }
   _pendenciasEssenciaisAtivas = (resultados || []).filter(Boolean);
+  await _pendEscaladoVoltarPraHoje();
   _renderPendenciasEssenciaisLock();
   // Registro dos bloqueios (ranking do Painel, 26/11/2026). Só com a avaliação completa: se a
   // consulta falhou, não dá pra dizer que as travas "saíram".
@@ -20057,7 +20158,7 @@ function _renderPendenciasEssenciaisLock(forcarExibicao) {
   el.innerHTML = `
     <div style="background:var(--s2);border-radius:18px;padding:24px 20px;width:100%;max-width:380px;text-align:center;max-height:86vh;overflow-y:auto">
       <div style="font-size:36px;margin-bottom:8px">🔒</div>
-      <div style="font-size:16px;font-weight:800;color:var(--t1);margin-bottom:6px">Pendências de ontem</div>
+      <div style="font-size:16px;font-weight:800;color:var(--t1);margin-bottom:6px">Pendências de ${_chkDiaTxtDe(_pendenciasEssenciaisAtivas)}</div>
       <div style="font-size:12px;color:var(--t2);line-height:1.5;margin-bottom:14px">
         O app fica travado nas outras abas até isso ser resolvido.
       </div>
@@ -20069,8 +20170,47 @@ function _renderPendenciasEssenciaisLock(forcarExibicao) {
 // (ver `hard` nos _checarXPendenteOntem). Sem exceção nenhuma (nem a aba que resolve, nem
 // o Guia — ver guard em switchTab()): só dá pra interagir com o formulário embutido aqui
 // mesmo, um por pendência hard. Pendências que ainda são só soft continuam listadas
-// embaixo, com o botão "Resolver" de sempre (que navega — não travam mais forte ainda).
+// embaixo, SEM botão: o "Resolver" delas só abre depois que a de cima sai.
 let _pendEscaladoRenderizando = false;
+// A tela já montada e pronta pra digitar: { el, chave }. Boulevard, 24/12/2026: cada clique num
+// "Resolver" de baixo (que não abre nada enquanto falta o de cima) refazia a tela inteira — os
+// campos viravam "Carregando…" por segundos e o que estava digitado se perdia. Mesma pendência,
+// mesmo dia e semana abertos = os campos ficam; só a lista de baixo é atualizada.
+let _pendEscaladoPronto = null;
+let _pendEscaladoMudouDia = false;   // o formulário abriu o dia de ontem: volta pra hoje no fim
+function _pendEscaladoChave(pendHard) {
+  return JSON.stringify([LOJA, state.data, comissoesWeekIdx, stateWeek && stateWeek.semanaInicio, pendHard]);
+}
+function _pendEscaladoSoftHtml(pendHard) {
+  const soft = _pendenciasEssenciaisAtivas.filter(p => !pendHard.includes(p));
+  if (!soft.length) return '';
+  // Sem botão de propósito: nenhuma aba abre enquanto falta o de cima.
+  return `<div style="font-size:11px;font-weight:800;color:var(--t2);margin:14px 0 8px">🔒 Depois disso ainda falta — abre assim que você salvar o de cima:</div>` +
+    soft.map(p => `
+    <div style="background:var(--fill-sutil);border-radius:10px;padding:12px;margin-bottom:8px;text-align:left">
+      <div style="font-weight:800;font-size:13px;color:var(--t1);margin-bottom:4px">${p.titulo}</div>
+      <div style="font-size:11px;color:var(--t3)">${p.mensagem}</div>
+    </div>`).join('');
+}
+// Resolvida a última pendência de cima, o app voltava a abrir parado no dia de ONTEM, e o
+// check-list "de hoje" seria marcado no dia errado.
+async function _pendEscaladoVoltarPraHoje() {
+  if (!_pendEscaladoMudouDia || _pendenciasEssenciaisAtivas.some(p => p.hard && INLINE_HARD_RESOLVERS[p.chave])) return;
+  _pendEscaladoMudouDia = false;
+  const hoje = hojeLocal();
+  if (state.data === hoje) return;
+  // Os campos saem antes: com outra semana aberta, salvar de novo gravaria no lugar errado.
+  const holder = document.getElementById('pend-hard-forms');
+  const card = document.getElementById('banda-hoje-card');
+  if (holder && card && holder.contains(card)) { card.style.display = 'none'; document.body.appendChild(card); }
+  if (holder) holder.innerHTML = '<div style="font-size:13px;font-weight:800;color:var(--t1);text-align:center;padding:10px">✅ Salvo. Voltando pra hoje…</div>';
+  try {
+    _garantirSemanaComissoesPara(hoje);
+    const inp = document.getElementById('data-dia-atual');
+    if (inp) inp.value = hoje;
+    await onDataChange(hoje);
+  } catch (e) { if (window.gnLogError) window.gnLogError('checklist:pendEscaladoHoje', e); }
+}
 async function _renderPendenciasEssenciaisLockEscalado(pendHard) {
   // Reentrância: cada tentativa de troca de aba bloqueada chama isso de novo (ver guard em
   // switchTab()), e os resolvedores de Banda/Escala levam vários segundos (onDataChange()
@@ -20080,9 +20220,26 @@ async function _renderPendenciasEssenciaisLockEscalado(pendHard) {
   // concorrentes brigando pelo mesmo `state`. A renderização em andamento já reflete o
   // estado atual quando terminar; simplesmente ignora a chamada nova.
   if (_pendEscaladoRenderizando) return;
+  const elAtual = document.getElementById('pendencias-essenciais-lock');
+  if (elAtual && _pendEscaladoPronto && _pendEscaladoPronto.el === elAtual && _pendEscaladoPronto.chave === _pendEscaladoChave(pendHard) &&
+      document.getElementById('pend-hard-forms')) {
+    const sf = document.getElementById('pend-soft-lista');
+    if (sf) sf.innerHTML = _pendEscaladoSoftHtml(pendHard);
+    return;
+  }
   _pendEscaladoRenderizando = true;
+  _pendEscaladoPronto = null;
+  // O que já estava digitado volta pro mesmo campo da mesma pessoa.
+  const digitado = {};
+  document.querySelectorAll('#pend-hard-forms [data-pend-campo]').forEach(i => { if (i.value) digitado[i.dataset.pendCampo] = i.value; });
+  const diaAntes = state.data;
   try {
     await _renderPendenciasEssenciaisLockEscaladoImpl(pendHard);
+    if (diaAntes === hojeLocal() && state.data !== diaAntes) _pendEscaladoMudouDia = true;
+    document.querySelectorAll('#pend-hard-forms [data-pend-campo]').forEach(i => { if (!i.value && digitado[i.dataset.pendCampo]) i.value = digitado[i.dataset.pendCampo]; });
+    _escalaHardPintar();
+    const el = document.getElementById('pendencias-essenciais-lock');
+    if (el) _pendEscaladoPronto = { el, chave: _pendEscaladoChave(pendHard) };
   } finally {
     _pendEscaladoRenderizando = false;
   }
@@ -20108,13 +20265,6 @@ async function _renderPendenciasEssenciaisLockEscaladoImpl(pendHard) {
     document.body.appendChild(el);
   }
   el.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:9500;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;overflow-y:auto';
-  const pendSoft = _pendenciasEssenciaisAtivas.filter(p => !pendHard.includes(p));
-  const softHtml = pendSoft.map(p => `
-    <div style="background:var(--fill-sutil);border-radius:10px;padding:12px;margin-bottom:8px;text-align:left">
-      <div style="font-weight:800;font-size:13px;color:var(--t1);margin-bottom:4px">${p.titulo}</div>
-      <div style="font-size:11px;color:var(--t3);margin-bottom:8px">${p.mensagem}</div>
-      <button onclick="_irResolverPendenciaEssencial('${p.chave}')" style="width:100%;background:var(--gn);border:none;border-radius:8px;color:#fff;padding:9px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit">Resolver</button>
-    </div>`).join('');
   // O cadastro incompleto não é "passou 1 dia sem resolver" como as outras — ou o prazo de
   // um mês acabou, ou o cadastro nasceu incompleto depois da regra. Dizer o motivo errado
   // na tela de bloqueio faz a loja procurar a pendência errada.
@@ -20122,7 +20272,7 @@ async function _renderPendenciasEssenciaisLockEscaladoImpl(pendHard) {
   const tituloLock = soCadastro ? 'App bloqueado — cadastro incompleto' : 'App bloqueado — passou 1 dia sem resolver';
   const subLock = soCadastro
     ? 'Todo funcionário precisa de nome e sobrenome e de função cadastrada. Complete aqui embaixo pra liberar o app.'
-    : 'Essas pendências continuam sem resposta desde ontem. Preencha aqui embaixo pra liberar o app de novo.';
+    : 'Essas pendências continuam sem resposta desde ' + _chkDiaTxtDe(pendHard) + '. Preencha aqui embaixo pra liberar o app de novo.';
   el.innerHTML = `
     <div style="background:var(--s2);border-radius:18px;padding:24px 20px;width:100%;max-width:420px;max-height:92vh;overflow-y:auto">
       <div style="text-align:center">
@@ -20133,7 +20283,7 @@ async function _renderPendenciasEssenciaisLockEscaladoImpl(pendHard) {
         </div>
       </div>
       <div id="pend-hard-forms"></div>
-      ${softHtml}
+      <div id="pend-soft-lista">${_pendEscaladoSoftHtml(pendHard)}</div>
     </div>`;
   const holder = document.getElementById('pend-hard-forms');
   pendHard.forEach(p => {
@@ -20170,7 +20320,7 @@ async function _renderInlineHardCarnes(containerId, p) {
     const def = CARNES_DEF.find(c => c.key === key);
     return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
       <label style="font-size:11px;color:var(--t1);width:90px;flex-shrink:0">${def.icon} ${def.label}</label>
-      <input type="number" min="0" step="0.001" data-carne-hard="${key}" placeholder="${def.unit}"
+      <input type="number" min="0" step="0.001" data-carne-hard="${key}" data-pend-campo="c|${p.diaKey}|${key}" placeholder="${def.unit}"
         style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
     </div>`;
   }).join('');
@@ -20271,32 +20421,79 @@ async function _renderInlineHardEscala(containerId, p) {
   const linhas = p.faltandoNomes.map(nome => {
     const i = funcs.findIndex(f => f.nome === nome);
     if (i < 0) return '';
-    return `<div style="margin-bottom:8px">
-      <div style="font-size:11px;font-weight:700;color:var(--t1);margin-bottom:4px">${_esc(nome)}</div>
-      <div style="display:flex;gap:8px">
-        <input type="time" data-escala-hard-entrada="${i}" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
-        <input type="time" data-escala-hard-saida="${i}" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
+    return `<div style="margin-bottom:10px" data-escala-hard-pessoa="${i}">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">
+        <div style="font-size:11px;font-weight:700;color:var(--t1);min-width:0">${_esc(nome)}</div>
+        <button type="button" data-escala-hard-folgou-btn aria-pressed="false" onclick="_escalaHardFolgou(${i})" style="flex:none;min-height:36px;padding:6px 12px;border-radius:18px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit">Folgou</button>
+        <input type="hidden" data-escala-hard-folga="${i}" data-pend-campo="${_esc('f|' + nome)}" value="">
+      </div>
+      <div data-escala-hard-aviso style="display:none;font-size:12px;font-weight:700;color:var(--t2);padding:6px 0">🌴 Vai ser marcada FOLGA nesse dia, sem horário.</div>
+      <div data-escala-hard-horas style="display:flex;gap:8px">
+        <input type="time" data-escala-hard-entrada="${i}" data-pend-campo="${_esc('e|' + nome)}" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
+        <input type="time" data-escala-hard-saida="${i}" data-pend-campo="${_esc('s|' + nome)}" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
       </div>
     </div>`;
   }).join('');
-  el.innerHTML = linhas + `<button onclick="_salvarInlineHardEscala(${p.diaIdx})" style="width:100%;margin-top:4px;background:var(--gn);border:none;border-radius:8px;color:#fff;padding:9px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit">💾 Salvar horários</button>`;
+  el.innerHTML = `<div style="font-size:11px;color:var(--t3);margin-bottom:10px">Quem trabalhou: entrada e saída. Quem estava de folga: toque em <b>Folgou</b>. Falta não é folga.</div>` +
+    linhas + `<button onclick="_salvarInlineHardEscala(${p.diaIdx})" style="width:100%;margin-top:4px;background:var(--gn);border:none;border-radius:8px;color:#fff;padding:9px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit">💾 Salvar horários</button>`;
+  _escalaHardPintar();
+}
+// "Folgou" (24/12/2026): a tela só aceitava horário, e a loja inventava um pra quem tinha folgado.
+// O que foi marcado mora num campo escondido com data-pend-campo, então volta sozinho quando a tela
+// é refeita, como o horário digitado; quem desenha a partir dele é _escalaHardPintar.
+function _escalaHardFolgou(i) {
+  const c = document.querySelector('[data-escala-hard-folga="' + i + '"]');
+  if (!c) return;
+  c.value = c.value ? '' : '1';
+  _escalaHardPintar();
+}
+function _escalaHardPintar() {
+  document.querySelectorAll('[data-escala-hard-pessoa]').forEach(l => {
+    const on = !!l.querySelector('[data-escala-hard-folga]').value;
+    const b = l.querySelector('[data-escala-hard-folgou-btn]');
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.textContent = on ? '✓ Folgou' : 'Folgou';
+    b.style.background = on ? '#0e7490' : 'transparent';
+    b.style.color = on ? '#fff' : 'var(--t1)';
+    b.style.border = '1px solid ' + (on ? '#0e7490' : 'var(--t3)');
+    l.querySelector('[data-escala-hard-horas]').style.display = on ? 'none' : 'flex';
+    l.querySelector('[data-escala-hard-aviso]').style.display = on ? 'block' : 'none';
+  });
 }
 async function _salvarInlineHardEscala(diaIdx) {
   const entradas = document.querySelectorAll('[data-escala-hard-entrada]');
   let algumVazio = false;
-  const pares = [];
+  const pares = [], folgas = [];
   entradas.forEach(inpEnt => {
     const i = inpEnt.dataset.escalaHardEntrada;
+    const folga = document.querySelector('[data-escala-hard-folga="' + i + '"]');
+    if (folga && folga.value) { folgas.push(parseInt(i, 10)); return; }
     const inpSai = document.querySelector('[data-escala-hard-saida="' + i + '"]');
     if (!inpEnt.value || !inpSai.value) { algumVazio = true; return; }
     pares.push({ i: parseInt(i, 10), entrada: inpEnt.value, saida: inpSai.value });
   });
-  if (algumVazio) { showToast('Preencha todos os horários.', 'error'); return; }
+  if (algumVazio) { showToast('Preencha o horário ou toque em "Folgou" em todos.', 'error'); return; }
+  // Mais de 2 folgas na semana quase sempre é folga trocada: um dos outros dias foi trabalhado e a
+  // escala ainda diz folga. Só pergunta — quem sabe é a loja.
+  const registro = folgas.map(i => {
+    const f = (comissoesWD && comissoesWD.funcs && comissoesWD.funcs[i]) || {};
+    return { nome: f.nome || '', antes: (f.dias || [])[diaIdx] || 'PRESENTE',
+      outras: (f.dias || []).map((st, d) => st === 'FOLGA' && d !== diaIdx ? HORARIO_DIAS_NOMES[d] : null).filter(Boolean) };
+  });
+  const demais = registro.filter(r => r.outras.length >= 2);
+  if (demais.length && !confirm('Com ' + HORARIO_DIAS_NOMES[diaIdx] + ', fica com mais de 2 folgas na semana:\n\n'
+    + demais.map(r => '• ' + r.nome + ' (já tem ' + r.outras.join(', ') + ')').join('\n')
+    + '\n\nSe a folga foi trocada, depois corrija em Dados › Equipe o dia em que a pessoa trabalha no lugar.\n\nMarcar a folga assim mesmo?')) return;
+  const semanaIdx = comissoesWeekIdx;
+  folgas.forEach(i => updComissoesDia(i, diaIdx, { value: 'FOLGA', setAttribute() {} }));
   pares.forEach(({ i, entrada, saida }) => {
     updComissoesHorarioDia(i, diaIdx, 'entrada', entrada);
     updComissoesHorarioDia(i, diaIdx, 'saida', saida);
   });
+  if (folgas.length && !pares.length) renderComissoesFuncs();
   await flushComissoesOps();
+  // Fila vazia = gravou (na falha de rede as edições voltam pra ela e são reenviadas).
+  if (registro.length) _logAuditoriaChk('FOLGA_NO_BLOQUEIO', { semana: semanaIdx, dia: HORARIO_DIAS_NOMES[diaIdx], pessoas: registro, gravado: !comissoesOpsQueue.length });
   _atualizarPendenciasEssenciais();
 }
 
@@ -20316,13 +20513,14 @@ async function _renderInlineHardBanco(containerId, p) {
   if (!el) return;
   _bancoHardFaltandoNomes = p.faltandoNomes;
   _bancoHardMes = p.mes;
+  Object.keys(_bancoHardSemBanco).forEach(k => delete _bancoHardSemBanco[k]);   // a marca é por posição: lista nova, marcas novas
   const linhas = p.faltandoNomes.map((nome, i) => `
     <div style="margin-bottom:8px" data-banco-hard-linha="${i}">
       <div style="font-size:11px;font-weight:700;color:var(--t1);margin-bottom:4px">${_esc(nome)}</div>
       <div style="display:flex;gap:8px">
-        <input type="number" step="0.5" placeholder="Horas (+/-)" data-banco-hard-horas="${i}"
+        <input type="number" step="0.5" placeholder="Horas (+/-)" data-banco-hard-horas="${i}" data-pend-campo="${_esc('h|' + nome)}"
           style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
-        <input type="text" placeholder="Obs (opcional)" data-banco-hard-obs="${i}"
+        <input type="text" placeholder="Obs (opcional)" data-banco-hard-obs="${i}" data-pend-campo="${_esc('o|' + nome)}"
           style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(0,0,0,.15);font-size:12px;font-family:inherit;box-sizing:border-box">
       </div>
       <div style="display:flex;gap:6px;margin-top:4px">
@@ -22636,7 +22834,7 @@ const GUIA_SECOES = [
   { id:'vendas', num:'17', titulo:'Vendidos', roles:['loja'],
     resumo:'Quantidade vendida no dia de cada prato com carne ou camarão, de Coca-Cola e de chopp — obrigatório, até 11h do dia seguinte.',
     corpo: _guiaSteps(['Pegue o relatório de vendas do caixa do dia.','Toque em Lançar no dia, digite a quantidade de cada item (em branco conta zero).','Confira o total em kg/litros e assine com nome e senha (gerente ou sub).'])
-      + _guiaCallout('warn','⏰','Prazo: 11h do dia seguinte. Até lá dá pra corrigir. Passou do prazo sem lançar, os apps da gerência travam até a supervisão liberar — e o lançamento fica marcado como atrasado.')
+      + _guiaCallout('warn','⏰','Prazo: 11h do dia seguinte (se a loja fecha no dia seguinte, 11h do próximo dia aberto). Até lá dá pra corrigir. Passou do prazo sem lançar, os apps da gerência travam até a supervisão liberar — e o lançamento fica marcado como atrasado.')
       + _guiaCallout('info','ℹ️','A gramatura de cada prato vem do cadastro do Painel de Gestão. A conta (pratos × gramas) é comparada no Painel com a saída real das carnes; o chopp vira litros e é comparado com os barris.')
   },
   { id:'gestao', num:'18', titulo:'Gestão', roles:['loja','supervisao'],

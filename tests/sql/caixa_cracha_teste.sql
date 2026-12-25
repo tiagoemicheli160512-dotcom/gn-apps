@@ -48,7 +48,10 @@ begin
   perform teste_cx.vale(n = 1 and r->0->>'id' = c::text, 'reenvio do mesmo lançamento não duplica e devolve o gravado');
   perform teste_cx.falha(format(g, bia, 'gn_caixa_comprovante', 'POST', null, jsonb_build_object('id', c, 'fechamento_id', f2, 'bandeira', 'Pix', 'valor', 1)), '23505', 'id repetido de outro caixa não vaza a linha');
   perform gn_caixa_gravar(ana, 'gn_caixa_despesa', 'POST', null, jsonb_build_object('id', d, 'fechamento_id', f, 'categoria', 'outros', 'nome', null, 'valor', 30, 'justificativa', null));
-  perform gn_caixa_gravar(ana, 'gn_caixa_suprimento', 'POST', null, jsonb_build_object('fechamento_id', f, 'tipo', 'NOTAS', 'descricao', 'moedas', 'valor', 50));
+  -- como o app manda desde 25/12/2026 (PR 1535): tipo 'nota', id do aparelho; sem tipo a nota nunca salvou
+  r := gn_caixa_gravar(ana, 'gn_caixa_suprimento', 'POST', null, jsonb_build_object('id', gen_random_uuid(), 'fechamento_id', f, 'tipo', 'nota', 'descricao', null, 'valor', 50));
+  perform teste_cx.vale(r->0->>'tipo' = 'nota' and (r->0->>'valor')::numeric = 50, 'nota do suprimento salva');
+  perform teste_cx.falha(format(g, ana, 'gn_caixa_suprimento', 'POST', null, jsonb_build_object('fechamento_id', f, 'valor', 5)), '23502', 'nota do suprimento sem tipo é recusada, como na tabela');
   perform gn_caixa_gravar(ana, 'gn_caixa_gorjeta', 'POST', null, jsonb_build_object('fechamento_id', f, 'mesa', '12', 'garcom', 'JOÃO', 'valor', 80));
   perform gn_caixa_gravar(ana, 'gn_caixa_cancelamento', 'POST', null, jsonb_build_object('fechamento_id', f, 'valor', 20, 'motivo', 'cliente desistiu', 'motivo_categoria', 'Cliente', 'autorizado_por', 'Bia'));
   perform gn_caixa_gravar(ana, 'gn_caixa_transferencia', 'POST', null, jsonb_build_object('fechamento_id', f, 'mesa_origem', '1', 'mesa_destino', '2', 'motivo', 'juntou mesas', 'autorizado_por', 'Bia'));

@@ -64,7 +64,7 @@
       Object.keys(r.itens || {}).forEach(function (id) {
         var it = r.itens[id] || {}, q = Number(it.q) || 0; if (!q) return;
         var c = cadPor[id] || { id: id, nome: it.nome, grupo: it.grupo }, u = unit(id);
-        var P = pratos[id] = pratos[id] || { id: id, nome: c.nome || it.nome, grupo: c.grupo, categoria: c.categoria, qtd: 0, custo: 0, unit: u ? u.unit : null, preco: window.gnFichas.precoEm ? window.gnFichas.precoEm(c, fim) : num(c.preco), abril: !!(u && u.abril), porLoja: {} };
+        var P = pratos[id] = pratos[id] || { id: id, nome: c.nome || it.nome, grupo: c.grupo, categoria: c.categoria, qtd: 0, custo: 0, unit: u ? u.unit : null, c: c, abril: !!(u && u.abril), porLoja: {} };
         P.qtd += q; P.porLoja[r.loja] = (P.porLoja[r.loja] || 0) + q;
         if (!u) { L.semCustoQtd += q; semCusto[id] = c; return; }
         var v = u.unit * q; P.custo += v; L.custo += v; if (u.abril) L.abril += v;
@@ -101,13 +101,13 @@
     rede.teo = rede.fat > 0 ? rede.custo / rede.fat * 100 : null;
     rede.real = e.mesesInteiros && rede.realOk && rede.realPeso ? rede.realSoma / rede.realPeso : null;
     rede.dif = rede.real != null && rede.teo != null ? rede.real - rede.teo : null;
-    var listaP = Object.keys(pratos).map(function (k) { var P = pratos[k]; P.cmv = P.unit != null && P.preco ? P.unit / P.preco * 100 : null; return P; })
+    var listaP = Object.keys(pratos).map(function (k) { var P = pratos[k]; P.preco = window.gnFichas.precoMedio ? window.gnFichas.precoMedio(P.c, fim, P.porLoja) : num(P.c.preco); delete P.c; P.cmv = P.unit != null && P.preco ? P.unit / P.preco * 100 : null; return P; })
       .sort(function (a, z) { return (z.custo - a.custo) || (z.qtd - a.qtd); });
     var listaI = Object.keys(insumos).map(function (k) { var I = insumos[k]; I.nPratos = Object.keys(I.pratos).length; return I; })
       .sort(function (a, z) { return z.custo - a.custo; });
     // 04/12/2026: item com custo mas SEM preço de venda (executivos, PFs) também é pendência —
     // sem o preço não tem CMV, e o campo de preço pra corrigir mora aqui.
-    var pend = (e.cad || []).filter(function (c) { return c.ativo && (c.grupo === 'cardapio' || c.grupo === 'bebida' || c.ficha_num || c.custo_item_id || c.custo_obs) && (!custoItem(c, e.d) || num(c.preco) == null || /^confirmar/.test(c.custo_obs || '')); })
+    var pend = (e.cad || []).filter(function (c) { return (c.ativo || Object.keys(c.por_loja || {}).length > 0) && (c.grupo === 'cardapio' || c.grupo === 'bebida' || c.ficha_num || c.custo_item_id || c.custo_obs) && (!custoItem(c, e.d) || num(c.preco) == null || /^confirmar/.test(c.custo_obs || '')); })
       .map(function (c) { var u = custoItem(c, e.d); return { c: c, semCusto: !u, semPreco: !!u && num(c.preco) == null, vendido: (pratos[c.id] || {}).qtd || 0 }; })
       .sort(function (a, z) { return (z.vendido - a.vendido) || (Number(z.semCusto) - Number(a.semCusto)) || String(a.c.nome).localeCompare(z.c.nome); });
     var dPer = 0; for (var dd = new Date(ini + 'T12:00:00'); dd <= new Date(fim + 'T12:00:00'); dd.setDate(dd.getDate() + 1)) dPer++;

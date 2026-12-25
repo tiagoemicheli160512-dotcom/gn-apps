@@ -2,6 +2,8 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
+<!-- 🧪 Testar travas (gn-testar-travas.html): só age dentro do quadro do teste. Tem que ser o 1º script. -->
+<script>if(window.name==='gn-teste'&&window.parent!==window)try{window.parent.__gnTeste.iniciar(window)}catch(e){window.stop();document.documentElement.innerHTML='';throw e}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>GN — Avaliação de Desempenho</title>
 <meta name="theme-color" content="#F5F6F8">
@@ -58,7 +60,9 @@
 <script src="gn-armazenamento.js"></script>
 <script src="gn-lojas-config.js"></script>
 <script src="gn-travas-registro.js"></script>
+<script src="gn-cartao.js"></script>
 <script src="gn-escala-acesso.js"></script>
+<script src="gn-folgas-domingo.js"></script>
 <script src="gn-desperdicio-acesso.js"></script>
 <script src="gn-vendidos.js"></script>
 <script src="gn-validade-acesso.js"></script>
@@ -591,59 +595,194 @@ const saveLS = (loja, d) => {
   } catch {
   }
 };
-// Nuvem (gn_avaliacoes_colab) — localStorage acima continua sendo o cache instantâneo
-// (primeira pintura e fallback offline), mas a nuvem é a fonte de verdade entre
-// aparelhos/lojas. Mesmo padrão de tabela já usado em gn_lojas/gn_comissoes: uma
-// linha por loja, all_data guarda o array inteiro de avaliações daquela loja.
-const fetchAvaliacoesCloud = async (loja) => {
+// ── NUVEM (gn_avaliacoes_colab) ────────────────────────────────────────────────────────
+// Uma linha por loja; all_data é o array inteiro das avaliações dela. Até 24/12/2026 cada
+// aparelho mandava o array INTEIRO por cima, sem olhar o que tinha chegado: dois aparelhos na
+// mesma loja apagavam a avaliação um do outro, só abrir a tela já regravava tudo, e o que foi
+// feito sem internet sumia ao reabrir (a leitura da nuvem cobria a cópia do aparelho).
+// Agora:
+//   1. Cada mudança vira uma anotação no aparelho (gn_aval_pend_<loja>): só os campos que a
+//      pessoa mexeu. Fica lá até a nuvem confirmar, mesmo fechando o app.
+//   2. Para enviar: lê a nuvem, aplica SÓ as anotações em cima e grava com a condição "se
+//      ninguém gravou desde que eu li" (updated_at). Alguém gravou? Lê de novo e refaz.
+//   3. Abrir a tela só lê.
+// Teste: e2e_aval_dois_aparelhos.js.
+const _avPendPref = "gn_aval_pend_";
+const _avPendChave = (k) => storageKey(k).replace("gn_aval_v5_", _avPendPref);
+let _avPendMem = {}; // só vale quando o aparelho não deixa guardar (armazenamento cheio)
+const _avPendLer = (k) => {
+  if (_avPendMem[k]) return _avPendMem[k];
   try {
-    const res = await fetch(`${SB_URL}/rest/v1/gn_avaliacoes_colab?loja=eq.${encodeURIComponent(loja)}&select=all_data`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
-    if (!res.ok) return null;
-    const rows = await res.json();
-    return Array.isArray(rows[0]?.all_data) ? rows[0].all_data : [];
+    const p = JSON.parse(localStorage.getItem(_avPendChave(k)) || "null");
+    if (p && p.itens) return p;
   } catch {
-    return null;
   }
+  return { loja: k, autor: "", itens: {} };
 };
-// Antes, uma falha de rede aqui era engolida em silêncio (nem log, nem retry) — a
-// avaliação ficava só no localStorage daquele aparelho e nunca chegava na nuvem, que é
-// a fonte de verdade entre aparelhos/lojas (ver comentário acima). _avalPushRetry guarda,
-// por loja, a última tentativa que falhou e reagenda o reenvio; uma tentativa nova
-// (edição seguinte ou o próprio retry) sempre cancela o retry anterior daquela loja antes
-// de tentar, então nunca reenviamos uma versão mais velha por cima de uma mais nova.
-let _avalPushRetry = {};
-// loja -> true enquanto a leitura da nuvem pra essa loja ainda está em voo — ver os dois
-// useEffect de troca de loja/push abaixo.
-let _avalHidratando = {};
-const pushAvaliacoesCloud = async (loja, arr, autor) => {
-  if (_avalPushRetry[loja]) { clearTimeout(_avalPushRetry[loja].timer); delete _avalPushRetry[loja]; }
+const _avPendGravar = (k, p) => {
+  delete _avPendMem[k];
+  if (!Object.keys(p.itens).length) { try { localStorage.removeItem(_avPendChave(k)); } catch { } return; }
+  const txt = JSON.stringify(p);
+  let ok = false;
   try {
-    const res = await fetch(`${SB_URL}/rest/v1/gn_avaliacoes_colab?on_conflict=loja`, {
-      method: "POST",
-      headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, "Content-Type": "application/json", Prefer: "return=minimal,resolution=merge-duplicates" },
-      body: JSON.stringify({ loja, all_data: arr, updated_at: new Date().toISOString(), updated_by: autor || "" })
-    });
+    if (window.gnGuardarSimples) ok = window.gnGuardarSimples(_avPendChave(k), txt);
+    else { localStorage.setItem(_avPendChave(k), txt); ok = true; }
+  } catch {
+  }
+  if (!ok) _avPendMem[k] = p;
+};
+const _avIgual = (x, y) => JSON.stringify(x === undefined ? null : x) === JSON.stringify(y === undefined ? null : y);
+// Pura: aplica as anotações por cima de uma lista. Não mexe na lista recebida.
+const avAplicar = (lista, itens) => {
+  const vistos = {};
+  const out = [];
+  (lista || []).forEach((av) => {
+    const it = itens[String(av.id)];
+    if (!it) { out.push(av); return; }
+    vistos[String(av.id)] = true;
+    // Excluiu um rascunho que, no meio-tempo, outra pessoa finalizou: não apaga trabalho pronto.
+    if (it.del) { if (av.finalizada && !it.delFin) out.push(av); return; }
+    const n = { ...av, ...it.campos };
+    const mexeuCrit = Object.keys(it.crit).length > 0;
+    if (it.critTodo || "cargo" in it.campos || mexeuCrit && (it.full.cargo || "") !== (av.cargo || "")) {
+      // As respostas são do cargo: quem trocou o cargo (ou respondeu em outro) leva as dele.
+      n.cargo = it.full.cargo;
+      n.criteriosSetor = it.full.criteriosSetor || [];
+    } else if (mexeuCrit) {
+      const c = [...av.criteriosSetor || []];
+      Object.keys(it.crit).forEach((i) => { c[i] = it.crit[i]; });
+      n.criteriosSetor = Array.from(c, (v) => v === undefined ? null : v);
+    }
+    out.push(n);
+  });
+  Object.keys(itens).forEach((id) => { if (!vistos[id] && !itens[id].del) out.push(itens[id].full); });
+  return out;
+};
+window.gnAvalAplicar = avAplicar; // para o teste da regra
+let _avNuvem = {};   // loja -> última lista conhecida (nuvem, ou a cópia do aparelho enquanto não leu)
+let _avOuvinte = null;   // o App: recebe (loja, lista) quando a nuvem responde
+let _avTimer = {}, _avRetry = {}, _avEmVoo = {}, _avDeNovo = {};
+const avLista = (k) => avAplicar(_avNuvem[k] || [], _avPendLer(k).itens);
+// Anota a mudança de `antes` para `depois` (só o que mudou) e agenda o envio.
+const avMudar = (k, antes, depois, autor) => {
+  const p = _avPendLer(k), id = String(depois.id);
+  const it = p.itens[id] && !p.itens[id].del ? p.itens[id] : { campos: {}, crit: {}, critTodo: false };
+  let mudou = !avLista(k).some((x) => String(x.id) === id);
+  Object.keys(depois).forEach((c) => {
+    if (_avIgual((antes || {})[c], depois[c])) return;
+    mudou = true;
+    if (c !== "criteriosSetor") { it.campos[c] = depois[c]; return; }
+    const va = (antes || {})[c] || [], vd = depois[c] || [];
+    if (vd.length < va.length) { it.critTodo = true; it.crit = {}; return; }
+    vd.forEach((v, i) => { if (!_avIgual(va[i], v)) it.crit[i] = v; });
+  });
+  if (!mudou) return;
+  it.full = depois;
+  it.n = Date.now() + "-" + Math.random();
+  p.itens[id] = it;
+  p.loja = k;
+  p.autor = autor || p.autor || "";
+  _avPendGravar(k, p);
+  avAgendar(k);
+};
+const avExcluir = (k, av, autor) => {
+  const p = _avPendLer(k);
+  p.itens[String(av.id)] = { del: true, delFin: !!av.finalizada, n: Date.now() + "-" + Math.random() };
+  p.loja = k;
+  p.autor = autor || p.autor || "";
+  _avPendGravar(k, p);
+  avAgendar(k);
+};
+// Espera a digitação parar: evita uma requisição a cada tecla do formulário.
+const avAgendar = (k) => { clearTimeout(_avTimer[k]); _avTimer[k] = setTimeout(() => avSincronizar(k), 1200); };
+const _avPedir = async (qs, op) => {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 20000); // rede que não responde conta como sem internet
+  try {
+    const h = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` };
+    if (op) { h["Content-Type"] = "application/json"; h.Prefer = "return=representation"; }
+    const res = await fetch(`${SB_URL}/rest/v1/gn_avaliacoes_colab${qs}`, { method: op ? op.metodo : "GET", headers: h, body: op ? JSON.stringify(op.corpo) : undefined, signal: ctl.signal });
+    if (res.status === 409) return null; // outro aparelho criou a linha da loja agora
     if (!res.ok) throw new Error("HTTP " + res.status);
-  } catch (e) {
-    console.error("Falha ao sincronizar avaliações com a nuvem, tentando de novo em 10s:", e.message || e);
-    _avalPushRetry[loja] = { arr, autor, timer: setTimeout(() => pushAvaliacoesCloud(loja, arr, autor), 10000) };
+    return await res.json();
+  } finally {
+    clearTimeout(t);
   }
 };
-// Rede de loja cai e volta com frequência sem o evento 'online' disparar de forma
-// confiável — o retry de 10s acima já cobre isso sozinho, mas reagir na hora que o
-// navegador avisa que voltou é mais rápido que esperar o timer.
-window.addEventListener("online", () => {
-  Object.keys(_avalPushRetry).forEach(loja => {
-    const r = _avalPushRetry[loja];
-    clearTimeout(r.timer);
-    pushAvaliacoesCloud(loja, r.arr, r.autor);
-  });
+const _avAviso = () => {
+  const falta = Object.keys(_avRetry).filter((k) => Object.keys(_avPendLer(k).itens).length).length;
+  let el = document.getElementById("av-sem-rede");
+  if (!falta) { if (el) el.remove(); return; }
+  if (el || !document.body) return;
+  el = document.createElement("div");
+  el.id = "av-sem-rede";
+  el.setAttribute("role", "status");
+  el.style.cssText = "position:fixed;bottom:78px;left:50%;transform:translateX(-50%);z-index:9000;pointer-events:none;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;background:#7a3b00;color:#fff;font:600 12px/1.35 'Segoe UI',system-ui,sans-serif;padding:8px 12px;border-radius:12px;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.35)";
+  el.textContent = "\u{1F4F6} Ainda n\xE3o enviou. Est\xE1 guardado neste aparelho e sobe quando a internet voltar, com o app aberto.";
+  document.body.appendChild(el);
+};
+const _avRodada = async (k) => {
+  const filtro = `?loja=eq.${encodeURIComponent(k)}`;
+  for (let t = 0; t < 8; t++) {
+    if (t) await new Promise((r) => setTimeout(r, 80 + Math.random() * 250 * t));
+    const linha = (await _avPedir(`${filtro}&select=all_data,updated_at`))[0];
+    const nuvem = Array.isArray(linha?.all_data) ? linha.all_data : [];
+    const p = _avPendLer(k);
+    const nova = avAplicar(nuvem, p.itens);
+    if (JSON.stringify(nova) !== JSON.stringify(nuvem)) {
+      const corpo = { all_data: nova, updated_at: new Date().toISOString(), updated_by: p.autor || "" };
+      const r = linha
+        ? await _avPedir(`${filtro}&updated_at=eq.${encodeURIComponent(linha.updated_at)}&select=updated_at`, { metodo: "PATCH", corpo })
+        : await _avPedir("?select=updated_at", { metodo: "POST", corpo: { loja: k, ...corpo } });
+      if (!r || !r.length) continue; // alguém gravou depois da minha leitura: ler de novo
+    }
+    // Chegou. Tira só o que foi nesta volta: o que a pessoa mexeu enquanto isso continua anotado.
+    const agora = _avPendLer(k);
+    Object.keys(p.itens).forEach((id) => { if (agora.itens[id] && agora.itens[id].n === p.itens[id].n) delete agora.itens[id]; });
+    _avPendGravar(k, agora);
+    _avNuvem[k] = nova;
+    if (_avOuvinte) _avOuvinte(k, avLista(k));
+    return Object.keys(agora.itens).length;
+  }
+  throw new Error("muita gente gravando ao mesmo tempo");
+};
+// Uma volta por vez por loja; o que mudar no meio vai na volta seguinte.
+const avSincronizar = async (k) => {
+  if (_avEmVoo[k]) { _avDeNovo[k] = true; return; }
+  _avEmVoo[k] = true;
+  clearTimeout(_avTimer[k]);
+  clearTimeout(_avRetry[k]);
+  let sobrou = 0;
+  try {
+    sobrou = await _avRodada(k);
+    delete _avRetry[k];
+  } catch (e) {
+    console.error("Avaliações: não sincronizou, tentando de novo em 10s:", e.message || e);
+    _avRetry[k] = setTimeout(() => avSincronizar(k), 10000);
+  }
+  _avEmVoo[k] = false;
+  _avAviso();
+  if ((_avDeNovo[k] || sobrou) && !_avRetry[k]) avAgendar(k);
+  _avDeNovo[k] = false;
+};
+// O navegador avisou que a rede voltou: não espera os 10s.
+window.addEventListener("online", () => { Object.keys(_avRetry).forEach((k) => avSincronizar(k)); });
+// Trocou de app logo depois de responder: manda já, sem esperar os 1,2s. Se não der tempo, a
+// anotação continua no aparelho.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") Object.keys(_avTimer).forEach((k) => { if (Object.keys(_avPendLer(k).itens).length) avSincronizar(k); });
 });
-// Avisa antes de fechar a aba se ainda tiver avaliação esperando pra sincronizar com a
-// nuvem — sem isso ela ficava só no localStorage daquele aparelho, sem ninguém saber.
+// Fechar com envio falhado: nada se perde, mas só sobe quando alguém abrir o app neste aparelho.
 window.addEventListener("beforeunload", (e) => {
-  if (Object.keys(_avalPushRetry).length) { e.preventDefault(); e.returnValue = ""; }
+  if (Object.keys(_avRetry).some((k) => Object.keys(_avPendLer(k).itens).length)) { e.preventDefault(); e.returnValue = ""; }
 });
+// Ao abrir: manda o que ficou esperando de qualquer loja, mesmo que a tela abra em outra.
+try {
+  Object.keys(localStorage).filter((c) => c.indexOf(_avPendPref) === 0).forEach((c) => {
+    try { const p = JSON.parse(localStorage.getItem(c)); if (p && p.loja) avSincronizar(p.loja); } catch { }
+  });
+} catch {
+}
 const fetchAvaliacoesCloudTodasLojas = async () => {
   try {
     const res = await fetch(`${SB_URL}/rest/v1/gn_avaliacoes_colab?select=loja,all_data`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
@@ -840,33 +979,17 @@ function App() {
   }, [lojaAtiva, isMaster, usuarioNome]);
   useEffect(() => {
     if (!lojaAtiva || lojaAtiva === 'master') return;
-    // Enquanto a nuvem ainda não respondeu pra essa loja, a 1ª pintura (cache local) não
-    // pode disparar o push debounced do efeito abaixo — num aparelho/sessão sem cache
-    // local (troca de aparelho, cache limpo, 1ª vez vendo essa loja), isso ficava
-    // empurrando um array VAZIO pra nuvem por cima de avaliações reais já salvas de outro
-    // aparelho, se a resposta da nuvem demorasse mais que os 1200ms do debounce — a loja
-    // aparecia como "ainda não começou" mesmo já tendo avaliação salva.
-    _avalHidratando[lojaAtiva] = true;
-    setAvaliacoes(loadLS(lojaAtiva)); // cache local — pinta na hora enquanto a nuvem carrega
-    let cancelado = false;
-    fetchAvaliacoesCloud(CHK_TO_USER_KEY[lojaAtiva] || lojaAtiva).then(cloud => {
-      if (cancelado) return;
-      _avalHidratando[lojaAtiva] = false;
-      if (cloud === null) return; // falha de rede — mantém o cache local como está
-      setAvaliacoes(cloud);
-      saveLS(lojaAtiva, cloud);
-    });
-    return () => { cancelado = true; };
+    const k = CHK_TO_USER_KEY[lojaAtiva] || lojaAtiva;
+    if (!_avNuvem[k]) _avNuvem[k] = loadLS(lojaAtiva); // cópia do aparelho: pinta na hora enquanto a nuvem carrega
+    setAvaliacoes(avLista(k));
+    _avOuvinte = (kk, lista) => {
+      if (kk !== k) return;
+      setAvaliacoes(lista);
+      saveLS(lojaAtiva, lista);
+    };
+    avSincronizar(k); // lê a nuvem e, se houver anotação esperando, envia
+    return () => { _avOuvinte = null; };
   }, [lojaAtiva]);
-  useEffect(() => {
-    if (!lojaAtiva || lojaAtiva === 'master') return;
-    saveLS(lojaAtiva, avaliacoes);
-    if (_avalHidratando[lojaAtiva]) return; // ainda esperando a nuvem — ver efeito acima
-    // Debounce do envio pra nuvem — evita uma requisição a cada tecla digitada no
-    // formulário (o estado avaliacoes muda a cada campo preenchido antes de finalizar).
-    const t = setTimeout(() => pushAvaliacoesCloud(CHK_TO_USER_KEY[lojaAtiva] || lojaAtiva, avaliacoes, usuarioNome), 1200);
-    return () => clearTimeout(t);
-  }, [avaliacoes, lojaAtiva]);
   const [masterAllData, setMasterAllData] = useState(null); // {lojaKey:[...]} — carregado só ao abrir a tela Mestre
   useEffect(() => {
     if (tela !== 'mestre' || !isMaster) return;
@@ -893,21 +1016,20 @@ function App() {
     setTela("lista");
     setAbaNav("lista");
   };
-  // Grava o progresso da avaliação em andamento no array (localStorage + nuvem, via os
-  // efeitos de "avaliacoes" já existentes) — chamada a cada resposta (ver patch/patchCS),
+  // Grava o progresso da avaliação em andamento (anotação no aparelho + nuvem, ver avMudar)
+  // — chamada a cada resposta (ver patch/patchCS),
   // não só ao finalizar. Sem isso, sair da tela antes do último passo (ou fechar o
   // app/cair a rede no meio) perdia tudo que já tinha sido preenchido, já que "atual" só
   // existia em memória até alguém apertar Rascunho/Finalizar no passo 14.
-  const persistirRascunho = (upd) => {
-    setAvaliacoes((prev) => {
-      const idx = prev.findIndex((x) => x.id === upd.id);
-      if (idx >= 0) {
-        const cp = [...prev];
-        cp[idx] = upd;
-        return cp;
-      }
-      return [...prev, upd];
-    });
+  const _avMostrar = (k) => {
+    const lista = avLista(k);
+    setAvaliacoes(lista);
+    saveLS(lojaAtiva, lista);
+  };
+  const persistirRascunho = (antes, upd) => {
+    const k = CHK_TO_USER_KEY[lojaAtiva] || lojaAtiva;
+    avMudar(k, antes, upd, usuarioNome);
+    _avMostrar(k);
   };
   // Lê as faltas reais do app Gorjetas (gn_comissoes) na janela que antecede a avaliação.
   // É a mesma fonte que paga a gorjeta — não é nota digitada de novo, é o dia a dia
@@ -936,23 +1058,27 @@ function App() {
       const n = await contarFaltasAv(atual);
       if (n !== null) extra = { faltasPeriodo: n, faltasJanelaDias: GN_AVAL_CORTE_JANELA_DIAS };
     }
-    persistirRascunho({ ...atual, ...extra, finalizada: finalizar });
+    persistirRascunho(atual, { ...atual, ...extra, finalizada: finalizar });
     setTela("lista");
     setAbaNav("lista");
   };
   const excluir = (id) => {
-    if (confirm("Excluir esta avalia\xE7\xE3o?")) setAvaliacoes((p) => p.filter((x) => x.id !== id));
+    const av = avaliacoes.find((x) => x.id === id);
+    if (!av || !confirm("Excluir esta avalia\xE7\xE3o?")) return;
+    const k = CHK_TO_USER_KEY[lojaAtiva] || lojaAtiva;
+    avExcluir(k, av, usuarioNome);
+    _avMostrar(k);
   };
   const patch = (k, v) => setAtual((p) => {
     const upd = { ...p, [k]: v };
-    persistirRascunho(upd);
+    persistirRascunho(p, upd);
     return upd;
   });
   const patchCS = (i, v) => setAtual((p) => {
     const a = [...p.criteriosSetor || []];
     a[i] = v;
     const upd = { ...p, criteriosSetor: a };
-    persistirRascunho(upd);
+    persistirRascunho(p, upd);
     return upd;
   });
   const irPara = (aba) => {

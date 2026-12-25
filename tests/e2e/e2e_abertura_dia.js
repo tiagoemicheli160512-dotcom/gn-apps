@@ -64,14 +64,14 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
           return { data: { all_data: { abertura_leitura: jaViu } } };
         },
       }),
-      update: (payload) => ({
-        eq: async () => {
-          if (o.gravar === false) { window.__falhouGravar = true; return { error: new Error('sem rede') }; }
-          window.__gravado.push(payload.all_data.abertura_leitura);
-          return { error: null };
-        },
-      }),
     });
+    // A gravação passa por gnAllDataMudar (relê e só grava se ninguém mexeu — 23/12/2026).
+    window.gnAllDataMudar = async (q) => {
+      if (o.gravar === false) { window.__falhouGravar = true; throw new Error('sem rede'); }
+      const n = await q.mudar({ abertura_leitura: jaViu });
+      window.__gravado.push(n.abertura_leitura);
+      return n;
+    };
     const ov = document.getElementById('abertura-overlay'); if (ov) ov.remove();
     await _aberturaDoDia();
     await new Promise(r => setTimeout(r, 60));

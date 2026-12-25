@@ -6,6 +6,8 @@
 // do `ate` e continua antes; o card conta sobem/descem/novos/saem com CMV antes → depois
 // pelo custo do CATÁLOGO (não o do PDF); só o mestre vê "Começar"; o botão manda
 // gn_cardapio_ativar com o dia escolhido e, em vigor, vira "Desfazer" (gn_cardapio_desfazer).
+// Desde 23/12/2026 vira LOJA POR LOJA ("não vão virar todas as lojas ao mesmo tempo"): o mestre
+// escolhe a loja, só ela muda (por_loja), as outras seguem no cardápio antigo; ↩ é por loja.
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
 const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
@@ -24,7 +26,7 @@ const CAD = [
   { id: 'p_cs2', grupo: 'prato', nome: 'CARNE DE SOL P2', ativo: true, ficha_num: 78, custo_fator: 1, preco: 100, preco_hist: [] },
   { id: 'prato_358', grupo: 'prato', nome: 'ACARAJÉ DO GIGANTE', ativo: true, ficha_num: 21, custo_fator: 1, preco: 47.99, preco_hist: [] },
 ];
-const VERSAO = { id: 1, nome: 'Cardápio teste', status: 'rascunho', inicio: null, obs: 'Iguais: Cabra Bão', itens: [
+const VERSAO = { id: 1, nome: 'Cardápio teste', status: 'rascunho', inicio: null, lojas: {}, obs: 'Iguais: Cabra Bão', itens: [
   { id: 'p_cs2', acao: 'preco', nome: 'CARNE DE SOL P2', de: 100, para: 125, ficha_num: 78 },
   { id: 'card3_barriga', acao: 'novo', nome: 'BARRIGA COM GOIABADA', para: 40, ficha_num: 198, grupo: 'cardapio', categoria: 'NOVIDADES', ordem: 300, gramas: {} },
   { id: 'prato_358', acao: 'sai', nome: 'ACARAJÉ DO GIGANTE', ficha_num: 21 },
@@ -37,10 +39,11 @@ const VERSAO = { id: 1, nome: 'Cardápio teste', status: 'rascunho', inicio: nul
     const rpcs = [], estado = { v: JSON.parse(JSON.stringify(VERSAO)) };
     await ctx.route('**/rest/v1/**', r => {
       const q = r.request(), u = q.url(), j = (b, s) => r.fulfill({ status: s || 200, contentType: 'application/json', body: JSON.stringify(b) });
-      if (/rpc\/gn_cardapio_ativar/.test(u)) { const b = JSON.parse(q.postData()); rpcs.push(['ativar', b]); if (b.p_senha !== 'certa') return j({ message: 'Nome ou senha de mestre não conferem.' }, 400); Object.assign(estado.v, { status: 'ativa', inicio: b.p_inicio, ativado_por: b.p_nome }); return j({ ok: true, inicio: b.p_inicio, por: b.p_nome, precos: 1, novos: 1, saem: 1 }); }
-      if (/rpc\/gn_cardapio_desfazer/.test(u)) { const b = JSON.parse(q.postData()); rpcs.push(['desfazer', b]); Object.assign(estado.v, { status: 'desfeita', desfeito_por: b.p_nome, desfeito_em: hoje + 'T12:00:00Z' }); return j({ ok: true }); }
+      if (/rpc\/gn_cardapio_ativar/.test(u)) { const b = JSON.parse(q.postData()); rpcs.push(['ativar', b]); if (b.p_senha !== 'certa') return j({ message: 'Nome ou senha de mestre não conferem.' }, 400); estado.v.lojas[b.p_loja] = { inicio: b.p_inicio, por: b.p_nome }; estado.v.status = 'parcial'; return j({ ok: true, loja: b.p_loja, inicio: b.p_inicio, precos: 1, novos: 1, saem: 1, faltam: 9, todas: false }); }
+      if (/rpc\/gn_cardapio_desfazer/.test(u)) { const b = JSON.parse(q.postData()); rpcs.push(['desfazer', b]); delete estado.v.lojas[b.p_loja]; estado.v.status = 'desfeita'; return j({ ok: true }); }
       if (/gn_cardapio_versoes/.test(u)) return j([estado.v]);
-      if (/gn_vendidos_itens/.test(u)) return j(CAD);
+      if (/gn_vendidos_diario/.test(u)) return j(estado.diario || []);
+      if (/gn_vendidos_itens/.test(u)) return j(estado.cad || CAD);
       if (/gn_fichas_tecnicas/.test(u)) return j(FICHAS);
       if (/gn_fichas_vinculos/.test(u)) return j(VINC);
       if (/gn_catalogo/.test(u)) return j(CAT);
@@ -88,6 +91,34 @@ const VERSAO = { id: 1, nome: 'Cardápio teste', status: 'rascunho', inicio: nul
   check('🏷️ Custo e CMV: prato que saiu continua na semana em que vendia e some do período depois', cp.acaraje && !cp.acaraje2, cp);
   check('🏷️ Custo e CMV: venda do grupo soma a venda de cada dia (325 + 47,99)', Math.abs(cp.gv - 372.99) < 0.001, cp.gv);
 
+  // 1b. Loja por loja: Bangu virou em 17/12, Caxias não.
+  const pl = await a.page.evaluate(async () => {
+    const d = await window.gnFichas.carregar();
+    const e = (o) => ({ BANGU: Object.assign({ versao: 1, inicio: '2026-12-17' }, o) });
+    const cad = [{ id: 'p_cs2', grupo: 'prato', nome: 'CARNE DE SOL P2', ativo: true, ficha_num: 78, custo_fator: 1, preco: 100, preco_hist: [], por_loja: e({ acao: 'preco', preco: 125 }) },
+                 { id: 'novo', grupo: 'prato', nome: 'NOVO', ativo: false, ficha_num: 21, custo_fator: 1, preco: 40, gramas: {}, por_loja: e({ acao: 'novo' }) },
+                 { id: 'sai', grupo: 'prato', nome: 'SAI', ativo: true, ficha_num: 21, custo_fator: 1, preco: 47.99, por_loja: e({ acao: 'sai' }) }];
+    const ids = (dia, l) => window.gnVendidos.itensDoDia(cad, dia, l).map(x => x.id).join(',');
+    const pe = window.gnFichas.precoEm, c = cad[0];
+    // Depois que TODAS viram: base = novo, entrada com `fim`; preço editado depois vale pra todas.
+    const t = { preco: 130, preco_hist: [{ ate: '2026-12-19', preco: 100 }], por_loja: { BANGU: { acao: 'preco', inicio: '2026-12-17', preco: 125, fim: '2026-12-19' } } };
+    const rows = [{ loja: 'BANGU', data: '2026-12-16', itens: { p_cs2: { q: 1 } } }, { loja: 'BANGU', data: '2026-12-18', itens: { p_cs2: { q: 1 }, novo: { q: 2 } } }, { loja: 'CAXIAS', data: '2026-12-18', itens: { p_cs2: { q: 2 }, sai: { q: 1 } } }];
+    const R = window.gnCustoPratos.calcular({ cad, rows, d, lojas: ['BANGU', 'CAXIAS'], ini: '2026-12-14', fim: '2026-12-20' });
+    const T = window.gnCmvTeorico.calcular({ cad, rows, d, lojas: ['BANGU', 'CAXIAS'], ini: '2026-12-14', fim: '2026-12-20', fatDia: {}, real: {} });
+    const x = R.itens.find(i => i.id === 'p_cs2'), n = R.itens.find(i => i.id === 'novo'), P = T.pratos.find(i => i.id === 'p_cs2');
+    return { vis: [ids('2026-12-16', 'BANGU'), ids('2026-12-17', 'BANGU'), ids('2026-12-17', 'CAXIAS'), ids('2026-12-17')],
+      p: [pe(c, '2026-12-16', 'BANGU'), pe(c, '2026-12-17', 'BANGU'), pe(c, '2026-12-17', 'CAXIAS'), pe(c, '2026-12-17')],
+      t: [pe(t, '2026-12-16', 'BANGU'), pe(t, '2026-12-18', 'BANGU'), pe(t, '2026-12-18', 'CAXIAS'), pe(t, '2026-12-20', 'BANGU'), pe(t, '2026-12-20', 'CAXIAS')],
+      venda: x && x.venda, medio: x && x.preco, novo: n && n.venda, cmvP: P && P.preco,
+      carne: window.gnCarnesDiario.totaisPelasFichas({ carne_sol: 9 }, { novo: { q: 2 } }, cad, d).carne_sol };
+  });
+  check('loja por loja: em Bangu o novo entra e o que sai some no dia dela; Caxias segue igual', JSON.stringify(pl.vis) === JSON.stringify(['p_cs2,sai', 'p_cs2,novo', 'p_cs2,sai', 'p_cs2,sai']), pl.vis);
+  check('loja por loja: preço novo só em Bangu e só a partir do dia dela', JSON.stringify(pl.p) === '[100,125,100,100]', pl.p);
+  check('depois que todas viram: cada dia com o preço da loja; preço editado depois vale pra todas', JSON.stringify(pl.t) === '[100,125,100,130,130]', pl.t);
+  check('🏷️ Custo e CMV: venda = Bangu 100 + 125, Caxias 2 × 100 = 425; prato novo entra (2 × 40)', pl.venda === 425 && pl.novo === 80, pl);
+  check('preço mostrado com a rede dividida = média do que vendeu (2 × 125 + 2 × 100 = 112,50), igual no CMV teórico', pl.medio === 112.5 && pl.cmvP === 112.5, pl);
+  check('Carnes: prato novo de uma loja só já conta a carne', pl.carne > 0, pl.carne);
+
   const cn = await a.page.evaluate(async () => {
     const d = await window.gnFichas.carregar();
     const cad = (ate) => [{ id: 'prato_358', grupo: 'prato', nome: 'ACARAJÉ', ativo: false, ate, ficha_num: 21, custo_fator: 1, gramas: {} }];
@@ -98,11 +129,11 @@ const VERSAO = { id: 1, nome: 'Cardápio teste', status: 'rascunho', inicio: nul
 
   // 2. Card
   const t = await a.page.evaluate(() => { const el = document.querySelector('#fichas-painel .cardapio-novo'); return { txt: el.innerText.replace(/\s+/g, ' '), resumo: el.querySelector('.cn-resumo').innerText.replace(/\s+/g, ' '), ativar: !!el.querySelector('.cn-ativar'), larg: [document.documentElement.scrollWidth, innerWidth] }; });
-  check('card: "aguardando início" e "nada mudou ainda nas lojas"', /aguardando início/i.test(t.txt) && /Nada mudou ainda nas lojas/i.test(t.txt), t.txt);
+  check('card: nenhuma loja começou, vira uma por vez, lista as lojas que faltam sem a Maglia', /nenhuma loja começou ainda/i.test(t.txt) && /uma loja por vez/i.test(t.txt) && /Bangu, Caxias/.test(t.txt) && /Guarulhos/.test(t.txt) && !/Maglia/i.test(t.txt), t.txt);
   check('card: 1 sobe · 0 descem · 1 novo · 1 sai', /1 sobem 0 descem 1 novos 1 saem/i.test(t.resumo), t.resumo);
   // custo CS P2 = 0,4 × 50 = 20 → 20% → 16%
   check('card: CMV médio pelo catálogo — 16,0% (era 20,0%)', /16,0%/.test(t.resumo) && /era 20,0%/i.test(t.resumo), t.resumo);
-  check('mestre vê "✅ Começar cardápio novo"', t.ativar, t);
+  check('mestre vê "✅ Começar numa loja"', t.ativar, t);
   check('cabe em 360 px', t.larg[0] <= t.larg[1], t.larg);
 
   await a.page.click('#fichas-painel .cn-ver');
@@ -123,26 +154,55 @@ const VERSAO = { id: 1, nome: 'Cardápio teste', status: 'rascunho', inicio: nul
   await a.page.click('#fichas-painel .cn-ativar');
   const ini = await a.page.evaluate(() => { const i = document.getElementById('cn-inicio'); return { v: i.value, min: i.min, max: i.max }; });
   check('modal: dia de início = hoje, até 7 dias pra trás, nunca no futuro', ini.v === hoje && ini.max === hoje && ini.min < hoje, ini);
+  const nl = await a.page.evaluate(() => Array.from(document.querySelectorAll('#cn-loja option')).map(o => o.value));
+  check('modal: seletor com as 11 lojas, nenhuma já escolhida, sem Maglia', nl.length === 12 && nl[0] === '' && nl.includes('RANCHO') && !nl.includes('MAGLIA'), nl);
+  await a.page.fill('#cn-nome', 'Tiago'); await a.page.fill('#cn-senha', 'certa');
+  await a.page.click('#fichas-painel .cn-ok');
+  check('sem escolher a loja não manda nada pro banco', a.rpcs.length === 0 && /Escolha a loja/.test(await a.page.innerText('#fichas-painel .cn-erro')), a.rpcs);
+  await a.page.selectOption('#cn-loja', 'BANGU');
+  check('o botão diz a loja: "Começar em Bangu"', /Começar em Bangu/.test(await a.page.innerText('#fichas-painel .cn-ok')));
   await a.page.fill('#cn-nome', 'Tiago'); await a.page.fill('#cn-senha', 'errada');
   await a.page.click('#fichas-painel .cn-ok');
-  await a.page.waitForSelector('#fichas-painel .cn-erro', { timeout: 5000 });
+  await a.page.waitForFunction(() => /não conferem/.test((document.querySelector('#fichas-painel .cn-erro') || {}).innerText || ''), null, { timeout: 5000 });
   const err = await a.page.evaluate(() => document.querySelector('#fichas-painel .cn-erro').innerText);
   check('senha errada: mostra o erro do banco e continua aguardando', /não conferem/.test(err) && a.estado.v.status === 'rascunho', err);
-  check('senha errada: o nome digitado fica no campo', (await a.page.inputValue('#cn-nome')) === 'Tiago');
+  check('senha errada: o nome e a loja ficam escolhidos', (await a.page.inputValue('#cn-nome')) === 'Tiago' && (await a.page.inputValue('#cn-loja')) === 'BANGU');
   await a.page.fill('#cn-senha', 'certa');
   await a.page.click('#fichas-painel .cn-ok');
   await a.page.waitForSelector('#fichas-painel .cn-desfazer', { timeout: 5000 });
   const at = a.rpcs.filter(x => x[0] === 'ativar').pop()[1];
-  check('Começar manda gn_cardapio_ativar(p_id 1, nome, senha, p_inicio = hoje)', at.p_id === 1 && at.p_nome === 'Tiago' && at.p_inicio === hoje, at);
+  check('Começar manda gn_cardapio_ativar(p_id 1, nome, senha, p_inicio = hoje, p_loja = BANGU)', at.p_loja === 'BANGU' && at.p_id === 1 && at.p_nome === 'Tiago' && at.p_inicio === hoje, at);
   const em = await a.page.evaluate(() => document.querySelector('#fichas-painel .cardapio-novo').innerText.replace(/\s+/g, ' '));
-  check('depois: "em vigor desde" + resumo do que mudou + botão Desfazer', /em vigor desde/.test(em) && /1 preços, 1 pratos novos, 1 saíram/.test(em), em);
+  check('depois: "1 de 11 lojas", Bangu com a data e Desfazer, resumo do que mudou', /1 de 11 lojas já no cardápio novo/.test(em) && /✅ Bangu desde/.test(em) && /1 preços, 1 pratos novos, 1 saíram/.test(em), em);
+  await a.page.click('#fichas-painel .cn-ativar');
+  const nl2 = await a.page.evaluate(() => ({ v: Array.from(document.querySelectorAll('#cn-loja option')).map(o => o.value), larg: [document.documentElement.scrollWidth, innerWidth] }));
+  check('próxima loja: Bangu saiu do seletor; cabe em 360 px', !nl2.v.includes('BANGU') && nl2.v.length === 11 && nl2.larg[0] <= nl2.larg[1], nl2);
+  await a.page.selectOption('#cn-loja', 'RANCHO'); await a.page.fill('#cn-senha', 'certa'); await a.page.click('#fichas-painel .cn-ok');
+  await a.page.waitForSelector('#fichas-painel .cn-loja[data-k="RANCHO"]', { timeout: 5000 });
+  if (process.env.FOTO) await a.page.locator('#fichas-painel .cardapio-novo').screenshot({ path: process.env.FOTO });
 
-  await a.page.click('#fichas-painel .cn-desfazer');
+  await a.page.click('#fichas-painel .cn-desfazer[data-k="BANGU"]');
   await a.page.fill('#cn-nome', 'Tiago'); await a.page.fill('#cn-senha', 'certa');
   await a.page.click('#fichas-painel .cn-ok');
-  await a.page.waitForSelector('#fichas-painel .cn-ativar', { timeout: 5000 });
+  await a.page.waitForFunction(() => !document.querySelector('#fichas-painel .cn-loja[data-k="BANGU"]') && document.querySelector('#fichas-painel .cn-ativar'), null, { timeout: 5000 });
   const df = a.rpcs.filter(x => x[0] === 'desfazer').pop();
-  check('Desfazer manda gn_cardapio_desfazer e volta a "aguardando início"', df && df[1].p_id === 1 && /aguardando início/.test(await a.page.evaluate(() => document.querySelector('#fichas-painel .cardapio-novo').innerText)), df);
+  check('Desfazer manda a loja e volta só ela: Nova Iguaçu continua no novo', df && df[1].p_id === 1 && df[1].p_loja === 'BANGU' && await a.page.evaluate(() => !!document.querySelector('#fichas-painel .cn-loja[data-k="RANCHO"]')), df);
+
+  // 3b. O lançamento da loja: Bangu (virou) × Caxias (não); a venda já lançada nunca some da tela.
+  const form = async (loja) => {
+    await a.page.evaluate(([loja, dia]) => window.gnVendidos.abrirLancamento(loja, dia, { nome: 'Ana', cargo: 'gerente', loja }), [loja, hoje]);
+    await a.page.waitForSelector('#gn-vend-overlay .gv-q', { timeout: 8000 });
+    const r = await a.page.evaluate(() => Array.from(document.querySelectorAll('#gn-vend-overlay .gv-q')).map(i => i.dataset.id).sort().join(','));
+    await a.page.evaluate(() => window.gnVendidos.fechar()); return r;
+  };
+  a.estado.cad = [CAD[0], Object.assign({}, CAD[1], { por_loja: { BANGU: { acao: 'sai', inicio: '2026-12-01' } } }),
+    { id: 'card3_barriga', grupo: 'cardapio', nome: 'BARRIGA', ativo: false, preco: 40, por_loja: { BANGU: { acao: 'novo', inicio: '2026-12-01' } } }];
+  const fb = await form('BANGU'), fc = await form('CAXIAS');
+  check('Vendidos em Bangu: tem o prato novo e não tem o que saiu', fb === 'card3_barriga,p_cs2', fb);
+  check('Vendidos em Caxias: continua com o antigo e sem o novo', fc === 'p_cs2,prato_358', fc);
+  a.estado.diario = [{ loja: 'BANGU', data: hoje, lancado_por: 'Ana', itens: { prato_358: { q: 3, nome: 'ACARAJÉ' } } }];
+  const fv = await form('BANGU');
+  check('Vendidos: prato já lançado no dia fica na tela mesmo depois da virada', fv === 'card3_barriga,p_cs2,prato_358', fv);
   check('sem erro de página (mestre)', a.erros.length === 0, a.erros);
   await a.ctx.close();
 

@@ -7,6 +7,8 @@
 //  - o celular abre em "Todos": número grande de pendentes (com urgentes) e os tipos como filtros,
 //    só os que têm pendente; o selo vermelho do Chamados é o número de urgentes;
 //  - cada botão chama o setFiltro() de sempre; o Mais abre Auditoria e Guia (o mestre vê Registrar);
+//  - chamado aberto há mais tempo entra em qualquer período ("Esta semana" também), no celular e no
+//    computador; o resolvido antigo não; Relatórios seguem o período (pedido de 22/12/2026);
 //  - gn_mn_menu = 'antigo' fica como antes (13 botões); computador (≥ 768 px) fica como antes.
 // Dados: chamados inventados, montados pela função de sempre (_manutItensAtuais).
 const CAMINHOS = require('../_env');
@@ -50,6 +52,18 @@ const entrar = (page, mestre, menu) => page.evaluate(([mestre, menu]) => {
   return S.itens.length;
 }, [mestre, menu]);
 const filtro = page => page.evaluate(() => S.filtro);
+
+// Chamados com datas: um aberto há 20 dias (seguiu na lista até hoje), um resolvido há 20 dias e um novo.
+const comDatas = page => page.evaluate(() => {
+  const iso = n => { const d = new Date(Date.now() - n * 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const it = (id, tipo, desc, status) => ({ id, tipo, descricao: desc, setor: 'Cozinha', status, prioridade: 'Normal', situacao: '', qtd: '', fotoBase64: '' });
+  const velho = it(11, 'Estrutura', 'Azulejo solto', 'Pendente'), res = it(12, 'Exaustor', 'Filtro sujo', 'Resolvido'), novo = it(13, 'Informática', 'Mouse quebrado', 'Pendente');
+  S.itens = _manutItensAtuais([{ loja: 'PEDREIRA', data_operacao: iso(20), manutencao: [velho, res] }, { loja: 'PEDREIRA', data_operacao: iso(0), manutencao: [velho, res, novo] }], []);
+  S.periodo = 'semana'; renderFiltros(); renderBotNav(); renderLista();
+  const pend = [...document.querySelectorAll('#botNav .bot-tab')].map(b => b.textContent.replace(/\s+/g, ' ').trim()).join('|');
+  return { n: (document.querySelector('.mnm-hero .n') || {}).textContent, cartoes: [...document.querySelectorAll('#lista .icard')].map(c => /Azulejo/.test(c.textContent) ? 'velho' : /Mouse/.test(c.textContent) ? 'novo' : /Filtro/.test(c.textContent) ? 'res' : '?').sort().join(','),
+    rel: getItensFiltradosPorLojaEPeriodo().map(m => m.descricao).sort().join(','), nav: pend, filtro: S.filtro };
+});
 async function toque(page, sel) {
   try { await page.click(sel, { timeout: 6000 }); }
   catch (err) {
@@ -110,6 +124,11 @@ async function toque(page, sel) {
         check(L + 'mestre: Mais tem Registrar', m2 === 'Auditoria,Guia,Registrar', m2);
         await toque(page, '#mnm-veu button[data-mnm-mais="Registrar"]');
         check(L + 'mestre: Registrar abre', (await filtro(page)) === 'Registrar');
+        await entrar(page, false, true);
+        await toque(page, '#mnm-menu button[data-mnm="Chamados"]');   // sai do Registrar do mestre: volta a Todos
+        const p = await comDatas(page);
+        check(L + '"Esta semana": aberto há 20 dias entra no número e na lista; resolvido antigo não', p.n === '2' && p.cartoes === 'novo,velho', p);
+        check(L + 'Relatórios seguem o período (só o novo na semana)', p.rel === 'Mouse quebrado', p);
       }
       try { await page.screenshot({ path: require('path').join(CAMINHOS.TMP, 'manut-menu-' + largura + '.png') }); } catch (x) {}
       check(L + 'sem erro na página', !erros.length, erros.join(' | '));
@@ -129,6 +148,8 @@ async function toque(page, sel) {
       await entrar(page, false, true);
       const e = await page.evaluate(() => ({ on: document.body.classList.contains('mnm-on'), f: S.filtro }));
       check('computador (1024 px): igual, sem menu novo e sem "Todos"', !e.on && e.f === 'Estrutura', e);
+      const p = await comDatas(page);
+      check('computador, "Esta semana": Estrutura mostra o aberto há 20 dias (lista e número do botão)', p.cartoes === 'velho' && /Estrutura\s*1/.test(p.nav), p);
       check('computador: sem erro', !erros.length, erros.join(' | '));
       await ctx.close();
     }

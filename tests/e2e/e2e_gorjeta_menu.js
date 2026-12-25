@@ -29,7 +29,7 @@ const ALL = {
 };
 const ESCONDE_TRAVAS = `[id^="gn-"][id$="-bloqueio"],#gn-desp-overlay,#gn-vend-overlay,#gn-validade-aviso,#gn-senha-curta-aviso,#gn-cracha-aviso,#gate-presenca{display:none!important}`;
 
-async function abrir(browser, largura, menu) {
+async function abrir(browser, largura, menu, sobra) {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: largura, height: 760 }, hasTouch: largura < 768 });
   await CAMINHOS.fixarRelogio(ctx, '2026-10-29T12:00:00');
   await ctx.route('**/cdn.jsdelivr.net/**', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: SB_LIB }));
@@ -39,6 +39,9 @@ async function abrir(browser, largura, menu) {
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ all_data: ALL }]) });
     return r.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
+  // sobra: imita o Android em que 100vh é maior que a parte visível (barra do navegador/do sistema).
+  if (sobra) await ctx.route('**/gn-comissoes*.html', async r => r.fulfill({ status: 200, contentType: 'text/html',
+    body: require('fs').readFileSync(COM, 'utf8').replace(/100d?vh/g, m => 'calc(100vh + ' + sobra + 'px)') }));
   const page = await ctx.newPage();
   const erros = [];
   page.on('pageerror', e => erros.push(String(e.message || e)));
@@ -53,7 +56,7 @@ async function abrir(browser, largura, menu) {
     } catch (e) {}
     document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s); });
   }, { allData: ALL, menu, css: ESCONDE_TRAVAS });
-  await page.goto('file://' + COM);
+  await page.goto('file://' + (sobra ? CAMINHOS.pub('gn-comissoes.html') : COM));
   await page.waitForFunction(() => { try {
     return LOJA === 'RANCHO' && state.semIdx === 42 && Object.keys(state.allData || {}).length > 0
       && document.getElementById('app').style.display !== 'none'; } catch (e) { return false; } }, null, { timeout: 25000 });
@@ -153,6 +156,29 @@ async function toque(page, sel) {
       await ctx.close();
     }
 
+    for (const [largura, sobra] of [[360, 56], [320, 90]]) { // 24/12/2026: menu sumia embaixo de vez em quando
+      const { ctx, page, erros } = await abrir(browser, largura, true, sobra);
+      const L = largura + 'px, tela visível ' + sobra + 'px menor: ';
+      const ruins = [];
+      for (const a of ['semana', 'funcs', 'pool', 'saldo', 'relatorio', 'resumo', 'whatsapp', 'backup', 'log', 'auditoria', 'guia']) {
+        const r = await page.evaluate(async a => { setTab(a); await new Promise(f => setTimeout(f, 60));
+          const ct = document.getElementById('content'); ct.scrollTop = 99999; window.scrollTo(0, 9999);
+          const m = document.getElementById('gjm-menu').getBoundingClientRect(), h = document.querySelector('.header').getBoundingClientRect(), c = ct.getBoundingClientRect();
+          const cobertos = [...document.querySelectorAll('#gjm-menu button')].filter(b => { const q = b.getBoundingClientRect();
+            const e = document.elementFromPoint(q.left + q.width / 2, q.bottom - 4); return !e || !b.contains(e); }).length;
+          return { a, baixo: m.bottom, alt: innerHeight, topo: h.top, cont: c.bottom, menu: m.top, cobertos, sy: scrollY }; }, a);
+        if (Math.abs(r.baixo - r.alt) > 1 || r.topo < -1 || r.cont > r.menu + 1 || r.cobertos || r.sy) ruins.push(JSON.stringify(r));
+      }
+      check(L + 'nas 11 abas o menu inteiro aparece e nada fica embaixo dele', !ruins.length, ruins.join(' '));
+      await page.setViewportSize({ width: largura, height: 480 }); await page.waitForTimeout(150);
+      const p = await page.evaluate(() => Math.abs(document.getElementById('gjm-menu').getBoundingClientRect().bottom - innerHeight));
+      check(L + 'a tela muda de tamanho e o menu acompanha', p <= 1, p);
+      await page.setViewportSize({ width: largura, height: 760 });
+      await toque(page, '#gjm-menu button[data-gjm="mais"]');
+      check(L + 'Mais abre por cima de tudo', await page.evaluate(() => !!document.elementFromPoint(innerWidth / 2, innerHeight - 40).closest('#gjm-veu')));
+      check(L + 'sem erro', !erros.length, erros.join(' | '));
+      await ctx.close();
+    }
     { // gn_gj_menu = 'antigo'
       const { ctx, page, erros } = await abrir(browser, 360, false);
       const e = await page.evaluate(() => ({ on: document.body.classList.contains('gjm-on'), tabs: document.querySelectorAll('#tab-bar .tab').length,

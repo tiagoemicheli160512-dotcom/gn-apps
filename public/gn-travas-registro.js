@@ -30,7 +30,7 @@
     validade: '⏳ Validade vencida', semlanc: '✅ Avarias/utensílios da semana', caixa: '💵 Caixa de ontem não fechado',
     nota_fiscal: '🧾 Nota fiscal', entrega: '📦 Confirmação de entrega', barris_contagem: '🍺 Contagem de barris',
     carnes: '🥩 Contagem de carnes', abertura: '☀️ Check-list de abertura', operacional: '⚙️ Check-list operacional',
-    banda: '🎵 Banda', escala_chk: '📅 Escala (Check-list)', banco_horas: '⏱ Banco de horas', salario: '💰 Salário',
+    banda: '🎵 Banda', escala_chk: '📅 Escala (Check-list)', folgas: '📅 Folgas da semana sem confirmar', banco_horas: '⏱ Banco de horas', salario: '💰 Salário',
     cadastro: '🪪 Cadastro de funcionário',
     emprestimo: '⇄ Empréstimo sem confirmar (3 dias)',
     venda_hist: '📅 Vendas de 2026 (comparativo 2027)',
@@ -143,6 +143,7 @@
     return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><div style="font-weight:900;font-size:13px;flex:1">🔒 ' + _esc(nome) + ' — travada agora em ' + rows.length + ' ' + (rows.length === 1 ? 'ponto' : 'pontos') + '</div>' +
       '<button type="button" id="gn-tm-ok" style="border:none;background:#111;color:#fff;border-radius:7px;padding:5px 12px;font-weight:800;cursor:pointer;font-family:inherit">OK</button></div>' +
       itens +
+      '<a id="gn-tm-testar" href="gn-testar-travas.html?loja=' + encodeURIComponent(nome) + '" style="display:block;text-align:center;border:1px solid #bbb;border-radius:8px;padding:9px;margin-top:6px;font-weight:800;color:#111;text-decoration:none">🧪 Ver como o gerente (teste, não grava)</a>' +
       '<div style="font-size:10px;color:#777;margin-top:4px;line-height:1.4">Só o mestre vê este quadro, e ele não trava nada. Mostra o que os apps registraram travando hoje, quando alguém da loja abriu.</div>';
   }
   function _mostrar(lojaKey, rows) {

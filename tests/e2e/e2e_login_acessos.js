@@ -34,7 +34,14 @@ async function montar(page, opts = {}) {
       if (opts.vazioSempre) return json([]);
       return json(ACESSOS);
     }
-    if (u.includes('gn_login_tentativas')) return json([]);
+    if (u.includes('rpc/gn_sessao_abrir')) return json([{ token: 'cracha-1', id: 1, nome: 'Tiago', cargo: 'mestre', loja: 'GERAL', permissoes: {}, senha_alterada_em: null }]);
+    if (u.includes('rpc/gn_login_tentativas_listar')) {
+      pedidos.token = JSON.parse(route.request().postData() || '{}').p_token;
+      if (opts.erroTentativas) return route.fulfill({ status: 403, contentType: 'application/json', body: '{"code":"42501","message":"Só mestre vê as tentativas de login."}' });
+      return json(opts.tentativas || []);
+    }
+    // A tabela é fechada pra chave pública desde 18/12/2026: ler direto dá 401 (era o erro da tela).
+    if (u.includes('gn_login_tentativas')) return route.fulfill({ status: 401, contentType: 'application/json', body: '{"code":"42501","message":"permission denied"}' });
     return json([]);
   });
   await page.goto(URL);
@@ -123,6 +130,28 @@ async function montar(page, opts = {}) {
     t('erro de rede nao quebra a tela', html.includes('Erro ao carregar acessos'), html);
     const txt = await page.textContent('body');
     t('resto do painel continua de pe', txt.includes('Usuários') && txt.includes('Tentativas de login com falha'));
+    await page.close();
+  }
+
+  console.log('\n== tentativas com falha ==');
+  {
+    const page = await browser.newPage();
+    const pedidos = await montar(page, { tentativas: [
+      { nome: 'Fulana', motivo: 'senha_incorreta', app: 'gn-home', loja: 'BANGU', vezes: 73, criado_em: '2026-12-23T20:12:00+00:00' },
+      { nome: '<img src=x onerror=alert(1)>', motivo: 'usuario_nao_encontrado', app: 'gn-lojas', loja: null, vezes: 1, criado_em: '2026-12-23T19:00:00+00:00' }] });
+    await page.waitForFunction(() => /Fulana|Erro/.test(document.getElementById('lista-tentativas').textContent), null, { timeout: 5000 }).catch(() => {});
+    const html = await page.innerHTML('#lista-tentativas'), txt = await page.textContent('#lista-tentativas');
+    t('mostra quem errou, o motivo, a loja e quantas vezes', /Fulana/.test(txt) && /senha incorreta/.test(txt) && /73 vezes/.test(txt) && /BANGU/.test(txt), txt);
+    t('uma vez só nao ganha contador', (txt.match(/vezes/g) || []).length === 1, txt);
+    t('nome malicioso vem escapado', !html.includes('<img src=x') && html.includes('&lt;img'), html);
+    t('pede com o cracha de quem entrou, sem pedir a senha de novo', pedidos.token === 'cracha-1' && await page.locator('#gn-cracha-senha').count() === 0, String(pedidos.token));
+    await page.close();
+  }
+  {
+    const page = await browser.newPage();
+    await montar(page, { erroTentativas: true });
+    await page.waitForFunction(() => /Erro/.test(document.getElementById('lista-tentativas').textContent), null, { timeout: 5000 }).catch(() => {});
+    t('banco recusou: avisa e o resto da tela segue', /Erro ao carregar tentativas/.test(await page.textContent('#lista-tentativas')) && /Luiz/.test(await page.textContent('#lista-acessos')));
     await page.close();
   }
 

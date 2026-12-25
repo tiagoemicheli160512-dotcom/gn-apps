@@ -138,7 +138,12 @@
   function avisos(N) {
     var out = [];
     var alertas = (_dashAlertasUrgentes || []).filter(function (a) { return !a.resolvido; });
-    if (alertas.length) out.push({ g: 1, i: '🚨', t: alertas.length + ' alerta' + (alertas.length > 1 ? 's' : '') + ' urgente' + (alertas.length > 1 ? 's' : '') + ' em aberto',
+    // Recado sem confirmar há mais de 2 dias (23/12/2026, gn-painel-recados.js): é o mesmo assunto
+    // dos alertas em aberto, então entra no lugar desta linha, dizendo a loja e quem falta.
+    var rec = null;
+    try { rec = window.gnPainelRecados && window.gnPainelRecados.aviso(); } catch (e) { window.gnLogError && window.gnLogError('dash:recados', e); }
+    if (rec) out.push(rec);
+    else if (alertas.length) out.push({ g: 1, i: '🚨', t: alertas.length + ' alerta' + (alertas.length > 1 ? 's' : '') + ' urgente' + (alertas.length > 1 ? 's' : '') + ' em aberto',
       d: alertas.slice(0, 2).map(function (a) { return nomeLoja(a.loja) + ': ' + (a.motivo || 'sem motivo'); }).join(' · '), ir: { topo: '🚨' } });
     if (N.travadas.length) {
       var porTipo = {};
@@ -147,6 +152,10 @@
       out.push({ g: 1, i: '🔒', t: N.travadas.length + ' loja' + (N.travadas.length > 1 ? 's' : '') + ' com trava agora',
         d: tipos.slice(0, 3).map(function (t) { return t + ' (' + porTipo[t] + ')'; }).join(' · ') + '. Toque para ver o ranking.', ir: { topo: '🔒' } });
     }
+    // Cancelamento alto (23/12/2026, gn-painel-cancel.js): acima de R$ 1.000, ou a semana da loja
+    // no dobro da média. Uma linha só, com a foto do cupom. Erro nele não derruba os outros.
+    try { var canc = window.gnPainelCancel && window.gnPainelCancel.aviso(); if (canc) out.push(canc); }
+    catch (e) { window.gnLogError && window.gnLogError('dash:cancelAlto', e); }
     var vf = typeof _vendaFaltaDados !== 'undefined' ? _vendaFaltaDados : null;
     if (vf && vf.casos && vf.casos.length) out.push({ g: 1, i: '⚠️', t: 'Venda faltando no Check-list em ' + vf.casos.length + ' dia' + (vf.casos.length > 1 ? 's' : ''),
       d: 'O caixa fechou e a venda do Check-list ficou zerada ou baixa. O faturamento da rede fica menor do que foi.', ir: { topo: '⚠️' } });
@@ -281,9 +290,11 @@
     var av = avisos(N), MAX = 3, mostra = abertos.avisos ? av : av.slice(0, MAX), resto = av.length - MAX;
     window._vgAvisos = mostra;
     var avHtml = mostra.length ? mostra.map(function (a, i) {
-      return '<div class="vg-av' + (a.g > 1 ? ' medio' : '') + '" onclick="_vgIr(window._vgAvisos[' + i + '].ir)"><span class="i">' + a.i + '</span><div><div class="t">' + esc(a.t) + '</div><div class="d">' + esc(a.d) + '</div></div><span class="seta">›</span></div>';
+      return '<div class="vg-av' + (a.g > 1 ? ' medio' : '') + '" onclick="_vgIr(window._vgAvisos[' + i + '].ir)"><span class="i">' + a.i + '</span><div><div class="t">' + esc(a.t) + '</div><div class="d">' + esc(a.d) + '</div></div>' + (a.foto ? '<img class="vgc-mini" src="' + esc(a.foto) + '" alt="" loading="lazy" onerror="this.remove()">' : '') + '<span class="seta">›</span></div>';
     }).join('') + (resto > 0 ? '<div class="vg-mais" onclick="_vgAbrir(\'avisos\')">' + (abertos.avisos ? 'Mostrar só os 3 principais' : 'Ver mais ' + resto + ' aviso' + (resto > 1 ? 's' : '')) + '</div>' : '')
       : '<div class="vg-ok">✅ Nada pedindo você agora.</div>';
+    // Sem conseguir ler os cancelamentos, diz isso: silêncio não é "está tudo certo".
+    if (window.gnPainelCancel && window.gnPainelCancel.falhou()) avHtml += '<div class="vg-nota">🧾 Não deu para conferir os cancelamentos agora. Tento de novo sozinho.</div>';
 
     // Lojas contra a meta
     var fat = _dashFat || {};
@@ -360,6 +371,8 @@
   window._vgIr = function (ir) {
     if (!ir) return;
     if (ir.loja) { try { selecionarLojaMestre(ir.loja); } catch (e) {} return; }
+    if (ir.recados) { try { window.gnPainelRecados.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:recados', e); } return; }
+    if (ir.cancel) { try { window.gnPainelCancel.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:cancelAlto', e); } return; }
     if (ir.chip) { try { _openChipDetail(ir.chip); } catch (e) {} return; }
     gravar(CHAVE_MODO, 'abas');
     if (ir.aba) { try { _setDashTab(ir.aba); } catch (e) { try { renderDashboard(); } catch (e2) {} } }
