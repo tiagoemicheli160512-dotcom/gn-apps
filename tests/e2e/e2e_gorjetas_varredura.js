@@ -192,6 +192,6 @@ async function caixa(browser) {
   await Promise.all([() => gorjetas(browser, 'gerente', comoGerente), () => gorjetas(browser, 'mestre', comoMestre), () => mestra(browser), () => caixa(browser)]
     .map(f => f().catch(e => check('rodou até o fim', false, e.message))));
   await browser.close();
-  console.log(`\n${ok} ok, ${falhou} falha(s)`);
+  console.log(`\n${ok} OK, ${falhou} falhou`);
   process.exit(falhou ? 1 : 0);
 })();

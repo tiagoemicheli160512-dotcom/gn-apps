@@ -150,7 +150,8 @@ async function mestra(browser) {
     const o = { abriu, chk: { ...checklistPctPorLoja } };
     const c = await _fetchCMV('sem', 51); o.cmv = c && { v: c.tv, c: c.tc, b: c.byLoja.BANGU, s: c.byLoja.SAO_GONCALO };
     const t = () => document.getElementById('content').textContent.replace(/\s+/g, ' ');
-    setTab('alertas'); o.al26 = t(); state.semIdx = 52; state.anoRel = null; render(); o.al27 = t(); o.txt27 = gerarTextoAlertasMestra();
+    setTab('alertas'); { const j = document.querySelector('.al-mes[data-m="5"]') || document.querySelector('.al-mes[data-m="6"]'); if (j && !/ANA/.test(t())) j.click(); } o.al26 = t();   // só o mês atual abre sozinho
+    state.semIdx = 52; state.anoRel = null; render(); o.al27 = t(); o.txt27 = gerarTextoAlertasMestra();
     setTab('resumo'); state.mesIdx = 5; render(); o.jun27 = t(); o.col = document.querySelectorAll('#content thead th').length - 2;
     await _fetchFeriados(['2026-02-17']); o.carnaval = _ferVendasCache['2026-02-17'];
     setTab('financeiro'); await new Promise(z => setTimeout(z, 500)); o.fin = t();

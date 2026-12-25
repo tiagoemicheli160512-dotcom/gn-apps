@@ -136,7 +136,7 @@ const irPool = page => page.evaluate(() => { document.activeElement && document.
       check(L + 'na semana passada o campo é o dela, vazio', e.sem === B && e.campo === '' && e.vB === 0 && e.vA === 120.5, e);
       await page.tap('#pool-vdist'); await page.fill('#pool-vdist', '80');
       await toque(page, PRO); e = await est(page);
-      check(L + 'digitou na passada e tocou › uma vez: grava na passada e mostra a atual com o valor dela', e.sem === A && e.vB === 80 && e.vA === 120.5 && e.campo === '120.5', e);
+      check(L + 'digitou na passada e tocou › uma vez: grava na passada e mostra a atual com o valor dela', e.sem === A && e.vB === 80 && e.vA === 120.5 && e.campo === '120,50', e);
       await page.waitForTimeout(1500);
       check(L + 'o servidor recebeu cada valor na sua semana', +srv.all[A].vDist === 120.5 && +srv.all[B].vDist === 80, [srv.all[A].vDist, srv.all[B].vDist]);
       check(L + 'brutos, equipe, faltas e saídas iguais nas três semanas', resto(srv.all, A) === antesA && resto(srv.all, B) === antesB && JSON.stringify(srv.all[C].vDist) + resto(srv.all, C) === antesC);
@@ -144,7 +144,7 @@ const irPool = page => page.evaluate(() => { document.activeElement && document.
       // iPhone: o toque não tira o foco do campo. Chama a troca com o campo ainda em edição.
       await page.tap('#pool-vdist'); await page.fill('#pool-vdist', '200');
       await page.evaluate(b => setSemIdx(b, true), B); e = await est(page);
-      check(L + 'campo ainda em edição: grava na semana em que foi digitado', e.sem === B && e.vA === 200 && e.vB === 80 && e.campo === '80', e);
+      check(L + 'campo ainda em edição: grava na semana em que foi digitado', e.sem === B && e.vA === 200 && e.vB === 80 && e.campo === '80,00', e);
       await page.tap('#pool-vdist'); await page.fill('#pool-vdist', '90');
       await page.evaluate(() => voltarSemanaAtual()); e = await est(page);
       check(L + '"Voltar pra atual" com o campo em edição também', e.sem === A && e.vB === 90 && e.vA === 200, e);
@@ -152,7 +152,7 @@ const irPool = page => page.evaluate(() => { document.activeElement && document.
       await page.selectOption(SEL, String(C)); e = await est(page);
       check(L + 'digitou e escolheu na lista: gravado na atual', e.vA === 210 && e.pergunta, e);
       await toque(page, '#avisoTrocaSemana .sem-cancel'); e = await est(page);
-      check(L + '…e desistir da troca não perde o valor', e.sem === A && e.campo === '210' && e.vA === 210, e);
+      check(L + '…e desistir da troca não perde o valor', e.sem === A && e.campo === '210,00' && e.vA === 210, e);
 
       // Saldo Pool.
       await page.evaluate(() => setTab('saldo')); await page.waitForTimeout(700);
