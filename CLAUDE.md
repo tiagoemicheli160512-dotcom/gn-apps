@@ -1787,3 +1787,16 @@ Pedido do dono: "Pode corrigir tudo do Avaliações". Em 25/12 havia 30 fechadas
 - `gnAvalContarFaltas` segue `_nomesAnteriores`. O que já está carimbado não muda.
 - Layout: número puro em `style` não vira px neste arquivo; escreva `"12px"`. Consertar as telas antigas só com prévia aprovada.
 Teste: `e2e_aval_varredura.js`.
+
+## Manutenção: varredura (desde 25/12/2026)
+
+- A lista vem de `rpc gn_manut_chamados(p_loja, p_dias)`: último Check-list com itens de cada loja, desde quando cada item está
+  aberto e o que foi resolvido em 120 dias (0,1 MB no lugar de 1,7 MB). Função fora do ar = lê o Check-list como antes.
+  Abertura = `criado_em` do item; sem ele, a 1ª vez do texto depois da última vez que foi resolvido. A **quantidade** continua
+  a mesma regra da Home (`_manutItensAtuais` / `gnManutPendentes`).
+- Relatório, WhatsApp e PDF: **todos os abertos**, de qualquer data; o período vale para os resolvidos, pelo dia da resolução (`_res`).
+- Conserto e louça sempre separados (`_separadoTxt`). Loja inativa fora do total; escolhendo a loja, aparece.
+- `S.usuario.loja` é a chave do Check-list (`_comLojaChk`): o login traz "BANGU" e gerente via o app vazio. O banco grava visita
+  de gerente como "BANGU": consulta de visita usa `_lojaIn`.
+- Novidade (sirene) se mede pelo texto (`_chavesPend`): o `id` do item muda todo dia. Auditoria guarda a loja do chamado.
+Teste: `e2e_manut_varredura.js`.

@@ -354,6 +354,7 @@ body{background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSys
   <button class="sidebar-link" data-sidebar-tab="Elevador" onclick="setFiltro('Elevador')"><span class="sl-icon">🛗</span>Elevador</button>
   <button class="sidebar-link" data-sidebar-tab="Exaustor" onclick="setFiltro('Exaustor')"><span class="sl-icon">💨</span>Exaustor</button>
   <button class="sidebar-link" data-sidebar-tab="Informática" onclick="setFiltro('Informática')"><span class="sl-icon">💻</span>Informática</button>
+  <button class="sidebar-link" data-sidebar-tab="Utensílio / Louça" onclick="setFiltro('Utensílio / Louça')"><span class="sl-icon">🍽️</span>Utensílio / Louça</button>
   <button class="sidebar-link" data-sidebar-tab="Outro" onclick="setFiltro('Outro')"><span class="sl-icon">🔧</span>Outro</button>
   <div class="sidebar-section">Visitas</div>
   <button class="sidebar-link" data-sidebar-tab="Visitas" onclick="setFiltro('Visitas')"><span class="sl-icon">📍</span>Visitas</button>
@@ -642,6 +643,21 @@ function getPeriodoDates() {
 }
 
 // ─── LOGIN ───────────────────────────────────────────────
+// O login guarda a loja como "BANGU"; os chamados moram em "Bangu". Sem traduzir, gerente e sub viam o
+// app vazio (25/12/2026). Daqui pra frente S.usuario.loja é sempre a chave do Check-list (ou GERAL).
+function _lojaChk(l){
+  const k=String(l||'').trim(), g=GN_LOJAS.find(x=>x.chkKey===k||x.userKey===k||x.comKey===k);
+  return g?g.chkKey:k;
+}
+function _comLojaChk(u){ return u?{...u,loja:u.loja==='GERAL'?'GERAL':_lojaChk(u.loja)}:u; }
+// A loja como a consulta precisa: visita lançada por gerente é gravada pelo banco como "BANGU", a do mestre como "Bangu".
+function _lojaIn(chk){
+  const g=GN_LOJAS.find(x=>x.chkKey===chk);
+  return [...new Set([chk,g&&g.userKey].filter(Boolean))].map(k=>'"'+k+'"').join(',');
+}
+function _lojaInativa(chk){ const g=GN_LOJAS.find(x=>x.chkKey===chk); return !!(g&&g.inativa); }
+function _isoHoje(){ return _manutIsoLocal(new Date()); }
+
 async function doLogin(){
   const nome=$('ln-user').value.trim(), senha=$('ln-pass').value;
   const err=$('ln-err'); err.textContent='';
@@ -653,7 +669,7 @@ async function doLogin(){
     const p=u.permissoes||{};
     const ok=['mestre','supervisor','compras'].includes(u.cargo)?p.manutencao!==false:!!p.manutencao;
     if(!ok){ err.textContent='Sem permissão para acessar GN Manutenção.'; return; }
-    S.usuario=u;
+    S.usuario=_comLojaChk(u);
     try{ localStorage.setItem(SESSION_KEY,JSON.stringify({...u,ts:Date.now()})); }catch(_){}
     iniciarApp();
   }catch(e){ err.textContent='Erro de conexão.'; }
@@ -679,7 +695,7 @@ async function iniciarApp(){
   if(!S.usuario){
     try{
       const s=JSON.parse(localStorage.getItem(SESSION_KEY)||'null');
-      if(s&&s.nome&&(Date.now()-s.ts)<43200000) S.usuario=s;
+      if(s&&s.nome&&(Date.now()-s.ts)<43200000) S.usuario=_comLojaChk(s);
     }catch(_){}
   }
   if(!S.usuario) return;
@@ -691,7 +707,7 @@ async function iniciarApp(){
     const p=fresh.permissoes||{};
     const ok=['mestre','supervisor','compras'].includes(fresh.cargo)?p.manutencao!==false:!!p.manutencao;
     if(!ok){ doLogout(); return; }
-    S.usuario={...S.usuario,...fresh};
+    S.usuario=_comLojaChk({...S.usuario,...fresh});
     try{ localStorage.setItem(SESSION_KEY,JSON.stringify({...S.usuario,ts:Date.now()})); }catch(_){}
   }catch(_){ /* offline — continua com sessão salva */ }
   $('login').classList.add('hidden');
@@ -715,7 +731,9 @@ async function iniciarApp(){
   restaurarRascunhoOf();
   pedirPermissaoNotif();
   await carregarDados();
-  setInterval(carregarDados, 120000);
+  setInterval(()=>{ if(!document.hidden) carregarDados(); }, 120000);
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden && S.usuario && Date.now()-_ultimaCarga>120000) carregarDados(); });
+  window.addEventListener('gn-lojas-status',()=>{ if(S.usuario && S.itens.length) _redesenharNumeros(); });
 }
 
 // ─── DADOS ───────────────────────────────────────────────
@@ -730,36 +748,79 @@ let _primeiroLoad = true;
 let _pendSel = {};
 function _capturarSelPendentes(){
   document.querySelectorAll('select[id^="sel-"]').forEach(sel=>{
-    _pendSel[sel.id.slice(4)] = sel.value;
+    // Só o que a pessoa mudou: guardar todos fazia o status antigo voltar à tela depois que outro aparelho mudava.
+    if(sel.value!==sel.dataset.st) _pendSel[sel.id.slice(4)] = sel.value; else delete _pendSel[sel.id.slice(4)];
   });
 }
+// Gravou: a escolha deixa de ser "não salva".
+function _soltarSel(id){ delete _pendSel[String(id)]; const e=$('sel-'+id); if(e) e.dataset.st=e.value; }
 function _statusSelecionado(m){ return _pendSel[String(m.id)] ?? m.status; }
 
+let _ultimaCarga=0;
 async function carregarDados(){
   $('btnRef').textContent='⏳';
-  const daysToFetch = S.periodo === '90d' ? 90 : 30;
-  const d=new Date(); d.setDate(d.getDate()-daysToFetch);
-  const from=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  _ultimaCarga=Date.now();
   try{
-    // Não-master só busca dados da sua própria loja no servidor
-    let url=`checklist_diario?select=data_operacao,loja,manutencao&data_operacao=gte.${from}&order=data_operacao.desc`;
-    if(!isMaster() && S.usuario?.loja) url+=`&loja=eq.${encodeURIComponent(S.usuario.loja)}`;
-    const [rows, ofItems, excl] = await Promise.all([sb(url), _carregarOfItems(), _manutExclusoesBuscar(from)]);
-    const itens=_manutItensAtuais(rows, excl);
-    verificarNovos(itens);
-    S.itens=[...itens, ...ofItems];
-    const tot=S.itens.length, pend=S.itens.filter(m=>m.status!=='Resolvido').length;
-    const hr=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
-    $('hdr-sub').textContent=`${tot} registro${tot!==1?'s':''} · ${pend} pendente${pend!==1?'s':''} · ${hr}`;
-    atualizarTituloTab(pend);
-    renderFiltros();
-    renderBotNav();
-    renderPendBadge();
+    const [chk, ofItems, excl] = await Promise.all([_buscarChamados(), _carregarOfItems(), _manutExclusoesBuscar(_isoDiasAtras(120))]);
+    const itens=_manutItensAtuais(chk.rows, excl);
+    _aplicarDatas(itens, chk.inicios);
+    S.itens=[...itens, ...ofItems, ..._historicoResolvidos(chk.resolvidos)];
+    verificarNovos(S.itens);
+    _redesenharNumeros();
     // Recarga de 2 em 2 min com alguém digitando na lista (contagem de utensílios: quantidade,
     // avaria, observação): espera sair do campo — senão o número sumia (28/11/2026).
     if(!(window.gnAdiarSeDigitando && window.gnAdiarSeDigitando($('lista'), renderLista))) renderLista();
   }catch(e){ toast('Erro ao carregar'); }
   $('btnRef').textContent='🔄';
+}
+function _isoDiasAtras(n){ const d=new Date(); d.setDate(d.getDate()-n); return _manutIsoLocal(d); }
+
+// O banco devolve só o último Check-list com itens de cada loja, desde quando cada item está aberto e o que já foi
+// resolvido (gn_manut_chamados): ~0,1 MB no lugar de 1,7 MB. Antes a idade parava em 30 dias e o resolvido sumia do
+// relatório no dia seguinte. Se a função falhar, lê o Check-list como antes.
+async function _buscarChamados(){
+  const loja=!isMaster()&&S.usuario?.loja?S.usuario.loja:null;
+  try{
+    const r=await sb('rpc/gn_manut_chamados',{method:'POST',body:{p_loja:loja}});
+    if(r&&Array.isArray(r.rows)) return {rows:r.rows, inicios:r.inicios||[], resolvidos:r.resolvidos||[]};
+  }catch(e){}
+  let url=`checklist_diario?select=data_operacao,loja,manutencao&data_operacao=gte.${_isoDiasAtras(30)}&order=data_operacao.desc`;
+  if(loja) url+=`&loja=eq.${encodeURIComponent(loja)}`;
+  return {rows:await sb(url), inicios:[], resolvidos:[]};
+}
+function _chaveTexto(loja,m,desc){ return [loja,m.setor||'',m.tipo||'',String(desc||'').trim().toLowerCase()].join('|'); }
+// _data = desde quando está aberto (a hora do lançamento, quando existe; senão a primeira vez que o texto apareceu
+// depois da última vez que foi resolvido). _res = dia em que foi resolvido.
+function _aplicarDatas(itens, inicios){
+  const ini={}; (inicios||[]).forEach(x=>{ ini[_chaveTexto(x.loja,x,x.desc)]=x; });
+  itens.forEach(m=>{
+    const x=ini[_chaveTexto(m._loja,m,m.descricao)]||{};
+    const criado=m.criado_em?_manutIsoLocal(m.criado_em):'';
+    if(criado && criado<=m._dataUltima) m._data=criado; else if(x.ini||x.res) m._data=x.ini||x.res;
+    if(m.status==='Resolvido') m._res=(m.resolved_at&&_manutIsoLocal(m.resolved_at))||x.res||m._dataUltima;
+  });
+}
+function _historicoResolvidos(lista){
+  const out=[];
+  (lista||[]).forEach((x,i)=>{
+    for(let n=0;n<(x.n||1);n++) out.push({id:`h_${i}_${n}`,tipo:x.tipo,setor:x.setor,descricao:x.descricao,prioridade:x.prioridade,
+      qtd:x.qtd,situacao:x.situacao,motivo:x.motivo,status:'Resolvido',_loja:x.loja,_data:x.ini||x.res,_res:x.res,_hist:true});
+  });
+  return out;
+}
+// Pendente que se cobra: loja inativa fica fora do total (escolhendo a loja, os chamados dela aparecem).
+function _pendentes(){ return S.itens.filter(m=>m.status!=='Resolvido'&&(!_lojaInativa(m._loja)||S.lojaFiltro===m._loja)); }
+function _ehLouca(m){ return m.tipo==='Utensílio / Louça'; }
+// "32 consertos · 115 louças": juntos num número só, a louça escondia o conserto.
+function _separadoTxt(pend){
+  const l=pend.filter(_ehLouca).length, c=pend.length-l;
+  return `${c} conserto${c!==1?'s':''} · ${l} louça${l!==1?'s':''}`;
+}
+function _redesenharNumeros(){
+  const pend=_pendentes(), hr=new Date(_ultimaCarga||Date.now()).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  $('hdr-sub').textContent=`${pend.length} pendente${pend.length!==1?'s':''} (${_separadoTxt(pend)}) · ${hr}`;
+  atualizarTituloTab(pend.length);
+  renderFiltros(); renderBotNav(); renderPendBadge();
 }
 
 /* Quais itens do Check-list estão na lista da loja hoje (18/12/2026 — mesma regra da Home,
@@ -824,8 +885,8 @@ async function _carregarOfItems(){
       const items=lr.all_data?.manut_oficial_items;
       if(!Array.isArray(items)) continue;
       for(const m of items){
-        const dt=m.created_at?m.created_at.split('T')[0]:new Date().toISOString().split('T')[0];
-        result.push({...m, _loja:chkKey, _data:dt, _dataUltima:dt, _source:'oficial'});
+        const dt=m.created_at?_manutIsoLocal(m.created_at):_isoHoje();
+        result.push({...m, _loja:chkKey, _data:dt, _dataUltima:dt, _source:'oficial', _res:m.status==='Resolvido'?(m.resolved_at?_manutIsoLocal(m.resolved_at):dt):undefined});
       }
     }
     return result;
@@ -833,8 +894,14 @@ async function _carregarOfItems(){
 }
 
 // ─── ALERTAS ─────────────────────────────────────────────
+// O id do item muda de um dia pro outro: quem diz se é novo é o texto (e quantos iguais há na loja).
+function _chavesPend(itens){
+  const n={}, out=new Set();
+  itens.filter(m=>m.status!=='Resolvido'&&!_lojaInativa(m._loja)).forEach(m=>{ const k=_chaveTexto(m._loja,m,m.descricao); n[k]=(n[k]||0)+1; out.add(k+'#'+n[k]); });
+  return out;
+}
 function verificarNovos(itens){
-  const pendIds = new Set(itens.filter(m=>m.status!=='Resolvido').map(m=>`${m._loja}:${m._data}:${m.id}`));
+  const pendIds = _chavesPend(itens);
   const novosPend=[...pendIds].filter(id=>!_lastIds.has(id));
   const wasFirst = _primeiroLoad;
   _primeiroLoad = false;
@@ -845,14 +912,14 @@ function verificarNovos(itens){
       const n=pendIds.size;
       const b=$('alertBanner');
       b.classList.remove('hidden');
-      b.innerHTML=`<span>🔧</span><span style="flex:1">${n} item${n>1?'s':''} pendente${n>1?'s':''} de manutenção</span><button onclick="fecharAlerta()">✕</button>`;
+      b.innerHTML=`<span>🔧</span><span style="flex:1">${n} ${n>1?'itens pendentes':'item pendente'} de manutenção</span><button onclick="fecharAlerta()">✕</button>`;
       setTimeout(fecharAlerta,8000);
     }
     return;
   }
   if(!novosPend.length) return;
   const n=novosPend.length;
-  const msg=`🚨 ${n} nova${n>1?'s':''} manutenção${n>1?'ões':''} pendente${n>1?'s':''}`;
+  const msg=n>1?`${n} novas manutenções pendentes`:'1 nova manutenção pendente';
   mostrarAlerta(msg);
   enviarNotif(msg);
   tocarAlerta();
@@ -871,21 +938,15 @@ function atualizarTituloTab(pend){
 }
 
 function renderPendBadge(){
-  const pend = S.itens.filter(m=>m.status!=='Resolvido').length;
+  const lista = _pendentes(), pend = lista.length;
   const badge = $('pendBadge');
   if(pend === 0){ badge.classList.add('hidden'); return; }
   badge.classList.remove('hidden');
   $('pendNum').textContent = pend;
-  // Agrupa por loja
   const porLoja = {};
-  S.itens.filter(m=>m.status!=='Resolvido').forEach(m=>{
-    porLoja[m._loja] = (porLoja[m._loja]||0)+1;
-  });
-  const resumo = Object.entries(porLoja)
-    .sort((a,b)=>b[1]-a[1])
-    .map(([l,n])=>`${l}: ${n}`)
-    .join(' · ');
-  $('pendTxt').textContent = `pendente${pend>1?'s':''} · ${resumo}`;
+  lista.forEach(m=>{ porLoja[m._loja] = (porLoja[m._loja]||0)+1; });
+  const resumo = Object.entries(porLoja).sort((a,b)=>b[1]-a[1]).map(([l,n])=>`${l}: ${n}`).join(' · ');
+  $('pendTxt').textContent = `pendente${pend>1?'s':''} · ${_separadoTxt(lista)} · ${resumo}`;
 }
 
 function pedirPermissaoNotif(){
@@ -955,24 +1016,19 @@ async function setPeriodo(p){
 }
 
 // ─── RODAPÉ ──────────────────────────────────────────────
-function getItensFiltradosPorLojaEPeriodo(){
-  const {from,to}=getPeriodoDates();
-  let items=S.itens.filter(m=>m._data>=from&&m._data<=to);
-  if(!isMaster()) items=items.filter(m=>m._loja===S.usuario.loja);
-  else if(S.lojaFiltro!=='Todas') items=items.filter(m=>m._loja===S.lojaFiltro);
-  return items;
-}
-// Lista de chamados (e números dos botões de tipo): chamado que ainda não foi resolvido entra
-// em QUALQUER período — "Esta semana", "Sem. passada" e "Este mês" escondiam os abertos mais
-// antigos (pedido do Tiago, 22/12/2026: "Fazer assim mesmo"). O período segue valendo para os
-// resolvidos; Relatórios e o texto do WhatsApp continuam com getItensFiltradosPorLojaEPeriodo.
+// Aberto entra em QUALQUER período ("Este mês" escondia os mais antigos — 22/12/2026 na lista, 25/12 também no
+// relatório, no WhatsApp e no PDF, que diziam 64 com 147 na lista). O período vale pros resolvidos, pelo dia em que
+// foram resolvidos. Loja inativa só aparece quando é escolhida.
 function getItensChamados(){
   const {from,to}=getPeriodoDates();
-  let items=S.itens.filter(m=>m.status!=='Resolvido' || (m._data>=from&&m._data<=to));
+  const noPeriodo=m=>{ const d=m._res||m._data; return d>=from&&d<=to; };
+  let items=S.itens.filter(m=>m.status!=='Resolvido' || noPeriodo(m));
   if(!isMaster()) items=items.filter(m=>m._loja===S.usuario.loja);
   else if(S.lojaFiltro!=='Todas') items=items.filter(m=>m._loja===S.lojaFiltro);
+  else items=items.filter(m=>!_lojaInativa(m._loja));
   return items;
 }
+function getItensFiltradosPorLojaEPeriodo(){ return getItensChamados(); }
 
 function renderBotNav(){
   const base=getItensChamados();
@@ -1056,8 +1112,7 @@ function _itemCardHtml(m){
   if(m.status!=='Resolvido'&&m._data){
     const slaConf=SLA_CONFIG[tipo];
     if(slaConf){
-      const diffMs=Date.now()-new Date(m._data).getTime();
-      const diffDias=Math.floor(diffMs/(1000*60*60*24));
+      const diffDias=Math.round((new Date(_isoHoje()+'T12:00:00')-new Date(m._data+'T12:00:00'))/86400000);
       if(diffDias>slaConf.critico) slaBadge=`<span class="bstatus" style="background:#FEE2E2;color:#DC2626;">🚨 ${diffDias}d — CRÍTICO</span>`;
       else if(diffDias>slaConf.normal) slaBadge=`<span class="bstatus" style="background:#FFEDD5;color:#C2410C;">⚠️ ${diffDias}d — prazo excedido</span>`;
       else if(diffDias>0) slaBadge=`<span class="bstatus" style="background:#DBEAFE;color:#1D4ED8;font-size:9px;">⏰ ${diffDias}d</span>`;
@@ -1072,7 +1127,7 @@ function _itemCardHtml(m){
         ${m._source==='oficial'?`<span class="btipo" style="color:#7E22CE">📋 Oficial</span>`:''}
         ${confirBadge}
         ${slaBadge}
-        ${m.resolved_at&&m.status==='Resolvido'?`<span style="font-size:9px;color:#15803D;padding:2px 7px;border-radius:99px;background:#DCFCE7;">✓ ${new Date(m.resolved_at).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit'})}</span>`:''}
+        ${m._res&&m.status==='Resolvido'?`<span style="font-size:9px;color:#15803D;padding:2px 7px;border-radius:99px;background:#DCFCE7;">✓ ${fmtData(m._res)}</span>`:''}
       </div>
       <span class="imeta">${fmtData(m._data)}</span>
     </div>
@@ -1084,8 +1139,8 @@ function _itemCardHtml(m){
       ${m.contato?`<div class="icontato">📞 ${esc(m.contato)}</div>`:''}
       ${m.fotoBase64?`<img class="foto-thumb" src="${m.fotoBase64}" onclick="abrirFoto(this)" title="Ver foto">`:''}
     </div>
-    <div class="iactions">
-      <select class="status-sel" id="sel-${m.id}">
+    ${m._hist?'':`<div class="iactions">
+      <select class="status-sel" id="sel-${m.id}" data-st="${esc(m.status||'Pendente')}">
         <option value="Pendente" ${_statusSelecionado(m)==='Pendente'?'selected':''}>⏳ Pendente</option>
         <option value="Em andamento" ${_statusSelecionado(m)==='Em andamento'?'selected':''}>🔄 Em andamento</option>
         <option value="Resolvido" ${_statusSelecionado(m)==='Resolvido'?'selected':''}>✅ Resolvido</option>
@@ -1094,7 +1149,7 @@ function _itemCardHtml(m){
       ${m._source==='oficial'&&!isMaster()&&m.status==='Resolvido'&&!m.confirmado_loja
         ?`<button class="btn-save" style="background:var(--ok);font-size:11px;padding:6px 10px" onclick="confirmarResolucao(${esc(JSON.stringify(String(m.id)))},${esc(JSON.stringify(m._loja))})">✅ Confirmar</button>`
         :''}
-    </div>
+    </div>`}
   </div>`;
 }
 
@@ -1165,13 +1220,13 @@ function renderLista(){
     if(da!==db) return da-db;
     return (b._data||'').localeCompare(a._data||'');
   });
-  resolvidos.sort((a,b)=>(b.resolved_at||b._data||'').localeCompare(a.resolved_at||a._data||''));
+  resolvidos.sort((a,b)=>(b._res||b._data||'').localeCompare(a._res||a._data||''));
 
   const sectionHdr=`<div style="display:flex;align-items:center;gap:10px;padding:2px 0 10px;border-bottom:1px solid var(--card2);margin-bottom:4px">
     <span style="font-size:26px;line-height:1">${ti.icon}</span>
     <div>
       <div style="font-size:15px;font-weight:800;color:var(--ouro)">${todos?'Todos os chamados':esc(S.filtro)}</div>
-      <div style="font-size:10px;color:var(--mut)">${items.length} item${items.length!==1?'s':''} · ${pendentes.length} pendente${pendentes.length!==1?'s':''}</div>
+      <div style="font-size:10px;color:var(--mut)">${items.length} ${items.length!==1?'itens':'item'} · ${pendentes.length} pendente${pendentes.length!==1?'s':''}</div>
     </div>
   </div>`;
   if(!items.length){
@@ -1222,12 +1277,12 @@ async function salvarStatus(loja, data, itemId){
     if(novoStatus==='Resolvido' && item.tipo==='Utensílio / Louça' && !item.reposicao_aplicada){
       await _reporSaldoUtensilio(loja, data, itemId, item);
     }
-    const local=S.itens.find(m=>String(m.id)===String(itemId)&&m._loja===loja&&m._data===data);
-    if(local){ local.status=novoStatus; local.fotoBase64=item.fotoBase64; }
+    const local=S.itens.find(m=>String(m.id)===String(itemId)&&m._loja===loja&&(m._dataUltima||m._data)===data);
+    if(local){ local.status=novoStatus; local.fotoBase64=item.fotoBase64; local._res=novoStatus==='Resolvido'?_isoHoje():undefined; }
+    _soltarSel(itemId);
     _logAuditoriaManut('ALTERAR_STATUS',{loja,setor:local?.setor||'',status:novoStatus});
-    _lastIds=new Set(S.itens.filter(m=>m.status!=='Resolvido').map(m=>`${m._loja}:${m._data}:${m.id}`));
-    atualizarTituloTab(S.itens.filter(m=>m.status!=='Resolvido').length);
-    renderBotNav(); renderPendBadge(); renderLista();
+    _lastIds=_chavesPend(S.itens);
+    _redesenharNumeros(); renderLista();
     toast('Status atualizado!');
   }catch(e){ toast('Erro ao salvar'); }
 }
@@ -1315,11 +1370,11 @@ async function salvarStatusOficial(loja, itemId){
     if(!item){ toast('Item não encontrado'); return; }
     if(novoStatus==='Resolvido'&&fotoAntiga) window.gnDeleteFotoStorage(SB_URL,SB_KEY,fotoAntiga);
     const local=S.itens.find(m=>String(m.id)===String(itemId));
-    if(local){ local.status=novoStatus; local.fotoBase64=item.fotoBase64; if(novoStatus==='Resolvido'&&!local.resolved_at) local.resolved_at=new Date().toISOString(); }
+    if(local){ local.status=novoStatus; local.fotoBase64=item.fotoBase64; if(novoStatus==='Resolvido'&&!local.resolved_at) local.resolved_at=new Date().toISOString(); local._res=novoStatus==='Resolvido'?_isoHoje():undefined; }
+    _soltarSel(itemId);
     _logAuditoriaManut('ALTERAR_STATUS',{loja,setor:local?.setor||'',status:novoStatus});
-    _lastIds=new Set(S.itens.filter(m=>m.status!=='Resolvido').map(m=>`${m._loja}:${m._data}:${m.id}`));
-    atualizarTituloTab(S.itens.filter(m=>m.status!=='Resolvido').length);
-    renderBotNav(); renderPendBadge(); renderLista();
+    _lastIds=_chavesPend(S.itens);
+    _redesenharNumeros(); renderLista();
     toast('Status atualizado!');
   }catch(e){ toast('Erro ao salvar'); }
 }
@@ -1750,7 +1805,7 @@ function renderRelatoriosPanel(){
   }
 
   $('lista').innerHTML=`<div class="relat-wrap">
-    <div style="font-size:11px;color:var(--mut);font-weight:700;text-align:center;padding:4px 0 12px;letter-spacing:.3px">${esc(periodoLabel)} · ${esc(lojaLabel)}</div>
+    <div style="font-size:11px;color:var(--mut);font-weight:700;text-align:center;padding:4px 0 12px;letter-spacing:.3px">${esc(periodoLabel)} · ${esc(lojaLabel)}<br><span style="font-weight:400">Abertos: de qualquer data. Resolvidos: no período.</span></div>
     <div class="relat-summary-grid">
       <div class="relat-summary-cell">
         <div class="relat-summary-val" style="color:var(--erro)">${totalPend}</div>
@@ -1772,11 +1827,11 @@ function renderRelatoriosPanel(){
     ${lojaSection}
     ${(()=>{
       // ── Estatísticas ──
-      const res=base.filter(m=>m.status==='Resolvido'&&m.resolved_at&&m._data);
+      const res=base.filter(m=>m.status==='Resolvido'&&m._res&&m._data);
       let avgDias=null;
       if(res.length){
         const th=res.reduce((s,m)=>{
-          try{ return s+Math.max(0,(new Date(m.resolved_at)-new Date(m._data+'T12:00:00'))/3600000); }catch(_){return s;}
+          try{ return s+Math.max(0,(new Date(m._res+'T12:00:00')-new Date(m._data+'T12:00:00'))/3600000); }catch(_){return s;}
         },0);
         avgDias=(th/res.length/24).toFixed(1);
       }
@@ -1792,7 +1847,7 @@ function renderRelatoriosPanel(){
         <div class="relat-summary-grid" style="grid-template-columns:1fr 1fr;margin-bottom:${setorRows?'12px':'0'}">
           <div class="relat-summary-cell">
             <div class="relat-summary-val" style="color:var(--azul);font-size:18px">${avgDias!==null?avgDias+'d':'—'}</div>
-            <div class="relat-summary-lab">Tempo médio resolução</div>
+            <div class="relat-summary-lab">Tempo médio resolução (${res.length})</div>
           </div>
           <div class="relat-summary-cell">
             <div class="relat-summary-val" style="color:${pctUrg>30?'var(--erro)':'var(--warn)'};font-size:18px">${pctUrg}%</div>
@@ -1823,7 +1878,7 @@ function _buildTextoManutencao(){
   txt+=`${periodoLabel} · ${lojaLabel}\n`;
   txt+=`Gerado em ${hoje}\n\n`;
   txt+=`Resumo\n`;
-  txt+=`Pendentes: ${totalPend}\n`;
+  txt+=`Pendentes: ${totalPend} (${_separadoTxt(base.filter(m=>scCls(m.status)==='pendente'))})\n`;
   txt+=`Em andamento: ${totalAnd}\n`;
   txt+=`Resolvidos: ${totalRes}\n`;
   txt+=`Total: ${base.length}\n\n`;
@@ -1882,7 +1937,7 @@ function gerarRelatorioWpp(){
   txt+=`📅 ${periodoLabel} · ${lojaLabel}\n`;
   txt+=`📆 Gerado em ${hoje}\n\n`;
   txt+=`📊 *Resumo*\n`;
-  txt+=`⏳ Pendentes: *${totalPend}*\n`;
+  txt+=`⏳ Pendentes: *${totalPend}* (${_separadoTxt(base.filter(m=>scCls(m.status)==='pendente'))})\n`;
   txt+=`🔄 Em andamento: *${totalAnd}*\n`;
   txt+=`✅ Resolvidos: *${totalRes}*\n`;
   txt+=`📁 Total: *${base.length}*\n\n`;
@@ -2188,7 +2243,7 @@ function renderRegistrarPanel(){
           ${m.fotoBase64?`<img class="foto-thumb" src="${m.fotoBase64}" onclick="abrirFoto(this)" title="Ver foto">`:''}
         </div>
         <div class="iactions">
-          <select class="status-sel" id="sel-${m.id}">
+          <select class="status-sel" id="sel-${m.id}" data-st="${esc(m.status||'Pendente')}">
             <option value="Pendente" ${_statusSelecionado(m)==='Pendente'?'selected':''}>⏳ Pendente</option>
             <option value="Em andamento" ${_statusSelecionado(m)==='Em andamento'?'selected':''}>🔄 Em andamento</option>
             <option value="Resolvido" ${_statusSelecionado(m)==='Resolvido'?'selected':''}>✅ Resolvido</option>
@@ -2205,7 +2260,7 @@ function renderRegistrarPanel(){
       <span style="font-size:26px;line-height:1">📋</span>
       <div>
         <div style="font-size:15px;font-weight:800;color:var(--ouro)">Manutenções do Oficial</div>
-        <div style="font-size:10px;color:var(--mut)">${sortedOf.length} item${sortedOf.length!==1?'s':''} · ${esc(lojaLabel)}</div>
+        <div style="font-size:10px;color:var(--mut)">${sortedOf.length} ${sortedOf.length!==1?'itens':'item'} · ${esc(lojaLabel)}</div>
       </div>
     </div>
     ${form}
@@ -2296,7 +2351,7 @@ async function salvarRegistro(){
     }});
     S._ofFotoB64=null; S._ofFormOpen=false; S._ofLojaSel=''; S._ofTipoSel=''; S._ofPriorSel='Normal'; S._ofSetorVal=''; S._ofDescVal='';
     limparRascunhoOf();
-    const dt=new Date().toISOString().split('T')[0];
+    const dt=_isoHoje();
     S.itens.push({...newItem, _loja:loja, _data:dt, _dataUltima:dt, _source:'oficial'});
     renderBotNav(); renderLista();
     toast('✅ Manutenção registrada!');
@@ -2340,9 +2395,9 @@ async function loadVisitas(){
   const {from,to}=getPeriodoDates();
   try{
     let url=`gn_manut_visitas?data=gte.${from}&data=lte.${to}&order=data.desc,criado_em.desc`;
-    if(!isMaster()) url+=`&loja=eq.${encodeURIComponent(S.usuario.loja)}`;
-    else if(S.lojaFiltro!=='Todas') url+=`&loja=eq.${encodeURIComponent(S.lojaFiltro)}`;
-    S.visitasItems=await sb(url);
+    const l=!isMaster()?S.usuario.loja:(S.lojaFiltro!=='Todas'?S.lojaFiltro:null);
+    if(l) url+=`&loja=in.(${encodeURIComponent(_lojaIn(l))})`;
+    S.visitasItems=(await sb(url)).map(v=>({...v,loja:_lojaChk(v.loja)}));
     S.visitasSuportado=true;
   }catch(e){
     const msg=String(e.message||'');
@@ -2695,7 +2750,7 @@ async function loadGastos(){
   try{
     const loja=isMaster()?(S.lojaFiltro!=='Todas'?S.lojaFiltro:null):(S.usuario.loja||null);
     const rows=await _gastosRpc('gn_manut_gastos_listar',{ p_de:from, p_ate:to, p_loja:loja });
-    S.gastosItems=Array.isArray(rows)?rows:[];
+    S.gastosItems=Array.isArray(rows)?rows.map(g=>({...g,loja:_lojaChk(g.loja)})):[];
     S.gastosSuportado=true;
   }catch(e){
     if(e&&e.cancelado){ S.gastosItems=[]; toast(e.message||'Senha não confirmada'); return; }
@@ -2766,7 +2821,7 @@ function renderGastosPanel(){
   }
 
   // Add form
-  const today=new Date().toISOString().split('T')[0];
+  const today=_isoHoje();
   const lojaField=isMaster()
     ?`<div class="gasto-field">
         <label class="gasto-label">Loja *</label>
@@ -2890,7 +2945,7 @@ async function salvarGasto(){
   }
   const body={
     loja,
-    data:document.getElementById('gasto-data')?.value||new Date().toISOString().split('T')[0],
+    data:document.getElementById('gasto-data')?.value||_isoHoje(),
     categoria:document.getElementById('gasto-cat')?.value||'Outro',
     descricao:(document.getElementById('gasto-desc')?.value||'').trim()||null,
     valor,
@@ -2926,6 +2981,7 @@ const AUD_ACOES_MANUT = {
   ALTERAR_STATUS:             { icon: '🔄', label: 'Alterou status de manutenção',      cor: '#D97706' },
   CONFIRMAR_RESOLUCAO_LOJA:   { icon: '✅', label: 'Confirmou resolução (loja)',         cor: '#16A34A' },
   EXCLUIR_MANUTENCAO_OFICIAL: { icon: '🗑️', label: 'Excluiu manutenção oficial',         cor: '#DC2626' },
+  REPOR_UTENSILIO:            { icon: '🍽️', label: 'Repôs louça no saldo da loja',      cor: '#16A34A' },
   EXCLUIR_VISITA:             { icon: '🗑️', label: 'Excluiu visita',                     cor: '#DC2626' },
   EXCLUIR_GASTO:              { icon: '🗑️', label: 'Excluiu gasto',                      cor: '#DC2626' },
 };
@@ -2933,7 +2989,7 @@ const AUD_ACOES_MANUT = {
 async function _logAuditoriaManut(acao, detalhes){
   try{
     await sb('gn_manut_auditoria', { method:'POST', body:{
-      loja: S.usuario?.loja || null,
+      loja: (detalhes&&detalhes.loja) || S.usuario?.loja || null,   // a loja do chamado, não a de quem mexeu
       usuario: S.usuario?.nome || 'SISTEMA',
       acao, detalhes: detalhes || null,
     }});
@@ -2946,6 +3002,7 @@ function _fmtDetalhesAuditoriaManut(acao, d){
     if(acao==='ALTERAR_STATUS')             return `${d.loja||''} — ${d.setor||''} · ${d.status||''}`;
     if(acao==='CONFIRMAR_RESOLUCAO_LOJA')   return `${d.loja||''} — ${d.setor||''}`;
     if(acao==='EXCLUIR_MANUTENCAO_OFICIAL') return `${d.loja||''} — ${d.setor||''} · ${d.descricao||''}`;
+    if(acao==='REPOR_UTENSILIO')            return `${d.loja||''} — ${d.peca||''} · ${d.qtd||0} entregue(s), saldo ${d.saldo}`;
     if(acao==='EXCLUIR_VISITA')             return `${d.loja||''} — ${d.data||''} ${d.hora_chegada||''}`;
     if(acao==='EXCLUIR_GASTO')              return `${d.loja||''} — ${d.descricao||''} · ${fmtR(d.valor||0)}`;
   }catch(e){}
@@ -2955,8 +3012,9 @@ function _fmtDetalhesAuditoriaManut(acao, d){
 async function loadAuditoria(){
   try{
     let url='gn_manut_auditoria?order=criado_em.desc&limit=150';
-    if(!isMaster()) url+=`&loja=eq.${encodeURIComponent(S.usuario.loja)}`;
-    else if(S.lojaFiltro!=='Todas') url+=`&loja=eq.${encodeURIComponent(S.lojaFiltro)}`;
+    const l=!isMaster()?S.usuario.loja:(S.lojaFiltro!=='Todas'?S.lojaFiltro:null);
+    // Registros de antes de 25/12/2026 têm a loja de quem mexeu (GERAL); a do chamado está nos detalhes.
+    if(l) url+=`&or=${encodeURIComponent(`(loja.eq."${l}",detalhes->>loja.eq."${l}")`)}`;
     S.auditoriaItems=await sb(url);
   }catch(e){ toast('Erro ao carregar auditoria'); S.auditoriaItems=[]; }
 }
