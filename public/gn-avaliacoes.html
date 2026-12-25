@@ -389,24 +389,33 @@ const LOJA_COM_KEY = Object.fromEntries(GN_LOJAS.map(l => [l.chkKey, l.comKey]))
 // "BANGU") — mesma convenção de gn_lojas/gn_comissoes. Sem essa tradução, a linha salva
 // na nuvem com a chave de exibição nunca batia com a chave usada pra ler no ranking Mestre.
 const CHK_TO_USER_KEY = Object.fromEntries(GN_LOJAS.map(l => [l.chkKey, l.userKey]));
-async function fetchFuncionarios(lojaAtiva) {
+// Semanas da Escala (só os funcionários), da mais nova pra mais velha, até `n` semanas antes de `ateISO`.
+// Nunca a linha inteira (mais de 1 MB) nem semana futura: a 5x2 grava semanas de 2027, e a lista
+// de nomes saía de lá, sem quem entrou agora.
+async function fetchEscala(lojaAtiva, ateISO, n) {
   const comKey = LOJA_COM_KEY[lojaAtiva];
-  if (!comKey) return [];
+  if (!comKey || !window.gnAvalAcesso) return null;
+  const idx = gnAvalAcesso.semanaIdx(ateISO);
+  const sems = Array.from({ length: n }, (_, i) => idx - i).filter((i) => i >= 0);
+  if (!sems.length) return null;
+  const sel = sems.map((i) => `s${i}:all_data->"${i}"->funcs`).join(",");
+  const res = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=${sel}`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
+  if (!res.ok) return null;
+  const linha = (await res.json())[0];
+  return linha ? sems.map((i) => ({ idx: i, funcs: Array.isArray(linha["s" + i]) ? linha["s" + i] : [] })) : null;
+}
+async function fetchFuncionarios(lojaAtiva) {
+  const nomesDe = (funcs) => {
+    const m = {};
+    (funcs || []).forEach((f) => { const n = String(f && f.nome || "").trim(), k = gnAvalAcesso.norm(n); if (k && !m[k]) m[k] = n; });
+    return Object.values(m).sort((a, b) => a.localeCompare(b));
+  };
   try {
-    const res = await fetch(
-      `${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`,
-      { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } }
-    );
-    if (!res.ok) return [];
-    const rows = await res.json();
-    const allData = rows[0]?.all_data;
-    if (!allData) return [];
-    const keys = Object.keys(allData).map(Number).sort((a, b) => b - a);
-    for (const k of keys) {
-      const funcs = allData[String(k)]?.funcs || [];
-      const nomes = funcs.map(f => (f.nome || '').trim()).filter(Boolean);
-      if (nomes.length > 0) return [...new Set(nomes)].sort((a, b) => a.localeCompare(b));
-    }
+    // A mesma equipe da tela inicial e da trava (já lida, não baixa de novo).
+    const eq = window.gnAvalEquipe ? await gnAvalEquipe.carregarFuncs(lojaAtiva) : false;
+    if (eq) return nomesDe(eq);
+    const sems = await fetchEscala(lojaAtiva, hoje(), 8) || [];
+    for (const x of sems) { const l = nomesDe(x.funcs); if (l.length) return l; }
     return [];
   } catch (_) { return []; }
 }
@@ -551,13 +560,7 @@ const pct = (av) => {
   const mx = maxNota(av);
   return mx > 0 ? calcNota(av) / mx * 100 : 0;
 };
-const resultado = (p) => {
-  if (p >= 85) return { label: "\u{1F947} FUNCION\xC1RIO OURO", sub: "Pronto para b\xF4nus, promo\xE7\xF5es ou novas fun\xE7\xF5es.", cor: C.gold };
-  if (p >= 60) return { label: "\u2705 DENTRO DO PADR\xC3O", sub: "Bom funcion\xE1rio, mas precisa ajustar detalhes.", cor: C.green };
-  if (p >= 40) return { label: "\u26A0\uFE0F ALERTA AMARELO", sub: "Necessita de aten\xE7\xE3o e acompanhamento pr\xF3ximo.", cor: C.yellow };
-  return { label: "\u{1F534} ALERTA VERMELHO", sub: "Precisa de treino urgente ou advert\xEAncia.", cor: C.red };
-};
-// A faixa de uma avaliação inteira passa por aqui, nunca por resultado(pct) direto: o
+// A faixa de uma avaliação inteira passa por aqui, nunca pela porcentagem direto: o
 // corte por falta age sobre a FAIXA, não sobre a nota. Quem tem 88% e 2 faltas continua
 // mostrando 88% — o que muda é o rótulo, e o motivo aparece junto (ver corteTxt).
 const FAIXA_RES = {
@@ -799,7 +802,7 @@ const avVazia = (loja) => ({ id: Date.now(), loja, colaborador: "", cargo: "", a
 const gerarWppIndividual = (av, hist) => {
   const nota = calcNota(av), mx = maxNota(av), p = mx > 0 ? Math.round(nota / mx * 100) : 0, res = resultadoAv(av);
   const crits = SETORES[av.cargo] || [], autoAv = AUTOAV.find((x) => x.key === av.autoavaliacao);
-  const hOrd = [...hist].sort((a, b) => a.data.localeCompare(b.data));
+  const hOrd = hist.filter((x) => x.finalizada || x.id === av.id).sort((a, b) => a.data.localeCompare(b.data));
   let evo = "";
   if (hOrd.length > 1) {
     const idx = hOrd.findIndex((x) => x.id === av.id);
@@ -807,7 +810,9 @@ const gerarWppIndividual = (av, hist) => {
       const ant = hOrd[idx - 1];
       const pAnt = Math.round(pct(ant));
       const d = p - pAnt;
-      evo = `
+      evo = !gnAvalComparavel(av, ant) ? `
+\u2139\uFE0F _A avalia\xE7\xE3o anterior \xE9 da regra antiga da nota: n\xE3o d\xE1 para comparar._
+` : `
 ${d > 0 ? "\u{1F4C8}" : d < 0 ? "\u{1F4C9}" : "\u27A1\uFE0F"} *Evolu\xE7\xE3o:* ${pAnt}% \u2192 *${p}%* (${d >= 0 ? "+" : ""}${d}pp)
 `;
     }
@@ -845,39 +850,43 @@ ${av.planoAcao}
 \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501` : ""}
 _Gerado pelo sistema GN \xB7 ${(/* @__PURE__ */ new Date()).toLocaleDateString("pt-BR")}_`;
 };
-const gerarWppLoja = (loja, avs) => {
-  const lista = avs.filter((a) => calcNota(a) > 0);
+// Relatório da loja: a ÚLTIMA avaliação fechada de cada pessoa da equipe atual (sem rascunho e
+// sem quem já saiu). As da regra antiga vão à parte, com média própria: a nota delas é mais alta.
+const EMO_FAIXA = { ouro: "\u{1F947}", padrao: "\u2705", amarelo: "\u26A0\uFE0F", vermelho: "\u{1F534}" };
+const avUltimasDaEquipe = (avs, funcs) => {
+  const m = funcs && window.gnAvalEquipe ? gnAvalEquipe.montar(funcs, avs) : null;
+  return m ? m.pessoas.map((p) => p.ultima).filter(Boolean) : gnAvalUltimas(avs);
+};
+const gerarWppLoja = (loja, avs, funcs) => {
+  const lista = avUltimasDaEquipe(avs, funcs);
   if (!lista.length) return null;
-  const media = Math.round(lista.reduce((s, a) => s + pct(a), 0) / lista.length);
-  const rank = [...lista].sort((a, b) => pct(b) - pct(a));
-  const ouros = lista.filter((a) => pct(a) >= 85).length, alerta = lista.filter((a) => pct(a) < 40).length;
+  const novas = lista.filter(gnAvalRegraAtual), velhas = lista.filter((a) => !gnAvalRegraAtual(a));
+  const media = (l) => Math.round(l.reduce((s, a) => s + pct(a), 0) / l.length);
+  const linhas = (l) => [...l].sort((a, b) => pct(b) - pct(a)).map((a, i) => `${i + 1}. ${EMO_FAIXA[faixaAvKey(a)]} ${a.colaborador} (${a.cargo || "sem setor"}) \u2014 *${Math.round(pct(a))}%*`).join("\n");
+  const conta = (l, f) => l.filter((a) => faixaAvKey(a) === f).length;
+  const bloco = (l, tit) => `${tit}
+\u{1F465} Avaliados: *${l.length}*  \u2B50 M\xE9dia: *${media(l)}%*
+\u{1F947} Ouro: *${conta(l, "ouro")}*  \u{1F534} Alerta: *${conta(l, "vermelho")}*
+${linhas(l)}
+\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501`;
   return `\u{1F356} *GIGANTE NORDESTINO \u2014 ${loja}*
 \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501
 \u{1F4CA} *RELAT\xD3RIO GERAL DA LOJA*
 \u{1F5D3}\uFE0F _${(/* @__PURE__ */ new Date()).toLocaleDateString("pt-BR")}_
 \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501
-\u{1F465} Avaliados: *${lista.length}*  \u2B50 M\xE9dia: *${media}%*
-\u{1F947} Ouro: *${ouros}*  \u{1F534} Alerta: *${alerta}*
-\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501
-\u{1F3C6} *RANKING*
-${rank.map((a, i) => {
-    const p2 = Math.round(pct(a));
-    return `${i + 1}. ${p2 >= 85 ? "\u{1F947}" : p2 >= 60 ? "\u2705" : p2 >= 40 ? "\u26A0\uFE0F" : "\u{1F534}"} ${a.colaborador} (${a.cargo}) \u2014 *${p2}%*`;
-  }).join("\n")}
-\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501
+${[novas.length ? bloco(novas, "\u{1F3C6} *RANKING*") : "", velhas.length ? bloco(velhas, "\u{1F4C1} *REGRA ANTIGA DA NOTA* (at\xE9 09/10, n\xE3o compara com a atual)") : ""].filter(Boolean).join("\n")}
 _Sistema GN \xB7 ${(/* @__PURE__ */ new Date()).toLocaleDateString("pt-BR")}_`;
 };
+// Diferença pra avaliação anterior; null quando não há ou quando a regra da nota mudou no meio.
+const avDelta = (av, ant) => ant && gnAvalComparavel(av, ant) ? Math.round(pct(av)) - Math.round(pct(ant)) : null;
 const gerarWppEvolucao = (nome, avs) => {
   const hist = [...avs].sort((a, b) => a.data.localeCompare(b.data));
   return `\u{1F4C8} *GIGANTE NORDESTINO \u2014 EVOLU\xC7\xC3O*
 \u{1F464} *${nome}*
 \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501
 ${hist.map((a, i) => {
-    const p2 = Math.round(pct(a));
-    const res = resultado(p2);
-    const prev = i > 0 ? Math.round(pct(hist[i - 1])) : null;
-    const d = prev !== null ? p2 - prev : null;
-    return `${i + 1}. ${fmtData(a.data)} \u2014 *${p2}%* ${d !== null ? `(${d >= 0 ? "+" : ""}${d}pp ${d > 0 ? "\u{1F4C8}" : d < 0 ? "\u{1F4C9}" : "\u27A1\uFE0F"})` : ""}`;
+    const d = avDelta(a, hist[i - 1]);
+    return `${i + 1}. ${fmtData(a.data)} \u2014 ${EMO_FAIXA[faixaAvKey(a)]} *${Math.round(pct(a))}%* ${d !== null ? `(${d >= 0 ? "+" : ""}${d}pp ${d > 0 ? "\u{1F4C8}" : d < 0 ? "\u{1F4C9}" : "\u27A1\uFE0F"})` : i ? "(regra da nota mudou, n\xE3o compara com a anterior)" : ""}`;
   }).join("\n")}
 \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501
 _${hist.length} avalia\xE7\xE3o(\xF5es) \xB7 Sistema GN_`;
@@ -917,14 +926,19 @@ function TelaLogin({ onLogin }) {
 }
 function App() {
   const [lojaAtiva, setLojaAtiva] = useState(function(){try{var s=JSON.parse(localStorage.getItem('gn_session_v1')||'null');if(!s||Date.now()-s.ts>43200000)return null;if(!(s.permissoes&&(s.permissoes.avaliacoes||s.permissoes.master)))return null;var nav=JSON.parse(localStorage.getItem('gn_nav_loja')||'null');var last=JSON.parse(localStorage.getItem('gn_last_loja')||'null');var lojaPropria=(s.loja&&s.loja!=='GERAL')?s.loja:null;var lojaKey=lojaPropria||((nav&&Date.now()-nav.ts<60000)?nav.loja:(last&&Date.now()-last.ts<43200000)?last.loja:s.loja);var D=Object.fromEntries(GN_LOJAS.map(l=>[l.userKey,l.chkKey]));return lojaKey==='GERAL'?'master':(D[lojaKey]||null);}catch(e){return null;}});
-  const [isMaster, setIsMaster] = useState(function(){try{var s=JSON.parse(localStorage.getItem('gn_session_v1')||'null');if(!s||Date.now()-s.ts>43200000)return false;var nav=JSON.parse(localStorage.getItem('gn_nav_loja')||'null');var hasNav=nav&&Date.now()-nav.ts<60000;var lastAv=JSON.parse(localStorage.getItem('gn_last_loja')||'null');var hasLast=!!(lastAv&&Date.now()-lastAv.ts<43200000);return !hasNav&&!hasLast&&(s.loja==='GERAL'||!!(s.permissoes&&s.permissoes.master));}catch(e){return false;}});
+  const [isMasterSt, setIsMaster] = useState(function(){try{var s=JSON.parse(localStorage.getItem('gn_session_v1')||'null');if(!s||Date.now()-s.ts>43200000)return false;var nav=JSON.parse(localStorage.getItem('gn_nav_loja')||'null');var hasNav=nav&&Date.now()-nav.ts<60000;var lastAv=JSON.parse(localStorage.getItem('gn_last_loja')||'null');var hasLast=!!(lastAv&&Date.now()-lastAv.ts<43200000);return !hasNav&&!hasLast&&(s.loja==='GERAL'||!!(s.permissoes&&s.permissoes.master));}catch(e){return false;}});
+  // "Todas as lojas" não é uma loja: abre direto no ranking, e tocar num cartão abre a loja.
+  const semLoja = lojaAtiva === "master";
+  const isMaster = isMasterSt || semLoja;
   const [usuarioNome, setUsuarioNome] = useState(function(){try{var s=JSON.parse(localStorage.getItem('gn_session_v1')||'null');if(!s||Date.now()-s.ts>43200000)return'';return s.nome||'';}catch(e){return'';}});
   const [avaliacoes, setAvaliacoes] = useState([]);
   // O tema em si vive no gn-tema.js e nas variaveis de CSS — a tela repinta sem re-render.
   // Este estado existe so pra o botao saber qual icone desenhar.
   const [tema, setTema] = useState(() => (window.gnTema ? window.gnTema.atual() : "claro"));
-  const [tela, setTela] = useState("lista");
-  const [abaNav, setAbaNav] = useState("lista");
+  const [telaSt, setTela] = useState("lista");
+  const tela = semLoja ? "mestre" : telaSt;
+  const [abaNavSt, setAbaNav] = useState("lista");
+  const abaNav = semLoja ? "mestre" : abaNavSt;
   const [mestreAba, setMestreAba] = useState("lojas");
   const [atual, setAtual] = useState(null);
   const [secao, setSecao] = useState(0);
@@ -973,6 +987,8 @@ function App() {
       if (sbUser) sbUser.textContent = usuarioNome || '';
       const sbMestre = document.getElementById('sb-mestre-link');
       if (sbMestre) sbMestre.style.display = isMaster ? '' : 'none';
+      document.querySelectorAll('#sidebar-nav .sidebar-link[data-tab="lista"], #sidebar-nav .sidebar-link[data-tab="relatorio"]').forEach((b) => { b.style.display = semLoja ? 'none' : ''; });
+      if (semLoja && sbMestre) sbMestre.classList.add('active');
     } else {
       document.body.classList.remove('aval-active');
     }
@@ -999,12 +1015,14 @@ function App() {
     });
     return () => { cancelado = true; };
   }, [tela, isMaster]);
-  const avsDaLoja = (l) => masterAllData?.[l] ?? loadLS(l); // fallback local enquanto masterAllData ainda não carregou
-  const todosColabs = useMemo(() => [...new Set(avaliacoes.map((a) => a.colaborador).filter(Boolean))].sort(), [avaliacoes]);
-  const avsDoColab = (nome) => [...avaliacoes].filter((a) => a.colaborador === nome).sort((a, b) => a.data.localeCompare(b.data));
+  const avsDaLoja = (l) => masterAllData?.[l.userKey] ?? loadLS(l.chkKey); // fallback local enquanto masterAllData ainda não carregou
+  const todosColabs = useMemo(() => [...new Set(avaliacoes.filter((a) => a.finalizada).map((a) => a.colaborador).filter(Boolean))].sort(), [avaliacoes]);
+  const avsDoColab = (nome) => avaliacoes.filter((a) => a.colaborador === nome && a.finalizada).sort((a, b) => a.data.localeCompare(b.data));
   const onLogin = (loja, master, nome) => {
     if(master&&loja)try{localStorage.setItem('gn_last_loja',JSON.stringify({loja,ts:Date.now()}));}catch(_){}
-    setLojaAtiva(loja);
+    // O login devolve a chave do usuário ("BANGU") e as telas usam a de exibição ("Bangu"); sem
+    // traduzir, quem entrava por aqui ficava sem a lista de nomes e sem a conta de faltas.
+    setLojaAtiva(loja === "GERAL" ? "master" : Object.keys(CHK_TO_USER_KEY).find((c) => CHK_TO_USER_KEY[c] === loja) || loja);
     setIsMaster(master);
     setUsuarioNome(nome || "");
   };
@@ -1037,27 +1055,31 @@ function App() {
   // sai como sempre saiu, em vez de punir alguém por causa de internet ruim).
   const contarFaltasAv = async (av) => {
     try {
-      const comKey = LOJA_COM_KEY[lojaAtiva];
-      if (!comKey) return null;
-      const res = await fetch(
-        `${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`,
-        { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } }
-      );
-      if (!res.ok) return null;
-      const rows = await res.json();
-      const allData = rows[0]?.all_data;
-      if (!allData) return null;
-      return gnAvalContarFaltas(allData, av.colaborador, av.data || hoje(), GN_AVAL_CORTE_JANELA_DIAS);
+      const ate = av.data || hoje();
+      // Só as semanas que cabem na janela (90 dias = 14, na pior posição), não a linha inteira.
+      const sems = await fetchEscala(lojaAtiva, ate, Math.ceil(GN_AVAL_CORTE_JANELA_DIAS / 7) + 1);
+      if (!sems) return null;
+      return gnAvalContarFaltas(Object.fromEntries(sems.map((x) => [x.idx, { funcs: x.funcs }])), av.colaborador, ate, GN_AVAL_CORTE_JANELA_DIAS);
     } catch (_) { return null; }
   };
+  const [salvando, setSalvando] = useState(false);
   const salvarAv = async (finalizar = false) => {
+    const fechada = !!atual.finalizada; // correção de avaliação já fechada: continua fechada
+    if (fechada) finalizar = true;
+    if (finalizar) {
+      const falta = gnAvalOQueFalta(atual, hoje());
+      if (falta.length) { setSecao(falta[0].passo); window.scrollTo(0, 0); return; }
+      if (salvando) return;
+      setSalvando(true);
+    }
     // O número de faltas é carimbado UMA VEZ, aqui, e nunca mais relido: falta dada depois
     // não pode rebaixar meses depois uma avaliação já assinada e conversada com a pessoa.
     let extra = {};
-    if (finalizar) {
+    if (finalizar && !fechada) {
       const n = await contarFaltasAv(atual);
       if (n !== null) extra = { faltasPeriodo: n, faltasJanelaDias: GN_AVAL_CORTE_JANELA_DIAS };
     }
+    setSalvando(false);
     persistirRascunho(atual, { ...atual, ...extra, finalizada: finalizar });
     setTela("lista");
     setAbaNav("lista");
@@ -1068,6 +1090,14 @@ function App() {
     const k = CHK_TO_USER_KEY[lojaAtiva] || lojaAtiva;
     avExcluir(k, av, usuarioNome);
     _avMostrar(k);
+  };
+  // Avaliação fechada é registro: a nova começa do zero e a anterior continua no histórico.
+  // Antes a loja abria a antiga, trocava a data e a nota de antes se perdia.
+  const avaliarDeNovo = (av) => {
+    const rasc = avaliacoes.find((x) => !x.finalizada && x.colaborador === av.colaborador);
+    setAtual(rasc ? { ...rasc } : { ...avVazia(lojaAtiva), colaborador: av.colaborador, cargo: av.cargo });
+    setSecao(0);
+    setTela("form");
   };
   const patch = (k, v) => setAtual((p) => {
     const upd = { ...p, [k]: v };
@@ -1082,6 +1112,7 @@ function App() {
     return upd;
   });
   const irPara = (aba) => {
+    if (semLoja && aba !== "mestre") return;
     setAbaNav(aba);
     setTela(aba);
     document.querySelectorAll('#sidebar-nav .sidebar-link').forEach(l => l.classList.remove('active'));
@@ -1120,7 +1151,7 @@ function App() {
   const STEPS = 14;
   const critsAtual = SETORES[atual?.cargo || ""] || [];
   const _avAbas = (function(){try{var s=JSON.parse(localStorage.getItem('gn_session_v1')||'null');if(!s||Date.now()-s.ts>43200000)return null;var a=s.permissoes&&s.permissoes.avaliacoes_abas;return Array.isArray(a)?a:null;}catch(e){return null;}})();
-  const _navTabs = [{ id: "lista", ic: "\u{1F4CB}", lb: "Avalia\xE7\xF5es" }, { id: "relatorio", ic: "\u{1F4E4}", lb: "Relat\xF3rios" }, ...(isMaster ? [{ id: "mestre", ic: "🏆", lb: "Mestre" }] : [])].filter(t => !_avAbas || _avAbas.includes(t.id));
+  const _navTabs = [{ id: "lista", ic: "\u{1F4CB}", lb: "Avalia\xE7\xF5es" }, { id: "relatorio", ic: "\u{1F4E4}", lb: "Relat\xF3rios" }, ...(isMaster ? [{ id: "mestre", ic: "🏆", lb: "Mestre" }] : [])].filter(t => semLoja ? t.id === "mestre" : !_avAbas || _avAbas.includes(t.id));
   const nav = /* @__PURE__ */ React.createElement("div", { style: { position: "fixed", bottom: 0, left: 0, right: 0, background: "var(--chrome-bg)", backdropFilter: "blur(16px)", WebkitBackdropFilter: "blur(16px)", borderTop: "1px solid rgba(0,0,0,.06)", display: "flex", zIndex: 100, paddingBottom: "max(0px,env(safe-area-inset-bottom))" } }, _navTabs.map((t) => /* @__PURE__ */ React.createElement(
     "button",
     {
@@ -1131,11 +1162,13 @@ function App() {
     /* @__PURE__ */ React.createElement("span", { style: { fontSize: 20 } }, t.ic),
     t.lb
   )));
-  const Header = ({ titulo, voltar, extra }) => /* @__PURE__ */ React.createElement("div", { className: "av-hdr", style: { background: "var(--chrome-bg)", backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)", borderBottom: "1px solid var(--chrome-bd)", padding: "13px 14px", display: "flex", alignItems: "center", gap: 10, position: "sticky", top: 0, zIndex: 100 } }, voltar && /* @__PURE__ */ React.createElement("button", { onClick: voltar, style: { background: "none", border: "none", color: C.muted, cursor: "pointer", fontSize: 20, lineHeight: 1 } }, "\u2190"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 9, color: C.orange, letterSpacing: 3, textTransform: "uppercase" } }, "GN \xB7 ", lojaAtiva, isMaster ? " \xB7 MASTER" : "", usuarioNome ? ` \xB7 ${usuarioNome}` : ""), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15, fontWeight: 700, color: C.gold } }, titulo)), extra, /* @__PURE__ */ React.createElement("button", { "data-botao-tema": "", onClick: () => setTema(window.gnTrocarTema ? window.gnTrocarTema() : "claro"), title: tema === "escuro" ? "Voltar pro tema claro" : "Mudar pro tema escuro", style: { background: "none", border: "none", color: "inherit", cursor: "pointer", fontSize: 15, lineHeight: 1, padding: "2px 4px" } }, tema === "escuro" ? "\u2600\uFE0F" : "\u{1F319}"), /* @__PURE__ */ React.createElement("button", { onClick: sair, style: { background: "none", border: `1px solid ${C.border}`, borderRadius: 6, color: C.muted, cursor: "pointer", fontSize: 10, padding: "4px 8px" } }, "Sair"));
+  const Header = ({ titulo, voltar, extra }) => /* @__PURE__ */ React.createElement("div", { className: "av-hdr", style: { background: "var(--chrome-bg)", backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)", borderBottom: "1px solid var(--chrome-bd)", padding: "13px 14px", display: "flex", alignItems: "center", gap: 10, position: "sticky", top: 0, zIndex: 100 } }, voltar && /* @__PURE__ */ React.createElement("button", { onClick: voltar, style: { background: "none", border: "none", color: C.muted, cursor: "pointer", fontSize: 20, lineHeight: 1 } }, "\u2190"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 9, color: C.orange, letterSpacing: 3, textTransform: "uppercase" } }, "GN \xB7 ", semLoja ? "Todas as lojas" : lojaAtiva, isMaster && !semLoja ? " \xB7 MASTER" : "", usuarioNome ? ` \xB7 ${usuarioNome}` : ""), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15, fontWeight: 700, color: C.gold } }, titulo)), extra, /* @__PURE__ */ React.createElement("button", { "data-botao-tema": "", onClick: () => setTema(window.gnTrocarTema ? window.gnTrocarTema() : "claro"), title: tema === "escuro" ? "Voltar pro tema claro" : "Mudar pro tema escuro", style: { background: "none", border: "none", color: "inherit", cursor: "pointer", fontSize: 15, lineHeight: 1, padding: "2px 4px" } }, tema === "escuro" ? "\u2600\uFE0F" : "\u{1F319}"), /* @__PURE__ */ React.createElement("button", { onClick: sair, style: { background: "none", border: `1px solid ${C.border}`, borderRadius: 6, color: C.muted, cursor: "pointer", fontSize: 10, padding: "4px 8px" } }, "Sair"));
   // Overdue (90 days)
   const hoje90 = new Date(); hoje90.setDate(hoje90.getDate() - 90); const hoje90str = hoje90.getFullYear()+'-'+String(hoje90.getMonth()+1).padStart(2,'0')+'-'+String(hoje90.getDate()).padStart(2,'0');
-  const ultAvalColab = {}; avaliacoes.forEach(a => { if (a.colaborador && a.data && (!ultAvalColab[a.colaborador] || a.data > ultAvalColab[a.colaborador])) ultAvalColab[a.colaborador] = a.data; });
+  const ultAvalColab = {}; avaliacoes.forEach(a => { if (a.finalizada && a.colaborador && a.data && (!ultAvalColab[a.colaborador] || a.data > ultAvalColab[a.colaborador])) ultAvalColab[a.colaborador] = a.data; });
   const atrasados = Object.entries(ultAvalColab).filter(([_, d]) => d < hoje90str);
+  // Com a Escala, o aviso é a conta da trava: só a equipe atual, com quem nunca foi avaliado.
+  const eqConta = eqFuncs && window.gnAvalEquipe ? (window.gnAvalEquipe.montar(eqFuncs, avaliacoes) || {}).r : null;
   // Filter + sort
   const bandaOk = (a) => { const p2 = Math.round(pct(a)); if (filtroRes === "ouro") return faixaAvKey(a) === "ouro" && a.finalizada; if (filtroRes === "padrao") return faixaAvKey(a) === "padrao" && a.finalizada; if (filtroRes === "amarelo") return faixaAvKey(a) === "amarelo" && a.finalizada; if (filtroRes === "alerta") return faixaAvKey(a) === "vermelho" && calcNota(a) > 0 && a.finalizada; return true; };
   const avsFiltradas = avaliacoes.filter(a => (!busca || (a.colaborador || "").toLowerCase().includes(busca.toLowerCase())) && bandaOk(a)).sort((a, b) => ordenacao === "nota" ? Math.round(pct(b)) - Math.round(pct(a)) : ordenacao === "nome" ? (a.colaborador || "").localeCompare(b.colaborador || "") : b.criadaEm.localeCompare(a.criadaEm));
@@ -1258,7 +1291,8 @@ function App() {
     }
   );
     const _avTiles = /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8, padding: "12px 14px" } }, [{ l: "Total", v: avaliacoes.length, c: C.gold }, { l: "Fechadas", v: avaliacoes.filter((a) => a.finalizada).length, c: C.green }, { l: "Ouro", v: avaliacoes.filter((a) => faixaAvKey(a) === "ouro" && a.finalizada).length, c: C.gold }, { l: "Alerta", v: avaliacoes.filter((a) => faixaAvKey(a) === "vermelho" && calcNota(a) > 0 && a.finalizada).length, c: C.red }].map((x) => /* @__PURE__ */ React.createElement("div", { key: x.l, style: { background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 6px", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 22, fontWeight: 800, color: x.c, fontFamily: "Consolas,monospace" } }, x.v), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: C.muted } }, x.l))));
-    const _avAtras = atrasados.length > 0 && /* @__PURE__ */ React.createElement("div", { style: { margin: "0 14px 8px", padding: "10px 12px", background: `${tinta(C.red,9)}`, border: `1px solid ${tinta(C.red,27)}`, borderRadius: 10, fontSize: 12, color: C.red } }, "⚠️ ", `${atrasados.length} funcionário(s) sem avaliação há +90 dias: ${atrasados.map(([n]) => n).join(", ")}`);
+    const _nomesAt = eqConta ? eqConta.vencidos.map((p) => p.nome) : atrasados.map(([n]) => n);
+    const _avAtras = eqFuncs !== null && _nomesAt.length > 0 && /* @__PURE__ */ React.createElement("div", { style: { margin: "0 14px 8px", padding: "10px 12px", background: `${tinta(C.red,9)}`, border: `1px solid ${tinta(C.red,27)}`, borderRadius: 10, fontSize: 12, color: C.red } }, "⚠️ ", (eqConta ? `${eqConta.emDia} de ${eqConta.total} da equipe em dia. Falta avaliar ${_nomesAt.length}: ` : `${_nomesAt.length} funcionário(s) sem avaliação há +90 dias: `) + _nomesAt.slice(0, 15).join(", ") + (_nomesAt.length > 15 ? ` e mais ${_nomesAt.length - 15}` : ""));
     const _avBusca = /* @__PURE__ */ React.createElement("div", { style: { padding: "0 14px 10px" } }, /* @__PURE__ */ React.createElement("input", { type: "text", value: busca, onChange: (e) => setBusca(e.target.value), placeholder: "Buscar colaborador...", style: { width: "100%", background: C.card, border: `1px solid ${busca ? C.orange : C.border}`, borderRadius: 8, color: C.text, padding: "10px 12px", fontSize: 13, outline: "none", boxSizing: "border-box", fontFamily: "inherit", marginBottom: 8 } }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 8 } }, [{ k: "todos", l: "Todos" }, { k: "ouro", l: "🥇 Ouro" }, { k: "padrao", l: "✅ Padr\xE3o" }, { k: "amarelo", l: "⚠️ Amarelo" }, { k: "alerta", l: "🔴 Alerta" }].map((f) => /* @__PURE__ */ React.createElement("button", { key: f.k, onClick: () => setFiltroRes(f.k), style: { padding: "4px 10px", borderRadius: 20, border: `1px solid ${filtroRes === f.k ? C.orange : C.border}`, background: filtroRes === f.k ? `${tinta(C.orange,13)}` : C.card, color: filtroRes === f.k ? C.orange : C.muted, fontSize: 11, fontWeight: filtroRes === f.k ? 700 : 400, cursor: "pointer" } }, f.l))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 5, alignItems: "center" } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 10, color: C.muted } }, "Ordenar:"), [{ k: "data", l: "Data" }, { k: "nota", l: "Nota" }, { k: "nome", l: "Nome" }].map((o) => /* @__PURE__ */ React.createElement("button", { key: o.k, onClick: () => setOrdenacao(o.k), style: { padding: "3px 9px", borderRadius: 12, border: `1px solid ${ordenacao === o.k ? C.orange : C.border}`, background: ordenacao === o.k ? `${tinta(C.orange,13)}` : C.card, color: ordenacao === o.k ? C.orange : C.muted, fontSize: 11, fontWeight: ordenacao === o.k ? 700 : 400, cursor: "pointer" } }, o.l))));
     const _avLista = /* @__PURE__ */ React.createElement("div", { style: { padding: "0 14px" } }, avsFiltradas.length === 0 ? /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", padding: "48px 0", color: C.muted } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 40 } }, "\u{1F4CB}"), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10, fontSize: 14 } }, avaliacoes.length === 0 ? "Nenhuma avalia\xE7\xE3o ainda." : "Nenhuma avalia\xE7\xE3o encontrada."), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, marginTop: 4 } }, avaliacoes.length === 0 ? 'Toque em "+ Nova" para come\xE7ar.' : "Ajuste a busca ou os filtros.")) : avsFiltradas.map((a) => {
     const p2 = Math.round(pct(a)), res = resultadoAv(a), nota = calcNota(a), mx = maxNota(a);
@@ -1294,7 +1328,7 @@ function App() {
       podeCopiar = true;
     }
     if (relTipo === "loja") {
-      const t = gerarWppLoja(lojaAtiva, avaliacoes);
+      const t = gerarWppLoja(lojaAtiva, avaliacoes, eqFuncs || null);
       if (t) {
         textoGerado = t;
         podeCopiar = true;
@@ -1304,7 +1338,7 @@ function App() {
       textoGerado = gerarWppEvolucao(relColab, listaColab);
       podeCopiar = true;
     }
-    const msgVazio = relTipo === "individual" && !relColab ? "Selecione um colaborador." : relTipo === "individual" && !ultimaAvColab ? `Sem avalia\xE7\xF5es para "${relColab}".` : relTipo === "loja" && !avaliacoes.some((a) => calcNota(a) > 0) ? `Sem avalia\xE7\xF5es em ${lojaAtiva}.` : relTipo === "historico" && !relColab ? "Selecione um colaborador." : relTipo === "historico" && listaColab.length === 0 ? `Sem avalia\xE7\xF5es para "${relColab}".` : "Selecione as op\xE7\xF5es acima.";
+    const msgVazio = relTipo === "individual" && !relColab ? "Selecione um colaborador." : relTipo === "individual" && !ultimaAvColab ? `Sem avalia\xE7\xF5es para "${relColab}".` : relTipo === "loja" && !textoGerado ? `Sem avalia\xE7\xF5es em ${lojaAtiva}.` : relTipo === "historico" && !relColab ? "Selecione um colaborador." : relTipo === "historico" && listaColab.length === 0 ? `Sem avalia\xE7\xF5es para "${relColab}".` : "Selecione as op\xE7\xF5es acima.";
     return /* @__PURE__ */ React.createElement("div", { style: { minHeight: "100vh", background: C.bg, color: C.text, fontFamily: "'Segoe UI',system-ui,sans-serif", paddingBottom: 72 } }, /* @__PURE__ */ React.createElement(Header, { titulo: `Relat\xF3rios \u2014 ${lojaAtiva}` }), /* @__PURE__ */ React.createElement("div", { style: { padding: "16px 14px" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 18 } }, [{ id: "individual", ic: "\u{1F464}", lb: "Individual" }, { id: "loja", ic: "\u{1F3E0}", lb: "Por Loja" }, { id: "historico", ic: "\u{1F4C8}", lb: "Evolu\xE7\xE3o" }].map((t) => /* @__PURE__ */ React.createElement(
       "button",
       {
@@ -1328,7 +1362,7 @@ function App() {
       todosColabs.map((n) => /* @__PURE__ */ React.createElement("option", { key: n, value: n, style: { background: C.card, color: C.text } }, n))
     ), relColab && listaColab.length > 0 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: C.muted, marginTop: 5 } }, listaColab.length, " avalia\xE7\xE3o(\xF5es) \xB7 \xDAltima: ", fmtData(ultimaAvColab?.data))), relTipo === "historico" && listaColab.length >= 2 && /* @__PURE__ */ React.createElement("div", { style: { marginBottom: 18, background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: "12px 10px" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 4, alignItems: "flex-end", height: 80 } }, listaColab.map((a, i) => {
       const p2 = Math.round(pct(a));
-      const r = resultado(p2);
+      const r = resultadoAv(a);
       return /* @__PURE__ */ React.createElement("div", { key: a.id, style: { flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 2 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 9, fontWeight: 800, color: r.cor } }, p2, "%"), /* @__PURE__ */ React.createElement("div", { style: { width: "100%", maxWidth: 28, background: `${r.cor}33`, border: `1px solid ${r.cor}66`, borderRadius: "3px 3px 0 0", height: `${Math.max(p2, 4)}%`, minHeight: 3 } }), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 7, color: C.muted, textAlign: "center" } }, fmtData(a.data).slice(0, 5)));
     }))), podeCopiar ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: C.orange, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", marginBottom: 8 } }, "Preview"), /* @__PURE__ */ React.createElement(
       "textarea",
@@ -1365,7 +1399,10 @@ function App() {
     return /* @__PURE__ */ React.createElement("div", { style: { minHeight: "100vh", background: C.bg, color: C.text, fontFamily: "'Segoe UI',system-ui,sans-serif" } }, /* @__PURE__ */ React.createElement(Header, { titulo: atual.colaborador || "Nova Avalia\xE7\xE3o", voltar: () => {
       setTela("lista");
       setAbaNav("lista");
-    } }), /* @__PURE__ */ React.createElement("div", { style: { height: 3, background: "var(--trilho)" } }, /* @__PURE__ */ React.createElement("div", { style: { height: 3, background: C.orange, width: `${prog}%`, transition: "width .25s", borderRadius: "0 2px 2px 0" } })), /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 14px 4px", display: "flex", justifyContent: "space-between", alignItems: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: C.orange, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase" } }, secao === 0 ? "Identifica\xE7\xE3o" : secao === 1 ? "Parte 1 \u2014 Crit\xE9rios Gerais" : secao >= 2 && secao <= 11 ? `Parte 2 \u2014 ${atual.cargo || "Setor"} (${secao - 1}/10)` : secao === 12 ? "Parte 3 \u2014 Autoavalia\xE7\xE3o" : "Parte 4 \u2014 Resultado Final"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: C.muted, fontWeight: 700 } }, `Passo ${secao + 1}/14`)), /* @__PURE__ */ React.createElement("div", { style: { padding: "6px 14px 120px" } }, secao === 0 && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 12, paddingTop: 6 } }, funcionarios.length > 0 ? /* @__PURE__ */ React.createElement(FS, { label: "Funcion\xE1rio", value: atual.colaborador, opts: funcionarios, onChange: (v) => patch("colaborador", v) }) : /* @__PURE__ */ React.createElement(FI, { label: loadingFuncs ? "Funcion\xE1rio (carregando…)" : "Nome do Funcion\xE1rio", value: atual.colaborador, onChange: (v) => patch("colaborador", v), ph: "Nome completo" }), /* @__PURE__ */ React.createElement(FI, { label: "Data da Avalia\xE7\xE3o", value: atual.data, onChange: (v) => patch("data", v), type: "date" }), /* @__PURE__ */ React.createElement(FI, { label: "Avaliador", value: atual.avaliador, onChange: (v) => patch("avaliador", v), ph: "Nome do respons\xE1vel" }), /* @__PURE__ */ React.createElement(FS, { label: "Cargo / Setor", value: atual.cargo, opts: Object.keys(SETORES), onChange: (v) => {
+    } }), /* @__PURE__ */ React.createElement("div", { style: { height: 3, background: "var(--trilho)" } }, /* @__PURE__ */ React.createElement("div", { style: { height: 3, background: C.orange, width: `${prog}%`, transition: "width .25s", borderRadius: "0 2px 2px 0" } })), /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 14px 4px", display: "flex", justifyContent: "space-between", alignItems: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: C.orange, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase" } }, secao === 0 ? "Identifica\xE7\xE3o" : secao === 1 ? "Parte 1 \u2014 Crit\xE9rios Gerais" : secao >= 2 && secao <= 11 ? `Parte 2 \u2014 ${atual.cargo || "Setor"} (${secao - 1}/10)` : secao === 12 ? "Parte 3 \u2014 Autoavalia\xE7\xE3o" : "Parte 4 \u2014 Resultado Final"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: C.muted, fontWeight: 700 } }, `Passo ${secao + 1}/14`)), /* @__PURE__ */ React.createElement("div", { style: { padding: "6px 14px 120px" } }, secao === 0 && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 12, paddingTop: 6 } }, atual.finalizada ? /* @__PURE__ */ React.createElement("div", { id: "av-fechada", style: { background: C.card, border: `1px solid ${C.border}`, borderRadius: "10px", padding: "14px", fontSize: "14px", lineHeight: 1.5 } },
+      /* @__PURE__ */ React.createElement("b", null, atual.colaborador || "Sem nome"), /* @__PURE__ */ React.createElement("br"), `${atual.cargo || "sem setor"} \xB7 ${fmtData(atual.data)}`, /* @__PURE__ */ React.createElement("br"),
+      "Esta avalia\xE7\xE3o j\xE1 foi fechada. Aqui voc\xEA s\xF3 corrige as respostas. Para avaliar esta pessoa outra vez, comece uma nova: esta continua no hist\xF3rico.",
+      /* @__PURE__ */ React.createElement("button", { id: "av-de-novo", onClick: () => avaliarDeNovo(atual), style: { display: "block", marginTop: "12px", background: C.orange, color: "#fff", border: "none", borderRadius: "8px", padding: "12px 16px", fontWeight: 800, fontSize: "14px", cursor: "pointer" } }, "Avaliar de novo")) : funcionarios.length > 0 ? /* @__PURE__ */ React.createElement(FS, { label: "Funcion\xE1rio", value: atual.colaborador, opts: atual.colaborador && !funcionarios.includes(atual.colaborador) ? [atual.colaborador, ...funcionarios] : funcionarios, onChange: (v) => patch("colaborador", v) }) : /* @__PURE__ */ React.createElement(FI, { label: loadingFuncs ? "Funcion\xE1rio (carregando…)" : "Nome do Funcion\xE1rio", value: atual.colaborador, onChange: (v) => patch("colaborador", v), ph: "Nome completo" }), !atual.finalizada && /* @__PURE__ */ React.createElement(FI, { label: "Data da Avalia\xE7\xE3o", value: atual.data, onChange: (v) => patch("data", v), type: "date" }), /* @__PURE__ */ React.createElement(FI, { label: "Avaliador", value: atual.avaliador, onChange: (v) => patch("avaliador", v), ph: "Nome do respons\xE1vel" }), (!atual.finalizada || !atual.cargo) && /* @__PURE__ */ React.createElement(FS, { label: "Cargo / Setor", value: atual.cargo, opts: Object.keys(SETORES), onChange: (v) => {
       patch("cargo", v);
       patch("criteriosSetor", []);
     } }), /* @__PURE__ */ React.createElement("div", { style: { background: C.card, border: `1px solid ${C.border}`, borderRadius: 8, padding: "10px 12px", fontSize: 12, color: C.muted } }, "\u{1F3E0} Loja: ", /* @__PURE__ */ React.createElement("span", { style: { color: C.gold, fontWeight: 700 } }, lojaAtiva))), secao === 1 && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 20, paddingTop: 6 } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: C.gold, marginBottom: 10 } }, "1. PONTUALIDADE E ASSIDUIDADE"), /* @__PURE__ */ React.createElement(Opcoes, { lista: PARTE1_OPCOES.pontualidade, valor: atual.pontualidade, onChange: (v) => patch("pontualidade", v) })), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: C.gold, marginBottom: 10 } }, "2. UNIFORME E APRESENTA\xC7\xC3O PESSOAL"), /* @__PURE__ */ React.createElement(Opcoes, { lista: PARTE1_OPCOES.uniforme, valor: atual.uniforme, onChange: (v) => patch("uniforme", v) }))), secao >= 2 && secao <= 11 && (() => {
@@ -1382,8 +1419,11 @@ function App() {
       /* @__PURE__ */ React.createElement("div", { style: { minWidth: 30, height: 30, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: atual.autoavaliacao === op.key ? C.orange : C.border, color: "#fff", fontWeight: 800, fontSize: 14, flexShrink: 0 } }, op.key),
       /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 800, color: atual.autoavaliacao === op.key ? C.orange : C.muted, marginBottom: 3 } }, op.label), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, lineHeight: 1.5 } }, op.texto))
     ))), secao === 13 && (() => {
+      const _falta = gnAvalOQueFalta(atual, hoje());
       const nota = calcNota(atual), mx = maxNota(atual), p2 = mx > 0 ? Math.round(nota / mx * 100) : 0, res = resultadoAv(atual);
-      return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 14, paddingTop: 6 } }, /* @__PURE__ */ React.createElement("div", { style: { background: C.card, border: `2px solid ${nota > 0 ? res.cor : C.border}`, borderRadius: 14, padding: "20px", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 52, fontWeight: 800, color: nota > 0 ? res.cor : C.muted, fontFamily: "Consolas,monospace", lineHeight: 1 } }, nota > 0 ? `${p2}%` : "\u2014"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: C.muted, marginTop: 4 } }, nota, "/", mx, " pontos"), nota > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 16, fontWeight: 800, color: res.cor, marginTop: 8 } }, res.label), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: C.muted, marginTop: 3 } }, res.sub))), /* @__PURE__ */ React.createElement("div", { style: { background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: "14px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: C.orange, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", marginBottom: 10 } }, "Placar"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8, marginBottom: 8 } }, [{ l: "Pontual.", v: atual.pontualidade }, { l: "Uniforme", v: atual.uniforme }].map((x) => /* @__PURE__ */ React.createElement("div", { key: x.l, style: { flex: 1, background: C.surface, borderRadius: 8, padding: "8px", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 18, fontWeight: 800, color: x.v ? corP(x.v) : C.muted, fontFamily: "Consolas,monospace" } }, x.v || "\u2014", "/5"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 9, color: C.muted } }, x.l)))), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 5 } }, critsAtual.map((_, i) => {
+      return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 14, paddingTop: 6 } }, _falta.length > 0 && /* @__PURE__ */ React.createElement("div", { id: "av-falta", role: "status", style: { background: tinta(C.red, 9), border: `1px solid ${tinta(C.red, 27)}`, borderRadius: "10px", padding: "12px", marginBottom: "10px", fontSize: "14px", lineHeight: 1.5 } },
+        /* @__PURE__ */ React.createElement("b", null, _falta.length === 1 ? "Falta 1 coisa para finalizar" : `Faltam ${_falta.length} coisas para finalizar`), /* @__PURE__ */ React.createElement("br"), _falta.map((f) => f.txt).join(", ") + ".",
+        /* @__PURE__ */ React.createElement("button", { onClick: () => setSecao(_falta[0].passo), style: { display: "block", marginTop: "10px", background: C.card, color: C.text, border: `1px solid ${C.border}`, borderRadius: "8px", padding: "10px 14px", fontWeight: 700, fontSize: "14px", cursor: "pointer" } }, "Ir para o que falta")), /* @__PURE__ */ React.createElement("div", { style: { background: C.card, border: `2px solid ${nota > 0 ? res.cor : C.border}`, borderRadius: 14, padding: "20px", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 52, fontWeight: 800, color: nota > 0 ? res.cor : C.muted, fontFamily: "Consolas,monospace", lineHeight: 1 } }, nota > 0 ? `${p2}%` : "\u2014"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: C.muted, marginTop: 4 } }, nota, "/", mx, " pontos"), nota > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 16, fontWeight: 800, color: res.cor, marginTop: 8 } }, res.label), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: C.muted, marginTop: 3 } }, res.sub))), /* @__PURE__ */ React.createElement("div", { style: { background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: "14px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: C.orange, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", marginBottom: 10 } }, "Placar"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8, marginBottom: 8 } }, [{ l: "Pontual.", v: atual.pontualidade }, { l: "Uniforme", v: atual.uniforme }].map((x) => /* @__PURE__ */ React.createElement("div", { key: x.l, style: { flex: 1, background: C.surface, borderRadius: 8, padding: "8px", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 18, fontWeight: 800, color: x.v ? corP(x.v) : C.muted, fontFamily: "Consolas,monospace" } }, x.v || "\u2014", "/5"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 9, color: C.muted } }, x.l)))), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 5 } }, critsAtual.map((_, i) => {
         const v = atual.criteriosSetor?.[i] || 0;
         return /* @__PURE__ */ React.createElement("div", { key: i, style: { background: C.surface, borderRadius: 6, padding: "6px 4px", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 800, color: v ? corP(v) : C.muted, fontFamily: "Consolas,monospace" } }, v || "\u2014"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 8, color: C.muted } }, "Q", i + 1));
       }))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { style: { fontSize: 12, color: C.gold, display: "block", marginBottom: 6 } }, "Plano de A\xE7\xE3o / Pr\xF3ximos Passos"), /* @__PURE__ */ React.createElement(
@@ -1396,7 +1436,7 @@ function App() {
           style: { width: "100%", background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, color: C.text, padding: "12px", fontSize: 13, resize: "vertical", boxSizing: "border-box", outline: "none", fontFamily: "inherit", lineHeight: 1.6 }
         }
       )));
-    })()), /* @__PURE__ */ React.createElement("div", { style: { position: "fixed", bottom: 0, left: 0, right: 0, background: C.surface, borderTop: `1px solid ${C.border}`, padding: "10px 14px", display: "flex", gap: 10 } }, secao > 0 && /* @__PURE__ */ React.createElement("button", { onClick: () => setSecao((s) => s - 1), style: { flex: 1, background: C.border, color: C.muted, border: "none", borderRadius: 8, padding: "11px", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, "\u2190 Anterior"), secao < STEPS - 1 ? /* @__PURE__ */ React.createElement("button", { onClick: () => setSecao((s) => s + 1), style: { flex: 2, background: C.orange, color: "#fff", border: "none", borderRadius: 8, padding: "11px", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, "Pr\xF3ximo \u2192") : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { onClick: () => salvarAv(false), style: { flex: 1, background: "transparent", color: C.gold, border: `1px solid ${C.gold}`, borderRadius: 8, padding: "11px", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, "Rascunho"), /* @__PURE__ */ React.createElement("button", { onClick: () => salvarAv(true), style: { flex: 2, background: C.green, color: "#fff", border: "none", borderRadius: 8, padding: "11px", fontWeight: 800, fontSize: 13, cursor: "pointer" } }, "\u2713 Finalizar"))));
+    })()), /* @__PURE__ */ React.createElement("div", { style: { position: "fixed", bottom: 0, left: 0, right: 0, background: C.surface, borderTop: `1px solid ${C.border}`, padding: "10px 14px", display: "flex", gap: 10 } }, secao > 0 && /* @__PURE__ */ React.createElement("button", { onClick: () => setSecao((s) => s - 1), style: { flex: 1, background: C.border, color: C.muted, border: "none", borderRadius: 8, padding: "11px", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, "\u2190 Anterior"), secao < STEPS - 1 ? /* @__PURE__ */ React.createElement("button", { onClick: () => setSecao((s) => s + 1), style: { flex: 2, background: C.orange, color: "#fff", border: "none", borderRadius: 8, padding: "11px", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, "Pr\xF3ximo \u2192") : /* @__PURE__ */ React.createElement(React.Fragment, null, !atual.finalizada && /* @__PURE__ */ React.createElement("button", { onClick: () => salvarAv(false), style: { flex: 1, background: "transparent", color: C.gold, border: `1px solid ${C.gold}`, borderRadius: 8, padding: "11px", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, "Rascunho"), /* @__PURE__ */ React.createElement("button", { onClick: () => salvarAv(true), style: { flex: 2, background: C.green, color: "#fff", border: "none", borderRadius: 8, padding: "11px", fontWeight: 800, fontSize: 13, cursor: "pointer" } }, salvando ? "Salvando\u2026" : atual.finalizada ? "\u2713 Salvar corre\xE7\xE3o" : "\u2713 Finalizar"))));
   }
   if (tela === "detalhe" && atual) {
     const nota = calcNota(atual), mx = maxNota(atual), p2 = mx > 0 ? Math.round(nota / mx * 100) : 0, res = resultadoAv(atual);
@@ -1410,20 +1450,20 @@ function App() {
       {
         titulo: atual.colaborador || "Sem nome",
         voltar: () => setTela("lista"),
-        extra: /* @__PURE__ */ React.createElement("button", { onClick: () => {
+        extra: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { onClick: () => {
           setAtual({ ...atual });
           setSecao(0);
           setTela("form");
-        }, style: BM(C.gold) }, "Editar")
+        }, style: BM(C.gold) }, "Editar"), atual.finalizada && /* @__PURE__ */ React.createElement("button", { id: "av-det-novo", onClick: () => avaliarDeNovo(atual), style: { ...BM(C.orange), marginLeft: "6px" } }, "Avaliar de novo"))
       }
-    ), /* @__PURE__ */ React.createElement("div", { style: { padding: "16px 14px 24px", display: "flex", flexDirection: "column", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { background: C.card, border: `2px solid ${nota > 0 ? res.cor : C.border}`, borderRadius: 14, padding: "18px 20px" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 46, fontWeight: 800, color: nota > 0 ? res.cor : C.muted, fontFamily: "Consolas,monospace", lineHeight: 1 } }, nota > 0 ? `${p2}%` : "\u2014"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: C.muted, marginTop: 2 } }, nota, "/", mx, " pontos"), nota > 0 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 800, color: res.cor, marginTop: 4 } }, res.label)), /* @__PURE__ */ React.createElement("div", { style: { textAlign: "right", fontSize: 11, color: C.muted, lineHeight: 2 } }, /* @__PURE__ */ React.createElement("div", null, fmtData(atual.data)), /* @__PURE__ */ React.createElement("div", null, atual.cargo), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 4, fontSize: 10, padding: "2px 8px", borderRadius: 20, display: "inline-block", background: atual.finalizada ? `${tinta(C.green,13)}` : `${tinta(C.gold,13)}`, color: atual.finalizada ? C.green : C.gold, fontWeight: 600 } }, atual.finalizada ? "\u2713 Finalizada" : "Rascunho")))), /* @__PURE__ */ React.createElement(DC, { title: "Resumo por Bloco" }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 12 } }, [{ lb: "Geral (Pont.+Unif.)", pts: bkPts1, max: 10, p: bkPct1 }, ...(bkPct2 !== null ? [{ lb: `Setor \u2014 ${atual.cargo}`, pts: bkPts2, max: 50, p: bkPct2 }] : [])].map((b) => /* @__PURE__ */ React.createElement("div", { key: b.lb, style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: C.muted, marginBottom: 5 } }, b.lb), /* @__PURE__ */ React.createElement("div", { style: { background: C.surface, borderRadius: 4, height: 6, overflow: "hidden", marginBottom: 4 } }, /* @__PURE__ */ React.createElement("div", { style: { height: "100%", width: `${b.p}%`, background: resultado(b.p).cor, borderRadius: 4, transition: "width .4s" } })), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 800, color: resultado(b.p).cor, fontFamily: "Consolas,monospace" } }, `${b.p}%`), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: C.muted } }, `${b.pts}/${b.max} pts`))))), /* @__PURE__ */ React.createElement(DC, { title: "Parte 1 \u2014 Geral" }, [{ l: "Pontualidade e Assiduidade", v: atual.pontualidade }, { l: "Uniforme e Apresenta\xE7\xE3o", v: atual.uniforme }].map((x) => /* @__PURE__ */ React.createElement("div", { key: x.l, style: { display: "flex", alignItems: "center", gap: 8, marginBottom: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, fontSize: 12 } }, x.l), /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 15, color: x.v ? corP(x.v) : C.muted, fontFamily: "Consolas,monospace", background: `${tinta(x.v ? corP(x.v) : C.border,13)}`, borderRadius: 6, padding: "2px 10px" } }, x.v || "\u2014", "/5")))), crits.length > 0 && /* @__PURE__ */ React.createElement(DC, { title: `Parte 2 \u2014 ${atual.cargo}` }, crits.map((c, i) => {
+    ), /* @__PURE__ */ React.createElement("div", { style: { padding: "16px 14px 24px", display: "flex", flexDirection: "column", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { background: C.card, border: `2px solid ${nota > 0 ? res.cor : C.border}`, borderRadius: 14, padding: "18px 20px" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 46, fontWeight: 800, color: nota > 0 ? res.cor : C.muted, fontFamily: "Consolas,monospace", lineHeight: 1 } }, nota > 0 ? `${p2}%` : "\u2014"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: C.muted, marginTop: 2 } }, nota, "/", mx, " pontos"), nota > 0 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 800, color: res.cor, marginTop: 4 } }, res.label)), /* @__PURE__ */ React.createElement("div", { style: { textAlign: "right", fontSize: 11, color: C.muted, lineHeight: 2 } }, /* @__PURE__ */ React.createElement("div", null, fmtData(atual.data)), /* @__PURE__ */ React.createElement("div", null, atual.cargo), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 4, fontSize: 10, padding: "2px 8px", borderRadius: 20, display: "inline-block", background: atual.finalizada ? `${tinta(C.green,13)}` : `${tinta(C.gold,13)}`, color: atual.finalizada ? C.green : C.gold, fontWeight: 600 } }, atual.finalizada ? "\u2713 Finalizada" : "Rascunho")))), /* @__PURE__ */ React.createElement(DC, { title: "Resumo por Bloco" }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 12 } }, [{ lb: "Geral (Pont.+Unif.)", pts: bkPts1, max: 10, p: bkPct1 }, ...(bkPct2 !== null ? [{ lb: `Setor \u2014 ${atual.cargo}`, pts: bkPts2, max: 50, p: bkPct2 }] : [])].map((b) => /* @__PURE__ */ React.createElement("div", { key: b.lb, style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: C.muted, marginBottom: 5 } }, b.lb), /* @__PURE__ */ React.createElement("div", { style: { background: C.surface, borderRadius: 4, height: 6, overflow: "hidden", marginBottom: 4 } }, /* @__PURE__ */ React.createElement("div", { style: { height: "100%", width: `${b.p}%`, background: FAIXA_RES[gnAvalFaixaPorPct(b.p)].cor, borderRadius: 4, transition: "width .4s" } })), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 800, color: FAIXA_RES[gnAvalFaixaPorPct(b.p)].cor, fontFamily: "Consolas,monospace" } }, `${b.p}%`), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: C.muted } }, `${b.pts}/${b.max} pts`))))), /* @__PURE__ */ React.createElement(DC, { title: "Parte 1 \u2014 Geral" }, [{ l: "Pontualidade e Assiduidade", v: atual.pontualidade }, { l: "Uniforme e Apresenta\xE7\xE3o", v: atual.uniforme }].map((x) => /* @__PURE__ */ React.createElement("div", { key: x.l, style: { display: "flex", alignItems: "center", gap: 8, marginBottom: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, fontSize: 12 } }, x.l), /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 15, color: x.v ? corP(x.v) : C.muted, fontFamily: "Consolas,monospace", background: `${tinta(x.v ? corP(x.v) : C.border,13)}`, borderRadius: 6, padding: "2px 10px" } }, x.v || "\u2014", "/5")))), crits.length > 0 && /* @__PURE__ */ React.createElement(DC, { title: `Parte 2 \u2014 ${atual.cargo}` }, crits.map((c, i) => {
       const v = atual.criteriosSetor?.[i] || 0, op = c.o.find((x) => x.p === v);
       return /* @__PURE__ */ React.createElement("div", { key: i, style: { marginBottom: 10, paddingBottom: 10, borderBottom: i < crits.length - 1 ? `1px solid ${C.border}` : "none" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", gap: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: C.gold, fontWeight: 700, flex: 1 } }, c.t), /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 14, color: v ? corP(v) : C.muted, fontFamily: "Consolas,monospace", whiteSpace: "nowrap" } }, v || "\u2014", "/5")), op && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: C.muted, marginTop: 3, lineHeight: 1.5 } }, op.tx));
     })), atual.autoavaliacao && (() => {
       const sel = AUTOAV.find((x) => x.key === atual.autoavaliacao);
       return /* @__PURE__ */ React.createElement(DC, { title: "Parte 3 \u2014 Autoavalia\xE7\xE3o" }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: C.orange, marginBottom: 4 } }, sel.key, ") ", sel.label), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: C.text, lineHeight: 1.5 } }, sel.texto));
     })(), atual.planoAcao && /* @__PURE__ */ React.createElement(DC, { title: "Plano de A\xE7\xE3o" }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: C.text, lineHeight: 1.6 } }, atual.planoAcao)), hist.length > 1 && /* @__PURE__ */ React.createElement(DC, { title: "Hist\xF3rico" }, [...hist].sort((a, b) => a.data.localeCompare(b.data)).map((h, i, arr) => {
-      const p3 = Math.round(pct(h)), r = resultado(p3), prev = i > 0 ? Math.round(pct(arr[i - 1])) : null, d = prev !== null ? p3 - prev : null;
+      const p3 = Math.round(pct(h)), r = resultadoAv(h), d = avDelta(h, arr[i - 1]);
       return /* @__PURE__ */ React.createElement("div", { key: h.id, style: { display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", background: h.id === atual.id ? `${tinta(C.orange,9)}` : C.surface, borderRadius: 8, border: `1px solid ${h.id === atual.id ? C.orange : C.border}`, marginBottom: 6 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 16, fontWeight: 800, color: p3 > 0 ? r.cor : C.muted, fontFamily: "Consolas,monospace", minWidth: 40 } }, p3 > 0 ? `${p3}%` : "\u2014"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, fontSize: 11, color: C.muted } }, fmtData(h.data)), d !== null && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 700, color: d > 0 ? C.green : d < 0 ? C.red : C.muted } }, d >= 0 ? "+" : "", d, "pp ", d > 0 ? "\u{1F4C8}" : d < 0 ? "\u{1F4C9}" : "\u27A1\uFE0F"));
     })), /* @__PURE__ */ React.createElement(
       "button",
@@ -1443,21 +1483,20 @@ function App() {
     ))));
   }
   if (tela === "mestre" && isMaster) {
-    const masterData = LOJAS.map(l => {
-      const avs = avsDaLoja(l);
-      const fechadas = avs.filter(a => a.finalizada && calcNota(a) > 0);
-      const media = fechadas.length > 0 ? Math.round(fechadas.reduce((s, a) => s + pct(a), 0) / fechadas.length) : null;
-      const ultimaData = avs.length > 0 ? avs.reduce((best, a) => a.data > best ? a.data : best, "") : null;
-      return { loja: l, total: avs.length, fechadas: fechadas.length, media, ultimaData };
-    }).sort((a, b) => (b.media || 0) - (a.media || 0));
-    // Por Cargo: group all finalised evals across all lojas by cargo
-    const allFinAvs = LOJAS.flatMap(l => avsDaLoja(l).filter(a => a.finalizada && calcNota(a) > 0 && a.cargo));
+    // Só a última avaliação fechada de cada pessoa, só na regra atual da nota, só lojas que operam
+    // (sem Maglia). Misturar as regras punha em último quem já tinha refeito tudo na regra nova.
+    const lojasRank = GN_LOJAS.filter((l) => !l.inativa && l.userKey !== "MAGLIA");
+    const ultimasDe = (l) => gnAvalUltimas(avsDaLoja(l));
+    const mediaDe = (l) => l.length ? Math.round(l.reduce((s, a) => s + pct(a), 0) / l.length) : null;
+    const resMedia = (m) => FAIXA_RES[gnAvalFaixaPorPct(m, { data: hoje() })];
+    const rotulo = (m) => ({ ouro: "OURO", padrao: "PADR\xC3O", amarelo: "AMARELO", vermelho: "ALERTA" })[gnAvalFaixaPorPct(m, { data: hoje() })];
+    const masterData = lojasRank.map((l) => {
+      const ult = ultimasDe(l), novas = ult.filter(gnAvalRegraAtual);
+      return { loja: l.chkKey, novas: novas.length, antigas: ult.length - novas.length, media: mediaDe(novas), ultimaData: ult.reduce((b, a) => a.data > b ? a.data : b, "") };
+    }).sort((a, b) => (b.media ?? -1) - (a.media ?? -1) || a.loja.localeCompare(b.loja));
     const byCargo = {};
-    allFinAvs.forEach(a => { if (!byCargo[a.cargo]) byCargo[a.cargo] = []; byCargo[a.cargo].push(a); });
-    const cargoData = Object.entries(byCargo).map(([cargo, avs]) => ({
-      cargo, count: avs.length,
-      media: Math.round(avs.reduce((s,a) => s + pct(a), 0) / avs.length)
-    })).sort((a,b) => b.media - a.media);
+    lojasRank.forEach((l) => ultimasDe(l).filter((a) => a.cargo && gnAvalRegraAtual(a)).forEach((a) => { (byCargo[a.cargo] = byCargo[a.cargo] || []).push(a); }));
+    const cargoData = Object.entries(byCargo).map(([cargo, avs]) => ({ cargo, count: avs.length, media: mediaDe(avs) })).sort((a, b) => b.media - a.media);
     const miniTabSt = (id) => ({
       flex:1, padding:"8px 0", border:"none", cursor:"pointer", fontFamily:"inherit",
       fontSize:12, fontWeight:mestreAba===id?700:400,
@@ -1465,23 +1504,23 @@ function App() {
       borderBottom:mestreAba===id?`2px solid ${C.orange}`:"2px solid transparent"
     });
     return /* @__PURE__ */ React.createElement("div", { style: { minHeight: "100vh", background: C.bg, color: C.text, fontFamily: "'Segoe UI',system-ui,sans-serif", paddingBottom: 72 } },
-      /* @__PURE__ */ React.createElement(Header, { titulo: "Mestre" }),
+      /* @__PURE__ */ React.createElement(Header, { titulo: "Ranking das lojas", voltar: semLoja ? () => { window.location.href = "/gn-home.html"; } : null }),
       /* @__PURE__ */ React.createElement("div", { style: { display:"flex", borderBottom:`1px solid ${C.border}`, margin:"0 14px 8px" } },
         /* @__PURE__ */ React.createElement("button", { style: miniTabSt("lojas"), onClick: () => setMestreAba("lojas") }, "🏪 Ranking Lojas"),
         /* @__PURE__ */ React.createElement("button", { style: miniTabSt("cargo"), onClick: () => setMestreAba("cargo") }, "👤 Por Cargo")
       ),
       mestreAba === "lojas" && /* @__PURE__ */ React.createElement(React.Fragment, null,
-        /* @__PURE__ */ React.createElement("div", { style: { padding: "0 14px 4px", fontSize: 10, color: C.muted } }, `${masterData.filter(d => d.media !== null).length} de ${LOJAS.length} lojas com avalia\xE7\xF5es`),
+        /* @__PURE__ */ React.createElement("div", { style: { padding: "0 14px 4px", fontSize: 10, color: C.muted } }, `${masterData.filter(d => d.media !== null).length} de ${masterData.length} lojas com avalia\xE7\xF5es na regra atual da nota (desde 10/10). Vale a \xFAltima de cada pessoa. Toque para abrir a loja.`),
         /* @__PURE__ */ React.createElement("div", { style: { padding: "0 14px" } }, masterData.map((d) => {
-          const res = d.media !== null ? resultado(d.media) : null;
-          return /* @__PURE__ */ React.createElement("div", { key: d.loja, style: { background: C.card, border: `1px solid ${res ? res.cor + "44" : C.border}`, borderRadius: 12, padding: "14px 15px", marginBottom: 8, display: "flex", alignItems: "center", gap: 12, opacity: d.media === null ? 0.45 : 1 } },
+          const res = d.media !== null ? resMedia(d.media) : null;
+          return /* @__PURE__ */ React.createElement("div", { key: d.loja, "data-av-loja": d.loja, onClick: () => { onLogin(CHK_TO_USER_KEY[d.loja], true, usuarioNome); setTela("lista"); setAbaNav("lista"); }, style: { cursor: "pointer",  background: C.card, border: `1px solid ${res ? res.cor + "44" : C.border}`, borderRadius: 12, padding: "14px 15px", marginBottom: 8, display: "flex", alignItems: "center", gap: 12, opacity: d.media === null ? 0.7 : 1 } },
             /* @__PURE__ */ React.createElement("div", { style: { minWidth: 56, textAlign: "center" } },
               /* @__PURE__ */ React.createElement("div", { style: { fontSize: 20, fontWeight: 800, color: res ? res.cor : C.muted, fontFamily: "Consolas,monospace" } }, d.media !== null ? `${d.media}%` : "—"),
-              res && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 8, color: res.cor, background: `${tinta(res.cor,13)}`, borderRadius: 4, padding: "1px 4px", marginTop: 1 } }, d.media >= 85 ? "OURO" : d.media >= 60 ? "PADR\xC3O" : d.media >= 40 ? "AMARELO" : "ALERTA")
+              res && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 8, color: res.cor, background: `${tinta(res.cor,13)}`, borderRadius: 4, padding: "1px 4px", marginTop: 1 } }, rotulo(d.media))
             ),
             /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } },
               /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 700, fontSize: 14 } }, d.loja),
-              /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: C.muted } }, `${d.total} avalia\xE7\xF5es · ${d.fechadas} fechadas`),
+              /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: C.muted } }, d.novas + (d.novas === 1 ? " pessoa avaliada" : " pessoas avaliadas") + " na regra atual" + (d.antigas ? ` \xB7 ${d.antigas} s\xF3 na antiga` : "")),
               d.ultimaData && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: C.muted } }, "Última: ", fmtData(d.ultimaData))
             )
           );
@@ -1491,15 +1530,15 @@ function App() {
         cargoData.length === 0
           ? /* @__PURE__ */ React.createElement("div", { style: { textAlign:"center", padding:"40px", color:C.muted, fontSize:13 } }, "Nenhuma avalia\xE7\xE3o fechada")
           : cargoData.map((d) => {
-              const res = resultado(d.media);
+              const res = resMedia(d.media);
               return /* @__PURE__ */ React.createElement("div", { key: d.cargo, style: { background: C.card, border: `1px solid ${tinta(res.cor,27)}`, borderRadius: 12, padding: "14px 15px", marginBottom: 8, display: "flex", alignItems: "center", gap: 12 } },
                 /* @__PURE__ */ React.createElement("div", { style: { minWidth: 56, textAlign: "center" } },
                   /* @__PURE__ */ React.createElement("div", { style: { fontSize: 20, fontWeight: 800, color: res.cor, fontFamily: "Consolas,monospace" } }, `${d.media}%`),
-                  /* @__PURE__ */ React.createElement("div", { style: { fontSize: 8, color: res.cor, background: `${tinta(res.cor,13)}`, borderRadius: 4, padding: "1px 4px", marginTop: 1 } }, d.media >= 85 ? "OURO" : d.media >= 60 ? "PADR\xC3O" : d.media >= 40 ? "AMARELO" : "ALERTA")
+                  /* @__PURE__ */ React.createElement("div", { style: { fontSize: 8, color: res.cor, background: `${tinta(res.cor,13)}`, borderRadius: 4, padding: "1px 4px", marginTop: 1 } }, rotulo(d.media))
                 ),
                 /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } },
                   /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 700, fontSize: 14 } }, d.cargo),
-                  /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: C.muted } }, `${d.count} avalia\xE7\xE3o${d.count>1?"\xF5es":""} fechada${d.count>1?"s":""}`)
+                  /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: C.muted } }, `${d.count} ${d.count > 1 ? "avalia\xE7\xF5es" : "avalia\xE7\xE3o"}`)
                 )
               );
             })

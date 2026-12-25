@@ -211,6 +211,40 @@ window.gnAvalAplicarCorte = function (faixa, faltas) {
   return F.indexOf(faixa) > F.indexOf(teto) ? teto : faixa;
 };
 
+// O que falta pra poder FINALIZAR (25/12/2026): nome, cargo, data e as 12 respostas. Antes
+// fechava até em branco: valia zero na nota e contava como "em dia" na trava. `passo` = etapa do
+// formulário onde se resolve.
+window.gnAvalOQueFalta = function (av, hojeISO) {
+  var out = [], c = (av && av.criteriosSetor) || [];
+  if (!av || !String(av.colaborador || '').trim()) out.push({ txt: 'nome do funcionário', passo: 0 });
+  if (!av || !/^\d{4}-\d{2}-\d{2}$/.test(av.data || '')) out.push({ txt: 'data', passo: 0 });
+  else if (hojeISO && av.data > hojeISO && !av.finalizada) out.push({ txt: 'data (está no futuro)', passo: 0 });
+  if (!av || !av.cargo) out.push({ txt: 'cargo/setor', passo: 0 });
+  if (!av || !av.pontualidade) out.push({ txt: 'pontualidade', passo: 1 });
+  if (!av || !av.uniforme) out.push({ txt: 'uniforme', passo: 1 });
+  if (av && av.cargo) for (var i = 0; i < 10; i++) if (!c[i]) out.push({ txt: 'pergunta ' + (i + 1) + ' do setor', passo: i + 2 });
+  return out;
+};
+
+// Usa a regra da nota em vigor (pesos + escala)? Média e ranking só juntam avaliações assim: a
+// regra antiga dava notas bem mais altas.
+window.gnAvalRegraAtual = function (av) {
+  return window.gnAvalComparavel(av, { cargo: av && av.cargo, data: '9999-12-31' });
+};
+
+function _gnAvalNorm(s) {
+  return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+// A última avaliação FECHADA de cada pessoa (nome sem diferença de acento ou espaço).
+window.gnAvalUltimas = function (avs) {
+  var m = {};
+  (avs || []).forEach(function (a) {
+    var k = a && a.finalizada && a.data ? _gnAvalNorm(a.colaborador) : '';
+    if (k && (!m[k] || a.data > m[k].data)) m[k] = a;
+  });
+  return Object.keys(m).map(function (k) { return m[k]; });
+};
+
 // Quantas faltas ficaram gravadas na avaliação. É gravado UMA VEZ, quando a avaliação é
 // finalizada — não relido depois. Faltas que a pessoa der no mês seguinte não podem
 // rebaixar, meses depois, uma avaliação já assinada e conversada com ela.
@@ -249,8 +283,19 @@ window.gnAvalCorteTxt = function (av) {
 window.gnAvalContarFaltas = function (allData, nome, ateISO, dias) {
   var cal = window.COMISSOES_CAL;
   if (!allData || !nome || !ateISO || !cal) return null;
-  var alvo = String(nome).trim().toLowerCase();
+  var alvo = _gnAvalNorm(nome);
   if (!alvo) return null;
+  // A Escala renomeia a pessoa ("Débora" → "Débora FARIA") e guarda o nome velho em
+  // _nomesAnteriores: junta os nomes dela, senão as faltas de antes da troca não contavam.
+  var nomes = [alvo];
+  for (var volta = 0; volta < 3; volta++) Object.keys(allData).forEach(function (k) {
+    ((/^\d+$/.test(k) && allData[k] && allData[k].funcs) || []).forEach(function (f) {
+      if (!f || !Array.isArray(f._nomesAnteriores) || !f._nomesAnteriores.length) return;
+      var dela = [f.nome].concat(f._nomesAnteriores).map(_gnAvalNorm).filter(Boolean);
+      if (!dela.some(function (n) { return nomes.indexOf(n) >= 0; })) return;
+      dela.forEach(function (n) { if (nomes.indexOf(n) < 0) nomes.push(n); });
+    });
+  });
   var ate = new Date(ateISO + 'T12:00:00');
   if (isNaN(ate)) return null;
   var janela = (typeof dias === 'number' ? dias : window.GN_AVAL_CORTE_JANELA_DIAS);
@@ -264,9 +309,12 @@ window.gnAvalContarFaltas = function (allData, nome, ateISO, dias) {
     if (!sem || !sem.days) return;
     var wd = allData[k];
     if (!wd || !wd.funcs) return;
-    var func = wd.funcs.filter(function (f) {
-      return f && f.nome && String(f.nome).trim().toLowerCase() === alvo;
-    })[0];
+    var func = wd.funcs.filter(function (f) { return f && _gnAvalNorm(f.nome) === alvo; })[0];
+    if (!func) {
+      // Só vale nome antigo quando uma única pessoa da semana casa com ele.
+      var casa = wd.funcs.filter(function (f) { return f && nomes.indexOf(_gnAvalNorm(f.nome)) >= 0; });
+      func = casa.length === 1 ? casa[0] : null;
+    }
     if (!func || !func.dias) return;
     sem.days.forEach(function (d, i) {
       if (status.indexOf(func.dias[i]) < 0) return;

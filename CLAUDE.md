@@ -1771,3 +1771,19 @@ Teste: `e2e_painel_varredura.js`.
 - Escala de várias lojas se lê por semana: `_rhEscalaSemanas([idx], campo)`, com o número **entre aspas** (sem elas o banco devolve vazio).
 - `_rhLojasComMovimento`: inativa e Maglia só entram em lista de cobrança com movimento no período.
 Teste: `e2e_rh_varredura.js`.
+
+## Avaliações: varredura (desde 25/12/2026)
+
+Pedido do dono: "Pode corrigir tudo do Avaliações". Em 25/12 havia 30 fechadas com pergunta sem resposta (ficaram como estão).
+- **Só fecha completa** (`gnAvalOQueFalta`, `gn-avaliacoes-pesos.js`): nome, cargo, data que não seja futura e as 12 respostas. Finalizar
+  leva ao passo que falta.
+- **Fechada é registro**: não volta a rascunho, nome e data travados, corrigir não refaz a conta de faltas. **Avaliar de novo**
+  cria outra e guarda a anterior (São Gonçalo trocava a data da antiga e perdia a nota).
+- **Regra antiga × atual da nota não se misturam** (`gnAvalRegraAtual`, desde 10/10): ranking e por cargo só na atual, com a última
+  de cada pessoa (`gnAvalUltimas`), sem Maglia e sem inativa; relatório da loja põe as antigas à parte; evolução não compara.
+- Faixa sempre por `gnAvalFaixa`, nunca pela porcentagem (também no Dossiê do RH).
+- "Todas as lojas" abre no ranking (`semLoja`); tocar abre a loja. Nomes = equipe da semana atual, a mesma da trava; semana
+  futura da Escala não vale. Leituras da Escala só por `fetchEscala` (semanas e `funcs`), nunca a linha inteira.
+- `gnAvalContarFaltas` segue `_nomesAnteriores`. O que já está carimbado não muda.
+- Layout: número puro em `style` não vira px neste arquivo; escreva `"12px"`. Consertar as telas antigas só com prévia aprovada.
+Teste: `e2e_aval_varredura.js`.
