@@ -361,6 +361,16 @@ o 0 seguia pro Check-list e, pela RPC, por cima das Gorjetas. São Gonçalo (6 d
   1.000 sem avisar).
 Teste: `e2e_caixa_salvar_repique.js`.
 
+## O banco corta em 1.000 linhas, sem avisar (desde 25/12/2026)
+
+RH › Financeiro com "Todas" recebia 1.000 de ~2.250 comprovantes da semana: 50 de 73 caixas saíam com valor incompleto
+(também nos relatórios de mês e 3 meses). As conferências gravadas não foram afetadas.
+- Leitura que pode passar de 1.000 linhas busca em páginas, com ordem por `id`: `_dbTudo` (RH), `_sbTudo` (Caixa),
+  `_biGPaginado` (Painel). Consulta nova de comprovante, provisão, contagem ou vendido: contar as linhas antes.
+- No RH, página que falha = nada na tela: aviso `#fin-incompleto` e a conferência não abre. Nunca mostrar a parte que veio.
+- Check-list: foto sem texto no item é "📷 Com foto"; "Problema anotado" só com texto (`_probBtnRotulo`).
+Teste: `e2e_rh_mais_de_mil.js`.
+
 ## Caixa — valor do sistema por bandeira é obrigatório (caixas a partir de 26/12/2026)
 
 Pedido do dono (23/12), pra sempre dar pra confrontar com o sistema: bandeira com lançamento no app e

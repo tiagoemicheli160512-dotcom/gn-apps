@@ -71,6 +71,15 @@ const check = (n, c, d) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (!c && 
   await chk.evaluate((s) => { document.getElementById(`probtxt-checklist_${s}-0`).value = '  '; updateProblema('checklist', s, 0); }, SETOR);
   e = await prob();
   check('apagar o texto tira o "anotado"', e.txt === '⚠️ Problema' && !e.tem, e);
+  // 25/12/2026: foto sozinha comprova o item feito. Aparecia como "Problema anotado" (219 vezes em 8 dias numa loja).
+  const comFoto = await chk.evaluate((s) => {
+    state.checklist[s][0].fotoBase64 = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    _probBtnSync('checklist', s, 0);
+    const b = document.getElementById(`probbtn-checklist_${s}-0`), a = [b.textContent.trim(), b.classList.contains('tem-prob')];
+    state.checklist[s][0].problema = 'Vidro trincado'; _probBtnSync('checklist', s, 0); a.push(b.textContent.trim(), b.classList.contains('tem-prob'));
+    state.checklist[s][0].problema = ''; state.checklist[s][0].fotoBase64 = ''; _probBtnSync('checklist', s, 0); return a;
+  }, SETOR);
+  check('só foto = "Com foto", sem sinal de problema; com texto volta a ser problema', String(comFoto) === '📷 Com foto,false,⚠️ Problema anotado,true', comFoto);
 
   // ── ✗ Não Veio (banda do dia) ────────────────────────────────────────────────────────
   const nv = () => chk.evaluate(() => { const b = document.getElementById('banda-naoveio-btn-show-1');

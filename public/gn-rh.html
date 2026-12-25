@@ -816,6 +816,19 @@ async function carregarOperacoes() {
 // ══════════════════════════════════════════════
 // DATA — FINANCEIRO
 // ══════════════════════════════════════════════
+// O banco devolve no máximo 1.000 linhas por consulta, sem avisar. Na semana da rede são ~2.250 comprovantes: metade
+// não chegava e 50 de 73 caixas apareciam com valor incompleto (25/12/2026). `consulta` monta a busca do zero a cada
+// página. Falha em qualquer página = erro: valor pela metade é pior do que nenhum.
+async function _dbTudo(consulta) {
+  const tudo = [];
+  for (let de = 0; de < 100000; de += 1000) {
+    const { data, error } = await consulta().order('id').range(de, de + 999);
+    if (error) throw new Error(error.message || 'falha ao ler o banco');
+    tudo.push(...(data || []));
+    if ((data || []).length < 1000) break;
+  }
+  return { data: tudo };
+}
 async function carregarFinanceiro() {
   if (!S.finSemana) {
     // Na segunda-feira, fotos de gorjeta são da semana anterior — abre lá por padrão
@@ -838,14 +851,15 @@ async function carregarFinanceiro() {
   S.caixaDespesas     = {};
   S.caixaSuprimentos  = {};
   S.caixaGorjetas     = {};
+  S.finIncompleto     = false;
   if (S.caixaSemana.length > 0) {
     const ids = S.caixaSemana.map(r => r.id);
     const [resComp, resDes, resSup, resGor] = await Promise.all([
-      db.from('gn_caixa_comprovante').select('fechamento_id,bandeira,valor').in('fechamento_id', ids),
-      db.from('gn_caixa_despesa').select('id,fechamento_id,categoria,nome,valor,justificativa').in('fechamento_id', ids),
-      db.from('gn_caixa_suprimento').select('fechamento_id,descricao,valor').in('fechamento_id', ids),
-      db.from('gn_caixa_gorjeta').select('fechamento_id,mesa,garcom,valor').in('fechamento_id', ids),
-    ]);
+      _dbTudo(() => db.from('gn_caixa_comprovante').select('fechamento_id,bandeira,valor').in('fechamento_id', ids)),
+      _dbTudo(() => db.from('gn_caixa_despesa').select('id,fechamento_id,categoria,nome,valor,justificativa').in('fechamento_id', ids)),
+      _dbTudo(() => db.from('gn_caixa_suprimento').select('fechamento_id,descricao,valor').in('fechamento_id', ids)),
+      _dbTudo(() => db.from('gn_caixa_gorjeta').select('fechamento_id,mesa,garcom,valor').in('fechamento_id', ids)),
+    ]).catch(() => { S.finIncompleto = true; return [{}, {}, {}, {}]; });
     (resComp.data || []).forEach(c => {
       if (!S.caixaComprovantes[c.fechamento_id]) S.caixaComprovantes[c.fechamento_id] = {};
       S.caixaComprovantes[c.fechamento_id][c.bandeira] =
@@ -1329,7 +1343,8 @@ function renderFinanceiro() {
   const totalRepique= S.caixaSemana.reduce((a,r)=>a+(parseFloat(r.repique)||0),0);
 
   // Cards por loja
-  const caixaHtml = Object.keys(porLoja).length === 0
+  const caixaHtml = (S.finIncompleto ? `<div id="fin-incompleto" style="background:rgba(192,57,43,.12);border:1px solid var(--red);border-radius:10px;padding:12px;margin-bottom:12px;color:var(--red);font-weight:700">⚠️ Os valores dos caixas não carregaram (internet). Não confira por aqui ainda. <button class="btn btn-sec btn-sm" onclick="recarregar()">Tentar de novo</button></div>` : '')
+    + (Object.keys(porLoja).length === 0
     ? `<div class="empty"><div class="empty-icon">📭</div><div class="empty-text">Nenhum fechamento nesta semana</div></div>`
     : Object.entries(porLoja).sort(([a],[b])=>a.localeCompare(b)).map(([lojaChk, rows]) => {
         const totalLoja = rows.reduce((a,r)=>a+(parseFloat(r.total_real)||0),0);
@@ -1444,7 +1459,7 @@ function renderFinanceiro() {
             </table>
           </div>
         </div>`;
-      }).join('');
+      }).join(''));
 
   // Gorjeta foto audit
   let fotoHtml = '';
@@ -3931,12 +3946,13 @@ function _finBlocoLoja(lojaChk, ctx) {
 // Busca os fechamentos (e comprovantes/despesas) do intervalo escolhido no modal de
 // período, sem tocar em S.caixaSemana — a tela continua na semana em que estava.
 async function _finFetchIntervalo(de, ate, lojaChk) {
-  let q = db.from('gn_caixa_fechamento')
-    .select('id,loja,data,turno,status,total_real,repique,venda_ifood,venda_online')
-    .gte('data', de).lte('data', ate)
-    .order('data').order('loja').order('turno');
-  if (lojaChk) q = q.eq('loja', lojaChk);
-  const { data } = await q;
+  const { data } = await _dbTudo(() => {
+    const q = db.from('gn_caixa_fechamento')
+      .select('id,loja,data,turno,status,total_real,repique,venda_ifood,venda_online')
+      .gte('data', de).lte('data', ate)
+      .order('data').order('loja').order('turno');
+    return lojaChk ? q.eq('loja', lojaChk) : q;
+  });
   const rows = data || [];
   const comps = {}, desps = {};
   if (rows.length) {
@@ -3947,8 +3963,8 @@ async function _finFetchIntervalo(de, ate, lojaChk) {
     const lotes = [];
     for (let i = 0; i < ids.length; i += 100) lotes.push(ids.slice(i, i + 100));
     const resultados = await Promise.all(lotes.flatMap(lote => [
-      db.from('gn_caixa_comprovante').select('fechamento_id,bandeira,valor').in('fechamento_id', lote),
-      db.from('gn_caixa_despesa').select('fechamento_id,categoria,nome,valor,justificativa').in('fechamento_id', lote),
+      _dbTudo(() => db.from('gn_caixa_comprovante').select('fechamento_id,bandeira,valor').in('fechamento_id', lote)),
+      _dbTudo(() => db.from('gn_caixa_despesa').select('fechamento_id,categoria,nome,valor,justificativa').in('fechamento_id', lote)),
     ]));
     resultados.forEach((res, i) => {
       if (i % 2 === 0) (res.data || []).forEach(c => {
@@ -4189,6 +4205,7 @@ function verFotoCaixaRH(lojaUserKey, data) {
 async function verConferencia(lojaUserKey, data, id) {
   var row = S.caixaSemana.find(function(r) { return r.id === id; });
   if (!row) { toast('Dados não encontrados', 'err'); return; }
+  if (S.finIncompleto) { toast('Os valores dos caixas não carregaram. Toque em atualizar antes de conferir.', 'err'); return; }
   var lojaObj = LOJAS.find(function(l) { return l.userKey === lojaUserKey; });
   var b64 = row.foto_sistema || (S.fotosCaixaSistema ? S.fotosCaixaSistema[lojaUserKey + '|' + data] : null);
   var comps      = S.caixaComprovantes[id] || {};
