@@ -191,6 +191,7 @@ async function gestao(browser) {
     o.jan27 = await mes(2027, 1); o.nav = (await (async () => { _gestaoNavMes(-1); await new Promise(z => setTimeout(z, 400)); return [_gestaoMes + 1, _gestaoAno]; })());
     o.jan26 = await mes(2026, 1); o.fev27 = await mes(2027, 2); o.mar27 = await mes(2027, 3); o.ago26 = await mes(2026, 8);
     _gestaoView = 'semanal'; _gestaoSemIni = '2026-12-28'; await renderGestao(); o.sem = t();
+    await mes(2027, 1); el.style.width = '360px'; el.style.display = 'block'; const g = el.querySelector('[style*="minmax"],[style*="repeat(3"]'); o.quadros = g ? [g.scrollWidth, g.clientWidth] : null; el.style.width = '';
     o.idx = ['2026-12-31', '2027-01-03', '2027-01-04'].map(d => comissoesSemIdx(d) + '/' + comissoesDiaIdx(d)).join();
     return o;
   });
@@ -203,6 +204,7 @@ async function gestao(browser) {
   check('Sexta-feira Santa 2027 (26/03) compara com 03/04/2026, que é de outro mês', /Sexta-Feira Santa.{0,30}R\$ ?1\.200,00.{0,20}-50%.{0,4}R\$ ?2\.400,00/.test(n(o.mar27)), (o.mar27.match(/Sexta-Feira Santa.{0,90}/) || [])[0]);
   check('CMV de São Gonçalo só com as notas dela (R$ 300 de R$ 1.500)', /Compras ?20\.0% ?R\$ ?300,00/.test(n(o.ago26)), (o.ago26.match(/Compras.{0,40}/) || [])[0]);
   check('Semanal: o repique não infla a semana atual (700 × 1.000 = -30%)', /R\$ ?700,00/.test(n(o.sem)) && /-30\.0%/.test(o.sem), o.sem.slice(-140));
+  check('os três quadros do mês cabem no celular', o.quadros && o.quadros[1] > 0 && o.quadros[0] <= o.quadros[1], o.quadros);
   check('dias da virada na semana certa', o.idx === '51/3,51/6,52/0', o.idx);
   check('sem erro de JavaScript (Gestão)', a.erros.length === 0, a.erros);
   await a.ctx.close();
