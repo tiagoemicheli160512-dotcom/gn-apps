@@ -1694,15 +1694,16 @@ Pedido do dono: a **Maglia** (não confirma entrega pelo app) e **loja inativa**
 Só o aviso: a lista de Provisões continua com tudo e nada é apagado. O corte é pelo status, então loja reativada volta
 sozinha, também se o status chegar depois da tela (`gn-lojas-status`). Teste: `e2e_pedidos_atrasadas_lojas.js`.
 
-## Letras maiores no celular — Home e Painel (desde 25/12/2026)
+## Letras maiores no celular — Home, Painel, Check-list e Lojas (desde 25/12/2026)
 
-Prévia antes/depois aprovada pelo dono. `public/gn-letras.js`, último script do `<head>` do `gn-home.html`: abaixo de
+Prévia antes/depois aprovada pelo dono. `public/gn-letras.js`, último script do `<head>` do `gn-home.html`,
+`gn-checklist.html` e `gn-lojas.html`: abaixo de
 768 px, letra de até 12,5 px sobe pela `TABELA` (9 → 11,5; 10 → 12; 11 → 12,5). Só CSS; computador, impressão e PDF não
 mudam. **Continue escrevendo o tamanho de sempre** (`font-size:10px`): o arquivo troca sozinho, no elemento e no `<style>`.
 - Tabela ou linha apertada, em que crescer cobriria ou cortaria outro texto: `class="let-fixa"` (dia a dia do
-  Faturamento, ranking das carnes, pessoas do Banco, gerência no topo). Nome cortado com "…" de 11 px ou mais já fica como está.
+  Faturamento, ranking das carnes, pessoas do Banco, gerência no topo; Check-list: grade da Escala, lista do Banco; Lojas: ×40, categorias do Pedido). Nome cortado com "…" de 11 px ou mais já fica como está.
 - Desligar num aparelho: `localStorage gn_letras = 'antigo'`. Outro app: conferir as telas dele antes de carregar o arquivo.
-Teste: `e2e_home_letras.js`.
+Testes: `e2e_home_letras.js`, `e2e_letras_chk_lojas.js`.
 
 ## Nota à mão em CAIXA, barril em litros e leituras inteiras (Lojas, desde 25/12/2026)
 

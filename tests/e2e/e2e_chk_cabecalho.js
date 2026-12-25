@@ -114,7 +114,8 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   await rolar(0); await espera(200);
   const dt = await page.evaluate(() => { const hb = document.getElementById('chk-header').getBoundingClientRect().bottom; const d = document.querySelector('.dados-data-linha').getBoundingClientRect(); return { hdr: Math.round(hb), topo: Math.round(d.top), base: Math.round(d.bottom), col: document.body.classList.contains('tabs-collapsed') }; });
   check('com a grade fechada no topo, a linha da data fica inteira abaixo do cabeçalho', dt.topo >= dt.hdr && dt.base < 844, JSON.stringify(dt));
-  await page.evaluate(() => scrollTo(0, 200)); await espera(150);
+  // 400: um pulo menor que a grade (~250 px) é todo absorvido por ela e já para no topo.
+  await page.evaluate(() => scrollTo(0, 400)); await espera(150);
   for (let i = 0; i < 30 && await page.evaluate(() => scrollY > 0); i++) { await page.mouse.wheel(0, -40); await espera(40); }
   await espera(300);
   check('voltando ao topo pela rolagem, a grade reabre', await page.evaluate(() => !document.body.classList.contains('tabs-collapsed')));
