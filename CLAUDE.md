@@ -1022,6 +1022,17 @@ oficiais e o que entrou entre elas: Entrega ± transferência − devolução, n
   não acusa. Limite: em semana de data especial a venda passa da mediana (seg 21/12/2026: ~2× a normal).
   Teste: `e2e_estoque_minimo.js`.
 
+## ⚖️ Ficha × real (Estoque, desde 25/12/2026)
+
+DRE › 📦 Estoque › **⚖️ Ficha × real** (`public/gn-ficha-real.js`), **só leitura**: itens que as lojas do Rio gastam
+sempre a mais ou a menos do que as fichas dizem, nas 4 últimas semanas fechadas. Isso é ficha, preparo ou
+refeição da equipe, não perda de uma loja.
+- Nenhuma conta de estoque mora lá: usa `gnEstoque.carregarSemana` (que devolve também `vend`, `cad`, `fd`),
+  uma semana por vez. Real ÷ ficha = **mediana das lojas** (média era puxada por erro de digitação).
+- Entra na lista: 15+ pares loja × semana, 4+ lojas, 78% pro mesmo lado, 15%+ e R$ 100+ por semana (`REGRA`).
+- "Teria X g por venda" é a conta se a causa fosse só a ficha: pesar antes de mudar. SP e Maglia fora.
+Teste: `e2e_ficha_real.js`.
+
 ## 👷 Extra › ⚖️ Caixa × Pool (desde 23/12/2026)
 
 Pedido do dono: semana a semana, o extra pago pelo **caixa** × o pago pelo **pool** das gorjetas × o que
