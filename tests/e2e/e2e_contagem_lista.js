@@ -157,6 +157,6 @@ const txt = (page, s) => page.locator(s).innerText();
     check('nenhum erro de JavaScript', erros.length === 0, erros);
   } catch (e) { check('a suíte rodou até o fim', false, String(e && e.stack || e)); }
   await browser.close();
-  console.log(`\n${ok} ok, ${falhou} falharam`);
+  console.log(`\n${ok} ok, ${falhou} falhou`);
   process.exit(falhou ? 1 : 0);
 })();
