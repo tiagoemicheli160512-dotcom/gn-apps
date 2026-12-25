@@ -114,6 +114,12 @@ const txt = (page, s) => page.locator(s).innerText();
     await page.tap('#gnl .vai');
     check('volta pra aba Pedido, sem enviar nada', await page.locator('#gnl').count() === 0 && await page.locator('#_pedidoPreviaModal').count() === 0);
     check('a tela de sempre mostra o que foi contado aqui', await page.locator('[data-pid="9001"] input').inputValue() === '12.5');
+    // Achado gravando o vídeo (25/12/2026): com um "Zero", o texto do Finalizar dizia "3 de 4 itens contados".
+    const conta = await page.evaluate(() => {
+      window._pedidoGrupo = '__TODOS__'; const ver = f => { window._pedidoFiltro = f; render(); return [...document.querySelectorAll('[data-pid]')].map(e => e.dataset.pid).sort().join(); };
+      const r = { zero: pedidoAll[lojaKey()][9002]._zero, vazios: ver('vazios'), preench: ver('preenchidos') }; ver('');
+      r.fim = (document.body.innerText.match(/\d+ de \d+ itens contados/) || [])[0]; r.topo = document.querySelector('.count-badge').textContent; window._pedidoGrupo = 'CARNES'; render(); return r; });
+    check('o "Zero" entra como contado no texto do Finalizar, no topo e nos filtros', conta.zero === true && conta.fim === '4 de 4 itens contados' && conta.topo === '4/4' && conta.vazios === '' && conta.preench === '9001,9002,9003,9004', conta);
     const env = await page.evaluate(async () => {
       const monta = async f => { pedidoAll[lojaKey()] = {}; f(); let m; const o = _sincronizarComPedidos; window._sincronizarComPedidos = async p => { m = p; return { erros: 0, naoSincronizados: [] }; };
         window._registrarUrgenciaEnviada = async () => {}; window.sbPush = async () => {}; await confirmarPedido('urgencia'); window._sincronizarComPedidos = o;
