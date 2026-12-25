@@ -343,6 +343,14 @@ as bandeiras com os dois valores). `_bandAgrupar` separa **troca** (saldo < R$ 5
 o total fecha) de diferença de verdade; esta é urgente a partir de R$ 50. Até R$ 5 por bandeira não
 conta. Botão abre bandeira por bandeira. Teste: `e2e_painel_bandeiras_dif.js`.
 
+## Caixa — suprimento é só registro (25/12/2026)
+
+"Ele não soma em nada no caixa" (Tiago). Fundo e "Notas no suprimento" não entram em conta, trava,
+fechamento, Check-list nem Gorjetas. As notas nunca salvavam: `gn_caixa_suprimento.tipo` é obrigatória e
+o app não mandava; a nota recusada segurava a fila daquele caixa. `_cxInserir` põe `tipo: 'nota'` (vale
+também pra nota já presa na fila). Na conferência do RH a nota é só leitura: nunca virar campo
+"Conferido", que seria obrigatório e podia dar divergência. Teste: `e2e_caixa_suprimento.js`.
+
 ## Caixa — dois dias num caixa só (desde 18/12/2026)
 
 Quando a loja lança o movimento de dois dias num caixa só, o dia sem caixa travaria o Caixa
