@@ -269,6 +269,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <script src="gn-entrega-acesso.js"></script>
 <script src="gn-entrega-peso.js"></script>
 <script src="gn-contagem-teto.js"></script>
+<script src="gn-contagem-hora.js"></script>
 <script src="gn-venda-hist.js"></script>
 <script src="gn-aval-acesso.js"></script>
 <script src="gn-deploy-update.js"></script>
@@ -7970,13 +7971,21 @@ function _pedidoMostrarItem(itemId) {
 // Número que não tinha como ser (gn-contagem-teto.js, 24/12/2026). SÓ AVISA, na prévia de
 // Urgência/Finalizar: nada aqui trava, espera ou muda o que é enviado. Sem o arquivo, sem
 // internet, em SP ou na Maglia, a prévia é a de sempre.
-function _tetoContagem(acao, modal) {
+function _tetoContagem(acao, modal, modo) {
   try {
     const T = window.gnContagemTeto;
     if (!T || !loja || !T.valeNaLoja(loja, _regiaoDaLoja())) return;
     const agora = new Date();
     const o = {
-      modal,
+      modal, modo,
+      // Todos os itens do pedido, contados ou não: é daqui que sai "item caro sem contagem".
+      todos: () => {
+        const pedido = getPedido();
+        return getProdutosPedidoOrdenados().map(p => {
+          const e = pedido[p.item] || {};
+          return { item: p.item, catalogoId: _resolverCatalogoId(p), produto: p.produto, custo: p.custo, contado: !!e._contado || _pedidoPreenchido(e) };
+        });
+      },
       loja_slug: LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_'),
       segunda: wkKey(getMonday(agora)), hoje: wkKey(agora),
       pedir: path => sbRequest(path, { method: 'GET' }),
@@ -7993,6 +8002,20 @@ function _tetoContagem(acao, modal) {
     };
     if (acao === 'adiantar') { T.adiantar(o); return; }
     _carregarCatalogo().then(() => T.naPrevia(o)).catch(() => {});
+  } catch (e) {}
+}
+
+// "A que horas contaram?" (gn-contagem-hora.js, 24/12/2026). A loja conta de manhã e manda à tarde; a
+// conta do estoque usava a hora do envio. Só pergunta: sem resposta, sem internet ou sem o arquivo, o
+// envio é o de sempre.
+function _horaContagem(modal, contados) {
+  try {
+    const H = window.gnContagemHora, alvo = modal && modal.querySelector('[data-gn-hora]');
+    if (!H || !alvo || !loja) return;
+    H.montar(alvo, {
+      loja, loja_slug: LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_'), contados,
+      quem: usuarioAtual ? usuarioAtual.nome : '',
+    });
   } catch (e) {}
 }
 
@@ -9342,11 +9365,11 @@ function _itensZeradosLoja() {
 // mesmo, sem fechar o modal e caçar o item na lista.
 function _htmlAvisoZeradosLoja(itens) {
   if (!itens.length) return '';
-  return '<div style="margin:12px 16px 0;background:var(--fill-sutil2);border:1px solid #D97706;border-radius:12px;padding:10px 12px">'
-    + '<div style="font-size:12px;font-weight:800;color:var(--txt-amber);margin-bottom:8px">⚠️ ' + itens.length + ' item(ns) com pedido/estoque anterior ficaram sem contagem essa semana — confere se não foi esquecimento:</div>'
+  return '<div data-zerados style="margin:12px 16px 0;background:var(--fill-sutil2);border:1px solid #D97706;border-radius:12px;padding:10px 12px">'
+    + '<div style="font-size:12px;font-weight:800;color:var(--txt-amber);margin-bottom:8px">⚠️ <span data-zerados-n>' + itens.length + '</span> item(ns) com pedido/estoque anterior ficaram sem contagem essa semana — confere se não foi esquecimento:</div>'
     + '<div style="display:flex;flex-direction:column;gap:8px;max-height:32vh;overflow-y:auto">'
     + itens.map(function(it, i) {
-      return '<div class="zerado-loja-row" id="zerado-loja-row-' + i + '" style="background:var(--s2);border:1px solid #FDE68A;border-radius:8px;padding:8px 10px">'
+      return '<div class="zerado-loja-row" data-item="' + it.item + '" id="zerado-loja-row-' + i + '" style="background:var(--s2);border:1px solid #FDE68A;border-radius:8px;padding:8px 10px">'
         + '<div style="font-size:12px;font-weight:700;color:var(--t1);margin-bottom:4px">' + it.produto + '</div>'
         + '<div style="display:flex;gap:10px;font-size:10px;color:var(--t3);margin-bottom:6px;flex-wrap:wrap">'
         + '<span>Prov.ant: <b>' + it.provAnt + '</b></span>'
@@ -9408,6 +9431,7 @@ function _abrirPreviaConfirmar(modo) {
     + '<div style="font-size:14px;font-weight:800;color:var(--t1);text-align:center">' + tipoLabel + '</div>'
     + '<div style="font-size:11px;color:var(--t3);text-align:center;margin-top:3px">' + itens.length + ' item(s) · R$ ' + totalCusto.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' estimado</div>'
     + '</div>'
+    + '<div data-gn-hora></div>'
     + '<div data-gn-teto></div>'
     + avisoZerados
     + '<div style="overflow-y:auto;max-height:45vh;padding:4px 16px">' + linhas + '</div>'
@@ -9420,7 +9444,8 @@ function _abrirPreviaConfirmar(modo) {
     + '</div></div>';
   modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
   document.body.appendChild(modal);
-  _tetoContagem('previa', modal);
+  _tetoContagem('previa', modal, modo);
+  _horaContagem(modal, itens.length);
 }
 
 // Segunda etapa de confirmação, sempre — o modal de prévia (_abrirPreviaConfirmar) já é a

@@ -1110,6 +1110,20 @@ Pedido) aparece "N itens contados acima do que a loja podia ter". Regra em `gn-c
   a internet falhar ou passar de 6 s. "Corrigir" abre a categoria do item (`_pedidoMostrarItem`).
 - Teste: `e2e_contagem_teto.js`.
 
+## Contagem: a que horas contaram e itens caros (24/12/2026)
+
+Na mesma prévia (Lojas › Pedido), **só pergunta e só avisa**; sem resposta, sem internet ou sem os arquivos o
+envio é o de sempre:
+- **Hora** (`gn-contagem-hora.js`): seg a qua, 100+ itens, todas menos a Maglia: "Ontem, ao fechar" ou "Hoje,
+  às __". Fica no aparelho (`gn_cont_hora_<slug>|<dia>`) e sobe pela função `gn_contagem_hora_salvar` (tabela
+  `gn_contagem_hora`, migração `20261224230000`; uma linha por loja e dia, gravação direta fechada).
+- O 🧮 Estoque (`tsRecebimento`) usa essa hora no lugar de `criado_em`, que é a do ENVIO: entrega conferida
+  entre a contagem e o envio é da semana nova. `chegou_em` continua mandando; sem resposta, regra de sempre.
+- **Itens caros** (`carosSemContagem` em `gn-contagem-teto.js`, só no Finalizar, RJ): recebido em 2+ das
+  últimas 4 semanas, R$ 150+ por semana, contado 2+ vezes nos 21 dias antes e sem número agora. Zero digitado é
+  contagem. Trava só com pedido do dono, depois de uma semana avisando.
+- Testes: `e2e_contagem_hora_caros.js` e `tests/sql/contagem_hora_teste.sql`.
+
 ## Entrega: peso × valor, nota repetida e Entrega × Nota (desde 24/12/2026)
 
 Pedido do dono: "Número, eles precisam ser cada vez mais precisos". Nas semanas de 30/11 a 14/12,
