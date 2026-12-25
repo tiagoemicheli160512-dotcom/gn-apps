@@ -1702,3 +1702,15 @@ mudam. **Continue escrevendo o tamanho de sempre** (`font-size:10px`): o arquivo
   Faturamento, ranking das carnes, pessoas do Banco, gerência no topo). Nome cortado com "…" de 11 px ou mais já fica como está.
 - Desligar num aparelho: `localStorage gn_letras = 'antigo'`. Outro app: conferir as telas dele antes de carregar o arquivo.
 Teste: `e2e_home_letras.js`.
+
+## Nota à mão em CAIXA, barril em litros e leituras inteiras (Lojas, desde 25/12/2026)
+
+- **Nota à mão com unidade CX**: o campo é o **preço da caixa, como está na nota**; `salvarNota` divide pelas unidades e
+  a linha mostra "Este item: R$ …". Antes pedia "por UN dentro da CX", a loja punha o da caixa e o total saía multiplicado
+  (87 lançamentos, R$ 473 mil no lugar de R$ 22 mil; 12 cartelas de ovos = R$ 24 mil). Corrigidos no banco (backup 118,
+  `NOTA_VALOR_CORRIGIDO`); 4 itens da Itaquera (NF 646363, 283853, 1164030, 121976) esperam a loja confirmar.
+- **Barril** (`_nfFatorItem`): a nota da Ambev já vem em litros; preço abaixo de `NF_BARRIL_LITRO_MAX` não multiplica por 50.
+  A do chopp de vinho vem em barris e multiplica. 71 notas corrigidas (500 L no lugar de 25.000; o dinheiro não muda).
+- Leituras de contagem e de recebidos passam por `_sbRequestTudo` (páginas de 1.000, ordem com desempate por `id`).
+- 185 recebimentos dobrados de jul/ago removidos (backup 119, `RECEBIMENTO_DOBRADO_REMOVIDO`): inflavam o 💲 Preços.
+Teste: `e2e_lojas_preco_da_caixa.js`.
