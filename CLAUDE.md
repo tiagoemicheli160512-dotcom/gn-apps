@@ -1757,3 +1757,17 @@ Pedido do dono: "Pode corrigir tudo do Painel".
   fechado e diz (`_c27Prox`). Dia a Dia sem "R$" na célula. Xadrez e "sem faturamento" não cobram a Maglia.
 - Leituras: `_fetchComDia` pede só `brutos` da semana; o acompanhamento de uma loja lê só os vendidos dela.
 Teste: `e2e_painel_varredura.js`.
+
+## RH: varredura (desde 25/12/2026)
+
+- **Boletos**: nota parcelada divide o valor pelas datas (`carregarVencimentos`); antes cada data levava a nota inteira (R$ 2,2 mi a
+  mais). O app não registra pagamento, então nada é chamado de "a pagar": conta de hoje em diante, e o vencido fica recolhido.
+- **Banco de horas**: `_rhBhContexto` mostra um período de 6 meses por vez, o atual por padrão, como no Check-list (decisão do dono de
+  06/11: nenhum período soma mês de outro). O encerrado fica no botão ao lado, com aviso por 45 dias. `_rhBhPorFunc` junta a mesma pessoa
+  escrita de dois jeitos ou renomeada. Esperando uma loja confirmar: as horas parecem digitadas em horas.minutos (6.48 =
+  6h48) e RH, Check-list e Home leem como decimal; mudar nos três juntos.
+- **Semana que não chegou não conta**: a Escala tem 2027 planejado. Dossiê e admissões param na semana vigente; `getWDComFallback` usa a
+  mais nova até ela. Nunca pegar "a última chave" do `all_data`.
+- Escala de várias lojas se lê por semana: `_rhEscalaSemanas([idx], campo)`, com o número **entre aspas** (sem elas o banco devolve vazio).
+- `_rhLojasComMovimento`: inativa e Maglia só entram em lista de cobrança com movimento no período.
+Teste: `e2e_rh_varredura.js`.

@@ -569,6 +569,8 @@ let S = {
   rhLoja: LOJAS[0],
   rhMes: null,           // 'YYYY-MM'
   bhConfig: null,        // CONFIG row registros: {periodo_inicio, periodo_fim, salariosSetor}
+  bhVisao: 'atual',      // período do banco de horas em vista
+  vencPassados: 0,       // boletos já vencidos abertos na tela
   bancoHoras: [],        // [{loja(chkKey), mes, registros:[{nome,horas,obs}]}]
   presencaSemana: null,  // { idx, funcs:[] }
   rhSemana: null,        // Date (segunda-feira)
@@ -669,23 +671,83 @@ function mestraWeekIdx(monday) {
 }
 
 // Retorna dados da semana selecionada. Se a semana atual não existir ou estiver completamente
-// vazia (0 funcs), busca a semana mais populosa como fallback.
+// vazia (0 funcs), busca a semana mais nova que tenha gente.
 function getWDComFallback(allData, semIdx) {
   if (!allData) return null;
   const wdDireto = allData[String(semIdx)];
   const countDireto = wdDireto?.funcs?.filter(f => f.nome?.trim()).length || 0;
   // Prefere a semana atual se tem ao menos 1 funcionário
   if (countDireto > 0) return wdDireto;
-  // Fallback: semana mais populosa (caso a semana atual não exista ainda)
-  let bestWd = null, bestCount = 0;
-  const keys = Object.keys(allData).map(Number).sort((a,b)=>b-a);
-  for (const k of keys) {
-    const wd = allData[String(k)];
-    const cnt = wd?.funcs?.filter(f => f.nome?.trim()).length || 0;
-    if (cnt > bestCount) { bestWd = wd; bestCount = cnt; }
-  }
-  return bestWd;
+  // A mais nova até a pedida; sem nenhuma, a primeira depois (25/12/2026: era a de mais gente, que podia ser de meses atrás).
+  const comGente = Object.keys(allData).filter(k => /^\d+$/.test(k) && (allData[k]?.funcs || []).some(f => f.nome?.trim()))
+    .map(Number).sort((a, b) => a - b);
+  const antes = comGente.filter(k => k <= semIdx), k = antes.length ? antes[antes.length - 1] : comGente[0];
+  return k === undefined ? null : allData[String(k)];
 }
+
+// Só as semanas pedidas da Escala, no mesmo formato de sempre ({ loja, all_data: { "50": {…} } }). A linha inteira das
+// lojas tem ~11 MB. As aspas no número são obrigatórias: sem elas o banco lê como posição de lista e devolve vazio.
+async function _rhEscalaSemanas(idxs, campo) {
+  const ks = [...new Set(idxs)].filter(i => i >= 0);
+  const { data, error } = await db.from('gn_comissoes')
+    .select('loja,' + ks.map(i => `s${i}:all_data->"${i}"` + (campo ? '->' + campo : '')).join(','))
+    .in('loja', LOJAS.map(l => l.comKey));
+  if (error) throw new Error(error.message || 'falha ao ler a Escala');
+  return (data || []).map(row => {
+    const all_data = {};
+    ks.forEach(i => { const v = row['s' + i]; if (v !== null && v !== undefined) all_data[String(i)] = campo ? { [campo]: v } : v; });
+    return { loja: row.loja, all_data };
+  });
+}
+// Loja inativa e Maglia só entram nas listas de cobrança quando têm movimento no período (o histórico continua lá).
+function _rhLojasComMovimento(temMovimento) {
+  return LOJAS.filter(l => !(l.inativa || l.userKey === 'MAGLIA') || temMovimento(l));
+}
+
+// ── Banco de horas: períodos de 6 meses ──
+// Mesma regra do Check-list (_bhContexto): NENHUM período soma mês de outro (decisão do dono, 06/11/2026). Até 25/12/2026
+// o RH somava tudo desde março, inclusive períodos já fechados.
+function _rhBhCiclos(ancora, hojeISO) {
+  if (!ancora) return [];
+  const passo = (iso, n, dd) => { const [y, m, d] = iso.split('-').map(Number); return isoDate(new Date(y, m - 1 + n, d + (dd || 0), 12)); };
+  const out = [];
+  for (let ini = ancora, g = 0; g < 200; g++) {
+    const prox = passo(ini, 6), fim = passo(prox, 0, -1), meses = [];
+    let [y, m] = passo(passo(ini, 1), 0, -1).slice(0, 7).split('-').map(Number);
+    for (let ym; (ym = `${y}-${String(m).padStart(2, '0')}`) <= fim.slice(0, 7);) { meses.push(ym); if (++m > 12) { m = 1; y++; } }
+    out.push({ inicio: ini, fim, meses, atual: fim >= hojeISO });
+    if (fim >= hojeISO) break;
+    ini = prox;
+  }
+  return out;
+}
+const _rhDMA = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(2, 4);
+// O período em vista e os que dá para escolher. `linhas` = gn_banco_horas sem a CONFIG.
+function _rhBhContexto(linhas, config, visao) {
+  const comDado = [...new Set((linhas || []).map(r => r.mes))].sort();
+  const ciclos = _rhBhCiclos(config?.periodo_inicio, isoDate(new Date()));
+  if (!ciclos.length) return { opcoes: [], alvo: null, meses: comDado, linhas: linhas || [] };
+  const antes = comDado.filter(m => m < ciclos[0].meses[0]);
+  const opcoes = [...ciclos].reverse().map(c => ({ ...c, id: c.atual ? 'atual' : c.inicio,
+    label: `${_rhDMA(c.inicio)} a ${_rhDMA(c.fim)}${c.atual ? ' · atual' : ' · encerrado'}` }));
+  if (antes.length) opcoes.push({ id: 'antes', meses: antes, label: 'Meses anteriores' });
+  const alvo = opcoes.find(o => o.id === visao) || opcoes[0];
+  const meses = comDado.filter(m => alvo.meses.includes(m));
+  return { opcoes, alvo, meses, linhas: (linhas || []).filter(r => meses.includes(r.mes)) };
+}
+// { nome: { mes: horas } }. A mesma pessoa escrita de dois jeitos ("JOÃO" e "Joao"), ou renomeada na Escala, é uma linha só.
+function _rhBhPorFunc(linhas, funcs) {
+  const nomeDe = {}, out = {};
+  [...(linhas || [])].sort((a, b) => String(b.mes).localeCompare(String(a.mes))).forEach(row => (row.registros || []).forEach(r => {
+    if (!r.nome || !r.nome.trim()) return;
+    const cad = _rhAchaFuncCadastro(r.nome, funcs), key = _rhNormNome(cad ? cad.nome : r.nome);
+    const nome = nomeDe[key] = nomeDe[key] || (cad ? cad.nome.trim() : r.nome.trim());
+    const o = out[nome] = out[nome] || {};
+    o[row.mes] = o[row.mes] == null ? r.horas : (parseFloat(o[row.mes]) || 0) + (parseFloat(r.horas) || 0);
+  }));
+  return out;
+}
+function rhBhVer(id) { S.bhVisao = id; renderRH(); }
 
 // Índice do dia dentro da semana gorjetas (0=Seg..6=Dom)
 function comissoesDiaIdx(dateISO) {
@@ -802,15 +864,17 @@ async function carregarOperacoes() {
     fim = isoDate(new Date(y, m+1, 0));
   }
 
-  const [resCaixa, resComissoes] = await Promise.all([
+  const semanas = [mestraWeekIdx(getMondayOfWeek())];
+  for (let d = getMondayOfWeek(new Date(ini + 'T12:00:00')); isoDate(d) <= fim; d = datePlusWeeks(d, 1)) semanas.push(mestraWeekIdx(d));
+  const [resCaixa, escala] = await Promise.all([
     db.from('gn_caixa_fechamento').select('loja,data,turno,status,total_real,repique,venda_ifood,venda_online')
       .gte('data', ini).lte('data', fim).order('turno', {ascending:false}),
-    db.from('gn_comissoes').select('loja,all_data').in('loja', LOJAS.map(l=>l.comKey)),
+    _rhEscalaSemanas(semanas),
   ]);
 
   S.opCaixa = resCaixa.data || [];
   S.comissoesData = {};
-  (resComissoes.data || []).forEach(r => { S.comissoesData[r.loja] = r.all_data; });
+  escala.forEach(r => { S.comissoesData[r.loja] = r.all_data; });
 }
 
 // ══════════════════════════════════════════════
@@ -878,11 +942,6 @@ async function carregarFinanceiro() {
       S.caixaGorjetas[g.fechamento_id].push(g);
     });
   }
-
-  // Gorjetas Mestra (brutos por dia, para comparar com fechamento)
-  const { data: comData } = await db.from('gn_comissoes').select('loja,all_data').in('loja', LOJAS.map(l => l.comKey));
-  S.comissoesData = {};
-  (comData || []).forEach(r => { S.comissoesData[r.loja] = r.all_data; });
 
   // Fotos de gorjeta (tabela opcional)
   try {
@@ -994,9 +1053,9 @@ async function carregarComparativo() {
   }
   const ini  = isoWeekStr(S.compSemana);
   const ini1 = isoDate(new Date(S.compSemana.getTime() + 86400000)); // terça (fuso UTC)
-  const [resFotos, resCom, resLojas] = await Promise.all([
+  const [resFotos, escala, resLojas] = await Promise.all([
     db.from('gn_comissao_foto').select('*').in('semana_ini', [ini, ini1]),
-    db.from('gn_comissoes').select('loja,all_data').in('loja', LOJAS.map(l => l.comKey)),
+    _rhEscalaSemanas([mestraWeekIdx(S.compSemana)], 'brutos'),
     db.from('gn_lojas').select('loja,' + gnCampos('compOk')).in('loja', LOJAS.map(l => l.comKey)),
   ]);
   // Prefere entrada da segunda quando há dois registros para a mesma loja
@@ -1006,7 +1065,7 @@ async function carregarComparativo() {
   });
   S.compFotos = Object.values(fotoMap);
   S.compComissoes = {};
-  (resCom.data || []).forEach(r => { S.compComissoes[r.loja] = r.all_data; });
+  escala.forEach(r => { S.compComissoes[r.loja] = r.all_data; });
   // Carrega marcações OK persistidas
   S.compOk = {};
   gnComAllData(resLojas.data || []).forEach(r => {
@@ -1044,6 +1103,10 @@ async function carregarRH() {
 // ══════════════════════════════════════════════
 // RENDER — OPERAÇÕES (Tab 1)
 // ══════════════════════════════════════════════
+function _rhLojasOperacoes() {
+  return _rhLojasComMovimento(l => (S.opCaixa || []).some(r => r.loja === l.userKey)
+    || Object.values(S.comissoesData[l.comKey] || {}).some(wd => (wd?.funcs || []).some(f => f.nome?.trim())));
+}
 function renderOperacoes() {
   if (!S.opData) { S.opData = new Date(); S.opData.setHours(12,0,0,0); }
   const mode  = S.opMode || 'dia';
@@ -1160,7 +1223,7 @@ function renderOperacoes() {
   // Totais globais
   let totalFuncs = 0, totalFaltas = 0, totalSuspensoes = 0, totalAtestados = 0, totalJustificativas = 0, totalBancoHoras = 0, totalCaixa = 0;
 
-  const cardsHtml = LOJAS.map(loja => {
+  const cardsHtml = _rhLojasOperacoes().map(loja => {
     const allData = S.comissoesData[loja.comKey];
     // Mesma lógica do "func-count" do Check-list (aba Dados > Funcionários): semana
     // atual de verdade, sem fallback, excluindo arquivados — não o snapshot de uma
@@ -1474,7 +1537,8 @@ function renderFinanceiro() {
       </div>
     </div>`;
   } else {
-    const lojasFiltradas = S.finLoja ? LOJAS.filter(l=>l.chkKey===S.finLoja) : LOJAS;
+    const lojasFiltradas = S.finLoja ? LOJAS.filter(l=>l.chkKey===S.finLoja)
+      : _rhLojasComMovimento(l => S.comissaoFotos.some(f => f.loja === l.chkKey) || S.caixaSemana.some(c => c.loja === l.userKey));
     const fotosRows = lojasFiltradas.map(loja => {
       const foto = S.comissaoFotos.find(f=>f.loja===loja.chkKey);
       const status = foto
@@ -1571,11 +1635,11 @@ function _rhValorHoras(horas, vh) {
   return h > 0 ? h * v * (1 + RH_ADICIONAL_EXTRA) : Math.abs(h) * v;
 }
 
-function _rhResumoMonetarioHtml(bhFuncs, meses, rhFuncs) {
+function _rhResumoMonetarioHtml(bhFuncs, meses, rhFuncs, periodo) {
   if (!S.bhConfig?.salariosSetor || Object.keys(S.bhConfig.salariosSetor).length === 0) return '';
   if (Object.keys(bhFuncs).length === 0) return '';
 
-  const hoje = new Date().toISOString().slice(0, 7);
+  const hoje = isoDate(new Date()).slice(0, 7);
   const [hy, hm] = hoje.split('-').map(Number);
   const mesAnteriorStr = hm === 1 ? `${hy-1}-12` : `${hy}-${String(hm-1).padStart(2,'0')}`;
   const mesAnterior = meses.includes(mesAnteriorStr) ? mesAnteriorStr : null;
@@ -1602,29 +1666,8 @@ function _rhResumoMonetarioHtml(bhFuncs, meses, rhFuncs) {
   const MES_ABREV2 = ['','Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
   const mesAnteriorLabel = mesAnterior ? (()=>{const [y,m]=mesAnterior.split('-');return MES_ABREV2[parseInt(m)]+'/'+y.slice(2);})() : '';
 
-  // O que está gravado em CONFIG é a ÂNCORA do 1º ciclo, não uma janela fixa: o ciclo é de 6
-  // meses e o seguinte abre sozinho no dia seguinte. Ler o `periodo_fim` gravado deixava
-  // "está encerrando" aceso pra sempre depois do primeiro fechamento. Os meses do ciclo são
-  // do mês SEGUINTE ao início até o mês do fim — a coluna é o mês em que o período mensal
-  // termina (mesma regra do app Check-list).
-  const configMeses = S.bhConfig?.periodo_inicio
-    ? (() => {
-        const ancora = S.bhConfig.periodo_inicio;
-        const passo = (iso, n) => { const [y,m,d] = iso.split('-').map(Number);
-          const dt = new Date(y, m-1+n, d, 12, 0, 0);
-          return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0'); };
-        const diaAnterior = iso => { const [y,m,d] = iso.split('-').map(Number);
-          const dt = new Date(y, m-1, d-1, 12, 0, 0);
-          return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0'); };
-        const hojeISO = new Date().toISOString().slice(0,10);
-        let ini = ancora, fim = diaAnterior(passo(ini, 6)), guard = 0;
-        while (fim < hojeISO && guard++ < 200) { ini = passo(ini, 6); fim = diaAnterior(passo(ini, 6)); }
-        const res = []; let [cy,cm] = passo(ini, 1).slice(0,7).split('-').map(Number);
-        const [ey,em] = fim.slice(0,7).split('-').map(Number);
-        while(cy < ey || (cy===ey && cm<=em)){ res.push(`${cy}-${String(cm).padStart(2,'0')}`); cm++; if(cm>12){cm=1;cy++;} }
-        return res;
-      })()
-    : meses;
+  // Os períodos saem de _rhBhCiclos; o alerta de fechamento é só do que está correndo.
+  const configMeses = !periodo ? meses : periodo.atual ? periodo.meses : [];
   const mesesDecorridos = configMeses.filter(m => m <= hoje).length;
   const periodoEncerrando = configMeses.length > 0 && mesesDecorridos >= configMeses.length - 1;
 
@@ -1655,7 +1698,7 @@ function _rhResumoMonetarioHtml(bhFuncs, meses, rhFuncs) {
     <div class="card-header"><span class="card-title">💰 Resumo Monetário — Banco de Horas</span></div>
     <div class="card-body">
       ${fechaHtml}
-      <div style="font-size:10px;color:var(--muted);font-weight:700;letter-spacing:.5px;margin-bottom:8px">PERÍODO COMPLETO</div>
+      <div style="font-size:10px;color:var(--muted);font-weight:700;letter-spacing:.5px;margin-bottom:8px">PERÍODO ${periodo ? periodo.label.toUpperCase() : 'COMPLETO'}</div>
       <div style="display:flex;justify-content:space-between;margin-bottom:6px">
         <span style="font-size:12px;color:var(--text2)">✅ Total extras (a pagar)</span>
         <span style="font-size:12px;font-weight:700;color:var(--green);font-variant-numeric:tabular-nums">${_rhFmtR(posGeral)}</span>
@@ -1712,17 +1755,15 @@ function renderRH() {
 
   // ── BANCO DE HORAS ──
   const MES_ABREV = ['','Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-  const mesAtual = new Date().toISOString().slice(0,7); // 'YYYY-MM'
 
-  // Registros banco de horas: agregar por funcionário
-  const bhFuncs = {}; // {nome: {mes: horas}}
-  S.bancoHoras.forEach(row => {
-    (row.registros||[]).forEach(r => {
-      if (!r.nome) return;
-      if (!bhFuncs[r.nome]) bhFuncs[r.nome] = {};
-      bhFuncs[r.nome][row.mes] = r.horas;
-    });
-  });
+  // Banco de horas: só o período em vista, uma linha por pessoa
+  const bhCtx = _rhBhContexto(S.bancoHoras, S.bhConfig, S.bhVisao);
+  const bhFuncs = _rhBhPorFunc(bhCtx.linhas, S.presencaSemana?.funcs || []);
+  const encerrou = bhCtx.opcoes[1]?.fim && (Date.now() - new Date(bhCtx.opcoes[1].fim + 'T12:00:00')) / 86400000 <= 45 ? bhCtx.opcoes[1] : null;
+  const bhPeriodoHtml = bhCtx.opcoes.length ? `<div id="bh-periodos" style="padding:10px 12px;border-bottom:1px solid var(--border)">
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${bhCtx.opcoes.map(o => `<button class="ftab${o === bhCtx.alvo ? ' ativo' : ''}" onclick="rhBhVer('${o.id}')">${o.label}</button>`).join('')}</div>
+      ${encerrou && bhCtx.alvo.id === 'atual' ? `<div style="font-size:12px;color:var(--amber);font-weight:700;margin-top:8px">⚠️ O período anterior encerrou em ${_rhDMA(encerrou.fim)}. Toque nele para conferir o que falta pagar.</div>` : ''}
+    </div>` : '';
 
   const buscaQ = (S.rhBusca||'').toLowerCase().trim();
 
@@ -1832,7 +1873,7 @@ function renderRH() {
     </div>`;
   }
 
-  const meses = [...new Set(S.bancoHoras.map(r=>r.mes))].sort();
+  const meses = bhCtx.meses;
 
   const bhFuncsFilt = buscaQ
     ? Object.fromEntries(Object.entries(bhFuncs).filter(([n])=>n.toLowerCase().includes(buscaQ)))
@@ -1843,7 +1884,7 @@ function renderRH() {
 
   let bhHtml = '';
   if (Object.keys(bhFuncs).length === 0) {
-    bhHtml = `<div class="empty" style="padding:24px"><div class="empty-icon">⏱</div><div class="empty-text">Sem dados de banco de horas para ${S.rhLoja.display}</div></div>`;
+    bhHtml = `<div class="empty" style="padding:24px"><div class="empty-icon">⏱</div><div class="empty-text">${bhCtx.alvo ? 'Nada lançado neste período' : 'Sem dados de banco de horas'} para ${S.rhLoja.display}</div></div>`;
   } else {
     const mesHeaders = meses.map(m => {
       const [y,mo] = m.split('-');
@@ -1992,10 +2033,10 @@ function renderRH() {
           ` : ''}
         </div>
       </div>
-      <div class="card-body" style="padding:0">${bhHtml}</div>
+      <div class="card-body" style="padding:0">${bhPeriodoHtml}${bhHtml}</div>
     </div>
 
-    ${_rhResumoMonetarioHtml(bhFuncs, meses, rhFuncs)}
+    ${_rhResumoMonetarioHtml(bhFuncs, meses, rhFuncs, bhCtx.alvo)}
 
     <div class="card">
       <div class="card-header" style="flex-wrap:wrap;gap:6px;align-items:center">
@@ -2029,7 +2070,8 @@ function renderComparativo() {
 
   let nOk = 0, nDiv = 0, nSemFoto = 0, totalOcrDiff = 0, nComOcr = 0;
 
-  const rows = LOJAS.map(loja => {
+  const rows = _rhLojasComMovimento(l => S.compFotos.some(f => f.loja === l.chkKey)
+    || (S.compComissoes[l.comKey]?.[String(semIdx)]?.brutos || []).some(v => parseFloat(v) > 0)).map(loja => {
     const foto = S.compFotos.find(f => f.loja === loja.chkKey);
     const brutos = S.compComissoes[loja.comKey]?.[String(semIdx)]?.brutos || Array(7).fill(0);
     const jaOk = !!(S.compOk?.[`${loja.chkKey}|${ini}`]);
@@ -2319,7 +2361,7 @@ const GUIA_SECOES = [
   { id:'vencimentos', num:'08', titulo:'Boletos', roles:['consulta'],
     resumo:'Consolidado de contas a pagar (boletos de fornecedores) de todas as lojas, agrupado por urgência.',
     corpo: _guiaCallout('info','ℹ️','Só leitura — vem da mesma fonte da aba Entradas do app Lojas (lançamento de nota fiscal). Nada é editado aqui.')
-      + _guiaPlain(['Agrupado em: 🟠 Vencidos, 🟠 Vence hoje, 🟡 Próximos 7 dias, 🔵 Próximos 30 dias, ✅ Futuros.'])
+      + _guiaPlain(['Agrupado em: 🟠 Vence hoje, 🟡 Próximos 7 dias, 🔵 Próximos 30 dias, ✅ Futuros. O que já venceu fica recolhido no fim.', 'Nota parcelada: cada data mostra só a sua parcela.'])
   },
   { id:'ferias', num:'09', titulo:'Férias', roles:['consulta'],
     resumo:'Consolidado de períodos de férias de todos os funcionários de todas as lojas.',
@@ -2642,16 +2684,14 @@ async function carregarAdmissoes() {
 
   // Varredura de segurança: admissão recente que ainda não tem linha aqui.
   try {
-    const { data: com } = await db.from('gn_comissoes')
-      .select('loja,all_data').in('loja', LOJAS.map(l => l.comKey));
+    const agora = mestraWeekIdx(getMondayOfWeek());
+    const com = await _rhEscalaSemanas([0, 1, 2, 3, 4, 5].map(n => agora - n));
     const existentes = new Set(linhas.map(a => a.loja + '|' + a.nome_norm));
     const novas = [];
     (com || []).forEach(row => {
-      const semanas = Object.keys(row.all_data || {}).filter(k => /^\d+$/.test(k));
-      if (!semanas.length) return;
-      const ultima = String(Math.max(...semanas.map(Number)));
-      // Só a semana mais recente já salva: quem saiu da loja nao volta a aparecer por aqui.
-      ((row.all_data[ultima] || {}).funcs || []).forEach(f => {
+      // Só a semana vigente (ou a mais nova antes dela): quem saiu da loja não volta a aparecer por aqui. Não a última
+      // salva: loja que planejou 2027 inteiro tem a semana 102, e o recém-admitido não está lá.
+      (getWDComFallback(row.all_data, agora)?.funcs || []).forEach(f => {
         const nome = (f && f.nome || '').trim();
         if (!nome || f.arquivado) return;
         const quando = f.cadastro_em || f.inicio_contrato || '';
@@ -2725,10 +2765,11 @@ async function carregarAvarias() {
   // Buscar só por comKey deixava as avarias dessas lojas invisíveis aqui mesmo já
   // confirmadas/com valor lançado no app Estoque (aba Terceiros).
   const keys = [...new Set(LOJAS.flatMap(l => [l.comKey, l.userKey]))];
-  const { data, error } = await db.from('gn_lojas')
-    .select('loja,all_data')
+  const { data: bruto, error } = await db.from('gn_lojas')
+    .select('loja,' + gnCampos('avariasAll'))
     .in('loja', keys);
   if (error) throw error;
+  const data = gnComAllData(bruto || []);
 
   S.avariasData = (data || []).map(row => ({
     lojaKey: row.loja,
@@ -2759,10 +2800,11 @@ async function carregarAvarias() {
 // difere do comKey usado no resto do gn-rh — por isso buscamos as duas chaves por loja.
 async function carregarVencimentos() {
   const keys = [...new Set(LOJAS.flatMap(l => [l.comKey, l.userKey]))];
-  const { data, error } = await db.from('gn_lojas')
-    .select('loja,all_data')
+  const { data: bruto, error } = await db.from('gn_lojas')
+    .select('loja,' + gnCampos('entradasAll'))
     .in('loja', keys);
   if (error) throw error;
+  const data = gnComAllData(bruto || []);
 
   const hojeD = new Date(); hojeD.setHours(0, 0, 0, 0);
   const itens = [];
@@ -2778,7 +2820,7 @@ async function carregarVencimentos() {
         if (!k.startsWith(prefix) || !Array.isArray(entries)) return;
         entries.forEach(e => {
           const vencs = (e.vencimentos && e.vencimentos.length) ? e.vencimentos : (e.vencimento ? [e.vencimento] : []);
-          vencs.forEach(venc => {
+          vencs.forEach((venc, iv) => {
             if (!venc) return;
             const key = (e.fornecedor || '—') + '|' + (e.nf || 'S/N') + '|' + venc;
             if (!nfMap[key]) {
@@ -2786,9 +2828,10 @@ async function carregarVencimentos() {
                 lojaChk: lojaObj.chkKey, lojaDisplay: lojaObj.display,
                 fornecedor: (e.fornecedor || '—').trim().toUpperCase(),
                 nf: e.nf || 'S/N', dataNF: e.dataNF || '', vencimento: venc, total: 0,
+                parc: iv + 1, parcs: vencs.length,
               };
             }
-            nfMap[key].total += (e.qtd || 0) * (e.custoUnit || 0);
+            nfMap[key].total += (e.qtd || 0) * (e.custoUnit || 0) / vencs.length;   // nota parcelada: cada data leva a sua parte
           });
         });
       });
@@ -2809,10 +2852,11 @@ async function carregarVencimentos() {
 // Fonte: gn_comissoes.all_data.ferias_geral, a mesma lista mantida pela aba
 // Férias do app Check-list — aqui só lemos e consolidamos por loja.
 async function carregarFerias() {
-  const { data, error } = await db.from('gn_comissoes')
-    .select('loja,all_data')
+  const { data: bruto, error } = await db.from('gn_comissoes')
+    .select('loja,' + gnCampos('ferias_geral'))
     .in('loja', LOJAS.map(l => l.comKey));
   if (error) throw error;
+  const data = gnComAllData(bruto || []);
 
   const itens = [];
   (data || []).forEach(row => {
@@ -2828,6 +2872,8 @@ async function carregarFerias() {
 // ══════════════════════════════════════════════
 // RENDER — AVARIAS (Tab 5)
 // ══════════════════════════════════════════════
+// "1" e "0,35" — antes saía "1.000" e "0.350", que se lê como mil.
+function _rhQtd(v) { return (parseFloat(v) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 }); }
 function renderAvarias() {
   const aguardLoja = [];
   const pendentes = [];
@@ -2881,9 +2927,9 @@ function renderAvarias() {
           </div>
           <div style="font-size:14px;font-weight:700;margin-bottom:6px">${av.insumo}</div>
           <div style="display:flex;gap:16px;font-size:12px;color:var(--muted);flex-wrap:wrap">
-            <span>Qtd: <b style="color:var(--text)">${(parseFloat(av.qtdOriginal!=null?av.qtdOriginal:av.qtd) || 0).toFixed(3)}</b> ${av.unidade||''}</span>
-            <span>Unit: <b style="color:var(--text)">R$ ${(parseFloat(av.custoUnit) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</b></span>
-            <span>Total: <b style="color:var(--red)">R$ ${(parseFloat(av.valorTotal) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</b></span>
+            <span>Qtd: <b style="color:var(--text)">${_rhQtd(av.qtdOriginal!=null?av.qtdOriginal:av.qtd)}</b> ${av.unidade||''}</span>
+            ${parseFloat(av.valorTotal) ? `<span>Unit: <b style="color:var(--text)">${fmtR(av.custoUnit)}</b></span>
+            <span>Total: <b style="color:var(--red)">${fmtR(av.valorTotal)}</b></span>` : '<span>O valor sai quando a loja confirmar.</span>'}
           </div>
         </div>
       </div>`).join('');
@@ -2910,7 +2956,7 @@ function renderAvarias() {
           ${isTerceiro?`<div style="font-size:10px;color:var(--muted);margin-bottom:4px">🤝 Terceiro: <b style="color:var(--text)">${av.terceiro||'—'}</b> · pagamento via PIX${av.motivo?' · '+av.motivo:''}</div>`:''}
           <div style="font-size:14px;font-weight:700;margin-bottom:6px">${av.insumo}</div>
           <div style="display:flex;gap:16px;font-size:12px;color:var(--muted);margin-bottom:6px;flex-wrap:wrap">
-            <span>Qtd: <b style="color:var(--text)">${(parseFloat(av.qtdOriginal!=null?av.qtdOriginal:av.qtd) || 0).toFixed(3)}</b> ${av.unidade||''}</span>
+            <span>Qtd: <b style="color:var(--text)">${_rhQtd(av.qtdOriginal!=null?av.qtdOriginal:av.qtd)}</b> ${av.unidade||''}</span>
             <span>Unit: <b style="color:var(--text)">${fmtR(av.custoUnit)}</b></span>
             <span>Total: <b style="color:var(--red)">${fmtR(av.valorTotal)}</b></span>
           </div>
@@ -3439,7 +3485,7 @@ function _buildTextoRH() {
   const refMon = getMondayOfWeek(S.opData);
   const semIdx = mestraWeekIdx(refMon);
   let totalFaltas = 0, totalCaixa = 0;
-  const linhas = LOJAS.map(loja => {
+  const linhas = _rhLojasOperacoes().map(loja => {
     const allData = S.comissoesData[loja.comKey];
     let faltas = 0, suspensoes = 0;
     if (mode === 'dia') {
@@ -3498,7 +3544,7 @@ function enviarResumoWhatsApp() {
   const refMon = getMondayOfWeek(S.opData);
   const semIdx = mestraWeekIdx(refMon);
   let totalFaltas = 0, totalCaixa = 0;
-  const linhas = LOJAS.map(loja => {
+  const linhas = _rhLojasOperacoes().map(loja => {
     const allData = S.comissoesData[loja.comKey];
     let faltas = 0, suspensoes = 0;
     if (mode === 'dia') {
@@ -3557,7 +3603,7 @@ function exportarFaltasDetalhadas() {
   }
   const refMon = getMondayOfWeek(S.opData);
   const semIdx = mestraWeekIdx(refMon);
-  const linhas = LOJAS.map(loja => {
+  const linhas = _rhLojasOperacoes().map(loja => {
     const allData = S.comissoesData[loja.comKey];
     const funcionariosComFalta = {};
     const addFalta = (nome, tipo) => {
@@ -4702,6 +4748,7 @@ function modalMigracaoFoto() {
 // ══════════════════════════════════════════════
 async function filtrarRHLoja(comKey) {
   S.rhLoja = LOJAS_COM_TESTE.find(l=>l.comKey===comKey) || LOJAS[0];
+  S.bhVisao = 'atual';
   S.rhBusca = '';
   S.rhSetorExpandido = new Set();
   S.rhSetorTodas = false;
@@ -4739,7 +4786,7 @@ async function toggleRhSetorTodas() {
 
 async function carregarSetorTodasLojas() {
   const semIdx = mestraWeekIdx(S.rhSemana || getMondayOfWeek());
-  const { data } = await db.from('gn_comissoes').select('loja,all_data').in('loja', LOJAS.map(l=>l.comKey));
+  const data = await _rhEscalaSemanas([semIdx]);
   const porLojaRaw = {};
   (data||[]).forEach(r => { porLojaRaw[r.loja] = r.all_data; });
   S._setorTodasPorLoja = LOJAS.map(loja => {
@@ -4776,19 +4823,12 @@ async function navegarRHSemana(delta) {
 function _bhRelatorioTexto(bold, range){
   const b = s => bold ? `*${s}*` : s;
   const noPeriodo = range ? (m => range.meses.includes(m)) : (() => true);
-  const bhFuncs = {};
-  S.bancoHoras.filter(row => noPeriodo(row.mes)).forEach(row => {
-    (row.registros||[]).forEach(r => {
-      if (!r.nome) return;
-      if (!bhFuncs[r.nome]) bhFuncs[r.nome] = {};
-      bhFuncs[r.nome][row.mes] = r.horas;
-    });
-  });
+  const rhFuncs = S.presencaSemana?.funcs || [];
+  const bhFuncs = _rhBhPorFunc(S.bancoHoras.filter(row => noPeriodo(row.mes)), rhFuncs);
   const nomes = Object.keys(bhFuncs).sort((a,b)=>a.localeCompare(b));
   if (!nomes.length) return null;
   const MES_ABREV = ['','Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
   const meses = [...new Set(S.bancoHoras.filter(r=>noPeriodo(r.mes)).map(r=>r.mes))].sort();
-  const rhFuncs = S.presencaSemana?.funcs || [];
   const temSal = S.bhConfig?.salariosSetor && Object.keys(S.bhConfig.salariosSetor).length > 0;
   let posGeral = 0, negGeral = 0;
   const titulo = `Banco de Horas — ${S.rhLoja.display}${range?' — '+range.label:''}`;
@@ -4822,15 +4862,9 @@ function exportarBHCSV() {
   const MES_ABREV = ['','Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
   const rhFuncs = S.presencaSemana?.funcs || [];
   const temSal = S.bhConfig?.salariosSetor && Object.keys(S.bhConfig.salariosSetor).length > 0;
-  const bhFuncs = {};
-  S.bancoHoras.forEach(row => {
-    (row.registros||[]).forEach(r => {
-      if (!r.nome) return;
-      if (!bhFuncs[r.nome]) bhFuncs[r.nome] = {};
-      bhFuncs[r.nome][row.mes] = r.horas;
-    });
-  });
-  const meses = [...new Set(S.bancoHoras.map(r=>r.mes))].sort();
+  const ctx = _rhBhContexto(S.bancoHoras, S.bhConfig, S.bhVisao);   // o mesmo período que está na tela
+  const bhFuncs = _rhBhPorFunc(ctx.linhas, rhFuncs), meses = ctx.meses;
+  if (!meses.length) { toast('Nada lançado neste período', 'err'); return; }
   const extraHeaders = temSal ? ['Setor', 'Valor/hora', 'Valor Total R$ (extra +50%)'] : [];
   const header = ['Funcionário', ...meses.map(m => {
     const [y,mo] = m.split('-');
@@ -4840,7 +4874,7 @@ function exportarBHCSV() {
     const total = meses.reduce((s,m) => s + (parseFloat(mesSaldo[m])||0), 0);
     const base = [nome, ...meses.map(m => mesSaldo[m] != null ? parseFloat(mesSaldo[m]).toFixed(1) : ''), total.toFixed(1)];
     if (temSal) {
-      const func = rhFuncs.find(f => f.nome === nome);
+      const func = _rhAchaFuncCadastro(nome, rhFuncs);
       const setor = func?.setor || '';
       const vh = _rhValorHoraFunc(nome, rhFuncs);
       const valorTotal = vh > 0 ? _rhValorHoras(total, vh).toFixed(2).replace('.',',') : '';
@@ -4868,7 +4902,7 @@ function exportarBHCSV() {
   const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  const dataLabel = new Date().toISOString().slice(0,7);
+  const dataLabel = meses[meses.length - 1];
   a.href = url; a.download = `banco-horas-${S.rhLoja.display.replace(/\s+/g,'-').toLowerCase()}-${dataLabel}.csv`;
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   URL.revokeObjectURL(url);
@@ -5011,6 +5045,9 @@ async function carregarDossie() {
   ]);
   S.dossComData = resCom.data?.all_data || null;
   S.dossBH = (resBH.data || []).filter(r => r.mes !== 'CONFIG');
+  const cfgBH = (resBH.data || []).find(r => r.mes === 'CONFIG')?.registros || null;
+  S.dossBHPeriodo = _rhBhContexto(S.dossBH, cfgBH, 'atual');
+  S.dossBHFuncs = _rhBhPorFunc(S.dossBH, getWDComFallback(S.dossComData, mestraWeekIdx(getMondayOfWeek()))?.funcs || []);
   S.dossAvaliacoesColab = Array.isArray(resAval.data?.all_data) ? resAval.data.all_data : [];
   S.dossArquivados = Array.isArray(resLoja.data?.all_data?.funcionarios_arquivados) ? resLoja.data.all_data.funcionarios_arquivados : [];
 }
@@ -5098,7 +5135,7 @@ function _dossPeriodoLabel() {
       const [yrF, moF] = (S.dossPeriodoMesFim || '').split('-').map(Number);
       return `${MES[moI] || moI}/${yrI} – ${MES[moF] || moF}/${yrF}`;
     }
-    default: return 'Histórico completo';
+    default: return 'Histórico até hoje';
   }
 }
 
@@ -5173,8 +5210,11 @@ function _buildDossEmployees() {
   });
 
   // Acumula estatísticas, mas só para quem está na lista ativa e no período selecionado
-  const { weekFilter, dayFilter } = _dossPeriodoFilter();
-  const keys = Object.keys(allData).map(Number).sort((a, b) => b - a);
+  // Só até hoje: a Escala já tem semanas planejadas pela frente (a 5x2 grava 2027 inteiro), e dia que não chegou não é presença.
+  const { weekFilter, dayFilter: diaDoPeriodo } = _dossPeriodoFilter();
+  const hojeDi = comissoesDiaIdx(isoDate(new Date()));
+  const dayFilter = (k, d) => (k < currentIdx || d <= hojeDi) && diaDoPeriodo(k, d);
+  const keys = Object.keys(allData).filter(k => /^\d+$/.test(k)).map(Number).filter(k => k <= currentIdx).sort((a, b) => b - a);
   for (const k of keys) {
     if (!weekFilter(k)) continue;
     const wd = allData[String(k)];
@@ -5203,14 +5243,10 @@ function _buildDossEmployees() {
   return employees;
 }
 
+// Saldo do período ATUAL do banco (o mesmo do Check-list); os meses de antes aparecem na ficha, sem entrar na soma.
 function _dossBHSaldo(nome) {
-  let total = 0;
-  S.dossBH.forEach(row => {
-    (row.registros || []).forEach(r => {
-      if (r.nome === nome) total += parseFloat(r.horas) || 0;
-    });
-  });
-  return total;
+  const m = (S.dossBHFuncs || {})[nome] || {};
+  return (S.dossBHPeriodo?.meses || []).reduce((t, mes) => t + (parseFloat(m[mes]) || 0), 0);
 }
 
 function _dossAvaliacoes(nome) {
@@ -5395,20 +5431,15 @@ function renderDossie() {
       let expandedHtml = '';
       if (isExp) {
         // BH por mês para este funcionário
-        const bhMeses = {};
-        S.dossBH.forEach(row => {
-          (row.registros || []).forEach(r => {
-            if (r.nome === nome) bhMeses[row.mes] = parseFloat(r.horas) || 0;
-          });
-        });
+        const bhMeses = (S.dossBHFuncs || {})[nome] || {};
         const bhMesesKeys = Object.keys(bhMeses).sort();
         const bhRows = bhMesesKeys.length > 0
           ? bhMesesKeys.map(m => {
               const [y, mo] = m.split('-');
-              const h = bhMeses[m];
+              const h = parseFloat(bhMeses[m]) || 0, fora = !(S.dossBHPeriodo?.meses || []).includes(m);
               const hc = h > 0 ? 'var(--green)' : h < 0 ? 'var(--red)' : 'var(--muted)';
               return `<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--border)">
-                <span style="font-size:12px;color:var(--muted)">${MES_ABREV_D[parseInt(mo)]} ${y}</span>
+                <span style="font-size:12px;color:var(--muted)">${MES_ABREV_D[parseInt(mo)]} ${y}${fora ? ' · período encerrado' : ''}</span>
                 <span class="num" style="font-size:13px;font-weight:700;color:${hc}">${h > 0 ? '+' : ''}${h}h</span>
               </div>`;
             }).join('')
@@ -5778,10 +5809,11 @@ function gerarDossPDF() {
 // RENDER — VENCIMENTOS / BOLETOS (Tab 7)
 // ══════════════════════════════════════════════
 function filtrarVencLoja(chkKey) {
-  S.vencLoja = chkKey;
+  S.vencLoja = chkKey; S.vencPassados = 0;
   renderVencimentos();
 }
 
+function vencVerPassados(n) { S.vencPassados = n; renderVencimentos(); }
 function renderVencimentos() {
   const lojaFiltros = [
     `<button class="ftab${S.vencLoja===''?' ativo':''}" onclick="filtrarVencLoja('')">Todas</button>`,
@@ -5798,7 +5830,9 @@ function renderVencimentos() {
     else if (it.diff <= 30) grupos.mes.push(it);
     else grupos.futuro.push(it);
   });
-  const totalVenc = grupos.vencido.reduce((s,it)=>s+it.total,0) + grupos.hoje.reduce((s,it)=>s+it.total,0);
+  const aVencer = itens.filter(it => it.diff >= 0), soma = l => l.reduce((s, it) => s + it.total, 0);
+  // O app não registra pagamento: o que já venceu fica recolhido, do mais novo pro mais antigo, sem ser chamado de "a pagar".
+  const passados = [...grupos.vencido].reverse(), LOTE = 50, nPass = S.vencPassados || 0;
 
   // Visão por período — calendário (hoje / semana atual seg-dom / mês atual), independente
   // dos grupos "próximos 7/30 dias" da lista abaixo (que são janela rolante, não calendário).
@@ -5815,7 +5849,7 @@ function renderVencimentos() {
   const row = (it, cor) => `<div style="display:flex;justify-content:space-between;align-items:flex-start;padding:8px 12px;border-bottom:1px solid var(--border)">
     <div style="flex:1;min-width:0">
       <div style="font-size:12px;font-weight:700">${esc(it.fornecedor)}</div>
-      <div style="font-size:10px;color:var(--muted)">${esc(it.lojaDisplay)} · NF ${esc(it.nf)}${it.dataNF?' · '+fmtBRShort(it.dataNF):''}</div>
+      <div style="font-size:10px;color:var(--muted)">${esc(it.lojaDisplay)} · NF ${esc(it.nf)}${it.parcs>1?` · parcela ${it.parc} de ${it.parcs}`:''}${it.dataNF?' · '+fmtBRShort(it.dataNF):''}</div>
     </div>
     <div style="text-align:right;flex-shrink:0;margin-left:10px">
       <div style="font-size:12px;font-weight:800;color:${cor}">${fmtBRShort(it.vencimento)}</div>
@@ -5830,11 +5864,17 @@ function renderVencimentos() {
 
   const content = itens.length === 0
     ? `<div class="empty"><div class="empty-icon">📅</div><div class="empty-text">Nenhum vencimento registrado${S.vencLoja?' para esta loja':''}.<br>Lançado ao dar entrada de nota fiscal no app Lojas.</div></div>`
-    : `${bloco('🟠 Prazo alcançado', 'var(--amber)', grupos.vencido)}
+    : `${aVencer.length ? '' : '<div class="empty" style="padding:20px"><div class="empty-text">Nenhum boleto de hoje em diante.</div></div>'}
        ${bloco('🟠 Vence hoje', 'var(--amber)', grupos.hoje)}
        ${bloco('🟡 Próximos 7 dias', 'var(--amber)', grupos.semana)}
        ${bloco('🔵 Próximos 30 dias', 'var(--accent)', grupos.mes)}
-       ${bloco('✅ Futuros', 'var(--green)', grupos.futuro)}`;
+       ${bloco('✅ Futuros', 'var(--green)', grupos.futuro)}
+       ${passados.length ? `<div class="card" id="venc-passados" style="margin-bottom:10px;padding:12px">
+         <div style="font-size:13px;font-weight:800">Já venceram: ${passados.length.toLocaleString('pt-BR')} · ${money(soma(passados))}</div>
+         <div style="font-size:12px;color:var(--muted);margin:3px 0 9px">O app não registra pagamento, então aqui estão pagos e não pagos juntos, desde o começo.</div>
+         <button class="btn btn-sec btn-sm" onclick="vencVerPassados(${nPass ? 0 : LOTE})">${nPass ? 'Recolher' : 'Ver os mais recentes'}</button>
+       </div>${nPass ? bloco('🟠 Já venceram', 'var(--amber)', passados.slice(0, nPass)).replace(` · ${Math.min(nPass, passados.length)}</div>`, ` · ${Math.min(nPass, passados.length)} de ${passados.length}</div>`)
+         + (passados.length > nPass ? `<button class="btn btn-sec" style="width:100%" onclick="vencVerPassados(${nPass + LOTE})">Ver mais ${LOTE}</button>` : '') : ''}` : ''}`;
 
   $('content').innerHTML = `
     <div class="sec-header">
@@ -5842,8 +5882,8 @@ function renderVencimentos() {
     </div>
     <div class="filter-row">${lojaFiltros}</div>
     <div class="stat-row" style="grid-template-columns:repeat(2,1fr)">
-      <div class="stat ${totalVenc>0?'r':''}"><div class="stat-val num" style="font-size:16px">${money(totalVenc)}</div><div class="stat-lbl">A pagar agora</div></div>
-      <div class="stat"><div class="stat-val">${itens.length}</div><div class="stat-lbl">Boleto(s)</div></div>
+      <div class="stat b"><div class="stat-val num" style="font-size:16px">${money(soma(aVencer))}</div><div class="stat-lbl">De hoje em diante</div></div>
+      <div class="stat"><div class="stat-val">${aVencer.length}</div><div class="stat-lbl">Boleto(s) a vencer</div></div>
     </div>
     <div class="stat-row">
       <div class="stat ${totalHojeCal>0?'r':''}"><div class="stat-val num" style="font-size:16px">${money(totalHojeCal)}</div><div class="stat-lbl">Vence hoje</div></div>
@@ -5909,13 +5949,13 @@ function renderAdmissoes() {
   };
 
   const bloco = (titulo, lista, vazio) => `<div class="card" style="margin-bottom:12px">
-    <div class="card-head"><span>${titulo}</span><span style="font-size:11px;color:var(--muted)">${lista.length}</span></div>
+    <div class="card-header"><span class="card-title">${titulo}</span><span style="font-size:11px;color:var(--muted)">${lista.length}</span></div>
     ${lista.length ? lista.map(linha).join('') : `<div style="padding:14px;text-align:center;font-size:11px;color:var(--muted)">${vazio}</div>`}
   </div>`;
 
   const aviso = novas.length
     ? `<div style="background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.35);border-radius:9px;padding:10px 12px;margin-bottom:12px">
-        <div style="font-size:12px;font-weight:800;color:var(--red)">🔔 ${novas.length} admissão${novas.length > 1 ? 'ões' : ''} nova${novas.length > 1 ? 's' : ''} pra conferir</div>
+        <div style="font-size:12px;font-weight:800;color:var(--red)">🔔 ${novas.length} ${novas.length > 1 ? 'admissões novas' : 'admissão nova'} pra conferir</div>
         <div style="font-size:11px;color:var(--muted);margin-top:2px">Cadastradas pela loja no Check-list e ainda sem ciência do RH. Dar ciência não conclui nada — só tira o aviso.</div>
       </div>`
     : '';
