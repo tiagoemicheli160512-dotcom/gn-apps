@@ -1618,3 +1618,14 @@ sumia ao reabrir. Agora, em `gn-avaliacoes.html` (bloco NUVEM), sem mudança no 
   mesma ordem de parâmetros, senão não junta. Teste: `e2e_verificacao_natal.js`.
 - Fusão da escala com a semana anterior (`_escalaHomeMesclarFuncsFaltantes`, `_gnEscMesclarFuncsFaltantes` e a do Check-list):
   confere o nome antigo **dos dois lados**; só de um, quem voltou ao nome antigo aparecia duas vezes (Bangu, 25/12).
+
+## Vínculo da nota: só mestre e compras mudam (desde 25/12/2026)
+
+Pedido do dono. O vínculo (`nfMapeamentos`) vale pra rede toda. Em Lojas › Vínculos, gerente, sub, supervisão e
+administrador só consultam; mudar ou apagar é de cargo **mestre ou compras** (`_podeMudarVinculo`).
+- A loja continua criando o vínculo de item **novo** e corrigindo a **própria** nota. Se já existe vínculo pra outro
+  item (`_vinculoTravado`), a correção vale só naquele lançamento (`itemDaLoja`; `_reaplicarVinculosEntradas` pula).
+  Com senha de mestre/compras muda o vínculo; vínculo pra item fora do cadastro não trava.
+- Caminho novo que mude vínculo passa por `_criarVinculoNF`. `salvarVinculos` grava só as linhas mexidas e marca o
+  apagado em `nfMapeamentosRemovidos` (sem a marca, outro aparelho trazia de volta).
+Teste: `e2e_lojas_vinculos_restrito.js`.
