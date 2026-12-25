@@ -79,10 +79,30 @@ select,input{width:100%;min-height:48px;border:1px solid #CDB9AA;border-radius:1
   pintar();
   function momento() { var o = OPC[qual][1]; if (o === null) return new Date(); if (o === 'outro') { var d = new Date($('dh').value); return isNaN(d) ? new Date() : d; } return o; }
 
+  // Acesso a cada app: o do cadastro da pessoa (nunca o de mestre). Sem cadastro ligado à Escala, o de
+  // uma gerência comum. Sem isto o Lojas parava no login: "não tem acesso ao GN Lojas" (25/12/2026).
+  var APP = { 'gn-checklist.html': 'checklist', 'gn-lojas.html': 'lojas', 'gn-pedidos.html': 'pedidos', 'gn-caixa.html': 'caixa', 'gn-comissoes.html': 'comissoes', 'gn-avaliacoes.html': 'avaliacoes', 'gn-manutencao.html': 'manutencao' };
+  var chave = function (n) { return String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase(); };
+  var acessos = {};   // 'loja' → { 'nome na escala': permissoes }
+  function lerAcessos(l) {
+    if (acessos[l.userKey]) return;
+    fetch(window.GN_SB_URL + '/rest/v1/gn_usuarios_publico?ativo=eq.true&cargo=in.(gerente,sub_gerente)&loja=eq.' + encodeURIComponent(l.userKey) + '&select=permissoes', { headers: { apikey: window.GN_SB_KEY, Authorization: 'Bearer ' + window.GN_SB_KEY } })
+      .then(function (r) { return r.ok ? r.json() : null; }).then(function (rows) {
+        if (!Array.isArray(rows)) return; var m = acessos[l.userKey] = {};
+        rows.forEach(function (u) { var k = u && u.permissoes && chave(u.permissoes.escala_nome); if (k) m[k] = u.permissoes; });
+      }).catch(function () {});
+  }
+  function acesso(l, cargo, nome) {
+    var real = nome && (acessos[l.userKey] || {})[chave(nome)];
+    var a = Object.assign({}, real || { checklist: true, lojas: true, caixa: true, avaliacoes: true, comissoes: cargo === 'gerente' });
+    delete a.master; if (nome) a.escala_nome = nome;
+    return a;
+  }
+
   // Quem: a gerência que está na Escala da loja, com o que ela marca naquele dia (o dia vira às 5h).
   var pedido = 0;
   function gerencia() {
-    var n = ++pedido, l = window.gnLojaPorChave($('loja').value), s = $('quem'); if (!l) return;
+    var n = ++pedido, l = window.gnLojaPorChave($('loja').value), s = $('quem'); if (!l) return; lerAcessos(l);
     s.innerHTML = ''; s.add(new Option('Gerente', 'gerente|')); s.add(new Option('Subgerente', 'sub_gerente|'));
     var d = new Date(momento().getTime() - 5 * 3600000); d.setHours(12, 0, 0, 0);
     var idx = Math.floor(Math.round((d - new Date(2026, 0, 5, 12)) / 86400000) / 7), dia = (d.getDay() + 6) % 7, ks = [0, 1, 2, 3, 4, 5].map(function (q) { return idx - q; }).filter(function (k) { return k >= 0; });
@@ -103,13 +123,16 @@ select,input{width:100%;min-height:48px;border:1px solid #CDB9AA;border-radius:1
   $('loja').onchange = gerencia; gerencia();
 
   // O teste
-  var seguradas = 0;
+  var seguradas = 0, base = '';
   function abrir() {
     var l = window.gnLojaPorChave($('loja').value), q = $('quem').value.split('|'), quando = momento(), desvio = quando.getTime() - Date.now();
-    var u = { id: 999999999, nome: q[1] || (q[0] === 'gerente' ? 'Gerente' : 'Subgerente'), cargo: q[0], loja: l.userKey, permissoes: q[1] ? { escala_nome: q[1] } : {} };
+    var u = { id: 999999999, nome: q[1] || (q[0] === 'gerente' ? 'Gerente' : 'Subgerente'), cargo: q[0], loja: l.userKey, permissoes: acesso(l, q[0], q[1]) };
+    // O app escolhido sempre abre no teste; se a pessoa não tem esse acesso, a faixa avisa.
+    var ap = APP[$('app').value]; base = 'Teste: nada é gravado';
+    if (ap && !u.permissoes[ap]) { u.permissoes[ap] = true; base += '. Fora do teste, esta pessoa não entra neste app'; }
     var ts = quando.getTime(), local = { gn_session_v1: JSON.stringify(Object.assign({ ts: ts }, u)), gn_comandas_session_v1: JSON.stringify({ user: u, ts: ts }), gn_aviso_guia_v1: '1' };
     var tema = localStorage.getItem('gn_tema'); if (tema) local.gn_tema = tema;
-    seguradas = 0; $('f2').textContent = 'Teste: nada é gravado';
+    seguradas = 0; $('f2').textContent = base;
     $('f1').textContent = l.display + ' · ' + DIA[quando.getDay()].slice(0, 3) + ' ' + dm(quando) + ', ' + z(quando.getHours()) + ':' + z(quando.getMinutes());
     window.__gnTeste = window.gnTesteModo.criar({ sess: u, desvio: desvio, local: local, sessao: {}, aoSegurar: function () { seguradas++; $('f2').textContent = 'Teste: ' + seguradas + (seguradas === 1 ? ' gravação segurada' : ' gravações seguradas'); } });
     var f = document.createElement('iframe'); f.name = 'gn-teste'; f.title = 'App em teste';
