@@ -234,6 +234,14 @@ input.bruto:focus{
   box-shadow:0 0 0 3px var(--or-glow);
 }
 
+/* Celular (25/12/2026): o bruto saía cortado ("2114.") — o campo ganha o espaço do resto. */
+@media(max-width:480px){
+  .caixa-row{padding:12px 10px;grid-template-columns:34px minmax(96px,1fr) 84px 62px;gap:7px}
+  .caixa-row .vv{font-size:12px;letter-spacing:-.4px;white-space:nowrap}
+  .caixa-row .vl{white-space:nowrap}
+  input.bruto{padding:9px 7px;font-size:13.5px;letter-spacing:-.3px}
+}
+
 /* ── KPI BOX ────────────────────────────────────────────────────── */
 .kpi-sum{
   background:linear-gradient(135deg,var(--gr-bg),rgba(22,163,74,.06));
@@ -769,7 +777,7 @@ let usuarioObjAtual = null;
 let abasPermitidas = null;
 let syncStatus = 'idle';
 let logEntries = [];
-let state = {tab:'semana',semIdx:0,mesIdx:0,whaTipo:'geral',expanded:{},visibleSlots:{},allData:{},rankPeriodo:'ano',rankMes:0};
+let state = {tab:'semana',semIdx:0,mesIdx:null,whaTipo:'geral',expanded:{},visibleSlots:{},allData:{},rankPeriodo:'ano',rankMes:0};
 
 const K  = k => `gn_${LOJA}_${k}`;
 const ld = (k,d) => { try { const v=localStorage.getItem(K(k)); return v?JSON.parse(v):d; } catch{return d;} };
@@ -869,7 +877,7 @@ function _abrirLoja(key, nome) {
   // folga lá sem perceber. Foi o que o dono viu ("tem gente vendo a semana errada").
   // Quem quiser outra semana continua escolhendo, agora de propósito (ver setSemIdx).
   state.semIdx  = calcSemIdxAtual();
-  state.mesIdx  = 0; state.anoRel = null;
+  state.mesIdx  = null; state.anoRel = null; _revVisto = null;
   state.whaTipo = 'geral';
   state.expanded = {};
   state.visibleSlots = {};
@@ -1046,11 +1054,17 @@ function getSaldoAntes(semIdx) {
 
 
 // ── TAB SEMANA ────────────────────────────────────────────────────────────
+// Valor nos campos de digitar: "2.114,04", sem R$; zero fica vazio.
+const _valCampo = n => { n=parseFloat(n)||0; return n>0?n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}):''; };
+const _mesmoValor = (a,b) => Math.abs((parseFloat(a)||0)-(parseFloat(b)||0))<0.006;
 function updBruto(d,v) {
   const val = parseBRL(v);
   // Atualizar input com valor limpo
   const inp = document.getElementById(`bruto-${d}`);
-  if(inp) inp.value = val > 0 ? String(val) : '';
+  if(inp) inp.value = _valCampo(val);
+  // Tocou e saiu sem mudar: nada a gravar. Antes o dia virava "digitado aqui" e podia passar por cima do
+  // repique que o Caixa tivesse acabado de mandar (25/12/2026).
+  if(_mesmoValor(val,getWD(state.semIdx).brutos[d])) return;
   const wd={...getWD(state.semIdx)};
   wd.brutos=[...wd.brutos]; wd.brutos[d]=val;
   setWD(state.semIdx,wd);
@@ -1193,6 +1207,7 @@ function _removerFuncionarioConfirmado(i,nomeAtual,motivo){
 function toggleFunc(i){ state.expanded[i]=!state.expanded[i]; renderFuncs(document.getElementById('content'),CAL[state.semIdx]); }
 function updNome(i,v){
   const wd={...getWD(state.semIdx)};
+  if((wd.funcs[i]?.nome||'')===v) return;
   wd.funcs=[...wd.funcs]; wd.funcs[i]={...wd.funcs[i],nome:v};
   setWD(state.semIdx,wd);
 }
@@ -1224,7 +1239,7 @@ function updAfastamentoJust(i,v){
 
 // ── TAB POOL ──────────────────────────────────────────────────────────────
 function updDist(v){ const wd={...getWD(state.semIdx),dist:v}; setWD(state.semIdx,wd); renderPool(document.getElementById('content')); }
-function updVDist(v){ const val=parseBRL(v); const wd={...getWD(state.semIdx),vDist:val}; setWD(state.semIdx,wd); renderPool(document.getElementById('content')); _logAuditoriaCom('ALTERAR_VALOR_DISTRIBUIR',{semana:'S'+String(CAL[state.semIdx]?.num||'?').padStart(2,'0'),valor:val}); }
+function updVDist(v){ const val=parseBRL(v); const _vd=document.getElementById('pool-vdist'); if(_mesmoValor(val,getWD(state.semIdx).vDist)){ if(_vd) _vd.value=_valCampo(val); return; } const wd={...getWD(state.semIdx),vDist:val}; setWD(state.semIdx,wd); renderPool(document.getElementById('content')); _logAuditoriaCom('ALTERAR_VALOR_DISTRIBUIR',{semana:'S'+String(CAL[state.semIdx]?.num||'?').padStart(2,'0'),valor:val}); }
 
 
 // ── TAB WHATSAPP ──────────────────────────────────────────────────────────
@@ -1285,7 +1300,7 @@ ${'-'.repeat(32)}
 function gerarTextoMes(){
   const ano=_anoRel(), meses=_mesesDoAno(ano);
   const mesArr=Object.entries(meses).map(([k,v])=>([+k,v]));
-  const mi=state.mesIdx<mesArr.length?state.mesIdx:0;
+  const mi=_mesSel(mesArr);
   const [mesNum,semanas]=mesArr[mi];
   const calcs=semanas.map(w=>calcSemana(getWD(w.idx),getSaldoAntes(w.idx)));
   const nomes=[...new Set(semanas.flatMap(w=>getWD(w.idx).funcs.filter(f=>f.nome.trim()).map(f=>f.nome.trim())))].sort(gnCmpNome);
@@ -1354,13 +1369,16 @@ function gerarTextoIndividual(){
 function gerarTextoAlertas(){
   const ano=_anoRel(), meses=_mesesDoAno(ano);
   const alertas=[];
-  Object.entries(meses).forEach(([m,sems])=>{
+  Object.entries(meses).reverse().forEach(([m,sems])=>{   // mês mais novo primeiro
     const fMap={};
     sems.forEach(w=>{
       const wd=getWD(w.idx);
       wd.funcs.forEach(f=>{
         if(!f.nome.trim()) return;
-        if(!fMap[f.nome]) fMap[f.nome]={nFS:0,nAt:0,ocorrencias:[]};
+        if(!fMap[f.nome]) fMap[f.nome]={nFS:0,nAt:0,ocorrencias:[],efeito:[]};
+        // O corte é por SEMANA (calcSemana): 1 falta paga metade, 2 ou mais zera.
+        const nSem=f.dias.filter(s=>['FALTA','SUSPENSÃO'].includes(s)).length;
+        if(nSem) fMap[f.nome].efeito.push(`S${String(w.num).padStart(2,'0')} ${nSem>=2?'zerada':'50%'}`);
         f.dias.forEach((s,d)=>{
           if(['FALTA','SUSPENSÃO'].includes(s)){
             fMap[f.nome].nFS++;
@@ -1373,7 +1391,7 @@ function gerarTextoAlertas(){
       });
     });
     Object.entries(fMap).forEach(([nome,v])=>{
-      if(v.nFS>=2||v.nAt>=2) alertas.push({nome,mes:MESES_PT[+m],nFS:v.nFS,nAt:v.nAt,ocorrencias:v.ocorrencias});
+      if(v.nFS>=2||v.nAt>=2) alertas.push({nome,mes:MESES_PT[+m],nFS:v.nFS,nAt:v.nAt,ocorrencias:v.ocorrencias,efeito:v.efeito});
     });
   });
   const TIPO_ICO={FALTA:'❌',SUSPENSÃO:'🚫',ATESTADO:'📄',JUSTIFICATIVA:'📝'};
@@ -1389,7 +1407,7 @@ function gerarTextoAlertas(){
   alertas.forEach(a=>{
     txt+=`⛔ *${a.nome}* — ${a.mes}
 `;
-    if(a.nFS>=2) txt+=`  Total: ${a.nFS} faltas/suspensões → mult 0%
+    if(a.nFS>=2) txt+=`  Total: ${a.nFS} faltas/suspensões no mês · gorjeta: ${a.efeito.join(', ')}
 `;
     if(a.nAt>=2) txt+=`  Total: ${a.nAt} atestados
 `;
@@ -1466,7 +1484,7 @@ function gerarTextoGeral(){
   // Alertas do ano
   const meses=_mesesDoAno(sem.year);
   const alertas=[]; let totalAnual=0;
-  Object.entries(meses).forEach(([m,sems])=>{
+  Object.entries(meses).reverse().forEach(([m,sems])=>{
     const fMap={};
     sems.forEach(w=>{
       const c2=calcSemana(getWD(w.idx),getSaldoAntes(w.idx));
@@ -1867,6 +1885,9 @@ function _syncNow(){
 }
 // Envios que já confirmaram: a recarga compara antes e depois (ver carregarDaNuvem).
 let _enviosOk = 0;
+// Última versão da linha já aplicada aqui: a recarga automática pergunta só o `rev` e baixa a loja (~3 MB)
+// quando ele mudou (25/12/2026).
+let _revVisto = null;
 async function _syncNowExec(){
   // A loja deste envio. Se a pessoa trocar de loja no meio, a resposta não vale pra loja da tela.
   const loja=LOJA;
@@ -1931,6 +1952,7 @@ async function _syncNowExec(){
     }
     if(LOJA!==loja) return;
     _enviosOk++;
+    _revVisto=null;   // a próxima recarga confere inteira uma vez, já com o que foi gravado
     const mudouNoMeio=JSON.stringify(state.allData)!==enviadoTxt;
     // Subiu: os dias digitados aqui já estão no servidor, então param de vencer o Caixa.
     // Só limpa depois do PATCH dar certo — numa falha de rede eles têm que continuar
@@ -1966,7 +1988,14 @@ async function carregarDaNuvem(silent,forcarRemoto){
   if(!silent) { syncStatus='syncing'; atualizarSyncUI(); }
   const enviosAntes=_enviosOk, loja=LOJA;
   try{
-    const res=await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${loja}&select=all_data`,{headers:{'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON}});
+    if(silent&&!forcarRemoto&&_revVisto&&_revVisto.loja===loja&&_revVisto.rev!=null){
+      const rr=await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${loja}&select=rev`,{headers:{'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON}});
+      if(!rr.ok) throw new Error('HTTP '+rr.status);
+      const r1=await rr.json();
+      if(LOJA!==loja) return;
+      if(r1.length&&_revVisto&&r1[0].rev===_revVisto.rev){ if(!syncPendente){ syncStatus='ok'; sv('lastSync',new Date().toISOString()); } atualizarSyncUI(); return; }
+    }
+    const res=await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${loja}&select=all_data,rev`,{headers:{'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON}});
     if(!res.ok) throw new Error('HTTP '+res.status);
     const rows=await res.json();
     // Trocou de loja enquanto esta leitura vinha: aplicar misturava a equipe e as semanas das duas lojas
@@ -1983,6 +2012,7 @@ async function carregarDaNuvem(silent,forcarRemoto){
       // Assinatura do que VEIO do servidor, não do mesclado: o que este aparelho ainda tem
       // de diferente continua contando como edição dele.
       _baseSyncGravar(parsed);
+      _revVisto=rows[0].rev!=null?{loja,rev:rows[0].rev}:null;
     }
     syncStatus='ok'; sv('lastSync',new Date().toISOString());
     // Recarga automática (a cada 25 s): redesenha sem apagar o que está sendo digitado.
@@ -2215,7 +2245,7 @@ function renderSemana(ct,sem){
       <div><div class="dl">${day.nome}</div><div class="dd">${String(day.d).padStart(2,'0')}/${String(day.m).padStart(2,'0')}</div></div>
       <div><div class="vl">Bruto</div>
         <input class="bruto" type="text" inputmode="numeric" placeholder="0,00"
-          id="bruto-${d}" value="${wd.brutos[d]||''}"
+          id="bruto-${d}" value="${_valCampo(wd.brutos[d])}"
           onfocus="this.select()" onblur="updBruto(${d},this.value)"></div>
       <div><div class="vl">90% Base</div><div class="vv bl" id="e90-${d}">${fmtBRL(calc.dias[d].e90)}</div></div>
       <div><div class="vl">Cota/Ativo</div><div class="vv gr" id="cota-${d}">${fmtBRL(calc.dias[d].cotaUnit)}</div></div>
@@ -2291,7 +2321,7 @@ function renderPool(ct){
       <div class="pool-row" style="flex-direction:column;align-items:flex-start;gap:6px">
         <span class="pl">Valor a distribuir (0 = tudo)</span>
         <input class="pi" id="pool-vdist" type="text" inputmode="decimal" placeholder="0,00"
-          value="${wd.vDist||''}" onfocus="this.select()" onblur="updVDist(this.value)">
+          value="${_valCampo(wd.vDist)}" onfocus="this.select()" onblur="updVDist(this.value)">
       </div>
       ${eRows}</div>
     <div class="sec-title">Distribuição individual</div>
@@ -2309,13 +2339,21 @@ function _mesesDoAno(ano){
   CAL.forEach((w,i)=>{ if(w.year!==ano) return; (meses[w.month]=meses[w.month]||[]).push({...w,idx:i}); });
   return meses;
 }
+// Mês dos totais: o escolhido na aba ou, sem escolha, o da semana aberta (25/12/2026: abria sempre em janeiro).
+function _mesSel(mesArr){
+  if(state.mesIdx!=null&&state.mesIdx<mesArr.length) return state.mesIdx;
+  const w=CAL[state.semIdx]||CAL[0], i=mesArr.findIndex(([m,sems])=>m===w.month&&sems[0].year===w.year);
+  return i>=0?i:mesArr.length-1;
+}
+// O mês aberto à vista na fila de meses (dezembro ficava escondido à direita).
+function _mesAVista(ct){ ct.querySelectorAll('.mes-tabs').forEach(f=>{ const b=f.querySelector('.mt.on'); if(b) f.scrollLeft=b.offsetLeft-f.offsetLeft-(f.clientWidth-b.offsetWidth)/2; }); }
 function _anosHtml(){
   const sel=_anoRel(), fim=Math.max(CAL[calcSemIdxAtual()].year, sel);
   if(fim<=CAL[0].year) return '';
   let h=''; for(let a=CAL[0].year;a<=fim;a++) h+=`<button class="mt${a===sel?' on':''}" onclick="setAnoRel(${a})">${a}</button>`;
   return `<div class="anos-rel" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${h}</div>`;
 }
-function setAnoRel(a){ state.anoRel=a; render(); }
+function setAnoRel(a){ state.anoRel=a; state.mesIdx=null; render(); }
 // <option> das semanas, separadas por ano: com 2027 no calendário, "S01…S52" se repete na lista.
 function _optsSemanas(){
   const g={};
@@ -2327,7 +2365,7 @@ function _optsSemanas(){
 function renderResumo(ct){
   const ano=_anoRel(), meses=_mesesDoAno(ano);
   const mesArr=Object.entries(meses).map(([k,v])=>([+k,v]));
-  const mi=state.mesIdx<mesArr.length?state.mesIdx:0;
+  const mi=_mesSel(mesArr);
   const [mesNum,semanas]=mesArr[mi];
   const calcs=semanas.map(w=>calcSemana(getWD(w.idx),getSaldoAntes(w.idx)));
   const nomes=[...new Set(semanas.flatMap(w=>getWD(w.idx).funcs.filter(f=>f.nome.trim()).map(f=>f.nome.trim())))].sort(gnCmpNome);
@@ -2357,6 +2395,7 @@ function renderResumo(ct){
       <span class="vv gd">${fmtBRL(getWD(w.idx).brutos.reduce((s,v)=>s+(parseFloat(v)||0),0))}</span>
     </div>`).join('')}
   </div>`;
+  _mesAVista(ct);
 }
 function setMesIdx(i){state.mesIdx=i;renderResumo(document.getElementById('content'));}
 
@@ -2372,7 +2411,7 @@ function renderRelatorio(ct){
   const meses={};semsFilter.forEach(w=>{if(!meses[w.month])meses[w.month]=[];meses[w.month].push(w);});
   let totalLiq=0,mesMaxF='—',maxF=0;const alertas=[];
   const funcAnual={};
-  Object.entries(meses).forEach(([m,sems])=>{
+  Object.entries(meses).reverse().forEach(([m,sems])=>{   // alertas do mês mais novo primeiro
     const fMap={};
     sems.forEach(w=>{
       const wd=getWD(w.idx);const calc=calcSemana(wd,getSaldoAntes(w.idx));
@@ -2388,7 +2427,7 @@ function renderRelatorio(ct){
       });
     });
     const tf=Object.values(fMap).reduce((s,v)=>s+v.nFS,0);
-    if(tf>maxF){maxF=tf;mesMaxF=MESES_PT[+m];}
+    if(tf>=maxF&&tf>0){maxF=tf;mesMaxF=MESES_PT[+m];}
     Object.entries(fMap).forEach(([nome,v])=>{
       if(v.nFS>=2)alertas.push({nome,mes:MESES_PT[+m],tipo:'⛔ FALTA',det:`${v.nFS} faltas/susp + ${v.nAt} atestados`});
       else if(v.nAt>=2)alertas.push({nome,mes:MESES_PT[+m],tipo:'⚠ ATESTADO',det:`${v.nAt} atestados`});
@@ -2469,7 +2508,7 @@ function gerarPDFComissoes(){gerarPDF(getTextoAtual(),'Relatório Gorjetas');}
 function renderBackup(ct){
   const dataStr=JSON.stringify(state.allData,null,2);
   const dataSize=(new Blob([dataStr]).size/1024).toFixed(1);
-  const nSemanas=Object.keys(state.allData).length;
+  const nSemanas=Object.keys(state.allData).filter(k=>/^\d+$/.test(k)).length;
   const nFuncs=[...new Set(Object.values(state.allData).flatMap(wd=>(wd.funcs||[]).filter(f=>f.nome?.trim()).map(f=>f.nome.trim())))].length;
   ct.innerHTML=`<div class="pad">
     <div class="sec-title">◄ Gerenciar Dados</div>
@@ -2477,20 +2516,20 @@ function renderBackup(ct){
       <div class="bk-title">💾 Exportar</div>
       <div class="bk-info">${nSemanas} semanas · ${nFuncs} funcionários · ${dataSize} KB</div>
       <button class="btn-bk btn-save" onclick="exportarDados()">⬇️ Baixar backup (.json)</button>
-      <button class="btn-bk btn-save" style="background:var(--grk);margin-top:0" onclick="copiarDados()">📋 Copiar dados</button>
+      <button class="btn-bk btn-save" style="background:#15803D;margin-top:0" onclick="copiarDados()">📋 Copiar dados</button>
     </div>
-    <div class="bk-card">
-      <div class="bk-title">📂 Importar</div>
-      <div class="bk-info">Cole um backup para restaurar todos os dados. ⚠️ Substitui os dados atuais.</div>
+    ${_ehMestreGor()?`<div class="bk-card">
+      <div class="bk-title">📂 Importar (só mestre)</div>
+      <div class="bk-info">Cole um backup desta loja. ⚠️ Troca a equipe, os dias e o pool das semanas que estão no arquivo, para todos os aparelhos. O repique continua o do Caixa.</div>
       <div id="bk-status" class="bk-status"></div>
       <textarea class="bk-ta" id="bk-import-ta" placeholder="Cole aqui o JSON do backup..."></textarea>
       <button class="btn-bk btn-rest" onclick="importarDados()">⬆️ Restaurar backup</button>
     </div>
     <div class="bk-card">
-      <div class="bk-title">🗑️ Limpar</div>
-      <div class="bk-info">Remove todos os dados deste dispositivo.</div>
-      <button class="btn-bk btn-clear" onclick="limparDados(this)">🗑️ Apagar todos os dados</button>
-    </div>
+      <div class="bk-title">🗑️ Limpar este aparelho (só mestre)</div>
+      <div class="bk-info">Apaga a cópia guardada aqui e baixa tudo de novo. O que está na nuvem não muda.</div>
+      <button class="btn-bk btn-clear" onclick="limparDados(this)">🗑️ Limpar e baixar de novo</button>
+    </div>`:''}
   </div>`;
 }
 function exportarDados(){
@@ -2505,26 +2544,58 @@ function copiarDados(){
   if(navigator.clipboard)navigator.clipboard.writeText(dataStr).then(()=>showToast('✓ Copiado!'));
   else{const ta=document.createElement('textarea');ta.value=dataStr;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);showToast('✓ Copiado!');}
 }
+// Restaurar e limpar são só do mestre (25/12/2026). Antes todo gerente via os dois: o backup de OUTRA loja entrava
+// sem aviso, e o primeiro lançamento depois de "apagar" gravava a semana sem equipe no banco.
+function _ehMestreGor(){ try{ return (JSON.parse(localStorage.getItem('gn_session_v1')||'null')||{}).cargo==='mestre'; }catch(e){ return false; } }
+// Quem está na semana hoje e não está no arquivo sai marcado como removido, igual a excluir na aba Equipe: sem a
+// marca, a mesclagem devolvia a pessoa ou a proteção do envio parava a sincronização.
+function _vagasDoBackup(k,funcs){
+  const hoje=(state.allData[k]||{}).funcs||[], tem=f=>!!(f&&f.nome&&f.nome.trim());
+  return mkFuncs().map((v,i)=>tem(funcs[i])?funcs[i]:{...(funcs[i]||v),...(tem(hoje[i])?{_removidoEm:Date.now()}:{})});
+}
 function importarDados(){
+  if(!_ehMestreGor()) return;
   const txt=document.getElementById('bk-import-ta').value.trim();
   const st=document.getElementById('bk-status');
-  if(!txt){st.className='bk-status err';st.textContent='Cole os dados antes de restaurar.';return;}
-  try{
-    const parsed=JSON.parse(txt);const data=parsed.data||parsed;
-    if(typeof data!=='object')throw new Error('Formato inválido');
-    state.allData=data;sv('allData',state.allData);
-    st.className='bk-status ok';st.textContent='✓ Dados restaurados!';
-    _logAuditoriaCom('IMPORTAR_BACKUP',{});
-    showToast('✓ Restaurado!');setTimeout(()=>render(),1500);
-  }catch(e){st.className='bk-status err';st.textContent='❌ JSON inválido.';}
+  const erro=m=>{st.className='bk-status err';st.textContent='❌ '+m;};
+  if(!txt) return erro('Cole os dados antes de restaurar.');
+  let parsed; try{ parsed=JSON.parse(txt); }catch(e){ return erro('JSON inválido.'); }
+  if(!parsed||typeof parsed!=='object'||!parsed.data) return erro('Este arquivo não é um backup do Gorjetas.');
+  if(parsed.loja!==LOJA) return erro(`Este backup é de outra loja (${LOJAS_LIST.find(l=>l[0]===parsed.loja)?.[1]||parsed.loja||'sem nome'}). Nada foi mudado.`);
+  const sems=Object.keys(parsed.data).filter(k=>/^\d+$/.test(k)&&CAL[+k]&&Array.isArray((parsed.data[k]||{}).funcs));
+  if(!sems.length) return erro('Nenhuma semana com equipe neste arquivo.');
+  if(!confirm(`Restaurar ${sems.length} semana(s) de ${LOJA_NOME}?\n\nBackup de ${parsed.exportedAt?new Date(parsed.exportedAt).toLocaleString('pt-BR'):'data não informada'}.\nA equipe, os dias e o pool dessas semanas voltam a ser os do arquivo, em todos os aparelhos.`)) return;
+  // Só as semanas do arquivo; o que outros apps guardam na mesma linha (férias, folgas) fica como está.
+  // Vagas completas: a que falta no arquivo vai vazia, senão quem está na nuvem naquela posição continuaria.
+  sems.forEach(k=>{ state.allData[k]={...parsed.data[k],funcs:_vagasDoBackup(k,parsed.data[k].funcs),brutos:(state.allData[k]||parsed.data[k]).brutos,_lastEdit:Date.now()}; });
+  sv('allData',state.allData);
+  syncCloud();
+  st.className='bk-status ok';st.textContent='✓ Dados restaurados!';
+  _logAuditoriaCom('IMPORTAR_BACKUP',{semanas:sems.length,backup_de:parsed.exportedAt||null});
+  showToast('✓ Restaurado!');setTimeout(()=>render(),1500);
 }
-function limparDados(btnEl){
+async function limparDados(btnEl){
+  if(!_ehMestreGor()) return;
   if(btnEl&&!btnEl.dataset.confirmando){
     btnEl.dataset.confirmando='1';const orig=btnEl.innerHTML;
     btnEl.innerHTML='⚠️ Toque de novo p/ confirmar';
     setTimeout(()=>{if(btnEl.dataset.confirmando){delete btnEl.dataset.confirmando;btnEl.innerHTML=orig;}},3000);return;
   }
-  state.allData={};sv('allData',{});_logAuditoriaCom('LIMPAR_DADOS',{});showToast('✓ Dados apagados');render();
+  // Baixa primeiro e só então troca: sem internet, ou com lançamento por enviar, nada é apagado.
+  const loja=LOJA;
+  if(syncPendente){ clearTimeout(syncTimer); await _syncNow(); }
+  if(syncPendente||LOJA!==loja){ showToast('⚠ Tem lançamento que ainda não subiu. Nada foi apagado.'); return; }
+  try{
+    const antes=_enviosOk;
+    const res=await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${loja}&select=all_data,rev`,{headers:{'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON}});
+    const rows=res.ok?await res.json():[];
+    if(LOJA!==loja||syncPendente||_enviosOk!==antes) return;
+    if(!rows.length||!rows[0].all_data||!Object.keys(rows[0].all_data).length) throw new Error('sem resposta');
+    state.allData=rows[0].all_data; sv('allData',state.allData); _baseSyncGravar(rows[0].all_data);
+    brutosDirty=new Set(); sv('brutosDirty',[]); _revVisto={loja,rev:rows[0].rev};
+    logEntries=[]; sv('log',[]);
+    showToast('✓ Aparelho limpo e dados baixados de novo'); render();
+  }catch(e){ showToast('⚠ Sem internet: nada foi apagado.'); }
 }
 
 function renderLog(ct){

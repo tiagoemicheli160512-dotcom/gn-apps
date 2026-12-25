@@ -1727,3 +1727,18 @@ Teste: `e2e_lojas_preco_da_caixa.js`.
 - `S.lojas` = só quem opera (mais a inativa na semana em que pediu); **nome** de loja se procura em `_todasLojas()`.
 - Leitura paginada sempre com `.order('id')`.
 Teste: `e2e_pedido_repetido_outro_forn.js`.
+
+## Gorjetas e Mestra: varredura (desde 25/12/2026)
+
+- **Restaurar e limpar são só do mestre** (aba Dados). Restaurar recusa backup de outra loja, troca só as semanas do
+  arquivo e nunca o repique. Limpar baixa a nuvem **antes** de trocar a cópia do aparelho. Nunca zerar `state.allData` e
+  deixar o app sincronizar: a primeira edição gravava a semana sem equipe no banco.
+- **Dinheiro**: `parseBRL("1.500")` = 1500. No Caixa, "1500.50" = 1500,50 e vírgula com 3 casas pergunta
+  (`_centavosConferir`): Itaquera 11/10/2026 tem repique 3,16 que deve ser 3.155 (esperando a loja confirmar).
+- Campo de valor tocado sem mudar não grava (`_mesmoValor`): marcava o dia como digitado e cobria o repique do Caixa.
+- Falta corta por **semana** (1 = 50%, 2+ = zero), não por mês: o texto de alertas diz o efeito semana a semana.
+- Totais por mês abrem no mês da semana aberta (`state.mesIdx = null`, `_mesSel`).
+- Recarga automática lê só o `rev` e baixa a loja que mudou (`_revVisto`; na Mestra `_revM`). Eram ~11 MB a cada 30 s.
+- Mestra: `LOJAS_LIST` sem Maglia e sem inativa; folga e banco de horas não contam como presença; manutenção usa
+  `gnManutPendentes` (`gn-lojas-config.js`), a **mesma** da Home e do Painel, igual à do app Manutenção.
+Teste: `e2e_gorjetas_varredura.js`.
