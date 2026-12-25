@@ -1716,3 +1716,14 @@ Teste: `e2e_home_letras.js`.
 - Leituras de contagem e de recebidos passam por `_sbRequestTudo` (páginas de 1.000, ordem com desempate por `id`).
 - 185 recebimentos dobrados de jul/ago removidos (backup 119, `RECEBIMENTO_DOBRADO_REMOVIDO`): inflavam o 💲 Preços.
 Teste: `e2e_lojas_preco_da_caixa.js`.
+
+## Pedidos: item repetido em outro fornecedor e loja inativa (desde 25/12/2026)
+
+- Trocar o fornecedor do item no Catálogo depois de confirmar fazia o mesmo item sair de novo no fornecedor novo (15/12: 41
+  itens em dobro no Rio, 34 confirmados dos dois). Ao confirmar, `_jaPedidoComOutroFornecedor` procura no mesmo pedido o
+  item × loja já pedido em **outro** fornecedor: OK deixa de fora; dá para pedir de novo de propósito. Não chegou (0) e
+  devolvido não contam. O fornecedor de cada item é relido do Catálogo antes (`_atualizarFornecedorDoCatalogo`).
+  8 recebimentos que não estavam na nota da ARCO zerados (backup 122, `RECEBIMENTO_REPETIDO_ZERADO`).
+- `S.lojas` = só quem opera (mais a inativa na semana em que pediu); **nome** de loja se procura em `_todasLojas()`.
+- Leitura paginada sempre com `.order('id')`.
+Teste: `e2e_pedido_repetido_outro_forn.js`.
