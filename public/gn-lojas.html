@@ -270,6 +270,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <script src="gn-entrega-peso.js"></script>
 <script src="gn-contagem-teto.js"></script>
 <script src="gn-contagem-hora.js"></script>
+<script src="gn-contagem-lista.js"></script>
 <script src="gn-venda-hist.js"></script>
 <script src="gn-aval-acesso.js"></script>
 <script src="gn-deploy-update.js"></script>
@@ -3838,7 +3839,7 @@ function _urgFaltamContar() {
   const urg = _urgItensLoja();
   const set = new Set(urg.map(String));
   return getProdutosPedidoOrdenados().filter(function(prod) {
-    return _urgEhUrgente(prod, set) && !_pedidoPreenchido(p[prod.item] || {});
+    return _urgEhUrgente(prod, set) && !_pedidoPreenchido(p[prod.item] || {}) && !_pedidoZeroDito(p[prod.item]);
   }).length;
 }
 
@@ -3870,7 +3871,7 @@ function _urgGruposLoja() {
     const g = _urgGrupoDe(prod);
     const o = mapa.get(g) || { grupo: g, total: 0, faltam: 0 };
     o.total++;
-    if (!_pedidoPreenchido(p[prod.item] || {})) o.faltam++;
+    if (!_pedidoPreenchido(p[prod.item] || {}) && !_pedidoZeroDito(p[prod.item])) o.faltam++;
     mapa.set(g, o);
   });
   return Array.from(mapa.values()).sort(function (a, b) {
@@ -8053,7 +8054,7 @@ function getTotalUn(itemId, prodNome) {
 
 function qtdPreenchidos() {
   const p = getPedido();
-  return Object.values(p).filter(v => parseFloat(v.cx) > 0 || parseFloat(v.und) > 0 || parseFloat(v.atual) > 0 || parseFloat(v.pedido) > 0).length;
+  return Object.values(p).filter(v => parseFloat(v.cx) > 0 || parseFloat(v.und) > 0 || parseFloat(v.atual) > 0 || parseFloat(v.pedido) > 0 || _pedidoZeroDito(v)).length;
 }
 
 // Busca, por catalogo_id, o "atual" da contagem mais recente ANTES da semana informada
@@ -9322,10 +9323,14 @@ function _pedidoPreenchido(entry) {
   return parseFloat(entry.cx) > 0 || parseFloat(entry.und) > 0 || parseFloat(entry.atual) > 0;
 }
 
+// Botão "Zero" da contagem em lista (gn-contagem-lista.js): a pessoa disse que acabou, então o
+// item não é cobrado como esquecido. Número digitado depois vale mais que o zero.
+function _pedidoZeroDito(entry) { return !!(entry && entry._zero) && !_pedidoPreenchido(entry); }
+
 function _scrollProximoVazio() {
   const pedido = getPedido();
   const prods = getProdutosPedidoOrdenados();
-  const vazio = prods.find(p => !_pedidoPreenchido(pedido[p.item] || {}));
+  const vazio = prods.find(p => !_pedidoPreenchido(pedido[p.item] || {}) && !_pedidoZeroDito(pedido[p.item]));
   if (!vazio) { showToast('Todos preenchidos!', 'success', 2000); return; }
   const el = document.querySelector('[data-pid="' + vazio.item + '"]');
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -9347,7 +9352,7 @@ function _itensZeradosLoja() {
   const resultado = [];
   prods.forEach(function(prod) {
     const entry = pedido[prod.item] || {};
-    if (_pedidoPreenchido(entry)) return;
+    if (_pedidoPreenchido(entry) || _pedidoZeroDito(entry)) return;
     const destLS = mapeamentoPedido[String(prod.item)] || prod.produto.trim().toUpperCase();
     const estVig = (estIniAll[k] || {})[destLS];
     const entryAnt = (pedidoAll[kAnterior] || {})[prod.item];
@@ -12632,9 +12637,9 @@ function render() {
     // Filtro: vazios / preenchidos / urgencia
     const _pfiltro = _urgTrava ? 'urgencia' : (window._pedidoFiltro || '');
     if (_pfiltro === 'vazios') {
-      prodsFiltrados = prodsFiltrados.filter(p => !_pedidoPreenchido(pedido[p.item] || {}));
+      prodsFiltrados = prodsFiltrados.filter(p => !_pedidoPreenchido(pedido[p.item] || {}) && !_pedidoZeroDito(pedido[p.item]));
     } else if (_pfiltro === 'preenchidos') {
-      prodsFiltrados = prodsFiltrados.filter(p => _pedidoPreenchido(pedido[p.item] || {}));
+      prodsFiltrados = prodsFiltrados.filter(p => _pedidoPreenchido(pedido[p.item] || {}) || _pedidoZeroDito(pedido[p.item]));
     } else if (_pfiltro === 'urgencia') {
       const _urgSet = new Set(_urgItensLoja().map(String));
       prodsFiltrados = prodsFiltrados.filter(p => _urgEhUrgente(p, _urgSet));
@@ -12692,6 +12697,8 @@ function render() {
       </div>
 
       ${_faixaEnvioSemanaHtml(_urgTrava)}
+
+      ${window.gnContagemLista ? gnContagemLista.botao() : ''}
 
       ${_urgTrava ? `
       <div style="background:rgba(180,83,9,.1);border:1px solid rgba(180,83,9,.35);border-left:3px solid #B45309;border-radius:10px;padding:10px 12px;margin-top:8px;font-size:11.5px;color:var(--txt-amber);line-height:1.45">

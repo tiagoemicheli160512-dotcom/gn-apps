@@ -1156,6 +1156,20 @@ envio é o de sempre:
   contagem. Trava só com pedido do dono, depois de uma semana avisando.
 - Testes: `e2e_contagem_hora_caros.js` e `tests/sql/contagem_hora_teste.sql`.
 
+## Contagem em lista (Lojas › Pedido, desde 25/12/2026)
+
+Tela "📋 Contar em lista" (`public/gn-contagem-lista.js`), prévia aprovada pelo dono: um produto por linha, "Zero"
+separado de vazio, quantos faltam por categoria, "Só o que falta", busca e 🧮. **É outra tela para os mesmos
+números**: grava por `setPedidoVal`, não envia nada (Urgência e Finalizar continuam na aba Pedido) e a tela de sempre
+segue inteira embaixo.
+- Quem vê: todas as lojas a partir de 04/01/2027 (`REGRA.desde`), menos a Maglia (`REGRA.fora`); o mestre já vê. Problema
+  numa loja: nome dela em `REGRA.fora`.
+  Some com a semana finalizada; com a urgência de pé, mostra só os itens dela.
+- "Zero" grava 0 contado + `_zero` na linha do `pedidoAll`; `_pedidoZeroDito` tira o item das cobranças "falta contar" e
+  "ficou sem contagem". O zero da tela de sempre continua cobrado, porque lá apagar o campo também vira 0.
+- Número com dois separadores ("1.234,5") não é gravado: a linha pede para conferir.
+Teste: `e2e_contagem_lista.js` (compara o que vai pro Compras nas duas telas).
+
 ## Entrega: peso × valor, nota repetida e Entrega × Nota (desde 24/12/2026)
 
 Pedido do dono: "Número, eles precisam ser cada vez mais precisos". Nas semanas de 30/11 a 14/12,
