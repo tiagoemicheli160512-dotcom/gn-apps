@@ -73,6 +73,17 @@ um dia a partir de dia+mês chutando o ano. Quem consome: `gn-checklist.html`, `
 dando o mesmo índice). No banco, `gn_repique_calendario` espelha esse calendário e é
 conferida por md5 contra o arquivo.
 
+**Virada do ano (25/12/2026, pedido do dono: "muito importante", tudo continuar 100% em 2027).** Todo total por mês
+ou por ano é de **um ano só**: semana pertence ao ano da sua segunda. Agrupar `CAL` só por `month` junta junho de 2026
+com o de 2027 — no Gorjetas e na Mestra use `_mesesDoAno(_anoRel())`. Data de um dia = `day.y`, nunca `sem.year`.
+- Gorjetas: leitura ou envio de uma loja não vale depois que trocaram de loja (`loja` capturada no começo); trocar com
+  edição por gravar espera gravar (`_abrirLoja`, marca `envioPendente`). A Mestra abre sempre na semana vigente.
+- Mestra: CMV = venda do Check-list × notas das Entradas (igual à Gestão); lojas do Check-list casam por `CHK_TO_MESTRA`.
+- Check-list › Gestão: mês e data de antes do app vêm de `gn_venda_historico`; data especial compara pelo **nome**
+  (`_gestaoDataAnoAnt`); CMV só com as notas da própria loja (`_gestaoEntradasDaLoja`); repique não é venda.
+- **Fim de 2027**: acrescentar 2028 no calendário (arquivo + `gn_repique_calendario`) e nas listas de feriados.
+Teste: `e2e_virada_2027.js`.
+
 ## Nota de entrada mora na semana da data dela
 
 `gn_lojas.all_data.entradasAll` é guardado por `LOJA|segunda` — e essa segunda é a da

@@ -394,6 +394,9 @@ const LOJAS_INATIVAS_M = GN_LOJAS.filter(l=>l.inativa).map(l=>[l.comKey,l.displa
 const LOJAS_LIST_COM_TESTE = [...LOJAS_LIST, ...LOJAS_INATIVAS_M, ['LOJA TESTE','Loja Teste']];
 const LOJA_DISPLAY_M = Object.fromEntries(GN_LOJAS.map(l=>[l.comKey,l.display]));
 const MESTRA_TO_CAIXA = Object.fromEntries(GN_LOJAS.map(l=>[l.comKey,l.userKey]));
+const CHK_TO_MESTRA = Object.fromEntries(GN_LOJAS.map(l=>[l.chkKey,l.comKey]));
+// Dia do aparelho: toISOString() depois das 21h já é o dia seguinte.
+function hojeLocalM(){ const t=new Date(); return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`; }
 const CAIXA_TO_MESTRA = Object.fromEntries(GN_LOJAS.map(l=>[l.userKey,l.comKey]));
 const SB_URL = "https://ncxttwvpafajnilpjbol.supabase.co";
 const SB_ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jeHR0d3ZwYWZham5pbHBqYm9sIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE4NDcyMDEsImV4cCI6MjA5NzQyMzIwMX0.MGDZNGY8GfSzBKAgdR7OhvOeR71i4fj9YseJRhoh5sE";
@@ -412,7 +415,7 @@ function _buildCAL() {
     const days = [];
     for (let di = 0; di < 7; di++) {
       const dt = new Date(cur); dt.setDate(dt.getDate() + di);
-      days.push({d: dt.getDate(), m: dt.getMonth()+1, nome: DN[dt.getDay()]});
+      days.push({d: dt.getDate(), m: dt.getMonth()+1, y: dt.getFullYear(), nome: DN[dt.getDay()]});
     }
     const thu = new Date(cur); thu.setDate(thu.getDate()+3);
     const ys = new Date(thu.getFullYear(),0,1);
@@ -472,14 +475,16 @@ let _cmvCache={}, _ferVendasCache={};
 let _statusHoje={};  // { MESTRA_KEY: {fechados:N, abertos:N, chkEnviado:bool} }
 let _manutPend=[];   // [{setor, tipo, descricao, _loja, status}, ...]
 
+function semIdxAtual(){
+  const t=new Date();
+  const diff=Math.floor((new Date(t.getFullYear(),t.getMonth(),t.getDate())-new Date(2026,0,5))/(7*86400000));
+  return Math.max(0,Math.min(diff,CAL.length-1));
+}
 let state = {
   tab: ld('tab','consolidado'),
-  semIdx: ld('semIdx', (()=>{
-    const anchor=new Date(2026,0,5);
-    const t=new Date(); const td=new Date(t.getFullYear(),t.getMonth(),t.getDate());
-    const diff=Math.floor((td-anchor)/(7*86400000));
-    return Math.max(0,Math.min(diff,CAL.length-1));
-  })()),
+  // Sempre a semana vigente ao abrir (25/12/2026; o Gorjetas já era assim): a última consultada ficava
+  // guardada no aparelho, e em janeiro a Mestra continuaria abrindo numa semana de 2026.
+  semIdx: semIdxAtual(),
   lojaAtiva: ld('lojaAtiva', 'BANGU'),
   mesIdx: 0,
   expanded: {},
@@ -562,14 +567,13 @@ function chkIco(pct) {
 async function carregarChecklistSemana(semIdx) {
   const sem=CAL[semIdx]; if(!sem) return;
   const datas=sem.days.map(day=>{
-    const y=2026;
+    const y=day.y;
     const m=String(day.m).padStart(2,'0');
     const d=String(day.d).padStart(2,'0');
     return `${y}-${m}-${d}`;
   });
   try {
-    const qs=datas.map(d=>`data_operacao=eq.${d}`).join(',');
-    const url=`${SB_URL}/rest/v1/checklist_diario?or=(${qs})&select=loja,checklist_pct`;
+    const url=`${SB_URL}/rest/v1/checklist_diario?data_operacao=in.(${datas.join(',')})&select=loja,checklist_pct`;
     const res=await fetch(url,{headers:{'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON}});
     if(!res.ok) return;
     const rows=await res.json();
@@ -577,7 +581,7 @@ async function carregarChecklistSemana(semIdx) {
     const sums={},counts={};
     rows.forEach(r=>{
       if(r.checklist_pct==null) return;
-      const k=r.loja;
+      const k=CHK_TO_MESTRA[r.loja]||r.loja;
       sums[k]=(sums[k]||0)+Number(r.checklist_pct);
       counts[k]=(counts[k]||0)+1;
     });
@@ -587,7 +591,7 @@ async function carregarChecklistSemana(semIdx) {
 
 // ── STATUS HOJE (caixa + checklist) ──────────────────────────────
 async function carregarStatusHoje() {
-  const dataHoje = new Date().toISOString().slice(0,10);
+  const dataHoje = hojeLocalM();
   const h = {'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON};
   try {
     const [caixaRes, chkRes] = await Promise.all([
@@ -604,7 +608,7 @@ async function carregarStatusHoje() {
       else _statusHoje[mk].abertos++;
     });
     (Array.isArray(chkRows)?chkRows:[]).forEach(r => {
-      const mk = r.loja;
+      const mk = CHK_TO_MESTRA[r.loja] || r.loja;
       if (!_statusHoje[mk]) _statusHoje[mk] = {fechados:0,abertos:0,chkEnviado:false};
       if (r.checklist_pct != null) _statusHoje[mk].chkEnviado = true;
     });
@@ -777,8 +781,7 @@ function render() {
   ).join('');
 
   // Compute alert badge count
-  const _mesesAlerta={};
-  CAL.forEach((w,i)=>{if(!_mesesAlerta[w.month])_mesesAlerta[w.month]=[];_mesesAlerta[w.month].push({...w,idx:i});});
+  const _mesesAlerta=_mesesDoAno(_anoRel());
   let _alertCount=0;
   LOJAS_LIST.forEach(([key])=>{
     Object.values(_mesesAlerta).forEach(sems=>{
@@ -820,7 +823,7 @@ function setLoja(k){
 }
 function setSemIdx(i){
   state.semIdx=Math.max(0,Math.min(CAL.length-1,i));
-  sv('semIdx',state.semIdx);
+  state.anoRel=null;
   carregarChecklistSemana(state.semIdx).then(()=>render());
 }
 
@@ -943,7 +946,7 @@ function renderConsolidado(ct, sem) {
     ${manutTotal===0?'<div style="font-size:10px;color:var(--gr2)">✅ Nenhuma pendência nos últimos 30 dias</div>':topManut.map(([loja,n],i)=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0${i<topManut.length-1?';border-bottom:1px solid var(--bd)':''}"><span style="font-size:10px;color:var(--txt2)">${LOJA_DISPLAY_M[loja]||loja}</span><span style="font-size:10px;font-weight:700;color:var(--gd)">${n}</span></div>`).join('')}
   </div>`;
 
-  const opts=CAL.map((w,i)=>`<option value="${i}"${i===state.semIdx?' selected':''}>S${String(w.num).padStart(2,'0')} · ${w.mesNome} · ${w.header}</option>`).join('');
+  const opts=_optsSemanas();
 
   ct.innerHTML=`<div class="pad">
     <div class="wnav">
@@ -1017,7 +1020,7 @@ function renderRanking(ct, sem) {
       <div class="rank-val" style="color:var(--green)">${fmtBRLShort(f.liquido)}</div>
     </div>`).join('');
 
-  const opts=CAL.map((w,i)=>`<option value="${i}"${i===state.semIdx?' selected':''}>S${String(w.num).padStart(2,'0')} · ${w.mesNome} · ${w.header}</option>`).join('');
+  const opts=_optsSemanas();
 
   ct.innerHTML=`<div class="pad">
     <div class="wnav">
@@ -1044,7 +1047,7 @@ function renderLojaDetalhe(ct, sem) {
   const totalSaidasSem=saidas.reduce((s,x)=>s+(parseFloat(x.valor)||0),0);
   const sApos=calc.retido-totalSaidasSem;
 
-  const opts=CAL.map((w,i)=>`<option value="${i}"${i===state.semIdx?' selected':''}>S${String(w.num).padStart(2,'0')} · ${w.mesNome} · ${w.header}</option>`).join('');
+  const opts=_optsSemanas();
 
 
   // Funcionários
@@ -1143,10 +1146,34 @@ function toggleExpand(k){
   renderLojaDetalhe(document.getElementById('content'),CAL[state.semIdx]);
 }
 
+// ── ANO DOS TOTAIS (25/12/2026) ──────────────────────────────────
+// O calendário é contínuo (2026 = semanas 0–51, 2027 = 52 em diante). Resumo do mês, ranking, alertas e
+// "total no ano" juntavam as semanas só pelo NÚMERO do mês: junho de 2026 com junho de 2027. Agora cada total
+// é de um ano só — o da semana aberta, ou o escolhido em _anosHtml. A semana é do ano (e do mês) da sua
+// segunda-feira, como sempre foi: a de 28/12 a 03/01 inteira é de dezembro de 2026.
+function _anoRel(){ return state.anoRel || (CAL[state.semIdx]||CAL[0]).year; }
+function _mesesDoAno(ano){
+  const meses={};
+  CAL.forEach((w,i)=>{ if(w.year!==ano) return; (meses[w.month]=meses[w.month]||[]).push({...w,idx:i}); });
+  return meses;
+}
+function _anosHtml(){
+  const sel=_anoRel(), fim=Math.max(CAL[semIdxAtual()].year, sel);
+  if(fim<=CAL[0].year) return '';
+  let h=''; for(let a=CAL[0].year;a<=fim;a++) h+=`<button class="mt${a===sel?' on':''}" onclick="setAnoRel(${a})">${a}</button>`;
+  return `<div class="anos-rel" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${h}</div>`;
+}
+function setAnoRel(a){ state.anoRel=a; render(); }
+// <option> das semanas, separadas por ano: com 2027 no calendário, "S01…S52" se repete na lista.
+function _optsSemanas(){
+  const g={};
+  CAL.forEach((w,i)=>{ g[w.year]=(g[w.year]||'')+`<option value="${i}"${i===state.semIdx?' selected':''}>S${String(w.num).padStart(2,'0')} · ${w.mesNome} · ${w.header}</option>`; });
+  return Object.keys(g).map(a=>`<optgroup label="${a}">${g[a]}</optgroup>`).join('');
+}
+
 // ── TAB RESUMO MENSAL CONSOLIDADO ────────────────────────────────
 function renderResumoMensal(ct) {
-  const meses={};
-  CAL.forEach((w,i)=>{if(!meses[w.month])meses[w.month]=[];meses[w.month].push({...w,idx:i});});
+  const meses=_mesesDoAno(_anoRel());
   const mesArr=Object.entries(meses).map(([k,v])=>([+k,v]));
   const mi=state.mesIdx<mesArr.length?state.mesIdx:0;
   const [mesNum,semanas]=mesArr[mi];
@@ -1190,8 +1217,8 @@ function renderResumoMensal(ct) {
   const mesTabs=mesArr.map(([m],i)=>`<button class="mt${i===mi?' on':''}" onclick="setMesIdx(${i})">${MESES_PT[m].slice(0,3)}</button>`).join('');
 
   ct.innerHTML=`<div class="pad">
-    <div class="mes-tabs">${mesTabs}</div>
-    <div class="sec-title">${MESES_PT[mesNum]} 2026 — Bruto por Loja</div>
+    ${_anosHtml()}<div class="mes-tabs">${mesTabs}</div>
+    <div class="sec-title">${MESES_PT[mesNum]} ${_anoRel()} — Bruto por Loja</div>
     <div style="overflow-x:auto"><table class="rtbl"><thead>${thead}</thead><tbody>${lojaRows}${comsRows}${totRow}</tbody></table></div>
     <hr class="div">
     <div class="sec-title">Totais por Semana (todas as lojas)</div>
@@ -1207,8 +1234,7 @@ function renderResumoMensal(ct) {
 // ── TAB ALERTAS ──────────────────────────────────────────────────
 function renderAlertas(ct) {
   const alertas=[];
-  const meses={};
-  CAL.forEach((w,i)=>{if(!meses[w.month])meses[w.month]=[];meses[w.month].push({...w,idx:i});});
+  const meses=_mesesDoAno(_anoRel());
 
   LOJAS_LIST.forEach(([key,lojaName])=>{
     Object.entries(meses).forEach(([m,sems])=>{
@@ -1251,8 +1277,8 @@ function renderAlertas(ct) {
     :`<div class="empty"><div class="ei">✅</div>Nenhum alerta em todas as lojas</div>`;
 
   ct.innerHTML=`<div class="pad">
-    <div class="sec-title">🚨 Alertas — Todas as Lojas</div>
-    <div style="background:var(--bg2);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;margin-bottom:12px">
+    <div class="sec-title">🚨 Alertas ${_anoRel()} — Todas as Lojas</div>
+    ${_anosHtml()}    <div style="background:var(--bg2);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;margin-bottom:12px">
       <div class="row-sb">
         <span style="font-size:12px;color:var(--gy)">Total de alertas ativos</span>
         <span style="font-size:18px;font-weight:700;color:${alertas.length>0?'var(--rd)':'var(--green)'}">${alertas.length}</span>
@@ -1356,8 +1382,7 @@ function gerarTextoRankingMestra(){
 
 function gerarTextoAlertasMestra(){
   const alertas=[];
-  const meses={};
-  CAL.forEach((w,i)=>{if(!meses[w.month])meses[w.month]=[];meses[w.month].push({...w,idx:i});});
+  const meses=_mesesDoAno(_anoRel());
   LOJAS_LIST.forEach(([key,lojaName])=>{
     Object.entries(meses).forEach(([m,sems])=>{
       const fMap={};
@@ -1376,7 +1401,7 @@ function gerarTextoAlertasMestra(){
       });
     });
   });
-  let txt=`🚨 *GN — ALERTAS GERAIS*
+  let txt=`🚨 *GN — ALERTAS GERAIS ${_anoRel()}*
 
 `;
   if(!alertas.length) txt+=`✅ Nenhum alerta em todas as lojas`;
@@ -1483,7 +1508,7 @@ function renderFrequencia(ct,sem){
       ${exp?`<div style="overflow-x:auto"><div style="min-width:380px">${body}</div></div>`:''}
     </div>`;
   }).join('');
-  const opts=CAL.map((w,i)=>`<option value="${i}"${i===state.semIdx?' selected':''}>S${String(w.num).padStart(2,'0')} · ${w.mesNome} · ${w.header}</option>`).join('');
+  const opts=_optsSemanas();
   ct.innerHTML=`<div class="pad">
     <div class="wnav"><button onclick="setSemIdx(${state.semIdx-1})">‹</button><select onchange="setSemIdx(+this.value)">${opts}</select><button onclick="setSemIdx(${state.semIdx+1})">›</button></div>
     <div class="sec-title">👥 Escala — Todas as Lojas — S${String(sem.num).padStart(2,'0')}</div>
@@ -1501,79 +1526,91 @@ function renderFrequencia(ct,sem){
 // ── TAB FINANCEIRO ───────────────────────────────────────────────
 function setFinMode(m){state.finMode=m;renderFinanceiro(document.getElementById('content'));}
 
+// Vendas do Check-list × compras das notas fiscais (Entradas do Lojas, pela data da nota) — a mesma conta da
+// aba Gestão do Check-list. Até 25/12/2026 nunca carregava: pedia ao banco colunas que não existem e montava
+// a data com o ano da segunda-feira (01/01/2027 virava 01/01/2026).
+let _entradasM=null;
+async function _entradasTodas(H){
+  if(_entradasM&&Date.now()-_entradasM.t<300000) return _entradasM.l;
+  const r=await fetch(`${SB_URL}/rest/v1/gn_lojas?select=loja,${gnCampos('entradasAll')}`,{headers:H});
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  const l=[];
+  gnComAllData(await r.json()).forEach(row=>{
+    const key=CAIXA_TO_MESTRA[row.loja]; if(!key) return;
+    const todas=(row.all_data&&row.all_data.entradasAll)||{};
+    // Só as chaves da própria loja: a linha de São Gonçalo guarda uma cópia antiga das notas da Caxias.
+    Object.keys(todas).forEach(k=>{ if(k.split('|')[0]!==row.loja||!Array.isArray(todas[k])) return;
+      todas[k].forEach(e=>{ const v=(parseFloat(e.qtd)||0)*(parseFloat(e.custoUnit)||0); if(v>0) l.push({key,d:(e.dataNF||'').slice(0,10),v}); }); });
+  });
+  _entradasM={t:Date.now(),l};
+  return l;
+}
 async function _fetchCMV(mode,idx){
-  const key=mode+'_'+idx;
-  if(_cmvCache[key])return _cmvCache[key];
-  let datas=[];
-  if(mode==='sem'){
-    const sem=CAL[idx];if(!sem)return null;
-    datas=sem.days.map(day=>`${sem.year}-${String(day.m).padStart(2,'0')}-${String(day.d).padStart(2,'0')}`);
-  }else{
-    const meses={};CAL.forEach((w,i)=>{if(!meses[w.month])meses[w.month]=[];meses[w.month].push({...w,idx:i});});
-    const mesArr=Object.entries(meses).map(([k,v])=>([+k,v]));
-    if(idx>=mesArr.length)return null;
-    const[,sems]=mesArr[idx];
-    sems.forEach(sem=>sem.days.forEach(day=>{
-      const d=`${sem.year}-${String(day.m).padStart(2,'0')}-${String(day.d).padStart(2,'0')}`;
-      if(!datas.includes(d))datas.push(d);
-    }));
-  }
+  const ano=_anoRel(), key=mode+'_'+(mode==='mes'?ano+'_':'')+idx;
+  if(_cmvCache[key]&&Date.now()-_cmvCache[key].t<300000)return _cmvCache[key];
+  let sems;
+  if(mode==='sem') sems=CAL[idx]?[CAL[idx]]:[];
+  else sems=(Object.entries(_mesesDoAno(ano))[idx]||[])[1]||[];
+  const datas=sems.flatMap(sem=>sem.days.map(day=>`${day.y}-${String(day.m).padStart(2,'0')}-${String(day.d).padStart(2,'0')}`));
   if(!datas.length)return null;
-  const qs=datas.map(d=>`data_operacao=eq.${d}`).join(',');
-  const qr=datas.map(d=>`data=eq.${d}`).join(',');
+  const H={'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON};
   try{
-    const[rs,rc]=await Promise.all([
-      fetch(`${SB_URL}/rest/v1/checklist_diario?or=(${qs})&select=loja,venda_salao,venda_delivery`,{headers:{'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON}}),
-      fetch(`${SB_URL}/rest/v1/gn_recebimentos?or=(${qr})&select=loja,valor_recebido`,{headers:{'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON}})
+    const[rs,ent]=await Promise.all([
+      fetch(`${SB_URL}/rest/v1/checklist_diario?data_operacao=in.(${datas.join(',')})&select=loja,venda_salao,venda_delivery`,{headers:H}),
+      _entradasTodas(H)
     ]);
-    const sales=rs.ok?await rs.json():[];
-    const costs=rc.ok?await rc.json():[];
+    if(!rs.ok) return null;
+    const sales=await rs.json(), noPeriodo=new Set(datas);
     const byLoja={};
     LOJAS_LIST.forEach(([k])=>{byLoja[k]={v:0,c:0};});
-    const _nameToKey={};LOJAS_LIST.forEach(([k,n])=>{_nameToKey[n]=k;_nameToKey[k]=k;});
-    (Array.isArray(sales)?sales:[]).forEach(r=>{const key=_nameToKey[r.loja]||r.loja;if(!byLoja[key])byLoja[key]={v:0,c:0};byLoja[key].v+=(parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0);});
-    (Array.isArray(costs)?costs:[]).forEach(r=>{const key=_nameToKey[r.loja]||r.loja;if(!byLoja[key])byLoja[key]={v:0,c:0};byLoja[key].c+=parseFloat(r.valor_recebido)||0;});
+    (Array.isArray(sales)?sales:[]).forEach(r=>{const l=byLoja[CHK_TO_MESTRA[r.loja]];if(l)l.v+=(parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0);});
+    ent.forEach(e=>{const l=byLoja[e.key];if(l&&noPeriodo.has(e.d))l.c+=e.v;});
     let tv=0,tc=0;Object.values(byLoja).forEach(l=>{tv+=l.v;tc+=l.c;});
-    const res={byLoja,tv,tc};
+    const res={byLoja,tv,tc,t:Date.now()};
     _cmvCache[key]=res;return res;
-  }catch(e){return null;}
+  }catch(e){ console.warn('mestra:cmv',e); return null; }
 }
 
-async function _fetchFeriados(priorDatas){
-  const toLoad=priorDatas.filter(d=>d&&!(d in _ferVendasCache));
+// Venda da rede em cada data: Check-list + o que a loja lançou de antes de usar o app (gn_venda_historico).
+async function _fetchFeriados(datas){
+  const toLoad=[...new Set(datas)].filter(d=>d&&!(d in _ferVendasCache));
   if(!toLoad.length)return;
-  const qs=toLoad.map(d=>`data_operacao=eq.${d}`).join(',');
+  const H={'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON}, lista=toLoad.join(',');
   try{
-    const res=await fetch(`${SB_URL}/rest/v1/checklist_diario?or=(${qs})&select=data_operacao,venda_salao,venda_delivery`,{headers:{'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON}});
-    if(!res.ok)return;
-    const rows=await res.json();
+    const [r1,r2]=await Promise.all([
+      fetch(`${SB_URL}/rest/v1/checklist_diario?data_operacao=in.(${lista})&select=loja,data_operacao,venda_salao,venda_delivery`,{headers:H}),
+      fetch(`${SB_URL}/rest/v1/gn_venda_historico?tipo=eq.data&ref=in.(${lista})&select=loja,ref,valor,fechada`,{headers:H})
+    ]);
+    if(!r1.ok||!r2.ok)return;
+    const porLoja={}, dentro=new Set(LOJAS_LIST.map(([k])=>k));
+    const por=(loja,d,v)=>{ const k=CHK_TO_MESTRA[loja]; if(dentro.has(k)) porLoja[d+'|'+k]=v; };
+    (await r1.json()).forEach(r=>por(r.loja,r.data_operacao,(parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0)));
+    (await r2.json()).forEach(r=>{ if(!r.fechada&&parseFloat(r.valor)>0) por(r.loja,r.ref,parseFloat(r.valor)); });
     toLoad.forEach(d=>{_ferVendasCache[d]=0;});
-    (Array.isArray(rows)?rows:[]).forEach(r=>{
-      const d=r.data_operacao;
-      _ferVendasCache[d]=(_ferVendasCache[d]||0)+(parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0);
-    });
+    Object.keys(porLoja).forEach(k=>{_ferVendasCache[k.slice(0,10)]+=porLoja[k];});
     if(state.tab==='financeiro')renderFinanceiro(document.getElementById('content'));
-  }catch(e){}
+  }catch(e){ console.warn('mestra:feriados',e); }
 }
 
 function renderFinanceiro(ct){
   const mode=state.finMode||'sem';
-  const meses={};CAL.forEach((w,i)=>{if(!meses[w.month])meses[w.month]=[];meses[w.month].push({...w,idx:i});});
-  const mesArr=Object.entries(meses).map(([k,v])=>([+k,v]));
+  const mesArr=Object.entries(_mesesDoAno(_anoRel())).map(([k,v])=>([+k,v]));
   const mi=state.mesIdx<mesArr.length?state.mesIdx:0;
   const today=new Date();
-  const todayStr=today.toISOString().slice(0,10);
+  const todayStr=hojeLocalM();
   const ano=today.getFullYear();
-  const ferList=FERIADOS_NACIONAIS.filter(f=>{const fy=+f.data.slice(0,4);return fy>=ano-1&&fy<=ano+1;}).sort((a,b)=>a.data.localeCompare(b.data));
-  const priorDatas=ferList.map(f=>{const[fy,fm,fd]=f.data.split('-');return`${+fy-1}-${fm}-${fd}`;});
+  const ferList=FERIADOS_NACIONAIS.filter(f=>{const fy=+f.data.slice(0,4);return fy===ano||(fy===ano+1&&f.data.slice(5)<='01-31'&&today.getMonth()===11);})
+    .sort((a,b)=>(a.data<todayStr)-(b.data<todayStr)||a.data.localeCompare(b.data));   // as que vêm primeiro
+  // Mesma data do ano anterior PELO NOME: Carnaval, Sexta Santa e Corpus Christi mudam de dia todo ano.
+  const priorDatas=ferList.map(f=>{const[fy,fm,fd]=f.data.split('-');const p=FERIADOS_NACIONAIS.find(x=>x.nome===f.nome&&+x.data.slice(0,4)===+fy-1);return p?p.data:`${+fy-1}-${fm}-${fd}`;});
 
-  const opts_sem=CAL.map((w,i)=>`<option value="${i}"${i===state.semIdx?' selected':''}>S${String(w.num).padStart(2,'0')} · ${w.mesNome} · ${w.header}</option>`).join('');
-  const opts_mes=mesArr.map(([m],i)=>`<option value="${i}"${i===mi?' selected':''}>${MESES_PT[m]}</option>`).join('');
+  const opts_sem=_optsSemanas();
+  const opts_mes=mesArr.map(([m],i)=>`<option value="${i}"${i===mi?' selected':''}>${MESES_PT[m]} ${_anoRel()}</option>`).join('');
   const nav=mode==='sem'
     ?`<button style="background:var(--bg4);border:1px solid var(--bd2);color:var(--gd2);padding:8px 13px;border-radius:10px;font-size:18px;line-height:1" onclick="setSemIdx(${state.semIdx-1})">‹</button><select style="flex:1;background:var(--bg3);border:1px solid var(--bd2);color:var(--gd);padding:8px 10px;border-radius:10px;font-size:11px;font-weight:600;appearance:none" onchange="setSemIdx(+this.value)">${opts_sem}</select><button style="background:var(--bg4);border:1px solid var(--bd2);color:var(--gd2);padding:8px 13px;border-radius:10px;font-size:18px;line-height:1" onclick="setSemIdx(${state.semIdx+1})">›</button>`
     :`<button style="background:var(--bg4);border:1px solid var(--bd2);color:var(--gd2);padding:8px 13px;border-radius:10px;font-size:18px;line-height:1" onclick="setMesIdx(${mi-1})">‹</button><select style="flex:1;background:var(--bg3);border:1px solid var(--bd2);color:var(--gd);padding:8px 10px;border-radius:10px;font-size:11px;font-weight:600;appearance:none" onchange="setMesIdx(+this.value)">${opts_mes}</select><button style="background:var(--bg4);border:1px solid var(--bd2);color:var(--gd2);padding:8px 13px;border-radius:10px;font-size:18px;line-height:1" onclick="setMesIdx(${mi+1})">›</button>`;
 
-  const ferHtml=ferList.slice(0,15).map((f,i)=>{
+  const ferHtml=ferList.map((f,i)=>{
     const pd=priorDatas[i];
     const isPast=f.data<todayStr;
     const isToday=f.data===todayStr;
@@ -1583,8 +1620,8 @@ function renderFinanceiro(ct){
       <div class="feriado-nome">${isToday?'🎯 ':!isPast?'📅 ':''}${f.nome}</div>
       <div class="feriado-date">${String(fd).padStart(2,'0')}/${String(fm).padStart(2,'0')}/${fy}</div>
       ${vendaAnt!==undefined?`<div class="feriado-compare">
-        <div class="feriado-col"><div class="feriado-col-label">Vendas ${fy-1}</div><div class="feriado-col-val" style="color:var(--gd)">${fmtBRLShort(vendaAnt)}</div></div>
-        <div class="feriado-col"><div class="feriado-col-label">${fy} — aguardar</div><div style="font-size:10px;color:var(--gy);margin-top:4px">Data não chegou</div></div>
+        <div class="feriado-col"><div class="feriado-col-label">Vendas ${fy-1}</div><div class="feriado-col-val" style="color:var(--gd)">${vendaAnt>0?fmtBRLShort(vendaAnt):'—'}</div></div>
+        <div class="feriado-col"><div class="feriado-col-label">${isPast?'Vendas '+fy:fy+' — aguardar'}</div>${isPast?`<div class="feriado-col-val" style="color:var(--gd)">${_ferVendasCache[f.data]>0?fmtBRLShort(_ferVendasCache[f.data]):'—'}</div>`:'<div style="font-size:10px;color:var(--gy);margin-top:4px">'+(isToday?'É hoje':'Data não chegou')+'</div>'}</div>
       </div>`:`<div style="font-size:10px;color:var(--cy)">⟳ Carregando dados do ano anterior...</div>`}
     </div>`;
   }).join('');
@@ -1597,7 +1634,7 @@ function renderFinanceiro(ct){
       </div>
       ${nav}
     </div>
-    <div class="sec-title">💰 CMV — Custo de Mercadoria Vendida</div>
+    ${mode==='mes'?_anosHtml():''}    <div class="sec-title">💰 CMV — Custo de Mercadoria Vendida</div>
     <div class="cmv-card" id="cmv-main" style="text-align:center;padding:24px">
       <div style="font-size:30px">⟳</div>
       <div style="font-size:12px;color:var(--gy);margin-top:8px">Carregando...</div>
@@ -1649,7 +1686,7 @@ function renderFinanceiro(ct){
     `;
   });
 
-  _fetchFeriados(priorDatas);
+  _fetchFeriados([...priorDatas,...ferList.filter(f=>f.data<todayStr).map(f=>f.data)]);
 }
 
 // Override setMesIdx to also refresh Financeiro tab

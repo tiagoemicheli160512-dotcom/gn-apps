@@ -22678,6 +22678,9 @@ function _renderDatasEspeciaisReminder(elId, maxItems) {
 let _gestaoMes = null, _gestaoAno = null;
 let _gestaoView = 'mensal'; // 'diario' | 'semanal' | 'mensal'
 let _gestaoSemIni = null, _gestaoDataDia = null;
+// Venda de antes de a loja usar o app (gn_venda_historico): _gestaoHist['2026-01'] = mês, ['2026-02-17'] = data.
+// _gestaoFatEsp = venda da mesma data especial no ano anterior, quando ela caiu em outro mês.
+let _gestaoHist = {}, _gestaoFatEsp = {};
 let _gestaoFatAtual = {}, _gestaoFatAnt = {}, _gestaoCMV = {}, _gestaoFuncCount = {};
 let _gestaoWeekData = null, _gestaoDayRow = null, _gestaoDayCMV = 0;
 let _gestaoLoja = null;        // null = usa LOJA logado
@@ -22895,6 +22898,22 @@ async function renderGestao(opts) {
   if (silencioso && Math.abs(window.scrollY - rolagem) > 1) window.scrollTo(0, rolagem);
 }
 
+// Só as notas da própria loja: a linha de São Gonçalo guarda uma cópia antiga das notas da Caxias (chaves
+// "CAXIAS|…", até out/2026), que entrava no CMV dela.
+function _gestaoEntradasDaLoja(entradasAll) {
+  const minha = LOJA_MAP[LOJA]||LOJA;
+  return Object.keys(entradasAll||{}).filter(k=>k.split('|')[0]===minha).flatMap(k=>Array.isArray(entradasAll[k])?entradasAll[k]:[]);
+}
+// Mesma data especial no ano anterior, pelo NOME: Carnaval, Sexta-feira Santa, Corpus Christi, Mães e Pais
+// mudam de dia todo ano. Quem calcula é o gn-venda-hist.js (Páscoa); sem ele, vale a lista daqui.
+function _gestaoDataAnoAnt(f) {
+  const ant = Number(f.data.slice(0,4))-1;
+  let l = [];
+  try { l = window.gnVendaHist ? window.gnVendaHist.datasAno(ant, LOJA) : []; } catch(e) {}
+  const x = l.find(d=>(d.chave||d.nome)===f.nome) || _getDatasEspeciais(ant).find(d=>d.nome===f.nome);
+  return x ? x.data : `${ant}-${f.data.slice(5)}`;
+}
+
 async function _loadGestaoData() {
   const a = _gestaoAno, m = _gestaoMes;
   const pad = n => String(n).padStart(2,'0');
@@ -22902,21 +22921,28 @@ async function _loadGestaoData() {
   const to    = `${a}-${pad(m+1)}-${pad(new Date(a,m+1,0).getDate())}`;
   const fromA = `${a-1}-${pad(m+1)}-01`;
   const toA   = `${a-1}-${pad(m+1)}-${pad(new Date(a-1,m+1,0).getDate())}`;
-  _gestaoFatAtual = {}; _gestaoFatAnt = {}; _gestaoCMV = {}; _gestaoFuncCount = {};
+  _gestaoFatAtual = {}; _gestaoFatAnt = {}; _gestaoCMV = {}; _gestaoFuncCount = {}; _gestaoHist = {}; _gestaoFatEsp = {};
   if (!sb || !LOJA) return;
+  const vendaDe = r => (parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0);
+  // Sexta-feira Santa de 2027 é 26/03, a de 2026 foi 03/04: a data do ano anterior pode ser de outro mês.
+  const espFora = _getDatasEspeciais(a).filter(f=>f.data.startsWith(`${a}-${pad(m+1)}`)).map(f=>_gestaoDataAnoAnt(f)).filter(d=>d<fromA||d>toA);
   try {
-    const [r1, r2, lojaRow, comissoesDt] = await Promise.all([
+    const [r1, r2, lojaRow, comissoesDt, hist, esp] = await Promise.all([
       sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery').eq('loja',LOJA).gte('data_operacao',from).lte('data_operacao',to),
       sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery').eq('loja',LOJA).gte('data_operacao',fromA).lte('data_operacao',toA),
       sb.from('gn_lojas').select(gnCampos('entradasAll')).eq('loja',LOJA_MAP[LOJA]||LOJA).maybeSingle().then(r=>({...r,data:gnComAllData(r.data)})),
-      fetchComissoesAllData(comissoesLojaKey()).catch(()=>({}))
+      fetchComissoesAllData(comissoesLojaKey()).catch(()=>({})),
+      sb.from('gn_venda_historico').select('tipo,ref,valor,fechada').eq('loja',LOJA),
+      espFora.length ? sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery').eq('loja',LOJA).in('data_operacao',espFora) : {data:[]}
     ]);
     if (r1.error) return;
+    ((hist&&hist.data)||[]).forEach(r => { const v=parseFloat(r.valor)||0; if(!r.fechada && v>0) _gestaoHist[r.ref]=v; });
+    ((esp&&esp.data)||[]).forEach(r => { const v=vendaDe(r); if(v>0) _gestaoFatEsp[(r.data_operacao||'').slice(0,10)]=v; });
     (r1.data||[]).forEach(r => { const v=(parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0); const k=(r.data_operacao||'').slice(0,10); _gestaoFatAtual[k]=(_gestaoFatAtual[k]||0)+v; });
     (r2.data||[]).forEach(r => { const v=(parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0); const k=(r.data_operacao||'').slice(0,10); _gestaoFatAnt[k]=(_gestaoFatAnt[k]||0)+v; });
     // CMV de compras: custo das entradas de NF registradas no app Lojas, filtradas por data da nota
     const entradasAll = (lojaRow?.data?.all_data?.entradasAll) || {};
-    const entradasFlat = Object.values(entradasAll).flat();
+    const entradasFlat = _gestaoEntradasDaLoja(entradasAll);
     entradasFlat.forEach(e => {
       const dia = (e.dataNF||'').slice(0,10);
       if(dia >= from && dia <= to) {
@@ -22951,13 +22977,15 @@ function _renderGestaoContent(el) {
   const tipoIcon = {nacional:'🏛️', comercial:'🛍️', estadual:'🗺️', municipal:'🏙️'};
 
   let totAtual=0, totAnt=0, totCMV=0;
+  // Dia sem venda no Check-list: vale o que a loja lançou daquela data (vendas de 2026 pro comparativo).
+  const vendaDia = (mapa, iso) => mapa[iso] || _gestaoHist[iso] || 0;
   const dias = [];
   for (let d=1; d<=lastDay; d++) {
     const ds = `${a}-${pad(m+1)}-${pad(d)}`;
     const dsA= `${a-1}-${pad(m+1)}-${pad(d)}`;
     const fw = new Date(a,m,d).getDay();
-    const fat = _gestaoFatAtual[ds]||0;
-    const fatA= _gestaoFatAnt[dsA]||0;
+    const fat = vendaDia(_gestaoFatAtual, ds);
+    const fatA= vendaDia(_gestaoFatAnt, dsA);
     const cmv = _gestaoCMV[ds]||0;
     const func= _gestaoFuncCount[ds]||0;
     const feriado = datasEsp.find(f=>f.data===ds);
@@ -22965,34 +22993,43 @@ function _renderGestaoContent(el) {
     dias.push({d,ds,dsA,fw,fat,fatA,cmv,func,feriado,isFuture:ds>hojeStr,isHoje:ds===hojeStr});
   }
 
+  // Por funcionário e CMV usam os dias; o mês que a loja lançou inteiro vale mais que os dias soltos (mesma
+  // regra do Comparativo 2027 e do "Ano × ano passado").
+  const totDias = totAtual;
+  const mesInfAtual = _gestaoHist[`${a}-${pad(m+1)}`], mesInfAnt = _gestaoHist[`${a-1}-${pad(m+1)}`];
+  if (mesInfAtual) totAtual = mesInfAtual;
+  if (mesInfAnt) totAnt = mesInfAnt;
   const delta = totAtual - totAnt;
-  const deltaPct = totAnt>0 ? ((delta/totAnt)*100).toFixed(1) : null;
-  const cmvPct = totAtual>0 ? (totCMV/totAtual*100).toFixed(1) : null;
+  // Mês em andamento contra o mês cheio do ano anterior daria sempre "caiu 80%".
+  const emAndamento = isCurrentMonth && hojeStr < `${a}-${pad(m+1)}-${pad(lastDay)}`;
+  const deltaPct = totAnt>0 && totAtual>0 && !emAndamento ? ((delta/totAnt)*100).toFixed(1) : null;
+  const cmvPct = totDias>0 && !mesInfAtual ? (totCMV/totDias*100).toFixed(1) : null;
   const cmvColor = !cmvPct?'#888':parseFloat(cmvPct)>35?'#f87171':parseFloat(cmvPct)>28?'#fbbf24':'#4ade80';
   const maxFat = Math.max(...dias.map(d=>Math.max(d.fat,d.fatA,1)));
 
   let funcDias=0, funcSoma=0;
   dias.forEach(({fat,func}) => { if(fat>0 && func>0){ funcDias++; funcSoma+=func; } });
   const avgFunc = funcDias>0 ? funcSoma/funcDias : 0;
-  const fatPerFuncMes = avgFunc>0 ? totAtual/avgFunc : 0;
+  const fatPerFuncMes = avgFunc>0 ? totDias/avgFunc : 0;
   const _qdrClr = r => !r?'#666':r>=18000?'#4ade80':r>=15000?'#fbbf24':'#f87171';
   const _qdrLabel = r => !r?'—':r>=18000?'✓ Quadro OK':r>=15000?'⚠ Atenção':'✗ Quadro acima';
 
   // Summary cards
-  const sumHtml = `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px">
-    <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px;text-align:center">
+  const sumHtml = `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px">
+    <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px 4px;text-align:center">
       <div style="font-size:11px;color:var(--t1);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">${MESES[m]} ${a}</div>
-      <div style="font-size:16px;font-weight:700;color:var(--t1);font-family:Consolas,monospace">${_fmtBRL(totAtual)}</div>
+      <div style="font-size:clamp(12px,3.6vw,16px);font-weight:700;color:var(--t1);font-family:Consolas,monospace">${_fmtBRL(totAtual)}</div>
     </div>
-    <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px;text-align:center">
+    <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px 4px;text-align:center">
       <div style="font-size:11px;color:var(--t1);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">${MESES[m]} ${a-1}</div>
-      <div style="font-size:16px;font-weight:700;color:var(--t1);font-family:Consolas,monospace">${_fmtBRL(totAnt)}</div>
+      <div style="font-size:clamp(12px,3.6vw,16px);font-weight:700;color:var(--t1);font-family:Consolas,monospace">${_fmtBRL(totAnt)}</div>
     </div>
-    <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px;text-align:center">
+    <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px 4px;text-align:center">
       <div style="font-size:11px;color:var(--t1);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">Variação</div>
-      <div style="font-size:16px;font-weight:700;font-family:Consolas,monospace;color:${delta>=0?'#4ade80':'#f87171'}">${delta>=0?'+':''}${deltaPct!==null?deltaPct+'%':'—'}</div>
+      <div style="font-size:clamp(12px,3.6vw,16px);font-weight:700;font-family:Consolas,monospace;color:${deltaPct===null?'var(--t3)':delta>=0?'#4ade80':'#f87171'}">${deltaPct!==null?(delta>=0?'+':'')+deltaPct+'%':'—'}</div>
+      ${emAndamento&&totAnt>0?'<div style="font-size:10px;color:var(--t3)">mês em andamento</div>':''}
     </div>
-  </div>`;
+  </div>${mesInfAnt||mesInfAtual?`<div style="font-size:10px;color:var(--t3);margin:-6px 0 12px;text-align:center">${MESES[m]} de ${mesInfAnt?a-1:a}: total informado pela loja (antes do app ou com o mês incompleto no Check-list).</div>`:''}`;
 
   // CMV de compras (o que entrou de NF). O teórico (vendas × ficha técnica) mora no
   // Painel › CMV teórico × real, com as fichas oficiais (gn_fichas_tecnicas) — o daqui
@@ -23087,12 +23124,10 @@ function _renderGestaoContent(el) {
       ${datasDoMes.map(f=>{
         const fd=parseInt(f.data.split('-')[2]);
         const fw=new Date(a,m,fd).getDay();
-        let dsAAnt=`${a-1}-${f.data.slice(5)}`;
-        if(f.nome==='Dia das Mães') dsAAnt=_nthWeekday(a-1,5,0,2)||dsAAnt;
-        if(f.nome==='Dia dos Pais') dsAAnt=_nthWeekday(a-1,8,0,2)||dsAAnt;
-        const fatAtual=_gestaoFatAtual[f.data]||0;
-        const fatAntF=_gestaoFatAnt[dsAAnt]||0;
-        const dltF=fatAntF>0?((fatAtual-fatAntF)/fatAntF*100).toFixed(0):null;
+        const dsAAnt=_gestaoDataAnoAnt(f);
+        const fatAtual=vendaDia(_gestaoFatAtual, f.data);
+        const fatAntF=_gestaoHist[dsAAnt]||_gestaoFatAnt[dsAAnt]||_gestaoFatEsp[dsAAnt]||0;
+        const dltF=fatAntF>0&&fatAtual>0?((fatAtual-fatAntF)/fatAntF*100).toFixed(0):null;
         const isFut=f.data>hojeStr;
         return `<div style="background:var(--s2);border:1px solid ${isFut?'#505050':'#505050'};border-radius:8px;padding:10px 12px;margin-bottom:6px">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
@@ -23146,11 +23181,12 @@ async function _loadGestaoWeekData(){
     // A consulta de carnes saiu daqui junto com o comparativo que a aba Gestão mostrava —
     // esta visão é só de faturamento agora.
     const [r1, r2] = await Promise.all([
-      sb.from('checklist_diario').select('venda_salao,venda_delivery,repique').eq('loja',qLoja).gte('data_operacao',_gestaoSemIni).lte('data_operacao',semFim),
+      sb.from('checklist_diario').select('venda_salao,venda_delivery').eq('loja',qLoja).gte('data_operacao',_gestaoSemIni).lte('data_operacao',semFim),
       sb.from('checklist_diario').select('venda_salao,venda_delivery').eq('loja',qLoja).gte('data_operacao',prevIni).lte('data_operacao',prevFim)
     ]);
     let fat=0, fatAnt=0;
-    (r1.data||[]).forEach(r=>{ fat+=(parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0)+(parseFloat(r.repique)||0); });
+    // Repique não é venda, e só entrava na semana atual: a variação saía maior do que era (25/12/2026).
+    (r1.data||[]).forEach(r=>{ fat+=(parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0); });
     (r2.data||[]).forEach(r=>{ fatAnt+=(parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0); });
     _gestaoWeekData={fat,fatAnt,semFim};
   }catch(e){}
@@ -23192,7 +23228,7 @@ function _renderGestaoSemanal(el){
       </div>
       <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px;text-align:center">
         <div style="font-size:11px;color:var(--t1);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">Variação</div>
-        <div style="font-size:15px;font-weight:700;font-family:Consolas,monospace;color:${delta>=0?'#4ade80':'#f87171'}">${delta>=0?'+':''}${deltaPct!==null?deltaPct+'%':'—'}</div>
+        <div style="font-size:15px;font-weight:700;font-family:Consolas,monospace;color:${deltaPct===null?'var(--t3)':delta>=0?'#4ade80':'#f87171'}">${deltaPct!==null?(delta>=0?'+':'')+deltaPct+'%':'—'}</div>
       </div>
     </div>
   </div>`;
@@ -23299,7 +23335,7 @@ async function _loadGestaoDayData(){
     ]);
     _gestaoDayRow=data||null;
     const entradasAll=(lojaRow?.data?.all_data?.entradasAll)||{};
-    const entradasFlat=Object.values(entradasAll).flat();
+    const entradasFlat=_gestaoEntradasDaLoja(entradasAll);
     entradasFlat.forEach(e=>{
       if((e.dataNF||'').slice(0,10)===_gestaoDataDia){
         _gestaoDayCMV+=(parseFloat(e.qtd)||0)*(parseFloat(e.custoUnit)||0);
