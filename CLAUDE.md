@@ -1800,3 +1800,16 @@ Teste: `e2e_aval_varredura.js`.
   de gerente como "BANGU": consulta de visita usa `_lojaIn`.
 - Novidade (sirene) se mede pelo texto (`_chavesPend`): o `id` do item muda todo dia. Auditoria guarda a loja do chamado.
 Teste: `e2e_manut_varredura.js`.
+
+## Usuários: varredura (desde 25/12/2026)
+
+- **`gn_usuarios_publico` é só leitura.** View nova sobre tabela fechada: tirar INSERT/UPDATE/DELETE de anon e authenticated.
+- **Limite de senha errada**: 10 erros do mesmo nome em 15 min → `verificar_login` e `gn_sessao_abrir` recusam com o código
+  `GN429` (também a senha certa); acerto ou senha nova do mestre zera. Senha do mestre nas autorizações: 20 erros na janela
+  (contados na sequence `gn_autoriza_erros_seq`, porque a recusa desfaz a transação). O aviso mora só em `gn-lojas-config.js`.
+- Trocar a senha ou bloquear derruba os crachás (trigger); o aparelho que trocou continua. Não encerra a tela já aberta (12 h).
+- Nome + senha repetidos: quem confere é `gn_usuario_salvar`, com crachá. Não recriar pergunta aberta sobre senha.
+- Na tela: bloquear pergunta e nunca vale para si mesmo; fechar com algo mudado pergunta; "Visualização" saiu (nenhum app
+  respeitava). Permissão sem campo na tela fica (`_permissoesForaDaTela`). Aba nova em app entra em `ABAS_CONFIG`.
+- Gorjetas Mestra: a permissão "Gorjetas Mestra" basta para quem é GERAL, pela Home ou pelo login dela.
+Testes: `e2e_usuarios_varredura.js` e `tests/sql/usuarios_seguranca_teste.sql`.

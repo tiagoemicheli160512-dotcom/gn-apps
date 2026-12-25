@@ -3270,6 +3270,41 @@ window.gnRpcCracha = async function (fn, args, opts) {
 };
 
 
+// ── MUITAS SENHAS ERRADAS (25/12/2026) ──────────────────────────────────────────────────
+// 10 erros do mesmo nome em 15 minutos: o banco recusa (código GN429). Cada app diria "erro de
+// conexão"; aqui, num lugar só, a pessoa lê o motivo e quanto falta. Nunca muda a resposta.
+(function () {
+  if (typeof window === 'undefined' || !window.fetch || window._gnLimiteLogin) return;
+  window._gnLimiteLogin = true;
+  var original = window.fetch;
+  window.fetch = function (alvo) {
+    var p = original.apply(this, arguments);
+    var url = String((alvo && alvo.url) || alvo || '');
+    if (url.indexOf('/rest/v1/rpc/') < 0) return p;
+    return p.then(function (r) {
+      if (r && r.ok === false && r.clone) {
+        try { r.clone().json().then(function (c) { if (c && c.code === 'GN429') mostrar(c.message); }).catch(function () {}); } catch (e) {}
+      }
+      return r;
+    });
+  };
+  window.fetch.gnOriginal = original;   // quem confere se mais alguém embrulhou o fetch olha aqui
+  function mostrar(msg) {
+    var velho = document.getElementById('gn-limite-login'); if (velho) velho.remove();
+    var ov = document.createElement('div');
+    ov.id = 'gn-limite-login';
+    ov.setAttribute('role', 'alertdialog');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:2147483001;display:flex;align-items:center;justify-content:center;padding:20px;font-family:inherit';
+    ov.innerHTML = '<div style="background:#0D0D1A;color:#fff;border:1px solid #E8580A;border-radius:16px;padding:18px;width:100%;max-width:340px">' +
+      '<div style="font-size:17px;font-weight:800;margin-bottom:8px">🔒 Senha errada muitas vezes</div>' +
+      '<div id="gn-limite-msg" style="font-size:15px;line-height:1.45;color:#ddd;margin-bottom:14px"></div>' +
+      '<button type="button" style="width:100%;min-height:46px;border-radius:10px;border:none;background:#E8580A;color:#fff;font-size:15px;font-weight:800">Entendi</button></div>';
+    ov.querySelector('#gn-limite-msg').textContent = msg || 'Espere 15 minutos e tente de novo.';
+    ov.querySelector('button').onclick = function () { ov.remove(); };
+    document.body.appendChild(ov);
+  }
+})();
+
 // ── SENHA COM PELO MENOS 6 CARACTERES (17/12/2026) ─────────────────────────────────────
 // Pedido do Tiago: senha nova (criada ou trocada) precisa ter 6 ou mais caracteres. As
 // telas avisam antes, e o banco recusa a curta (gn_usuario_salvar, gn_usuario_minha_conta).

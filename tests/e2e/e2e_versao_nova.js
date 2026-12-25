@@ -274,7 +274,7 @@ const PAGINA_TESTE = `<!doctype html><html><head><meta charset="utf-8"><meta nam
   p = await ctx.newPage();
   await p.goto('file://' + CAMINHOS.pub('gn-lojas.html'));
   await p.waitForFunction(() => !!window.gnVersaoNova, null, { timeout: 30000 }).catch(() => {});
-  e = await p.evaluate(() => window.gnVersaoNova ? Object.assign(window.gnVersaoNova.estado(), { fetchNativo: /native code/.test(String(window.fetch)) }) : null);
+  e = await p.evaluate(() => window.gnVersaoNova ? Object.assign(window.gnVersaoNova.estado(), { fetchNativo: /native code/.test(String(window.fetch.gnOriginal || window.fetch)) }) : null);
   check('file://: módulo inativo e fetch intocado', !!e && e.ativo === false && e.fetchNativo === true, e);
   await ctx.close();
 
