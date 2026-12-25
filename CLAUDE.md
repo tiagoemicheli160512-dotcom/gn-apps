@@ -1518,6 +1518,12 @@ e `gn_painel_idx = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam como a
 - A limpeza de versão nova do Lojas não toca em `gn_lj_menu` (lista fechada, ver "Limpeza por versão do Lojas").
 - Teste: `tests/e2e/e2e_lojas_menu.js` (toque de verdade, 320/360 px, estoquista igual à fila de sempre; esconde `#loginOverlay` porque a sessão do teste não é validada).
 
+## Pedidos › Menu de baixo de 5 (layout 2027, escolhido em 25/12/2026)
+- `public/gn-pedidos-menu.js`, no fim de `gn-pedidos.html`. Só celular (< 768 px) com alguém logado; `gn_pd_menu = 'antigo'` desliga (padrão das suítes).
+- Some a fila de 20 (`.nav`, continua no HTML) e entra `#pdm-menu`: Pedido · Entrega · Provisões · Faltas · Mais. `#pdm-grupo`, no topo, troca entre Geral, Edu, Oseas, Matheus, Hortifruti e Urgente; "Pedido" volta para o último deles.
+- Todo toque chama o `setTab()` de sempre (grava o que está no debounce e guarda o pedido avulso). A aba só aparece se o botão dela na `.nav` estiver visível; quem não tem as principais vê no lugar as que tem. Aba nova: botão na `.nav` **e** linha em `GRUPO`/`OUTRAS`.
+- Teste: `tests/e2e/e2e_pedidos_menu.js`.
+
 ## Gorjetas › Menu de baixo (layout 2027, escolhido em 22/12/2026)
 - `public/gn-gorjeta-menu.js`, carregado no fim de `gn-comissoes.html`. Só celular (< 768 px) com o app à vista; `gn_gj_menu = 'antigo'` desliga (padrão das suítes em `tests/_env.js`).
 - **`#app` preso na parte visível** (`position:fixed`, 24/12/2026): com `height:100vh` o Android às vezes contava a faixa escondida e o menu ficava abaixo da borda. Menu ou app de tela cheia nunca com altura em `100vh`: `fixed` ou `100dvh`.
@@ -1642,3 +1648,10 @@ O Painel e o Pedidos baixavam os 16 MB de `gn_lojas` de todas as lojas pra usar 
 - `sbPushMasterConfig` do Lojas relê a linha e junta só o que mudou no aparelho (`gnMesclar3` contra `_mcBase`); antes um
   celular parado desfazia o vínculo corrigido pelo Compras.
 Teste: `e2e_leituras_menores.js`.
+
+## Pedidos: aviso de entregas atrasadas (desde 25/12/2026)
+
+Pedido do dono: a **Maglia** (não confirma entrega pelo app) e **loja inativa** (Campo Grande) ficam fora do aviso
+"N entregas atrasadas" (faixa das Provisões, número da aba e mensagem do WhatsApp): `_atrasadaCobravel`, `gn-pedidos.html`.
+Só o aviso: a lista de Provisões continua com tudo e nada é apagado. O corte é pelo status, então loja reativada volta
+sozinha, também se o status chegar depois da tela (`gn-lojas-status`). Teste: `e2e_pedidos_atrasadas_lojas.js`.
