@@ -1093,6 +1093,16 @@ banco); abrir o dia traz de volta com aviso azul; assinar ou descartar apaga; sa
 - No formulário, 25 s sem resposta (`LIMITE_MS`) conta como sem internet, em vez de prender em "Salvando...".
 - A limpeza por versão do Lojas não toca em `gn_vend_rasc_` (lista fechada, ver "Limpeza por versão do Lojas"). Teste: `e2e_vendidos_rascunho.js`.
 
+## Vendidos: quantidade fora do normal (desde 25/12/2026)
+
+Bangu 16/12: 685 Baiões com Legumes num dia (o maior outro dia: 1). `q` já inclui o delivery (`qd`): não somar os dois. Ao tocar em Assinar, `gn-vendidos.js`
+mostra "Confira este número" (`foraDoNormal`, pura; `_telaConfira`). **Só pergunta, nunca impede.**
+- Régua = a própria loja: `rpc gn_vendidos_normal(p_loja userKey, p_dia)` dá, dos 28 dias antes, os dois maiores
+  dias de cada item. Avisa com 4× o maior dia, a partir de 20; item que não vendia, a partir de 50. Maior dia que
+  já era um erro não vira régua (vale o segundo). Menos de 14 dias lançados ou EMBALAGEM: não compara.
+- Chega em segundo plano; sem resposta, assina como antes. Conferido o mesmo número, não pergunta de novo.
+Teste: `e2e_vendidos_fora_normal.js`.
+
 ## Contagem: número que não tinha como ser (desde 24/12/2026)
 
 Pedido do dono: "Número, eles precisam ser cada vez mais precisos". Na prévia de Urgência/Finalizar (Lojas ›
@@ -1136,6 +1146,8 @@ quase metade da falta do estoque do Rio era peso ou quantidade digitados errado 
   outros itens só com a mesma quantidade, porque há loja que repete número inventado. Uma nota com dois
   pedidos, cada um com o seu peso, é normal. No "Chegou tudo certo" o suspeito fica pra confirmar sozinho.
   Sem o arquivo, a Entrega confirma como antes. Maglia fora.
+  **Unidades no lugar de caixas** (25/12/2026, `unidadePorCaixa`): conferido 3×+ o pedido e múltiplo exato de
+  `gn_catalogo.und_por_caixa` (4+). Stella: pedido 1 CX, conferido 24. Desde 01/09, 2 casos, os dois erro.
 - **Painel › Estoque › 🧾 Entrega × Nota**, só leitura e sem tabela nova: soma por número de nota o que foi
   confirmado e o que está nas Entradas (diferença acima de 5% e 2 kg). Número trocado ou duas notas numa
   entrega só fecham **pelo peso** com a nota que sobrou, a até 5 dias (`comparar`): sem isso, Caxias 09/12 e
