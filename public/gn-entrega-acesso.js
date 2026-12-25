@@ -34,17 +34,21 @@
   function _dm(i) { return String(i).slice(8, 10) + '/' + String(i).slice(5, 7); }
 
   // Sexta da semana seguinte à data prevista (a do fim do período, quando há período).
-  function prazoSexta(p) {
+  // Loja fechada nessa sexta (Natal, Ano Novo): o prazo passa pro próximo dia aberto — o último dia
+  // pra confirmar não pode cair num dia sem ninguém na loja. Sem a loja, vale a sexta.
+  function prazoSexta(p, loja) {
     var ref = p && (p.data_entrega_fim || p.data_entrega);
     if (!ref) return null;
     var d = new Date(String(ref).slice(0, 10) + 'T12:00:00');
     d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + 11);
-    return _iso(d);
+    var s = _iso(d);
+    try { if (loja && window.gnLojaFechada && window.gnLojaFechada(s, loja)) s = window.gnProximoDiaAberto(s, loja) || s; } catch (_) {}
+    return s;
   }
-  function vencida(p, hojeISO) {
+  function vencida(p, hojeISO, loja) {
     var ref = p && (p.data_entrega_fim || p.data_entrega);
     if (!ref || String(ref).slice(0, 10) < DESDE || p.exclusao_solicitada_em) return false;
-    var s = prazoSexta(p);
+    var s = prazoSexta(p, loja);
     return !!s && hojeISO > s;
   }
   function _lojaInfo(loja) {
@@ -68,18 +72,22 @@
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (rows) {
           if (!Array.isArray(rows)) return null;
-          return rows.filter(function (p) { return vencida(p, hoje); });
+          var chave = info && info.userKey ? info.userKey : lojaKey;
+          var filtra = function () { return rows.filter(function (p) { return vencida(p, hoje, chave); }); };
+          // Só quem travaria espera a leitura dos dias fechados.
+          if (!filtra().length || !window.gnLojasFechadasPronto) return filtra();
+          return window.gnLojasFechadasPronto().then(filtra, filtra);
         }).catch(function (e) { _log('entregaAcesso:calcular', e); return null; });
     } catch (e) { _log('entregaAcesso:calcular', e); return Promise.resolve(null); }
   }
   // Agrupa por fornecedor + data prevista (um pedido), mais antigo primeiro.
-  function agrupar(itens) {
+  function agrupar(itens, loja) {
     var g = {};
     (itens || []).forEach(function (p) {
       var data = String(p.data_entrega_fim || p.data_entrega).slice(0, 10);
       var forn = String(p.fornecedor || 'Sem fornecedor').trim();
       var k = data + '|' + forn;
-      if (!g[k]) g[k] = { data: data, fornecedor: forn, itens: 0, valor: 0, prazo: prazoSexta(p) };
+      if (!g[k]) g[k] = { data: data, fornecedor: forn, itens: 0, valor: 0, prazo: prazoSexta(p, loja) };
       g[k].itens++; g[k].valor += Number(p.valor_previsto) || 0;
     });
     return Object.keys(g).map(function (k) { return g[k]; })
@@ -130,7 +138,7 @@
           itens.length ? [{ tipo: 'entrega', detalhe: itens.length + ' item(ns) sem confirmar' }] : []);
         if (!itens.length) { _cacheGravar(chave); return livre; }
         _cacheLimpar();
-        return { bloqueado: true, itens: itens, grupos: agrupar(itens) };
+        return { bloqueado: true, itens: itens, grupos: agrupar(itens, sess.loja) };
       }).catch(function (e) { _log('entregaAcesso:verificar', e); return livre; });
     } catch (e) { _log('entregaAcesso:verificar', e); return Promise.resolve(livre); }
   }
