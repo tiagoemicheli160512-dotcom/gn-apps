@@ -71,7 +71,7 @@
     return n;
   }
   function _get(url) {
-    return fetch(url, { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } })
+    return (window.gnFetchJunto || fetch)(url, { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } })
       .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
   }
   function _lojaInfo(loja) {

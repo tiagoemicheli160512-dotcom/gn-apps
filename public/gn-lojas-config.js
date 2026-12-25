@@ -820,9 +820,31 @@ window.gnLogError = function(context, err) {
 window.GN_SB_URL = 'https://ncxttwvpafajnilpjbol.supabase.co';
 window.GN_SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jeHR0d3ZwYWZham5pbHBqYm9sIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE4NDcyMDEsImV4cCI6MjA5NzQyMzIwMX0.MGDZNGY8GfSzBKAgdR7OhvOeR71i4fj9YseJRhoh5sE';
 
+// Mesma leitura pedida por vários cartões na abertura = UM download (25/12/2026: a Página Inicial baixava
+// a escala da loja 6 vezes e a linha do Lojas 8 vezes, quase no mesmo instante). Só junta pedidos IGUAIS
+// que ainda estão no ar e começaram há menos de 5 s; terminou, o próximo lê o banco de novo. Não é cache.
+// Cada chamada recebe a própria Response, então ninguém mexe no objeto do outro. Só para leitura que
+// MOSTRA: quem lê para gravar (rev, gnLinhaMudar) continua com fetch direto.
+const _gnJunto = new Map();
+window.gnFetchJunto = function(url, opts) {
+  const h = (opts && opts.headers) || {}, k = url + '|' + JSON.stringify(h), ja = _gnJunto.get(k);
+  let p = ja && Date.now() - ja.t < 5000 ? ja.p : null;
+  if (!p) {
+    p = fetch(url, { headers: h }).then(async r => {
+      if (!r || typeof r.arrayBuffer !== 'function' || typeof Response !== 'function') return () => r;
+      const corpo = await r.arrayBuffer(), vazio = r.status === 204 || r.status === 304;
+      return () => new Response(vazio ? null : corpo, { status: r.status, statusText: r.statusText, headers: r.headers });
+    });
+    const eu = { p, t: Date.now() }, sai = () => { if (_gnJunto.get(k) === eu) _gnJunto.delete(k); };
+    _gnJunto.set(k, eu); p.then(sai, sai);
+  }
+  return p.then(copia => copia());
+};
+// fetchOpts.gnJunto: usa a leitura junta acima.
 window.gnFetchJson = async function(url, headers, context, fallback, fetchOpts) {
   try {
-    const r = await fetch(url, Object.assign({ headers }, fetchOpts));
+    const r = fetchOpts && fetchOpts.gnJunto ? await window.gnFetchJunto(url, { headers })
+      : await fetch(url, Object.assign({ headers }, fetchOpts));
     if (!r.ok) { window.gnLogError(context, 'HTTP ' + r.status + ' — ' + url); return fallback; }
     return await r.json();
   } catch (e) {
