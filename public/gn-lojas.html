@@ -1787,9 +1787,7 @@ async function sbPull(silent) {
             d.insumosCustom.forEach(n => { if (!insumosCustom.includes(n)) insumosCustom.push(n); });
           }
           if (Array.isArray(d.alertasWpp)) alertasWpp = d.alertasWpp;
-          if (d.nfMapeamentos    && typeof d.nfMapeamentos    === 'object') Object.assign(nfMapeamentos,    d.nfMapeamentos);
-          if (d.nfMapeamentosRemovidos && typeof d.nfMapeamentosRemovidos === 'object') Object.assign(nfMapeamentosRemovidos, d.nfMapeamentosRemovidos);
-          Object.keys(nfMapeamentosRemovidos).forEach(k => { if (nfMapeamentos[k] === nfMapeamentosRemovidos[k]) delete nfMapeamentos[k]; });
+          _mcAplicarVinculos(d);
           if (d.fichasMapeamentos && typeof d.fichasMapeamentos === 'object') Object.assign(fichasMapeamentos, d.fichasMapeamentos);
           return;
         }
@@ -7147,17 +7145,36 @@ function adicionarInsumoCustom(nome) {
 
 /* Envia configuração master (fichas/insumos custom) para o Supabase
    numa linha especial "MASTER_CONFIG" que todas as lojas leem no pull */
+// Relê a linha e junta só o que mudou aqui (25/12/2026). Antes ia a cópia inteira da memória: um celular
+// parado há horas devolvia vínculo que o Compras tinha corrigido, e campo de fora desta lista
+// (fatoresConversao) sumia da linha.
 async function sbPushMasterConfig() {
   try {
-    const payload = { fichasCustom, fichasRemoved, insumosCustom, alertasWpp, nfMapeamentos, fichasMapeamentos, nfMapeamentosRemovidos };
-    await sbRequest("gn_lojas?loja=eq.MASTER_CONFIG", {
-      method: "PATCH",
-      headers: { "Prefer": "return=minimal" },
-      body: JSON.stringify({ all_data: payload, updated_at: new Date().toISOString(), updated_by: "MASTER" })
-    });
+    const foto = JSON.parse(JSON.stringify({ fichasCustom, fichasRemoved, insumosCustom, alertasWpp, nfMapeamentos, fichasMapeamentos, nfMapeamentosRemovidos }));
+    const base = _mcBase || {}; let junto = null;
+    await window.gnAllDataMudar({ url: SB_URL, key: SB_KEY, loja: 'MASTER_CONFIG',
+      extra: { updated_at: new Date().toISOString(), updated_by: 'MASTER' },
+      mudar: nuvem => {
+        junto = Object.assign({}, nuvem);
+        Object.keys(foto).forEach(c => { const v = window.gnMesclar3(base[c], foto[c], nuvem[c]); if (v !== undefined) junto[c] = v; });
+        return junto;
+      } });
+    if (junto) _mcAplicarVinculos(junto, foto);
   } catch(e) {
     showToast("⚠️ Erro ao enviar fichas: " + e.message);
   }
+}
+// O que a nuvem tem agora, com o que foi mexido aqui desde `ref` (a última leitura ou o envio) por cima.
+// Vínculo apagado em outro aparelho sai daqui também. Primeira leitura: vale a nuvem.
+let _mcBase = null;
+function _mcAplicarVinculos(d, ref) {
+  d = JSON.parse(JSON.stringify(d));   // cópia: a memória nunca aponta pro objeto enviado
+  const antes = ref || _mcBase, ob = x => (x && typeof x === 'object' && !Array.isArray(x)) ? x : {};
+  const junta = (campo, meu) => antes ? ob(window.gnMesclar3(ob(antes[campo]), meu, ob(d[campo]))) : Object.assign({}, meu, ob(d[campo]));
+  nfMapeamentos = junta('nfMapeamentos', nfMapeamentos);
+  nfMapeamentosRemovidos = junta('nfMapeamentosRemovidos', nfMapeamentosRemovidos);
+  Object.keys(nfMapeamentosRemovidos).forEach(k => { if (nfMapeamentos[k] === nfMapeamentosRemovidos[k]) delete nfMapeamentos[k]; });
+  _mcBase = JSON.parse(JSON.stringify(d));
 }
 
 // ═══════════ GESTÃO DE INSUMOS ════════════════════════════════════════════════

@@ -71,7 +71,8 @@
     return n;
   }
   function _get(url) {
-    return (window.gnFetchJunto || fetch)(url, { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } })
+    // fetch direto, nunca gnFetchJunto: depois de lançar, a cobrança não pode reusar leitura de antes
+    return fetch(url, { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } })
       .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
   }
   function _lojaInfo(loja) {
@@ -92,13 +93,13 @@
       var ultima = sems[sems.length - 1];
       var de = sems[0].ini, ate = ultima.fim;
       return Promise.all([
-        _get(SB_URL + '/rest/v1/gn_lojas?loja=eq.' + encodeURIComponent(uk) + '&select=all_data'),
+        _get(SB_URL + '/rest/v1/gn_lojas?loja=eq.' + encodeURIComponent(uk) + '&select=avariasAll:all_data->avariasAll'),
         _get(SB_URL + '/rest/v1/checklist_diario?loja=eq.' + encodeURIComponent(chk) + '&data_operacao=gte.' + de + '&data_operacao=lte.' + ate + '&select=data_operacao,manutencao'),
         _get(SB_URL + '/rest/v1/gn_lojas?loja=in.(' + TIPOS.avarias.linha + ',' + TIPOS.utensilios.linha + ')&select=loja,all_data'),
       ]).then(function (r) {
         var lojaRows = r[0], diasChk = r[1], confRows = r[2];
         if (confRows === null) return null;
-        var avariasAll = lojaRows === null ? null : (((lojaRows[0] && lojaRows[0].all_data) || {}).avariasAll || {});
+        var avariasAll = lojaRows === null ? null : (((lojaRows[0] && (lojaRows[0].all_data || lojaRows[0])) || {}).avariasAll || {});
         var porTipo = {};
         Object.keys(TIPOS).forEach(function (tipo) {
           var conf = ((confRows.filter(function (x) { return x.loja === TIPOS[tipo].linha; })[0] || {}).all_data) || {};

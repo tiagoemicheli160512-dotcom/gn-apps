@@ -333,7 +333,7 @@ carne), sem aviso. A coluna `rev` sobe 1 a cada UPDATE (trigger `gn_rev`): o app
   (`patchComissoesAllData`; mesmo campo dos dois lados = vale o daqui).
 - Gorjetas: `_syncNowExec` em laço e recarga que saiu antes de um envio é jogada fora (`_enviosOk`).
   Check-list: `saveAll` em laço (`_gravarLinhaSeAtual`, `_carnesGravar`). Lojas: `_patchSeAtual`.
-- Sem conversão (só mestre mexe): `MASTER_CONFIG`, `EQUIPE_CONFIG`, `XADREZ_CONFIG`, linha da DRE,
+- Sem conversão (só mestre mexe): `EQUIPE_CONFIG`, `XADREZ_CONFIG`, linha da DRE,
   `URGENCIA`. A coluna tem que existir ANTES de o app subir (SELECT de coluna que não existe derruba tudo).
 Testes: `e2e_gravar_sem_apagar.js`, `e2e_chk_internet_lenta.js`, `e2e_gorjetas_internet_lenta.js`.
 
@@ -1614,7 +1614,8 @@ sumia ao reabrir. Agora, em `gn-avaliacoes.html` (bloco NUVEM), sem mudança no 
   `context.route` nele, que desliga o cache do navegador).
 - **Um download por leitura igual** (25/12/2026): a abertura baixava a linha da escala 6 vezes e a do Lojas 8. Cartão que
   só MOSTRA lê com `gnFetchJson(..., { gnJunto: true })` ou `gnFetchJunto(url, opts)` (`gn-lojas-config.js`): junta pedidos
-  **idênticos** ainda no ar há menos de 5 s. Não é cache; quem lê para gravar (`rev`) continua com `fetch`. Mesma URL, na
+  **idênticos** ainda no ar há menos de 5 s. Não é cache; quem lê para gravar (`rev`) continua com `fetch`, e trava/cobrança também
+  (depois de lançar, não pode reusar a leitura de antes). Mesma URL, na
   mesma ordem de parâmetros, senão não junta. Teste: `e2e_verificacao_natal.js`.
 - Fusão da escala com a semana anterior (`_escalaHomeMesclarFuncsFaltantes`, `_gnEscMesclarFuncsFaltantes` e a do Check-list):
   confere o nome antigo **dos dois lados**; só de um, quem voltou ao nome antigo aparecia duas vezes (Bangu, 25/12).
@@ -1629,3 +1630,15 @@ administrador só consultam; mudar ou apagar é de cargo **mestre ou compras** (
 - Caminho novo que mude vínculo passa por `_criarVinculoNF`. `salvarVinculos` grava só as linhas mexidas e marca o
   apagado em `nfMapeamentosRemovidos` (sem a marca, outro aparelho trazia de volta).
 Teste: `e2e_lojas_vinculos_restrito.js`.
+
+## Leitura do all_data: só o campo que a tela usa (desde 25/12/2026)
+
+O Painel e o Pedidos baixavam os 16 MB de `gn_lojas` de todas as lojas pra usar um campo. Tela que só **mostra** pede
+`select=${gnCampos('avariasAll', …)}` e passa a resposta por `gnComAllData` (`gn-lojas-config.js`), que devolve
+`{ loja, all_data: {…} }` como antes. Consulta nova não pede `all_data` inteiro sem precisar.
+- Painel: `lojasOfRows` / `_dashLojasAll` só têm os campos da lista do `dash:lojasOfRows`; usou outro, acrescente lá,
+  senão ele chega vazio sem erro.
+- Quem **grava** `all_data` precisa da linha inteira (`gnAllDataMudar`).
+- `sbPushMasterConfig` do Lojas relê a linha e junta só o que mudou no aparelho (`gnMesclar3` contra `_mcBase`); antes um
+  celular parado desfazia o vínculo corrigido pelo Compras.
+Teste: `e2e_leituras_menores.js`.

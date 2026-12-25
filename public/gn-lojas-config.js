@@ -820,6 +820,20 @@ window.gnLogError = function(context, err) {
 window.GN_SB_URL = 'https://ncxttwvpafajnilpjbol.supabase.co';
 window.GN_SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jeHR0d3ZwYWZham5pbHBqYm9sIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE4NDcyMDEsImV4cCI6MjA5NzQyMzIwMX0.MGDZNGY8GfSzBKAgdR7OhvOeR71i4fj9YseJRhoh5sE';
 
+// Pede só os pedaços do all_data que a tela usa (25/12/2026: o Pedidos e o Painel baixavam os 16 MB de todas
+// as lojas pra ler 88 KB). gnCampos monta o select; gnComAllData devolve a linha no formato de sempre
+// ({ loja, all_data: {…} }) e campo que a loja não tem continua ausente. Só pra MOSTRAR: quem grava o
+// all_data precisa da linha inteira (gnAllDataMudar).
+window.gnCampos = function(...campos) { return campos.map(c => c + ':all_data->' + c).join(','); };
+window.gnComAllData = function(dado) {
+  const um = r => {
+    if (!r || typeof r !== 'object' || r.all_data !== undefined) return r;
+    const out = { all_data: {} };
+    Object.keys(r).forEach(k => { if (k === 'loja') out.loja = r.loja; else if (r[k] !== null) out.all_data[k] = r[k]; });
+    return out;
+  };
+  return Array.isArray(dado) ? dado.map(um) : um(dado);
+};
 // Mesma leitura pedida por vários cartões na abertura = UM download (25/12/2026: a Página Inicial baixava
 // a escala da loja 6 vezes e a linha do Lojas 8 vezes, quase no mesmo instante). Só junta pedidos IGUAIS
 // que ainda estão no ar e começaram há menos de 5 s; terminou, o próximo lê o banco de novo. Não é cache.
