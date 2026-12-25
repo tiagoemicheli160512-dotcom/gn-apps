@@ -287,6 +287,14 @@ chaves)`: sem acento, palavra inteira, nome/chkKey/userKey e apelidos `ALERTA_LO
 ("Norte" = Norte Shopping, "Rancho" = Nova Iguaçu); "Nova" sozinho não casa. Teste:
 `e2e_alerta_loja_citada.js`.
 
+**🎬 Vídeo no alerta** (desde 25/12/2026, pedido do dono; `gn-alerta-video.js`): opcional, MP4 H.264 até
+30 MB, um por alerta. "Li e entendi" só libera com 90% assistido (pular não conta). **O vídeo nunca pode
+prender a loja**: não abriu, ou 20 s parado depois do play, libera e avisa. Sobe ANTES de gravar o alerta;
+não subiu = nenhum alerta sai. Armazenamento `gn-videos`: só aceita o nome dado por `gn_alerta_video_novo`
+(crachá de mestre/supervisor, vale 1 hora) e pelo app ninguém apaga. `gn_alertas_urgentes.video` guarda só
+o nome. O alerta aparece só na Home: caixa e estoquista não veem. Testes: `e2e_alerta_video.js` e
+`tests/sql/alerta_video_teste.sql`.
+
 ## 🎉 Cartões especiais (desde 24/12/2026)
 
 Pedido do dono: um cartão em tela cheia, como o alerta vermelho, para Natal, Ano Novo, Mães, Pais, Crianças
