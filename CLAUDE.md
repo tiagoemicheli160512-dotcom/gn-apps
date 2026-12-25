@@ -1208,6 +1208,9 @@ Agora `gn-entrega-acesso.js` (carregado junto do `gn-nf-acesso.js`, menos no Loj
 confirmando no Lojas › Entrega. Falha aberto; Maglia e loja inativa fora; registra no ranking
 de bloqueios (`entrega_acesso`, tipo `entrega`). O card de entregas da Home avisa a data.
 
+- **Prazo em dia de loja fechada passa pro próximo dia aberto** (25/12/2026): a sexta de 25/12 e a de 01/01 são dia sem
+  ninguém na loja; o prazo vai pra 26/12 e 02/01 (`prazoSexta(p, loja)` e `_entregaPrazoSexta`, mudar nos dois juntos; a
+  Home usa o primeiro). Só essas semanas mudam. Teste: `e2e_entrega_prazo_dia_fechado.js`.
 - **"Não chegou" fora do normal** (só aviso): `rpc gn_entrega_nao_chegou(p_dias)` dá, por loja,
   itens respondidos × "não chegou" (qtd 0 e obs `NÃO CHEGOU…`), valor e quem marcou. Painel ›
   Atenção (❌) acusa 10+ itens e 25%+ em 14 dias, comparando com o resto da rede (que fica entre
