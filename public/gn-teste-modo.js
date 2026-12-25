@@ -22,6 +22,8 @@
     'gn_entrega_devolvidas', 'gn_entrega_falta_regra', 'gn_entrega_forn_nota', 'gn_entrega_nao_chegou', 'gn_entrega_preco_ref',
     'gn_estoque_entradas_lojas', 'gn_estoque_minimo_dados', 'gn_nf_notas_faltando', 'gn_nf_semana', 'gn_nf_semana_notas',
     'gn_nf_semana_notas_situacao', 'gn_venda_dias', 'gn_venda_inicio', 'gn_venda_mensal', 'gn_vendidos_normal'];
+  // Quem libera como supervisão no teste entra em todos os apps da lista.
+  var SUP = { checklist: true, lojas: true, pedidos: true, caixa: true, comissoes: true, avaliacoes: true, manutencao: true };
   // Gravações que os apps fazem sozinhos ao abrir: seguradas igual, mas não contam pro aviso.
   var CALADAS = /rpc\/(gn_travas_sync|gn_sessao_abrir|gn_minha_senha_curta|gn_cartao_visto|verificar_login)|gn_erros|gn_push/;
 
@@ -57,15 +59,17 @@
 
   // est = { sess, desvio (ms), local:{}, sessao:{}, aoSegurar(url, metodo) }
   function criar(est) {
-    var local = memoria(est.local), sessao = memoria(est.sessao);
+    var local = memoria(est.local), sessao = memoria(est.sessao), eu = est.sess;
     function resposta(w, tipo, url, metodo, init) {
       var h = {}; try { new w.Headers(init.headers || {}).forEach(function (v, k) { h[k.toLowerCase()] = v; }); } catch (_) {}
       var corpo = null; try { corpo = JSON.parse(init.body); } catch (_) {}
       var json = function (o, s) { return new w.Response(JSON.stringify(o), { status: s || 200, headers: { 'Content-Type': 'application/json' } }); };
       if (tipo === 'login') {
         var nome = String((corpo && corpo.p_nome) || est.sess.nome), sup = /superv|mestre/i.test(nome);
-        return json([{ id: est.sess.id, nome: nome, cargo: sup ? 'supervisor' : est.sess.cargo, loja: sup ? 'GERAL' : est.sess.loja, permissoes: est.sess.permissoes || {} }]);
+        eu = { id: est.sess.id, nome: nome, cargo: sup ? 'supervisor' : est.sess.cargo, loja: sup ? 'GERAL' : est.sess.loja, permissoes: Object.assign({}, est.sess.permissoes, sup ? SUP : {}) };
+        return json([eu]);
       }
+      if (tipo === 'eu') return json([Object.assign({ ativo: true }, eu)]);
       if (/\/rpc\//.test(url)) return json(null);
       if (/representation/.test(h.prefer || '')) {
         var linhas = (Array.isArray(corpo) ? corpo : [corpo || {}]).map(function (l) { return Object.assign({ id: 'teste-' + Math.random().toString(36).slice(2), rev: 1 }, l); });
@@ -87,6 +91,9 @@
       troca(w, 'fetch', function (alvo, init) {
         var pedido = alvo && typeof alvo === 'object' && 'url' in alvo, url = pedido ? alvo.url : String(alvo);
         var metodo = String((init && init.method) || (pedido && alvo.method) || 'GET').toUpperCase(), d = decidir(metodo, url);
+        // O app relê o cadastro de quem está logado; a pessoa do teste não existe no banco e o Manutenção
+        // voltava pro login.
+        if (d === 'passa' && /\/gn_usuarios_publico\?/.test(url) && new RegExp('[?&]id=eq\\.' + est.sess.id + '(&|$)').test(url)) d = 'eu';
         if (d === 'passa') return real(alvo, init);
         if (d === 'segura' && !CALADAS.test(url)) try { est.aoSegurar(url, metodo); } catch (_) {}
         return w.Promise.resolve(resposta(w, d, url, metodo, init || {}));

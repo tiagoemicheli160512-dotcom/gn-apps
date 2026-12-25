@@ -628,6 +628,9 @@ ou sub da loja, no dia e hora escolhidos, com dados reais.
   dia escolhido e o fetch só deixa sair leitura. Função do banco só passa se estiver em `SO_LEITURA` (as que são
   STABLE/IMMUTABLE no Postgres); o resto recebe resposta de mentira. `verificar_login` aceita qualquer senha;
   nome com "supervisor" entra como supervisor.
+- **Acesso** (25/12/2026): o do cadastro da pessoa escolhida (`permissoes`, sem `master`); sem cadastro ligado à
+  Escala, o de uma gerência comum. O app escolhido sempre abre; se a pessoa não tem esse acesso, a faixa avisa.
+  Antes a sessão ia sem acesso e Lojas, Pedidos, Caixa, Avaliações e Manutenção paravam no login.
 - **Todo app novo** (`public/gn-*.html`) precisa do trecho `window.name==='gn-teste'` como 1º script do `<head>`;
   fora do quadro ele não faz nada. Página sem ele é fechada pelo teste. RPC nova só de leitura: criar como STABLE e
   pôr em `SO_LEITURA`, senão a tela aparece vazia no teste.

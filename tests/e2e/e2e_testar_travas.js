@@ -23,7 +23,7 @@ const LEITURA_RPC = /rpc\/(gn_nf_tokens|gn_caixa_bandeiras_dif|gn_cartoes_ativos
 (async () => {
   await new Promise(z => srv.listen(0, '127.0.0.1', z)); const RAIZ = 'http://127.0.0.1:' + srv.address().port + '/';
   const browser = await chromium.launch(CAMINHOS.CHROMIUM ? { executablePath: CAMINHOS.CHROMIUM } : {});
-  const saiu = [], erros = []; let testando = false;
+  const saiu = [], erros = []; let testando = false, usuarios = [], pedidoSemana = null;
   async function novo(cargo, larg) {
     const ctx = await browser.newContext({ viewport: { width: larg || 390, height: 844 }, timezoneId: 'America/Sao_Paulo' });
     await CAMINHOS.fixarRelogio(ctx, '2026-12-24T10:00:00-03:00');
@@ -38,6 +38,8 @@ const LEITURA_RPC = /rpc\/(gn_nf_tokens|gn_caixa_bandeiras_dif|gn_cartoes_ativos
         if (/all_data->/.test(u)) { const o = {}; (u.match(/all_data->"?(\d+)"?/g) || []).forEach(x => { const k = x.match(/\d+/)[0]; o[k] = AD[k] || null; }); return json([o]); }
         return json([{ all_data: AD, rev: 5 }]);
       }
+      if (/gn_usuarios_publico\?ativo=/.test(u)) return json(usuarios);
+      if (pedidoSemana && /\/gn_lojas\?/.test(u)) return json([{ loja: 'BANGU', all_data: { pedidoAll: pedidoSemana } }]);
       if (/pgrst\.object/.test(String(q.headers()['accept'] || ''))) return r.fulfill({ status: 200, contentType: 'application/vnd.pgrst.object+json', body: 'null' });
       return json([]);
     });
@@ -108,12 +110,40 @@ const LEITURA_RPC = /rpc\/(gn_nf_tokens|gn_caixa_bandeiras_dif|gn_cartoes_ativos
   // ── 7) Todos os apps abrem em teste ─────────────────────────────────────────
   for (const app of await p.evaluate(() => [...document.querySelectorAll('#app option')].map(o => o.value))) {
     const n0 = erros.length; await p.selectOption('#app', app); await p.click('#ir'); await p.waitForTimeout(3500); f = await quadro(p);
-    const s = await f.evaluate(() => ({ lig: window.__gnTesteLigado, tam: document.body ? document.body.innerText.length : 0, local: !!localStorage.getItem('marca'), dia: new Date().getDate() })).catch(e => String(e));
+    // O Manutenção tem login só dele (também fora do teste): qualquer senha serve.
+    if (/manutencao/.test(app)) { await f.fill('#ln-user', 'Gerente'); await f.fill('#ln-pass', 'qualquer'); await f.evaluate(() => doLogin()); await p.waitForTimeout(700); }
+    const s = await f.evaluate(() => ({ senha: [...document.querySelectorAll('input[type=password]')].filter(e => e.getClientRects().length && !e.closest('[id^=gn-],[id^=gnfd]')).length, lig: window.__gnTesteLigado, tam: document.body ? document.body.innerText.length : 0, local: !!localStorage.getItem('marca'), dia: new Date().getDate() })).catch(e => String(e));
+    check(app + ' passa da tela de login', s.senha === 0, s);
     check(app + ' abre em teste, protegido e sem erro', s.lig === true && s.tam > 20 && !s.local && s.dia === 3 && erros.length === n0, [s, erros.slice(n0)]); await p.click('#sair');
   }
   // Página sem a proteção é fechada.
   await p.selectOption('#app', 'gn-pedidos.html'); await p.click('#ir'); await p.waitForTimeout(1500); f = await quadro(p); await f.evaluate(() => { location.href = 'sem-protecao.html'; }); await p.waitForTimeout(1200);
   check('tela sem a proteção é fechada na hora', !(await p.$('#quadro iframe')) && /não faz parte do teste/.test(p._aviso || ''), p._aviso);
+
+  // ── 7b) O acesso é o da pessoa, e a contagem da semana dá pra ver no Lojas ──────────
+  usuarios = [{ permissoes: { lojas: true, checklist: true, caixa: true, avaliacoes: true, comissoes: false, master: true, escala_nome: 'gerson  ger' } }];
+  const itens = {}; for (let i = 1; i <= 230; i++) itens[i] = { cx: 2, _contado: true };
+  pedidoSemana = { 'BANGU|2026-12-28': itens };
+  const B = await novo('mestre', 360), q = B.page; saiu.length = 0;
+  await q.goto(RAIZ + 'gn-testar-travas.html?loja=Bangu'); await q.waitForTimeout(800);
+  await q.evaluate(() => quando.children[3].click()); await q.fill('#dh', '2026-12-28T15:00'); await q.dispatchEvent('#dh', 'change'); await q.waitForTimeout(500);
+  await q.selectOption('#quem', { index: 0 }); await q.selectOption('#app', 'gn-comissoes.html'); await q.click('#ir'); await q.waitForTimeout(600);
+  check('app que a pessoa não usa abre, e a faixa avisa', /Fora do teste, esta pessoa não entra/.test(await q.textContent('#f2')), await q.textContent('#f2')); await q.click('#sair');
+  await q.selectOption('#app', 'gn-lojas.html'); await q.click('#ir'); f = await quadro(q);
+  for (let i = 0; i < 90; i++) {   // a contagem da loja pode vir só na 2ª puxada do Lojas (20 s)
+    if (await f.evaluate(() => { try { return !!usuarioAtual && Object.keys(pedidoAll['BANGU|2026-12-28'] || {}).length > 100 && !!window.gnContagemHora; } catch (e) { return false; } }).catch(() => false)) break;
+    await q.waitForTimeout(300);
+  }
+  const L = await f.evaluate(() => { const p = JSON.parse(localStorage.gn_session_v1).permissoes; return { login: !!document.getElementById('loginOverlay'), cargo: (usuarioAtual || {}).cargo, loja, lojas: p.lojas, master: p.master, nome: p.escala_nome }; });
+  check('Lojas entra direto como a gerência da loja', !L.login && L.cargo === 'gerente' && L.loja === 'BANGU' && L.lojas === true && L.nome === 'Gerson GER', L);
+  check('nunca com acesso de mestre', L.master === undefined, L);
+  await f.evaluate(() => { _envioSemana = { urgencia_em: '2026-12-28T11:00:00Z' }; _urgPendente = false; tab = 'pedido'; render(); document.querySelector('button[onclick="_abrirPreviaConfirmar(\'final\')"]').click(); });
+  check('na segunda, o Finalizar mostra a pergunta da hora', await f.waitForSelector('#gnHoraContagem', { timeout: 5000 }).then(() => true, () => false));
+  await f.evaluate(() => { document.querySelector('[data-h-hora]').value = '09:15'; document.querySelector('[data-h-ok]').click(); }); await q.waitForTimeout(600);
+  check('dá pra responder', /hoje, às 09:15/.test(await f.evaluate(() => document.getElementById('gnHoraContagem').innerText)));
+  await f.evaluate(() => [...document.querySelectorAll('#_pedidoPreviaModal button')].pop().click()); await q.waitForTimeout(2500);
+  check('responder e finalizar no teste não grava nada no banco', saiu.length === 0 && /gravaç(ão|ões) segurada/.test(await q.textContent('#f2')), saiu.slice(0, 5));
+  await q.click('#sair'); await B.ctx.close(); usuarios = []; pedidoSemana = null;
   testando = false;
   check('NENHUMA gravação saiu do aparelho', saiu.length === 0, saiu.slice(0, 5));
   const depois = await p.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
