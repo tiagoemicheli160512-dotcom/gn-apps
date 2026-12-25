@@ -348,6 +348,19 @@ carne), sem aviso. A coluna `rev` sobe 1 a cada UPDATE (trigger `gn_rev`): o app
   `URGENCIA`. A coluna tem que existir ANTES de o app subir (SELECT de coluna que não existe derruba tudo).
 Testes: `e2e_gravar_sem_apagar.js`, `e2e_chk_internet_lenta.js`, `e2e_gorjetas_internet_lenta.js`.
 
+## Caixa — o Salvar não zera o repique (desde 25/12/2026)
+
+No computador, abrir um caixa e tocar em 💾 Salvar antes da aba Fechar gravava repique 0 (o campo só era preenchido lá);
+o 0 seguia pro Check-list e, pela RPC, por cima das Gorjetas. São Gonçalo (6 dias) e Nova Iguaçu 05/12 devolvidos
+(backup 116, `REPIQUE_DEVOLVIDO`).
+- `entrarApp` preenche sempre Repique, Valor encontrado e Total do sistema (vazio também: o do caixa anterior sobrava).
+- **Campo vazio não é zero**: `salvarFechamentoParcial` só manda `repique` com algo escrito. Zero em caixa que tinha
+  repique, ou com venda de R$ 1.500+, pergunta; sem essa confirmação a RPC das Gorjetas não é chamada com 0.
+- `fechado_por` / `fechado_em`: quem fechou e quando (aparece nos históricos). `operador` é quem abriu.
+- Históricos: "venda do mês" é a do Check-list. Lista que pode passar de 1.000 linhas usa `_sbTudo` (o banco corta em
+  1.000 sem avisar).
+Teste: `e2e_caixa_salvar_repique.js`.
+
 ## Caixa — valor do sistema por bandeira é obrigatório (caixas a partir de 26/12/2026)
 
 Pedido do dono (23/12), pra sempre dar pra confrontar com o sistema: bandeira com lançamento no app e

@@ -1651,7 +1651,8 @@ async function sincronizarChecklist(data, mostrarToast) {
     // transação. O que esta chamada faz é o reenvio do MESMO valor, que o gatilho não
     // cobre (ver comentário em _syncRepiqueComissoes). Por isso a falha aqui não significa
     // mais "o repique não chegou" — significa só que o reenvio não foi.
-    const okComissao = await _syncRepiqueComissoes(lojaChk, data, sumRepique);
+    // Zero só vai se alguém confirmou o zero: esta RPC escreve por cima do valor que o gatilho protege (25/12/2026).
+    const okComissao = sumRepique > 0 || _repiqueConfirmado === 0 ? await _syncRepiqueComissoes(lojaChk, data, sumRepique) : true;
     if (mostrarToast) toast(okComissao ? '✅ Lançado no Check-list!' : '✅ Lançado no Check-list — o reenvio do repique falhou; se o rateio não mostrar o valor, use "Relançar".');
     return okComissao;
   } catch(e) {
@@ -2030,8 +2031,13 @@ function entrarApp() {
     </button>`).join('');
   _montarSeletorSaidas();
   $('fundoInput').value = String(Number(S.fech.suprimento_inicial) || 700).replace('.', ',');
-  if (S.fech.total_real != null) $('valorEncontrado').value = String(S.fech.total_real).replace('.', ',');
-  if (S.fech.total_sistema != null) $('totalSistema').value = String(S.fech.total_sistema).replace('.', ',');
+  // Sempre os três campos, mesmo vazios: o que o caixa anterior deixou não pode sobrar aqui, e o Repique só
+  // era preenchido ao abrir a aba Fechar — tocar em Salvar antes disso gravava 0 (25/12/2026).
+  _repiqueConfirmado = null;
+  const _cp = v => v == null ? '' : String(v).replace('.', ',');
+  $('valorEncontrado').value = _cp(S.fech.total_real);
+  $('totalSistema').value = _cp(S.fech.total_sistema);
+  $('repiqueInput').value = repiqueVal() > 0 ? _cp(repiqueVal()) : '';
   renderTudo(); irPara('receb');
   // Flush any pending offline operations accumulated before reload
   if (!S.modoConsulta) setTimeout(flushPending, 0);
@@ -2838,9 +2844,17 @@ function _renderDicaConferir(dif, temSistema) {
 // 86254 no lugar de 862,54 — a venda de salão do dia (R$ 9.380,16) sumiu do Painel e o
 // bruto da semana de gorjetas foi de R$ 5.396 pra R$ 90.787 sem ninguém perceber.
 const REPIQUE_PCT_ALERTA = 0.20; // acima disso o repique já é desproporcional à venda
+const REPIQUE_ZERO_VENDA = 1500;   // venda a partir da qual repique 0 pede confirmação
 function _avisoRepique(rq) {
   const entradas = totEntradas();
-  if (!(rq > 0) || entradas <= 0) return null;
+  if (entradas <= 0) return null;
+  const antes = repiqueVal();
+  if (rq === 0 && (antes > 0 || entradas >= REPIQUE_ZERO_VENDA)) {
+    return `⚠️ Repique R$ 0,00 — ` + (antes > 0 ? `este caixa estava com ${money(antes)}.` : `as entradas do dia somam ${money(entradas)}.`)
+      + `\n\nGravando zero, a equipe fica sem o repique deste dia no rateio da semana, e a venda sobe.`
+      + `\n\nOK = foi zero mesmo.\nCancelar = voltar e corrigir.`;
+  }
+  if (!(rq > 0)) return null;
   const delivery = deliveryVal();
   const salao = entradas - rq - delivery;
   const base = `As entradas do dia somam ${money(entradas)}`;
@@ -3122,7 +3136,7 @@ async function fecharCaixa() {
     const u = await sb(`gn_caixa_fechamento?id=eq.${S.fech.id}`, {
       method: 'PATCH', prefer: 'return=representation',
       body: Object.assign(
-        { total_real: real || null, total_sistema: sistema || null, status: 'FECHADO', repique: rq, venda_ifood: ifoodVal(), venda_online: onlineVal() },
+        { total_real: real || null, total_sistema: sistema || null, status: 'FECHADO', fechado_por: S.user?.nome || null, fechado_em: new Date().toISOString(), repique: rq, venda_ifood: ifoodVal(), venda_online: onlineVal() },
         buffetLojaUsa() ? buffetPayload() : {})
     });
     S.fech = u[0];
@@ -3147,7 +3161,8 @@ async function salvarFechamentoParcial() {
       body: {
         total_real: $('valorEncontrado').value.trim() === '' ? null : real,
         total_sistema: $('totalSistema').value.trim() === '' ? null : sistema,
-        repique: rq,
+        // Vazio não é zero: só grava o repique que está escrito.
+        ...($('repiqueInput').value.trim() === '' ? {} : { repique: rq }),
         venda_ifood: ifoodVal(),
         venda_online: onlineVal(),
         ...(buffetLojaUsa() ? buffetPayload() : {}),
@@ -3577,6 +3592,17 @@ function renderGuia() {
   `;
 }
 
+// Venda do mês = a do Check-list (salão + delivery, sem o repique), a mesma do Painel. O "total mês" de antes somava
+// só o dinheiro encontrado no caixa. null = não deu pra ler.
+async function _vendaDoMes(ym) {
+  try {
+    const [a, m] = ym.split('-').map(Number), fim = String(new Date(a, m, 0).getDate()).padStart(2, '0');
+    const l = await sb(`checklist_diario?loja=eq.${encodeURIComponent(LOJA_CHK_MAP[S.loja] || S.loja)}&data_operacao=gte.${ym}-01&data_operacao=lte.${ym}-${fim}&select=venda_salao,venda_delivery`);
+    return (l || []).reduce((t, x) => t + (Number(x.venda_salao) || 0) + (Number(x.venda_delivery) || 0), 0);
+  } catch (_) { return null; }
+}
+const _fechadoPorTxt = f => f.fechado_por && f.status === 'FECHADO'
+  ? `<div style="font-size:10px;color:var(--mut);margin-top:2px">🔒 Fechado por ${escHtmlCx(f.fechado_por)}${f.fechado_em ? _quandoConfCx(f.fechado_em) : ''}</div>` : '';
 async function carregarHistorico() {
   const el = $('listaHist');
   el.innerHTML = '<div class="vazio">Carregando...</div>';
@@ -3594,10 +3620,10 @@ async function carregarHistorico() {
 
     // Resumo do mês atual
     const agora = new Date();
-    const mesAtual = agora.toISOString().slice(0,7); // YYYY-MM
+    const mesAtual = hoje().slice(0,7); // YYYY-MM
     const doMes = rows.filter(f => f.data && f.data.startsWith(mesAtual));
     const fechadosMes = doMes.filter(f => f.status === 'FECHADO');
-    const totalMes = fechadosMes.reduce((s,f) => s + (parseFloat(f.total_real)||0), 0);
+    const totalMes = await _vendaDoMes(mesAtual);
     const mesNomes = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
     const mesLabel = mesNomes[agora.getMonth()] + '/' + agora.getFullYear();
     const resumoMes = `<div style="background:var(--graf2);border:1px solid var(--linha);border-radius:10px;padding:12px 14px;margin-bottom:12px">
@@ -3605,7 +3631,7 @@ async function carregarHistorico() {
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center">
         <div><div style="font-size:18px;font-weight:bold;color:var(--ouro)">${doMes.length}</div><div style="font-size:10px;color:var(--mut)">turnos</div></div>
         <div><div style="font-size:18px;font-weight:bold;color:var(--ok)">${fechadosMes.length}</div><div style="font-size:10px;color:var(--mut)">fechados</div></div>
-        <div><div style="font-size:15px;font-weight:bold;color:var(--laranja)">${money(totalMes)}</div><div style="font-size:10px;color:var(--mut)">total mês</div></div>
+        <div><div style="font-size:15px;font-weight:bold;color:var(--laranja)">${totalMes == null ? '—' : money(totalMes)}</div><div style="font-size:10px;color:var(--mut)">venda do mês</div></div>
       </div>
     </div>`;
 
@@ -3620,7 +3646,7 @@ async function carregarHistorico() {
       const chip = f.turno === 'DIA' ? '<span class="chip dia">DIA</span>' : '<span class="chip noite">NOITE</span>';
       const sts = f.status === 'FECHADO' ? '<span class="hist-sts hs-ok">FECHADO</span>' : '<span class="hist-sts hs-warn">ABERTO</span>';
       const aprov = f.aprovado_por ? `<div style="color:var(--ok);font-size:10px;margin-top:2px">✓ ${f.aprovado_por}</div>` : '';
-      const real = f.total_real != null ? money(f.total_real) : '—';
+      const real = f.total_sistema != null ? money(f.total_sistema) : '—';
       const borderStyle = S.fech && f.id === S.fech.id ? 'border-color:var(--laranja)' : f.status !== 'FECHADO' ? 'border-color:var(--erro)' : '';
       const isCur = borderStyle ? ` style="${borderStyle}"` : '';
       const conf = conferencias[f.id];
@@ -3634,9 +3660,9 @@ async function carregarHistorico() {
       return `<div class="hist-item"${isCur}>
         <div>
           <div style="font-size:14px;font-weight:bold">${data} ${chip}</div>
-          <div class="hi-meta">${f.operador}${f.gerente ? ' · ' + f.gerente : ''}</div>
+          <div class="hi-meta">${f.operador}${f.gerente ? ' · ' + f.gerente : ''}</div>${_fechadoPorTxt(f)}
         </div>
-        <div class="hi-right">${sts}<div class="hi-val">${real}</div>${aprov}${confBadge}</div>
+        <div class="hi-right">${sts}<div class="hi-val">${real}</div><div style="font-size:10px;color:var(--mut)">${f.total_real != null ? 'dinheiro ' + money(f.total_real) : ''}</div>${aprov}${confBadge}</div>
       </div>`;
     }).join('');
   } catch(e) { el.innerHTML = '<div class="vazio">Erro ao carregar histórico.</div>'; }
@@ -5356,6 +5382,17 @@ function _histMesNavegar(delta) {
   _histMesAtual = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0');
   _carregarHistoricoMes();
 }
+// O banco devolve no máximo 1.000 linhas por pedido, sem avisar: Itaquera tem ~1.850 comprovantes no mês e os
+// caixas do fim ficavam com valor pela metade. Busca de 1.000 em 1.000 até acabar.
+async function _sbTudo(path) {
+  let tudo = [];
+  for (let i = 0; i < 20; i++) {
+    const l = await sb(`${path}&limit=1000&offset=${i * 1000}`) || [];
+    tudo = tudo.concat(l);
+    if (l.length < 1000) break;
+  }
+  return tudo;
+}
 async function _carregarHistoricoMes() {
   const el = $('histMesConteudo');
   el.innerHTML = '<div class="vazio">Carregando...</div>';
@@ -5384,8 +5421,8 @@ async function _carregarHistoricoMes() {
     try {
       const ids = rows.map(f => f.id).join(',');
       const [comprovantes, despesas] = await Promise.all([
-        sb(`gn_caixa_comprovante?fechamento_id=in.(${ids})&select=fechamento_id,bandeira,valor`),
-        sb(`gn_caixa_despesa?fechamento_id=in.(${ids})&select=fechamento_id,valor`)
+        _sbTudo(`gn_caixa_comprovante?fechamento_id=in.(${ids})&select=fechamento_id,bandeira,valor&order=id`),
+        _sbTudo(`gn_caixa_despesa?fechamento_id=in.(${ids})&select=fechamento_id,valor&order=id`)
       ]);
       (comprovantes || []).forEach(c => {
         fechamentoPorFech[c.fechamento_id] = (fechamentoPorFech[c.fechamento_id] || 0) + Number(c.valor || 0);
@@ -5395,12 +5432,12 @@ async function _carregarHistoricoMes() {
     } catch(_) {}
 
     const fechados = rows.filter(f => f.status === 'FECHADO');
-    const totalMes = fechados.reduce((s,f) => s + (parseFloat(f.total_real)||0), 0);
+    const totalMes = await _vendaDoMes(_histMesAtual);
     const resumoMes = `<div style="background:var(--graf3);border:1px solid var(--linha);border-radius:10px;padding:12px 14px;margin-bottom:12px">
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center">
         <div><div style="font-size:18px;font-weight:bold;color:var(--ouro)">${rows.length}</div><div style="font-size:10px;color:var(--mut)">turnos</div></div>
         <div><div style="font-size:18px;font-weight:bold;color:var(--ok)">${fechados.length}</div><div style="font-size:10px;color:var(--mut)">fechados</div></div>
-        <div><div style="font-size:15px;font-weight:bold;color:var(--laranja)">${money(totalMes)}</div><div style="font-size:10px;color:var(--mut)">total mês</div></div>
+        <div><div style="font-size:15px;font-weight:bold;color:var(--laranja)">${totalMes == null ? '—' : money(totalMes)}</div><div style="font-size:10px;color:var(--mut)">venda do mês</div></div>
       </div>
     </div>`;
 
@@ -5452,7 +5489,7 @@ async function _carregarHistoricoMes() {
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div>
             <div style="font-size:14px;font-weight:bold">${data} ${chip}</div>
-            <div class="hi-meta">${f.operador||'—'}${f.gerente ? ' · ' + f.gerente : ''}</div>
+            <div class="hi-meta">${f.operador||'—'}${f.gerente ? ' · ' + f.gerente : ''}</div>${_fechadoPorTxt(f)}
           </div>
           <div class="hi-right">${sts}${aprov}${confBadge}</div>
         </div>
