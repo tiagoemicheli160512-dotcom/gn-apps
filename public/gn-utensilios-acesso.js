@@ -44,11 +44,12 @@
   }
 
   function contarItens(comKey) {
-    var url = SB_URL + '/rest/v1/gn_lojas?loja=eq.' + encodeURIComponent(comKey) + '&select=all_data';
-    return (window.gnFetchJunto || fetch)(url, { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } })
+    var url = SB_URL + '/rest/v1/gn_lojas?loja=eq.' + encodeURIComponent(comKey) + '&select=utensilios_saldo:all_data->utensilios_saldo';
+    // fetch direto, nunca gnFetchJunto: depois de lançar, a cobrança não pode reusar leitura de antes
+    return fetch(url, { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (rows) {
-        var ad = rows && rows[0] && rows[0].all_data;
+        var ad = rows && rows[0] && (rows[0].all_data || rows[0]);
         var s = ad && ad.utensilios_saldo;
         return (s && typeof s === 'object') ? Object.keys(s).length : 0;
       });
