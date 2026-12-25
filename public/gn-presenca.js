@@ -174,6 +174,7 @@ function _gnEscMesclarFuncsFaltantes(funcsAtuais, allData, idx, funcsBrutos) {
       .map(f => _gnEscNormNome(f.nome)));
     const faltantes = comNome.filter(f => !f.arquivado
       && !nomesAtuais.has(_gnEscNormNome(f.nome))
+      && !(f._nomesAnteriores || []).some(n => nomesAtuais.has(_gnEscNormNome(n)))   // renomeado na semana anterior
       && !removidos.has(_gnEscNormNome(f.nome))
       && !renomeados.has(_gnEscNormNome(f.nome))
       && !arquivados.has(_gnEscNormNome(f.nome)));
@@ -334,7 +335,7 @@ async function _gnPresChecar(sess, isMaster) {
     const [jaRows, usrRows, escRows] = await Promise.all([
       window.gnFetchJson(`${_gnPresCfg.sbUrl}/rest/v1/gn_presenca_loja?usuario_id=eq.${sess.id}&loja=eq.${encodeURIComponent(loja)}&data=eq.${hoje}&select=id`, H, 'presenca:ja', null),
       window.gnFetchJson(`${_gnPresCfg.sbUrl}/rest/v1/gn_usuarios_publico?id=eq.${sess.id}&select=escala_nome`, H, 'presenca:usr', null),
-      window.gnFetchJson(`${_gnPresCfg.sbUrl}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'presenca:escala', null),
+      window.gnFetchJson(`${_gnPresCfg.sbUrl}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'presenca:escala', null, { gnJunto: true }),
     ]);
     // Qualquer uma que falhou (null) deixa passar: sem o dado não há pergunta honesta a
     // fazer, e internet ruim não pode trancar a gerência fora do app.

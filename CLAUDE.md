@@ -1612,3 +1612,9 @@ sumia ao reabrir. Agora, em `gn-avaliacoes.html` (bloco NUVEM), sem mudança no 
 - Não tire o bloco `gn_home_voltou` nem o mude de lugar enquanto a regra for `no-cache`.
 - Teste: `tests/e2e/e2e_home_abrir_leve.js` (servidor http com ETag lendo o `vercel.json`; não use
   `context.route` nele, que desliga o cache do navegador).
+- **Um download por leitura igual** (25/12/2026): a abertura baixava a linha da escala 6 vezes e a do Lojas 8. Cartão que
+  só MOSTRA lê com `gnFetchJson(..., { gnJunto: true })` ou `gnFetchJunto(url, opts)` (`gn-lojas-config.js`): junta pedidos
+  **idênticos** ainda no ar há menos de 5 s. Não é cache; quem lê para gravar (`rev`) continua com `fetch`. Mesma URL, na
+  mesma ordem de parâmetros, senão não junta. Teste: `e2e_verificacao_natal.js`.
+- Fusão da escala com a semana anterior (`_escalaHomeMesclarFuncsFaltantes`, `_gnEscMesclarFuncsFaltantes` e a do Check-list):
+  confere o nome antigo **dos dois lados**; só de um, quem voltou ao nome antigo aparecia duas vezes (Bangu, 25/12).
