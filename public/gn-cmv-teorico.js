@@ -47,6 +47,9 @@
     return null;
   }
 
+  function isoDe(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function isoHoje() { return isoDe(new Date()); }
+
   // A conta inteira, sem tela (o teste chama direto).
   // e = { cad, rows (gn_vendidos_diario: loja, data, itens), d (gnFichas.carregar), lojas,
   //       ini, fim, fatDia: {loja: {iso: R$}}, real: {loja: {'AAAA-MM': pct}}, mesesInteiros }
@@ -110,6 +113,15 @@
     var pend = (e.cad || []).filter(function (c) { return (c.ativo || Object.keys(c.por_loja || {}).length > 0) && (c.grupo === 'cardapio' || c.grupo === 'bebida' || c.ficha_num || c.custo_item_id || c.custo_obs) && (!custoItem(c, e.d) || num(c.preco) == null || /^confirmar/.test(c.custo_obs || '')); })
       .map(function (c) { var u = custoItem(c, e.d); return { c: c, semCusto: !u, semPreco: !!u && num(c.preco) == null, vendido: (pratos[c.id] || {}).qtd || 0 }; })
       .sort(function (a, z) { return (z.vendido - a.vendido) || (Number(z.semCusto) - Number(a.semCusto)) || String(a.c.nome).localeCompare(z.c.nome); });
+    // Dias que já deviam estar lançados, por loja: até ontem (o de hoje só é cobrado amanhã às 11h), sem os de loja
+    // fechada, mais o que ela já lançou. Antes contava a semana inteira: "36 dias sem lançamento" numa quinta (25/12/2026).
+    var hoje = e.hoje || isoHoje(), devidos = [];
+    for (var dv = new Date(ini + 'T12:00:00'); dv <= new Date(fim + 'T12:00:00'); dv.setDate(dv.getDate() + 1)) { var di = isoDe(dv); if (di < hoje) devidos.push(di); }
+    rede.diasEsp = 0;
+    Object.keys(porLoja).forEach(function (l) {
+      var L = porLoja[l], ds = devidos.filter(function (d) { return !L.dias[d] && !(window.gnLojaFechada && window.gnLojaFechada(d, l)); });
+      L.diasEsp = L.nDias + ds.length; rede.diasEsp += L.diasEsp;
+    });
     var dPer = 0; for (var dd = new Date(ini + 'T12:00:00'); dd <= new Date(fim + 'T12:00:00'); dd.setDate(dd.getDate() + 1)) dPer++;
     return { porLoja: porLoja, rede: rede, pratos: listaP, insumos: listaI, pend: pend, diasPeriodo: Math.max(0, dPer), ini: ini, fim: fim, antesDoInicio: fim < INICIO };
   }
@@ -162,7 +174,7 @@
     if (D.vazio || (D.res && D.res.antesDoInicio)) { el.innerHTML = cab + '<div style="background:' + C.fill + ';border-radius:10px;padding:10px 12px;font-size:12px;color:' + C.t2 + '">⏳ Começa com as vendas de <b>segunda, 30/11</b> — o primeiro lançamento com o cardápio inteiro é até <b>01/12 às 11h</b>. Escolha um período a partir daí.</div>'; return; }
     var R = D.res, lojas = D.lojas;
     var esc0 = st.escopo !== 'REDE' && R.porLoja[st.escopo] ? R.porLoja[st.escopo] : null, S = esc0 || R.rede;
-    var nDias = esc0 ? esc0.nDias : R.rede.dias, diasEsp = esc0 ? R.diasPeriodo : R.diasPeriodo * lojas.length;
+    var nDias = esc0 ? esc0.nDias : R.rede.dias, diasEsp = S.diasEsp;
     var html = cab;
     html += '<div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:4px;margin-bottom:8px">' + chip(st.escopo === 'REDE', 'data-cmv-escopo="REDE"', 'Rede') +
       lojas.map(function (l) { return chip(st.escopo === l, 'data-cmv-escopo="' + esc(l) + '"', esc(nomeLoja(l))); }).join('') + '</div>';
@@ -197,7 +209,7 @@
     var R = D.res, L = st.escopo !== 'REDE' && R.porLoja[st.escopo] ? R.porLoja[st.escopo] : null, S = L || R.rede;
     var E = window.gnPdfEsc || esc, nome = L ? nomeLoja(L.loja) : 'Rede', per = (D.P && D.P.label) || (R.ini + ' a ' + R.fim);
     var tdp = 'padding:5px 7px;border-bottom:1px solid #eee;font-size:8.5pt;text-align:right;white-space:nowrap', tdl = tdp.replace('text-align:right', 'text-align:left') + ';white-space:normal';
-    var nDias = L ? L.nDias : R.rede.dias, diasEsp = L ? R.diasPeriodo : R.diasPeriodo * D.lojas.length;
+    var nDias = L ? L.nDias : R.rede.dias, diasEsp = S.diasEsp;
     var difTxt = S.dif == null ? '—' : (S.dif > 0 ? '+' : '') + S.dif.toFixed(1).replace('.', ',') + ' pp';
     var ps = R.pratos.map(function (p) { if (!L) return p; var q = p.porLoja[L.loja] || 0; return q ? Object.assign({}, p, { qtd: q, custo: p.unit != null ? p.unit * q : 0 }) : null; }).filter(Boolean)
       .sort(function (a, z) { return (z.custo - a.custo) || (z.qtd - a.qtd); });
@@ -209,7 +221,7 @@
       'Diferença: ' + difTxt + (S.dif == null ? '' : ' ≈ ' + brl0(S.dif / 100 * S.fat))];
     if (S.semCustoQtd) T.push('⚠ ' + qtdTxt(S.semCustoQtd) + ' vendido(s) sem custo — o teórico está abaixo do que seria.');
     if (!L) { T.push('', 'Por loja:'); Object.keys(R.porLoja).map(function (k) { return R.porLoja[k]; }).sort(function (a, z) { return (z.dif == null ? -99 : z.dif) - (a.dif == null ? -99 : a.dif) || ((z.teo || 0) - (a.teo || 0)); })
-      .forEach(function (x) { T.push('  ' + nomeLoja(x.loja) + ': teórico ' + pct(x.teo) + ' · real ' + pct(x.real) + (x.dif == null ? '' : ' · dif. ' + (x.dif > 0 ? '+' : '') + x.dif.toFixed(1).replace('.', ',') + ' pp') + ' (' + x.nDias + '/' + R.diasPeriodo + ' dias)'); }); }
+      .forEach(function (x) { T.push('  ' + nomeLoja(x.loja) + ': teórico ' + pct(x.teo) + ' · real ' + pct(x.real) + (x.dif == null ? '' : ' · dif. ' + (x.dif > 0 ? '+' : '') + x.dif.toFixed(1).replace('.', ',') + ' pp') + ' (' + x.nDias + '/' + x.diasEsp + ' dias)'); }); }
     if (ps.length) { T.push('', 'O que mais pesa no custo:'); ps.slice(0, 10).forEach(function (p, i) { T.push('  ' + (i + 1) + '. ' + p.nome + ' — ' + (p.unit == null ? 'sem custo' : brl0(p.custo)) + ' (' + qtdTxt(p.qtd) + ' vend.' + (p.cmv != null ? ', CMV ' + pct(p.cmv) : '') + ')'); }); }
     var pendV = R.pend.filter(function (x) { return x.vendido; });
     if (pendV.length) { T.push('', 'Pendências vendidas (' + pendV.length + '):'); T.push('  ' + pendV.slice(0, 12).map(function (x) { return x.c.nome + ' (' + qtdTxt(x.vendido) + ')'; }).join(' · ')); }
@@ -217,7 +229,7 @@
     var html = '';
     if (!L) html += '<h2 class="sec">Por loja</h2><table><thead><tr><th style="text-align:left">Loja</th><th>Dias</th><th>Custo teórico</th><th>Faturamento</th><th>Teórico</th><th>Real</th><th>Dif.</th></tr></thead><tbody>' +
       Object.keys(R.porLoja).map(function (k) { return R.porLoja[k]; }).sort(function (a, z) { return (z.dif == null ? -99 : z.dif) - (a.dif == null ? -99 : a.dif) || ((z.teo || 0) - (a.teo || 0)); })
-        .map(function (x) { return '<tr><td style="' + tdl + ';font-weight:700">' + E(nomeLoja(x.loja)) + '</td><td style="' + tdp + '">' + x.nDias + '/' + R.diasPeriodo + '</td><td style="' + tdp + '">' + brl0(x.custo) + '</td><td style="' + tdp + '">' + brl0(x.fat) + '</td><td style="' + tdp + '">' + pct(x.teo) + '</td><td style="' + tdp + '">' + pct(x.real) + '</td><td style="' + tdp + ';font-weight:700;color:' + cor(x.dif) + '">' + (x.dif == null ? '—' : (x.dif > 0 ? '+' : '') + x.dif.toFixed(1).replace('.', ',') + ' pp') + '</td></tr>'; }).join('') + '</tbody></table>';
+        .map(function (x) { return '<tr><td style="' + tdl + ';font-weight:700">' + E(nomeLoja(x.loja)) + '</td><td style="' + tdp + '">' + x.nDias + '/' + x.diasEsp + '</td><td style="' + tdp + '">' + brl0(x.custo) + '</td><td style="' + tdp + '">' + brl0(x.fat) + '</td><td style="' + tdp + '">' + pct(x.teo) + '</td><td style="' + tdp + '">' + pct(x.real) + '</td><td style="' + tdp + ';font-weight:700;color:' + cor(x.dif) + '">' + (x.dif == null ? '—' : (x.dif > 0 ? '+' : '') + x.dif.toFixed(1).replace('.', ',') + ' pp') + '</td></tr>'; }).join('') + '</tbody></table>';
     if (ps.length) html += '<h2 class="sec">Por item — do que mais pesa no custo</h2><table><thead><tr><th style="text-align:left">Item</th><th>Qtd</th><th>Custo un.</th><th>Custo total</th><th>% do custo</th><th>CMV item</th></tr></thead><tbody>' +
       ps.slice(0, 60).map(function (p) { return '<tr><td style="' + tdl + '">' + E(p.nome) + (p.unit == null ? ' <span style="color:#b91c1c">sem custo</span>' : p.abril ? ' <span style="color:#b45309">parte abril</span>' : '') + '</td><td style="' + tdp + '">' + qtdTxt(p.qtd) + '</td><td style="' + tdp + '">' + brl(p.unit) + '</td><td style="' + tdp + ';font-weight:700">' + (p.unit == null ? '—' : brl0(p.custo)) + '</td><td style="' + tdp + '">' + (tot && p.unit != null ? pct(p.custo / tot * 100) : '—') + '</td><td style="' + tdp + ';color:' + (p.cmv > 35 ? '#b91c1c' : '#1A1D23') + '">' + pct(p.cmv) + '</td></tr>'; }).join('') + '</tbody></table>' + (ps.length > 60 ? '<div class="det">… e mais ' + (ps.length - 60) + ' itens.</div>' : '');
     if (!L && R.insumos.length) html += '<h2 class="sec">Consumo teórico por insumo (os 30 de maior custo)</h2><table><thead><tr><th style="text-align:left">Insumo</th><th>Consumo</th><th>Custo</th><th>Itens</th></tr></thead><tbody>' +
@@ -235,7 +247,7 @@
       return wrap('<tr><th style="' + th + ';text-align:left">Loja</th><th style="' + th + '">Dias</th><th style="' + th + '">Custo teórico</th><th style="' + th + '">Teórico</th><th style="' + th + '">Real</th><th style="' + th + '">Dif.</th></tr>' +
         ls.map(function (x) {
           var cor = x.dif == null ? C.t1 : x.dif > 2 ? C.bad : x.dif > 0.5 ? C.warn : C.ok;
-          return '<tr><td style="' + td + ';text-align:left;font-weight:700">' + esc(nomeLoja(x.loja)) + '</td><td style="' + td + ';color:' + (x.nDias < R.diasPeriodo ? C.warn : C.t2) + '">' + x.nDias + '/' + R.diasPeriodo + '</td><td style="' + td + '">' + brl0(x.custo) + '</td><td style="' + td + '">' + pct(x.teo) + '</td><td style="' + td + '">' + pct(x.real) + '</td><td style="' + td + ';font-weight:800;color:' + cor + '">' + (x.dif == null ? '—' : (x.dif > 0 ? '+' : '') + x.dif.toFixed(1).replace('.', ',')) + '</td></tr>';
+          return '<tr><td style="' + td + ';text-align:left;font-weight:700">' + esc(nomeLoja(x.loja)) + '</td><td style="' + td + ';color:' + (x.nDias < x.diasEsp ? C.warn : C.t2) + '">' + x.nDias + '/' + x.diasEsp + '</td><td style="' + td + '">' + brl0(x.custo) + '</td><td style="' + td + '">' + pct(x.teo) + '</td><td style="' + td + '">' + pct(x.real) + '</td><td style="' + td + ';font-weight:800;color:' + cor + '">' + (x.dif == null ? '—' : (x.dif > 0 ? '+' : '') + x.dif.toFixed(1).replace('.', ',')) + '</td></tr>';
         }).join(''));
     }
     if (st.vista === 'pratos') {

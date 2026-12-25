@@ -103,7 +103,7 @@ const DRE = { pct: {}, real: { 'BANGU|2026-11': { cmv_pct: 31 } } };
   check('no celular (380 px) a página não rola pro lado (as tabelas rolam dentro delas)', await a.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
   await a.page.click('[data-cmv-vista="lojas"]');
   const tl = await txt(a.page);
-  check('por loja: Bangu 2/7 dias, 17,4%; Caxias 1/7', /Bangu 2\/7 R\$ 87 17,4%/.test(tl) && /Caxias 1\/7 R\$ 30 10,0%/.test(tl), tl.slice(0, 900));
+  check('por loja: Bangu 2/2 dias, 17,4%; Caxias 1/2 (só os dias que já deviam estar lançados)', /Bangu 2\/2 R\$ 87 17,4%/.test(tl) && /Caxias 1\/2 R\$ 30 10,0%/.test(tl), tl.slice(0, 900));
   await a.page.click('[data-cmv-vista="pratos"]');
   const tp = await txt(a.page);
   check('por prato: do maior custo pro menor, com o CMV do item (guaraná 3 ÷ 8,99 = 33,4%)', tp.indexOf('GUARANÁ') < tp.indexOf('CARNE DE SOL GIG') && tp.indexOf('CARNE DE SOL GIG') < tp.indexOf('PASTEL DE CUPIM') && /33,4%/.test(tp) && /ARROZ BRANCO sem custo/.test(tp), tp.slice(0, 900));

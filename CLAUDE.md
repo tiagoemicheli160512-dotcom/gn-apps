@@ -1616,8 +1616,9 @@ cobravam o caixa de **hoje**, que só fecha à noite (mediana 19h, a maioria 20h
   ela o chip nunca ficava verde.
 Teste: `e2e_chips_lojas_ok.js`.
 - **Visão geral, "N lojas sem checklist hoje"**: também sem a Maglia (mesmo `CHIPS_FORA`, decisão
-  do dono em 17/12/2026). O toque abre a lista própria (`_chipDetail.vgChk`); o KPI "CHK Hoje" do
-  Aba a aba e a lista `dashChk` continuam como eram. Teste: `e2e_painel_visao_geral.js`.
+  do dono em 17/12/2026). O toque abre a lista própria (`_chipDetail.vgChk`); desde 25/12/2026 o KPI
+  "CHK Hoje" do Aba a aba, a lista `dashChk` e a Atenção também (`_chkLojasHoje`: sem Maglia e sem loja fechada no dia).
+  Teste: `e2e_painel_visao_geral.js`.
 
 ## Limpeza por versão do Lojas (desde 24/12/2026)
 
@@ -1742,3 +1743,17 @@ Teste: `e2e_pedido_repetido_outro_forn.js`.
 - Mestra: `LOJAS_LIST` sem Maglia e sem inativa; folga e banco de horas não contam como presença; manutenção usa
   `gnManutPendentes` (`gn-lojas-config.js`), a **mesma** da Home e do Painel, igual à do app Manutenção.
 Teste: `e2e_gorjetas_varredura.js`.
+
+## Página Inicial e Painel: varredura (desde 25/12/2026)
+
+Pedido do dono: "Pode corrigir tudo do Painel".
+- **Bolinhas dos apps** (`loadBadges`): com uma loja aberta, Manutenção e Pedidos contam só a loja (`soDela`); a cópia
+  `gn_faltas_hoje` é o total da rede e só serve em "Todas as lojas". O número é o primeiro do texto do `setBadge`: escrever na
+  frente só o que é pendência (Utensílios = peças zeradas).
+- **🎯 Meta de hoje** (`_metaHojeLoja`, pura): meta do mês × peso do dia da semana ÷ soma dos pesos dos dias abertos do mês. Peso =
+  mediana das vendas daquele dia da semana (este mês e o passado). Meta batida ou sem meta = o que o dia costuma vender;
+  loja fechada = sem meta. Não sobe quando a loja atrasa: quem diz isso é o "por dia" da meta do mês.
+- CMV teórico: dias esperados = até ontem, sem loja fechada (`diasEsp`). Comparativo: a próxima data pula a que tem tudo
+  fechado e diz (`_c27Prox`). Dia a Dia sem "R$" na célula. Xadrez e "sem faturamento" não cobram a Maglia.
+- Leituras: `_fetchComDia` pede só `brutos` da semana; o acompanhamento de uma loja lê só os vendidos dela.
+Teste: `e2e_painel_varredura.js`.
