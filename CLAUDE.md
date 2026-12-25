@@ -348,6 +348,29 @@ carne), sem aviso. A coluna `rev` sobe 1 a cada UPDATE (trigger `gn_rev`): o app
   `URGENCIA`. A coluna tem que existir ANTES de o app subir (SELECT de coluna que não existe derruba tudo).
 Testes: `e2e_gravar_sem_apagar.js`, `e2e_chk_internet_lenta.js`, `e2e_gorjetas_internet_lenta.js`.
 
+## Caixa — o Salvar não zera o repique (desde 25/12/2026)
+
+No computador, abrir um caixa e tocar em 💾 Salvar antes da aba Fechar gravava repique 0 (o campo só era preenchido lá);
+o 0 seguia pro Check-list e, pela RPC, por cima das Gorjetas. São Gonçalo (6 dias) e Nova Iguaçu 05/12 devolvidos
+(backup 116, `REPIQUE_DEVOLVIDO`).
+- `entrarApp` preenche sempre Repique, Valor encontrado e Total do sistema (vazio também: o do caixa anterior sobrava).
+- **Campo vazio não é zero**: `salvarFechamentoParcial` só manda `repique` com algo escrito. Zero em caixa que tinha
+  repique, ou com venda de R$ 1.500+, pergunta; sem essa confirmação a RPC das Gorjetas não é chamada com 0.
+- `fechado_por` / `fechado_em`: quem fechou e quando (aparece nos históricos). `operador` é quem abriu.
+- Históricos: "venda do mês" é a do Check-list. Lista que pode passar de 1.000 linhas usa `_sbTudo` (o banco corta em
+  1.000 sem avisar).
+Teste: `e2e_caixa_salvar_repique.js`.
+
+## O banco corta em 1.000 linhas, sem avisar (desde 25/12/2026)
+
+RH › Financeiro com "Todas" recebia 1.000 de ~2.250 comprovantes da semana: 50 de 73 caixas saíam com valor incompleto
+(também nos relatórios de mês e 3 meses). As conferências gravadas não foram afetadas.
+- Leitura que pode passar de 1.000 linhas busca em páginas, com ordem por `id`: `_dbTudo` (RH), `_sbTudo` (Caixa),
+  `_biGPaginado` (Painel). Consulta nova de comprovante, provisão, contagem ou vendido: contar as linhas antes.
+- No RH, página que falha = nada na tela: aviso `#fin-incompleto` e a conferência não abre. Nunca mostrar a parte que veio.
+- Check-list: foto sem texto no item é "📷 Com foto"; "Problema anotado" só com texto (`_probBtnRotulo`).
+Teste: `e2e_rh_mais_de_mil.js`.
+
 ## Caixa — valor do sistema por bandeira é obrigatório (caixas a partir de 26/12/2026)
 
 Pedido do dono (23/12), pra sempre dar pra confrontar com o sistema: bandeira com lançamento no app e
@@ -1679,3 +1702,17 @@ mudam. **Continue escrevendo o tamanho de sempre** (`font-size:10px`): o arquivo
   Faturamento, ranking das carnes, pessoas do Banco, gerência no topo). Nome cortado com "…" de 11 px ou mais já fica como está.
 - Desligar num aparelho: `localStorage gn_letras = 'antigo'`. Outro app: conferir as telas dele antes de carregar o arquivo.
 Teste: `e2e_home_letras.js`.
+
+## Nota à mão em CAIXA, barril em litros e leituras inteiras (Lojas, desde 25/12/2026)
+
+- **Nota à mão com unidade CX**: o campo é o **preço da caixa, como está na nota**; `salvarNota` divide pelas unidades e
+  a linha mostra "Este item: R$ …". Antes pedia "por UN dentro da CX", a loja punha o da caixa e o total saía multiplicado
+  (87 lançamentos, R$ 473 mil no lugar de R$ 22 mil; 12 cartelas de ovos = R$ 24 mil). Corrigidos no banco (backup 118,
+  `NOTA_VALOR_CORRIGIDO`); 4 itens da Itaquera (NF 646363, 283853, 1164030, 121976) esperam a loja confirmar.
+  Mesmo dia (backup 120): Bangu 20/07 tinha a quantidade somada ao preço (1 + 422,40 = 423,4), R$ 693 mil → R$ 18 mil na
+  semana; cebola de Bangu e Coca da Boulevard (20/07) com preço de saco/caixa.
+- **Barril** (`_nfFatorItem`): a nota da Ambev já vem em litros; preço abaixo de `NF_BARRIL_LITRO_MAX` não multiplica por 50.
+  A do chopp de vinho vem em barris e multiplica. 71 notas corrigidas (500 L no lugar de 25.000; o dinheiro não muda).
+- Leituras de contagem e de recebidos passam por `_sbRequestTudo` (páginas de 1.000, ordem com desempate por `id`).
+- 185 recebimentos dobrados de jul/ago removidos (backup 119, `RECEBIMENTO_DOBRADO_REMOVIDO`): inflavam o 💲 Preços.
+Teste: `e2e_lojas_preco_da_caixa.js`.
