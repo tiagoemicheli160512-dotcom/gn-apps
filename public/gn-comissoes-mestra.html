@@ -172,6 +172,7 @@ input.login-in:focus{border-color:var(--or);box-shadow:0 0 0 3px var(--or-glow),
 .fc-hdr{display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;background:var(--bg4)}
 .fc-num{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--bg5),var(--bd2));border:1px solid var(--bd3);display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--gy2);font-weight:700;flex-shrink:0}
 .fc-nome-text{flex:1;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.2px}
+@media(max-width:480px){.fc-hdr{flex-wrap:wrap;row-gap:4px}.fc-hdr .fc-nome-text{flex:1 0 calc(100% - 40px);white-space:normal}.fc-hdr .fc-num + .fc-nome-text + div{margin-left:38px}.fc-hdr .fc-liq{margin-left:auto!important}}
 .fc-liq{font-size:14px;font-weight:700;font-family:Consolas,monospace;color:var(--gd);white-space:nowrap;flex-shrink:0;text-shadow:0 0 20px rgba(245,217,138,.2)}
 .fc-arr{color:var(--gy);font-size:11px;flex-shrink:0;margin-left:2px}
 .fc-body{display:none;padding:10px 14px 14px;border-top:1px solid var(--bd)}.fc-body.open{display:block}
@@ -386,8 +387,12 @@ hr.div{border:none;border-top:1px solid var(--bd);margin:12px 0}
 <script>
 // Loja inativa (03/12/2026) sai de LOJAS_LIST — ranking, alertas e "todas as lojas" deixam de
 // contar com ela —, mas segue na barra de seleção (LOJAS_LIST_COM_TESTE) pra consultar o histórico.
-const LOJAS_LIST = GN_LOJAS.filter(l=>!l.inativa).map(l=>[l.comKey,l.display]);
-const LOJAS_INATIVAS_M = GN_LOJAS.filter(l=>l.inativa).map(l=>[l.comKey,l.display+' · inativa']);
+// Maglia não usa o Gorjetas: fora dos totais (25/12/2026, com ok do dono), segue na barra.
+const _lojasMestra = ()=>GN_LOJAS.filter(l=>!l.inativa&&l.comKey!=='MAGLIA').map(l=>[l.comKey,l.display]);
+const LOJAS_LIST = _lojasMestra();
+// O status de loja inativa pode chegar depois da tela (primeira abertura no aparelho).
+window.addEventListener('gn-lojas-status',()=>{ LOJAS_LIST.splice(0,LOJAS_LIST.length,..._lojasMestra()); try{ if(usuarioAtual) render(); }catch(e){} });
+const LOJAS_INATIVAS_M = GN_LOJAS.filter(l=>l.inativa||l.comKey==='MAGLIA').map(l=>[l.comKey,l.display+(l.inativa?' · inativa':'')]);
 // Loja fictícia de teste (mesma usada nos apps Lojas/Gestão/RH). Fica de fora de LOJAS_LIST
 // de propósito — ranking, alertas e "carregar todas as lojas" iteram LOJAS_LIST direto, então
 // nunca veem a loja teste. Só entra na barra de seleção de loja, via LOJAS_LIST_COM_TESTE.
@@ -486,7 +491,7 @@ let state = {
   // guardada no aparelho, e em janeiro a Mestra continuaria abrindo numa semana de 2026.
   semIdx: semIdxAtual(),
   lojaAtiva: ld('lojaAtiva', 'BANGU'),
-  mesIdx: 0,
+  mesIdx: null,
   expanded: {},
 };
 
@@ -617,27 +622,26 @@ async function carregarStatusHoje() {
 }
 
 // ── MANUTENÇÕES ABERTAS (últimos 30 dias) ────────────────────────
-async function carregarManutPendentes() {
+// Mesma conta da Home, do Painel e do app Manutenção (gnManutPendentes), com os itens do RH e sem os excluídos.
+// Muda devagar: relê no máximo a cada 5 min (o botão "Todas" relê na hora).
+let _manutEm=0;
+async function carregarManutPendentes(forcar) {
+  if(!forcar&&Date.now()-_manutEm<300000) return;
   const prev = new Date(); prev.setDate(prev.getDate()-30);
-  const from = prev.toISOString().slice(0,10);
+  const from = gnManutIsoLocal(prev), H={'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON};
+  const ler = u => fetch(`${SB_URL}/rest/v1/${u}`,{headers:H}).then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); });
   try {
-    const res = await fetch(
-      `${SB_URL}/rest/v1/checklist_diario?data_operacao=gte.${from}&select=loja,manutencao`,
-      {headers:{'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON}}
-    );
-    if (!res.ok) return;
-    const rows = await res.json();
-    const seen = new Map();
-    const itens = [];
-    (Array.isArray(rows)?rows:[]).forEach(row => {
-      if (!Array.isArray(row.manutencao)) return;
-      row.manutencao.forEach(m => {
-        if (!m || m.status === 'Resolvido') return;
-        const k = `${row.loja}|${m.setor||''}|${(m.descricao||'').trim().toLowerCase()}`;
-        if (!seen.has(k)) { seen.set(k,true); itens.push({...m,_loja:row.loja}); }
-      });
-    });
-    _manutPend = itens;
+    const [chk,ofic,excl] = await Promise.all([
+      ler(`checklist_diario?data_operacao=gte.${from}&select=loja,data_operacao,manutencao&order=data_operacao.desc,loja`),
+      ler(`gn_lojas?select=loja,${gnCampos('manut_oficial_items')}`),
+      ler(`gn_chk_auditoria?acao=eq.EXCLUIR_MANUTENCAO&criado_em=gte.${from}&select=loja,detalhes,criado_em`).catch(()=>[])
+    ]);
+    const por={}, ad={}, ex={};
+    chk.forEach(r=>{ const k=CHK_TO_MESTRA[r.loja]; if(k) (por[k]=por[k]||[]).push(r); });
+    gnComAllData(ofic).forEach(r=>{ const k=CAIXA_TO_MESTRA[r.loja]; if(k) ad[k]=r.all_data||{}; });
+    excl.forEach(r=>{ const k=CHK_TO_MESTRA[r.loja], d=r.detalhes||{}; if(k) (ex[k]=ex[k]||[]).push({setor:d.setor,descricao:d.descricao,em:r.criado_em}); });
+    _manutPend = LOJAS_LIST.flatMap(([k,nome])=>gnManutPendentes(por[k],ad[k],hojeLocalM(),ex[k]).map(m=>({...m,_loja:nome})));
+    _manutEm = Date.now();
     if (state.tab === 'consolidado') render();
   } catch(e) {}
 }
@@ -651,13 +655,24 @@ function limparCacheRecarregar() {
   carregarTodasLojas(true);
 }
 
+// Versão (`rev`) de cada loja já baixada: a recarga automática (30 s) lê só loja+rev e baixa a que mudou
+// (25/12/2026; antes eram ~11 MB a cada 30 s).
+const _revM={};
+async function _lojasQueMudaram(){
+  try{
+    const r=await fetch(`${SB_URL}/rest/v1/gn_comissoes?select=loja,rev`,{headers:{'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON}});
+    if(!r.ok) return LOJAS_LIST;
+    const v={}; (await r.json()).forEach(x=>{ v[x.loja]=x.rev; });
+    return LOJAS_LIST.filter(([k])=>v[k]==null||!allDataPorLoja[k]||v[k]!==_revM[k]||syncStatusPorLoja[k]!=='ok');
+  }catch(e){ return LOJAS_LIST; }
+}
 async function carregarLoja(lojaKey, silent) {
   const MAX_TENTATIVAS = 3;
   let ultimoErro;
   for (let tentativa = 0; tentativa < MAX_TENTATIVAS; tentativa++) {
     if (tentativa > 0) await new Promise(r => setTimeout(r, 800 * tentativa));
     try {
-      const res = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${lojaKey}&select=all_data`, {
+      const res = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${lojaKey}&select=all_data,rev`, {
         headers: {'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON}
       });
       if (!res.ok) throw new Error('HTTP '+res.status);
@@ -666,6 +681,7 @@ async function carregarLoja(lojaKey, silent) {
         const keys = Object.keys(rows[0].all_data);
         if (keys.length) {
           allDataPorLoja[lojaKey] = rows[0].all_data;
+          _revM[lojaKey] = rows[0].rev;
         }
       }
       syncStatusPorLoja[lojaKey] = 'ok';
@@ -684,11 +700,12 @@ async function carregarTodasLojas(showFeedback) {
   setSyncTxt('ing', '⟳ Atualizando...');
 
   // 2. Busca todas as lojas + checklist em paralelo em background
-  const promises = LOJAS_LIST.map(([key]) => carregarLoja(key, true));
-  await Promise.all([...promises, carregarChecklistSemana(state.semIdx), carregarStatusHoje(), carregarManutPendentes()]);
+  const lojas = showFeedback ? LOJAS_LIST : await _lojasQueMudaram();
+  const promises = lojas.map(([key]) => carregarLoja(key, true));
+  await Promise.all([...promises, carregarChecklistSemana(state.semIdx), carregarStatusHoje(), carregarManutPendentes(showFeedback)]);
 
   // 3. Salva no localStorage e re-renderiza com dados novos
-  try { localStorage.setItem('gn_mestra_allDataPorLoja', JSON.stringify(allDataPorLoja)); } catch(_){}
+  if (lojas.length) try { localStorage.setItem('gn_mestra_allDataPorLoja', JSON.stringify(allDataPorLoja)); } catch(_){}
   sv('lastSync', new Date().toISOString());
   const erros = LOJAS_LIST.filter(([k]) => syncStatusPorLoja[k] === 'err').map(([,n]) => n);
   if (erros.length) {
@@ -784,7 +801,7 @@ function render() {
   const _mesesAlerta=_mesesDoAno(_anoRel());
   let _alertCount=0;
   LOJAS_LIST.forEach(([key])=>{
-    Object.values(_mesesAlerta).forEach(sems=>{
+    [_mesesAlerta[_mesAlerta()]||[]].forEach(sems=>{   // o selo é só do mês
       const fMap={};
       sems.forEach(w=>{const wd=getWDLoja(key,w.idx);wd.funcs.forEach(f=>{if(!f.nome.trim())return;if(!fMap[f.nome])fMap[f.nome]={nFS:0,nAt:0};fMap[f.nome].nFS+=f.dias.filter(s=>['FALTA','SUSPENSÃO'].includes(s)).length;fMap[f.nome].nAt+=f.dias.filter(s=>s==='ATESTADO'||s==='JUSTIFICATIVA').length;});});
       Object.values(fMap).forEach(v=>{if(v.nFS>=2||v.nAt>=2)_alertCount++;});
@@ -889,8 +906,9 @@ function renderConsolidado(ct, sem) {
 
   // ── Card: Status das Lojas Hoje ───────────────────────────────
   const hoje_str=new Date().toLocaleDateString('pt-BR');
-  const nFechou=Object.values(_statusHoje).filter(s=>s.fechados>0).length;
-  const nChkEnv=Object.values(_statusHoje).filter(s=>s.chkEnviado).length;
+  const _stLista=LOJAS_LIST.map(([k])=>_statusHoje[k]).filter(Boolean);
+  const nFechou=_stLista.filter(s=>s.fechados>0).length;
+  const nChkEnv=_stLista.filter(s=>s.chkEnviado).length;
   const hasStatusData=Object.keys(_statusHoje).length>0;
   const statusRows=LOJAS_LIST.map(([key,nome])=>{
     const st=_statusHoje[key];
@@ -909,7 +927,7 @@ function renderConsolidado(ct, sem) {
   const statusHojeHtml=`<div style="background:var(--bg3);border:1px solid var(--bd2);border-radius:12px;padding:12px 14px;margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
       <div style="font-size:9px;font-weight:800;color:var(--or);letter-spacing:1.5px;text-transform:uppercase">📋 Status Hoje · ${hoje_str}</div>
-      <div style="font-size:10px">${hasStatusData?`<span style="color:var(--gr2)">${nFechou}/11 cx</span> <span style="color:var(--bd3)">·</span> <span style="color:var(--bl2)">${nChkEnv}/11 chk</span>`:'<span style="color:var(--gy)">carregando…</span>'}</div>
+      <div style="font-size:10px">${hasStatusData?`<span style="color:var(--gr2)">${nFechou}/${LOJAS_LIST.length} cx</span> <span style="color:var(--bd3)">·</span> <span style="color:var(--bl2)">${nChkEnv}/${LOJAS_LIST.length} chk</span>`:'<span style="color:var(--gy)">carregando…</span>'}</div>
     </div>
     <div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none">${hasStatusData?statusRows:'<div style="font-size:10px;color:var(--gy);padding:4px 0">Buscando dados de hoje…</div>'}</div>
   </div>`;
@@ -955,7 +973,7 @@ function renderConsolidado(ct, sem) {
       <button onclick="setSemIdx(${state.semIdx+1})">›</button>
     </div>
     <div class="kpi-g">
-      <div class="kpi"><div class="kv">${fmtBRLShort(totalBruto).replace('R$ ','')}</div><div class="kl">Bruto Total 11 Lojas</div></div>
+      <div class="kpi"><div class="kv">${fmtBRLShort(totalBruto).replace('R$ ','')}</div><div class="kl">Bruto Total ${LOJAS_LIST.length} Lojas</div></div>
       <div class="kpi"><div class="kv" style="color:var(--gd)">${fmtBRLShort(total90).replace('R$ ','')}</div><div class="kl">Base 90% Total</div></div>
       <div class="kpi"><div class="kv" style="color:var(--green)">${fmtBRLShort(totalComs).replace('R$ ','')}</div><div class="kl">Total Gorjetas</div></div>
       <div class="kpi"><div class="kv" style="color:var(--cy)">${fmtBRLShort(totalPool).replace('R$ ','')}</div><div class="kl">Total Pool Rateio</div></div>
@@ -1130,7 +1148,7 @@ function renderLojaDetalhe(ct, sem) {
         </div>
       </div>`:''}
       <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bd2)">
-        <div style="font-size:9px;color:var(--gy);font-weight:700;letter-spacing:.5px;text-transform:uppercase;margin-bottom:6px">Faturamento por Dia</div>
+        <div style="font-size:9px;color:var(--gy);font-weight:700;letter-spacing:.5px;text-transform:uppercase;margin-bottom:6px">Repique por dia · bruto e 90%</div>
         <div class="dias-g">
           ${sem.days.map((day,d)=>{const bruto=parseFloat(wd.brutos[d])||0;const e90=calc.dias[d].e90;return `<div class="dia-c"><div class="dia-h">${day.nome}<br>${String(day.d).padStart(2,'0')}/${String(day.m).padStart(2,'0')}</div><div class="dia-val" style="color:var(--or)">${fmtBRLDia(bruto)}</div><div class="dia-val" style="color:var(--bl2);opacity:.8">${fmtBRLDia(e90)}</div></div>`;}).join('')}
         </div>
@@ -1143,7 +1161,9 @@ function renderLojaDetalhe(ct, sem) {
 
 function toggleExpand(k){
   state.expanded[k]=!state.expanded[k];
-  renderLojaDetalhe(document.getElementById('content'),CAL[state.semIdx]);
+  const ct=document.getElementById('content'), y=ct.scrollTop;
+  render();   // a aba aberta — na Frequência, tocar numa loja abria a Loja Detalhe por cima
+  ct.scrollTop=y;
 }
 
 // ── ANO DOS TOTAIS (25/12/2026) ──────────────────────────────────
@@ -1157,13 +1177,21 @@ function _mesesDoAno(ano){
   CAL.forEach((w,i)=>{ if(w.year!==ano) return; (meses[w.month]=meses[w.month]||[]).push({...w,idx:i}); });
   return meses;
 }
+// Mês dos totais: o escolhido na aba ou, sem escolha, o da semana aberta (25/12/2026: abria sempre em janeiro).
+function _mesSel(mesArr){
+  if(state.mesIdx!=null&&state.mesIdx<mesArr.length) return state.mesIdx;
+  const w=CAL[state.semIdx]||CAL[0], i=mesArr.findIndex(([m,sems])=>m===w.month&&sems[0].year===w.year);
+  return i>=0?i:mesArr.length-1;
+}
+// O mês aberto à vista na fila de meses (dezembro ficava escondido à direita).
+function _mesAVista(ct){ ct.querySelectorAll('.mes-tabs').forEach(f=>{ const b=f.querySelector('.mt.on'); if(b) f.scrollLeft=b.offsetLeft-f.offsetLeft-(f.clientWidth-b.offsetWidth)/2; }); }
 function _anosHtml(){
   const sel=_anoRel(), fim=Math.max(CAL[semIdxAtual()].year, sel);
   if(fim<=CAL[0].year) return '';
   let h=''; for(let a=CAL[0].year;a<=fim;a++) h+=`<button class="mt${a===sel?' on':''}" onclick="setAnoRel(${a})">${a}</button>`;
   return `<div class="anos-rel" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${h}</div>`;
 }
-function setAnoRel(a){ state.anoRel=a; render(); }
+function setAnoRel(a){ state.anoRel=a; state.mesIdx=null; render(); }
 // <option> das semanas, separadas por ano: com 2027 no calendário, "S01…S52" se repete na lista.
 function _optsSemanas(){
   const g={};
@@ -1175,7 +1203,7 @@ function _optsSemanas(){
 function renderResumoMensal(ct) {
   const meses=_mesesDoAno(_anoRel());
   const mesArr=Object.entries(meses).map(([k,v])=>([+k,v]));
-  const mi=state.mesIdx<mesArr.length?state.mesIdx:0;
+  const mi=_mesSel(mesArr);
   const [mesNum,semanas]=mesArr[mi];
 
   // Para cada semana: somar bruto e coms de todas as lojas
@@ -1206,8 +1234,8 @@ function renderResumoMensal(ct) {
     });
     return {nome,brutoVals,comsVals,totBruto:brutoVals.reduce((s,v)=>s+v,0),totComs:comsVals.reduce((s,v)=>s+v,0)};
   });
-  const lojaRows=lojaDados.map(l=>`<tr><td>${l.nome}</td>${l.brutoVals.map(v=>`<td style="color:${v>0?'var(--gd)':'var(--gy)'}">${fmtBRLShort(v).replace('R$ ','')}</td>`).join('')}<td style="color:var(--or);font-weight:700">${fmtBRLShort(l.totBruto).replace('R$ ','')}</td></tr>`).join('');
-  const comsRows=lojaDados.map(l=>`<tr style="border-top:none"><td style="color:var(--gy2);font-size:9px;padding-left:12px">↳ Gorjetas</td>${l.comsVals.map(v=>`<td style="color:${v>0?'var(--wh2)':'var(--gy)'};font-size:10px">${fmtBRLShort(v).replace('R$ ','')}</td>`).join('')}<td style="color:var(--wh2);font-size:10px;font-weight:700">${fmtBRLShort(l.totComs).replace('R$ ','')}</td></tr>`).join('');
+  const comsRows=lojaDados.map(l=>`<tr style="border-top:none"><td style="color:var(--gy2);font-size:9px;padding-left:12px">↳ Gorjetas</td>${l.comsVals.map(v=>`<td style="color:${v>0?'var(--wh2)':'var(--gy)'};font-size:10px">${fmtBRLShort(v).replace('R$ ','')}</td>`).join('')}<td style="color:var(--wh2);font-size:10px;font-weight:700">${fmtBRLShort(l.totComs).replace('R$ ','')}</td></tr>`);   // logo abaixo da loja dela
+  const lojaRows=lojaDados.map((l,i)=>`<tr><td>${l.nome}</td>${l.brutoVals.map(v=>`<td style="color:${v>0?'var(--gd)':'var(--gy)'}">${fmtBRLShort(v).replace('R$ ','')}</td>`).join('')}<td style="color:var(--or);font-weight:700">${fmtBRLShort(l.totBruto).replace('R$ ','')}</td></tr>${comsRows[i]}`).join('');
 
   const totalGeral=semTotais.reduce((s,t)=>s+t.bruto,0);
   const totComsGeral=semTotais.reduce((s,t)=>s+t.coms,0);
@@ -1219,7 +1247,7 @@ function renderResumoMensal(ct) {
   ct.innerHTML=`<div class="pad">
     ${_anosHtml()}<div class="mes-tabs">${mesTabs}</div>
     <div class="sec-title">${MESES_PT[mesNum]} ${_anoRel()} — Bruto por Loja</div>
-    <div style="overflow-x:auto"><table class="rtbl"><thead>${thead}</thead><tbody>${lojaRows}${comsRows}${totRow}</tbody></table></div>
+    <div style="overflow-x:auto"><table class="rtbl"><thead>${thead}</thead><tbody>${lojaRows}${totRow}</tbody></table></div>
     <hr class="div">
     <div class="sec-title">Totais por Semana (todas as lojas)</div>
     ${semTotais.map(t=>`
@@ -1229,9 +1257,12 @@ function renderResumoMensal(ct) {
         <div class="vv or">${fmtBRLShort(t.bruto)}</div>
       </div>`).join('')}
   </div>`;
+  _mesAVista(ct);
 }
 
 // ── TAB ALERTAS ──────────────────────────────────────────────────
+// Mês em destaque: o da semana aberta; olhando outro ano, o último mês dele.
+function _mesAlerta(){ const w=CAL[state.semIdx]||CAL[0]; return _anoRel()===w.year?w.month:Math.max(...Object.keys(_mesesDoAno(_anoRel())).map(Number)); }
 function renderAlertas(ct) {
   const alertas=[];
   const meses=_mesesDoAno(_anoRel());
@@ -1249,39 +1280,40 @@ function renderAlertas(ct) {
         });
       });
       Object.entries(fMap).forEach(([nome,v])=>{
-        if(v.nFS>=2) alertas.push({nome,loja:lojaName,mes:MESES_PT[+m],tipo:'⛔ FALTA',det:`${v.nFS} faltas/susp`});
-        else if(v.nAt>=2) alertas.push({nome,loja:lojaName,mes:MESES_PT[+m],tipo:'⚠ ATESTADO',det:`${v.nAt} atestados`});
+        if(v.nFS>=2) alertas.push({nome,loja:lojaName,m:+m,mes:MESES_PT[+m],tipo:'⛔ FALTA',det:`${v.nFS} faltas/susp`});
+        else if(v.nAt>=2) alertas.push({nome,loja:lojaName,m:+m,mes:MESES_PT[+m],tipo:'⚠ ATESTADO',det:`${v.nAt} atestados`});
       });
     });
   });
 
-  // Agrupa por loja pra facilitar escanear rápido quem tem mais alertas — antes era uma
-  // lista plana só na ordem em que loja/mês eram varridos, sem nenhuma organização.
-  // Mesmo padrão já usado no Painel de Gestão (gn-home.html, aba Atenção).
-  const porLoja = {};
-  alertas.forEach(a => { (porLoja[a.loja] = porLoja[a.loja] || []).push(a); });
-  const grupos = Object.keys(porLoja).map(loja => {
-    const items = porLoja[loja].slice().sort((a, b) => (a.tipo === '⛔ FALTA' ? 0 : 1) - (b.tipo === '⛔ FALTA' ? 0 : 1));
-    return { loja, items, pior: items.some(a => a.tipo === '⛔ FALTA') ? 0 : 1 };
-  });
-  grupos.sort((a, b) => a.pior - b.pior || b.items.length - a.items.length);
-
-  const alertHtml=alertas.length
-    ?grupos.map(g=>`<div style="margin-bottom:12px">
+  // Mês mais novo primeiro e aberto; os outros recolhidos (25/12/2026: eram 323 em fila, começando por junho).
+  // Dentro do mês, por loja: quem tem falta antes, depois quem tem mais.
+  const mAtual=_mesAlerta(), noMes=alertas.filter(a=>a.m===mAtual).length;
+  const porMes=[...new Set([mAtual,...alertas.map(a=>a.m)])].sort((a,b)=>b-a);
+  const grupo=lista=>{
+    const porLoja={};
+    lista.forEach(a=>{ (porLoja[a.loja]=porLoja[a.loja]||[]).push(a); });
+    return Object.keys(porLoja).map(loja=>({loja,items:porLoja[loja].slice().sort((a,b)=>(a.tipo==='⛔ FALTA'?0:1)-(b.tipo==='⛔ FALTA'?0:1)),pior:porLoja[loja].some(a=>a.tipo==='⛔ FALTA')?0:1}))
+      .sort((a,b)=>a.pior-b.pior||b.items.length-a.items.length)
+      .map(g=>`<div style="margin-bottom:12px">
         <div style="font-size:12px;font-weight:800;color:var(--txt);margin-bottom:6px">${g.loja} <span style="font-weight:600;color:var(--gy)">· ${g.items.length} alerta${g.items.length>1?'s':''}</span></div>
-        ${g.items.map(a=>`<div class="alert">
-          <div class="an">${a.tipo} — ${a.nome}</div>
-          <div class="ad">${a.mes} · ${a.det}</div>
-        </div>`).join('')}
-      </div>`).join('')
-    :`<div class="empty"><div class="ei">✅</div>Nenhum alerta em todas as lojas</div>`;
+        ${g.items.map(a=>`<div class="alert"><div class="an">${a.tipo} — ${a.nome}</div><div class="ad">${a.det}</div></div>`).join('')}
+      </div>`).join('');
+  };
+  const alertHtml=porMes.map((m,i)=>{
+    const lista=alertas.filter(a=>a.m===m), k='al_'+_anoRel()+'_'+m, ab=state.expanded[k]===undefined?i===0:state.expanded[k];
+    if(state.expanded[k]===undefined) state.expanded[k]=ab;
+    return `<button class="al-mes" data-m="${m}" onclick="toggleExpand('${k}')" style="width:100%;display:flex;justify-content:space-between;align-items:center;min-height:44px;padding:10px 14px;margin-bottom:8px;background:var(--bg3);border:1px solid var(--bd2);border-radius:10px;color:var(--txt);font-size:14px;font-weight:700;cursor:pointer;font-family:inherit">
+      <span>${MESES_PT[m]}</span><span style="color:${lista.length?'var(--rd)':'var(--gy)'}">${lista.length} ${ab?'▲':'▼'}</span></button>
+      ${ab?(lista.length?grupo(lista):`<div class="empty"><div class="ei">✅</div>Nenhum alerta neste mês</div>`):''}`;
+  }).join('');
 
   ct.innerHTML=`<div class="pad">
     <div class="sec-title">🚨 Alertas ${_anoRel()} — Todas as Lojas</div>
     ${_anosHtml()}    <div style="background:var(--bg2);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;margin-bottom:12px">
       <div class="row-sb">
-        <span style="font-size:12px;color:var(--gy)">Total de alertas ativos</span>
-        <span style="font-size:18px;font-weight:700;color:${alertas.length>0?'var(--rd)':'var(--green)'}">${alertas.length}</span>
+        <span style="font-size:12px;color:var(--gy)">${MESES_PT[mAtual]} <span style="color:var(--gy2)">· ${alertas.length} no ano</span></span>
+        <span style="font-size:18px;font-weight:700;color:${noMes>0?'var(--rd)':'var(--green)'}">${noMes}</span>
       </div>
     </div>
     ${alertHtml}
@@ -1383,8 +1415,8 @@ function gerarTextoRankingMestra(){
 function gerarTextoAlertasMestra(){
   const alertas=[];
   const meses=_mesesDoAno(_anoRel());
-  LOJAS_LIST.forEach(([key,lojaName])=>{
-    Object.entries(meses).forEach(([m,sems])=>{
+  Object.entries(meses).reverse().forEach(([m,sems])=>{   // mês mais novo primeiro
+    LOJAS_LIST.forEach(([key,lojaName])=>{
       const fMap={};
       sems.forEach(w=>{
         const wd=getWDLoja(key,w.idx);
@@ -1455,17 +1487,18 @@ function renderFrequencia(ct,sem){
   const SETORES=['CLT / MENSALISTA','HORISTA','JOVEM APRENDIZ'];
   const SCORS={'CLT / MENSALISTA':'var(--cy)','HORISTA':'var(--or2)','JOVEM APRENDIZ':'var(--pu2)'};
   const summary={};
-  SETORES.forEach(s=>{summary[s]=Array.from({length:7},()=>({P:0,F:0,AT:0,total:0}));});
+  SETORES.forEach(s=>{summary[s]=Array.from({length:7},()=>({P:0,FO:0,F:0,AT:0,total:0}));});
   const lojaData=LOJAS_LIST.map(([key,nome])=>{
     const wd=getWDLoja(key,state.semIdx);
     const bySetor={};
-    SETORES.forEach(s=>{bySetor[s]=Array.from({length:7},()=>({P:0,F:0,AT:0,total:0}));});
+    SETORES.forEach(s=>{bySetor[s]=Array.from({length:7},()=>({P:0,FO:0,F:0,AT:0,total:0}));});
     wd.funcs.filter(f=>f.nome.trim()).forEach(f=>{
       const s=f.tipo||'CLT / MENSALISTA';
       if(!bySetor[s])return;
       f.dias.forEach((st,d)=>{
         bySetor[s][d].total++;summary[s][d].total++;
-        if(['PRESENTE','HORISTA','JOVEM APRENDIZ','FOLGA','BANCO DE HORAS','MEIO TURNO'].includes(st)){bySetor[s][d].P++;summary[s][d].P++;}
+        if(['PRESENTE','HORISTA','JOVEM APRENDIZ','MEIO TURNO'].includes(st)){bySetor[s][d].P++;summary[s][d].P++;}
+        else if(['FOLGA','BANCO DE HORAS'].includes(st)){bySetor[s][d].FO++;summary[s][d].FO++;}
         else if(['FALTA','SUSPENSÃO'].includes(st)){bySetor[s][d].F++;summary[s][d].F++;}
         else if(st==='ATESTADO'){bySetor[s][d].AT++;summary[s][d].AT++;}
       });
@@ -1477,7 +1510,7 @@ function renderFrequencia(ct,sem){
     const cells=Array.from({length:7},(_,d)=>{
       const c=summary[s][d];
       if(!c.total)return`<td style="text-align:center;color:var(--gy);font-size:9px">—</td>`;
-      return`<td style="text-align:center;padding:4px 2px"><div style="font-size:11px;font-weight:700;color:var(--gr2)">${c.P}</div>${c.F?`<div style="font-size:8px;color:var(--rd2)">${c.F}F</div>`:''}${c.AT?`<div style="font-size:8px;color:var(--gd)">${c.AT}AT</div>`:''}</td>`;
+      return`<td style="text-align:center;padding:4px 2px"><div style="font-size:11px;font-weight:700;color:var(--gr2)">${c.P}</div>${c.FO?`<div style="font-size:9px;color:var(--gy)">${c.FO} fg</div>`:''}${c.F?`<div style="font-size:8px;color:var(--rd2)">${c.F}F</div>`:''}${c.AT?`<div style="font-size:8px;color:var(--gd)">${c.AT}AT</div>`:''}</td>`;
     }).join('');
     const lbl=s==='CLT / MENSALISTA'?'CLT/Mens.':s==='JOVEM APRENDIZ'?'Jv.Apr.':'Horista';
     return`<tr><td style="font-size:9px;font-weight:700;color:${SCORS[s]};padding:6px 8px;white-space:nowrap">${lbl}</td>${cells}</tr>`;
@@ -1491,7 +1524,7 @@ function renderFrequencia(ct,sem){
       const cells=Array.from({length:7},(_,d)=>{
         const c=l.bySetor[s][d];
         if(!c.total)return`<div style="text-align:center;font-size:9px;color:var(--gy)">—</div>`;
-        return`<div style="text-align:center"><div style="font-size:10px;font-weight:700;color:var(--gr2)">${c.P}</div>${c.F?`<div style="font-size:8px;color:var(--rd2)">${c.F}F</div>`:''}${c.AT?`<div style="font-size:8px;color:var(--gd)">${c.AT}AT</div>`:''}</div>`;
+        return`<div style="text-align:center"><div style="font-size:10px;font-weight:700;color:var(--gr2)">${c.P}</div>${c.FO?`<div style="font-size:9px;color:var(--gy)">${c.FO} fg</div>`:''}${c.F?`<div style="font-size:8px;color:var(--rd2)">${c.F}F</div>`:''}${c.AT?`<div style="font-size:8px;color:var(--gd)">${c.AT}AT</div>`:''}</div>`;
       }).join('');
       return`<div style="padding:6px 12px;border-top:1px solid var(--bd)"><div style="font-size:9px;font-weight:700;color:${SCORS[s]||'var(--txt)'};margin-bottom:4px">${s}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px">${cells}</div></div>`;
     }).join('');
@@ -1500,7 +1533,7 @@ function renderFrequencia(ct,sem){
         <div style="font-size:12px;font-weight:700;color:var(--gd)">${l.nome}</div>
         <div style="display:flex;align-items:center;gap:8px">
           <span style="font-size:10px;color:var(--gr2)">${l.total} func</span>
-          <span style="font-size:10px;color:var(--gr2)">${totP} pres.</span>
+          <span style="font-size:10px;color:var(--gr2)">${totP} dias trab.</span>
           ${totF?`<span style="font-size:10px;color:var(--rd2)">${totF}F</span>`:''}
           <span style="font-size:10px;color:var(--gy)">${exp?'▲':'▼'}</span>
         </div>
@@ -1515,7 +1548,7 @@ function renderFrequencia(ct,sem){
     <div style="background:var(--bg3);border:1px solid var(--bd2);border-radius:12px;padding:14px;margin-bottom:12px;overflow-x:auto">
       <div style="min-width:420px">
         <table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;font-size:9px;color:var(--or);padding:5px 8px;border-bottom:1px solid var(--bd2)">Setor</th>${dh}</tr></thead><tbody>${summaryRows}</tbody></table>
-        <div style="margin-top:6px;font-size:9px;color:var(--gy)">P = Presente · F = Falta/Susp. · AT = Atestado (consolidado todas as lojas)</div>
+        <div style="margin-top:6px;font-size:9px;color:var(--gy)">Número = quem trabalha no dia · fg = folga ou banco de horas · F = falta/susp. · AT = atestado</div>
       </div>
     </div>
     <div class="sec-title">Por Loja</div>
@@ -1595,7 +1628,7 @@ async function _fetchFeriados(datas){
 function renderFinanceiro(ct){
   const mode=state.finMode||'sem';
   const mesArr=Object.entries(_mesesDoAno(_anoRel())).map(([k,v])=>([+k,v]));
-  const mi=state.mesIdx<mesArr.length?state.mesIdx:0;
+  const mi=_mesSel(mesArr);
   const today=new Date();
   const todayStr=hojeLocalM();
   const ano=today.getFullYear();

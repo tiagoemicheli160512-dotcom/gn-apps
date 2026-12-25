@@ -1012,6 +1012,8 @@ function fmtBRLDia(v) {
 function parseBRL(v) {
   if (!v) return 0;
   v = String(v).trim().replace(/R\$\s*/g, '').trim();
+  // "1.500" é mil e quinhentos, não um real e cinquenta (25/12/2026). "1500.5" segue sendo centavos.
+  if (/^\d{1,3}(\.\d{3})+$/.test(v)) v = v.replace(/\./g, '');
   if (v.includes(',') && v.includes('.')) {
     if (v.lastIndexOf(',') > v.lastIndexOf('.')) v = v.replace(/\./g, '').replace(',', '.');
     else v = v.replace(/,/g, '');
@@ -3456,3 +3458,36 @@ window.gnVisitaLocalConferir = function (loja, lat, lon, precisao) {
 window.gnVisitaDistTexto = function (m) {
   return m >= 1000 ? (Math.round(m / 100) / 10).toString().replace('.', ',') + ' km' : Math.round(m) + ' m';
 };
+
+// Manutenções pendentes de UMA loja — regra explicada em gn-home.html (_manutPendentesDaLoja) e igual à do app
+// Manutenção (_manutItensAtuais). Usada pela Home, pelo Painel e pela Gorjeta Mestra.
+(function () {
+  function _manutChaveExcl(setor, descricao) { return `${setor || ''}|${String(descricao || '').trim().toLowerCase()}`; }
+  function _manutIsoLocal(t) { const d = new Date(t); return isNaN(d) ? '' : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function _manutPendentesDaLoja(chkRows, lojaAllData, hojeISO, excluidos) {
+    const oldest = new Map();
+    let ult = null;
+    (chkRows || []).forEach(row => {
+      if (!Array.isArray(row.manutencao)) return;
+      if (row.manutencao.some(Boolean) && (!ult || row.data_operacao > ult.data_operacao)) ult = row;
+      row.manutencao.forEach(m => {
+        if (!m) return;
+        const k = `${m.setor}|${m.tipo}|${(m.descricao || '').trim().toLowerCase()}`;
+        if (!oldest.has(k) || row.data_operacao < oldest.get(k)) oldest.set(k, row.data_operacao);
+      });
+    });
+    const excl = {};
+    (excluidos || []).forEach(x => { if (!x || !x.em) return; const k = _manutChaveExcl(x.setor, x.descricao); if (!excl[k] || x.em > excl[k]) excl[k] = x.em; });
+    const chk = !ult ? [] : ult.manutencao.filter(m => {
+      if (!m) return false;
+      const em = excl[_manutChaveExcl(m.setor, m.descricao)];
+      if (!em || _manutIsoLocal(em) <= ult.data_operacao) return true;
+      return !!(m.criado_em && new Date(m.criado_em) > new Date(em));
+    }).map(m => ({ ...m, _data: oldest.get(`${m.setor}|${m.tipo}|${(m.descricao || '').trim().toLowerCase()}`), _dataUltima: ult.data_operacao }));
+    const oficiais = (Array.isArray((lojaAllData || {}).manut_oficial_items) ? lojaAllData.manut_oficial_items : [])
+      .map(m => ({ ...m, _data: m.created_at ? m.created_at.split('T')[0] : hojeISO }));
+    return [...chk, ...oficiais].filter(m => m.status !== 'Resolvido');
+  }
+  window.gnManutIsoLocal = _manutIsoLocal;
+  window.gnManutPendentes = _manutPendentesDaLoja;
+})();

@@ -56,7 +56,7 @@ const espera = ms => new Promise(z => setTimeout(z, ms));
     check('…ao sair do campo grava o valor completo (15000)', final === 15000, final);
     await page.waitForTimeout(2500);
     const tela = await page.evaluate(() => ({ v: document.querySelector('.pool-card input.pi').value, vDist: getWD(state.semIdx).vDist }));
-    check('…e depois do envio a tela mostra o valor novo (o redesenho adiado acontece)', tela.v === '15000' && tela.vDist === 15000, tela);
+    check('…e depois do envio a tela mostra o valor novo (o redesenho adiado acontece)', tela.v === '15.000,00' && tela.vDist === 15000, tela);
     check('nenhum erro de JavaScript (Gorjetas)', erros.length === 0, erros);
     await ctx.close();
   }

@@ -2307,6 +2307,34 @@ function _metaMesLoja(porDia, hoje, meta, fechada) {
   return { meta, vendido, ate, nDias, mes, mesAnt: a.getMonth(), pct: vendido / meta * 100, ritmo, esperado, dif: vendido - esperado, peloMesAnt,
     falta, restam, fechados, porDia: falta > 0 && restam ? falta / restam : 0, projecao: ritmo > 0 ? vendido / ritmo : null };
 }
+// 🎯 Meta de hoje (25/12/2026, com ok do Tiago): a parte da meta do MÊS que cabe a este dia, pelo peso de cada dia da
+// semana na própria loja. Antes era a venda do mesmo DIA do mês passado: na quinta 24/12 cobrava o que saiu na
+// terça 24/11. Peso = mediana dos dias já fechados que a consulta traz (este mês e o passado); mediana pra um
+// feriado não virar régua. Dia de loja fechada não entra. Meta do mês já batida, ou loja sem meta: o que este dia da
+// semana costuma vender. Pura (testada sozinha).
+function _metaHojeLoja(porDia, hoje, meta, fechada) {
+  const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const h = isoD(hoje), wd = hoje.getDay();
+  if (fechada && fechada(h)) return { fechada: true, wd };
+  const por = [[], [], [], [], [], [], []]; let vendido = 0;
+  Object.keys(porDia).forEach(d => {
+    const v = porDia[d]; if (d >= h || !(v > 0)) return;
+    por[new Date(d + 'T12:00:00').getDay()].push(v);
+    if (d.slice(0, 7) === h.slice(0, 7)) vendido += v;
+  });
+  const med = a => { const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+  if (por[wd].length < 2) return null;
+  const costuma = med(por[wd]);
+  if (!(meta > 0)) return { valor: costuma, modo: 'costuma', wd, costuma };
+  if (vendido >= meta) return { valor: costuma, modo: 'batida', wd, costuma };
+  if (por.some(a => a.length < 2)) return { valor: costuma, modo: 'costuma', wd, costuma };
+  const pesos = por.map(med); let soma = 0;
+  for (let i = 1, n = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).getDate(); i <= n; i++) {
+    const d = new Date(hoje.getFullYear(), hoje.getMonth(), i, 12);
+    if (!(fechada && fechada(isoD(d)))) soma += pesos[d.getDay()];
+  }
+  return { valor: meta * costuma / soma, modo: 'meta', wd, costuma, meta };
+}
 function _metaMesHtml(m) {
   if (!m) return '';
   const fR = v => '<span style="white-space:nowrap">R$ ' + (v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</span>';
@@ -3454,19 +3482,24 @@ async function _renderVendaMesHome(mostrar, sess, isMasterAtivo) {
           <span>${c.ontem.anterior !== null ? `${dm(c.ontem.dia, c.mesAnt)}: ${fR(c.ontem.anterior)}` : ''}</span>
         </div>` : ''}`;
 
-    const blocoMeta = c.metaHoje !== null
+    const metaVal = parseFloat(((metas || [])[0] || {}).meta_mensal) || 0, diaFechado = d => !!(window.gnLojaFechada && window.gnLojaFechada(d, loja));
+    const mh = _metaHojeLoja(porDia, hoje, metaVal, diaFechado);
+    const DSEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+    const mhTxt = !mh ? '' : mh.modo === 'meta' ? `parte da meta do mês que cabe a ${mh.wd === 0 || mh.wd === 6 ? 'um' : 'uma'} ${DSEM[mh.wd]}. Costuma vender ${fR(mh.costuma)}`
+      : `${mh.modo === 'batida' ? 'a meta do mês já foi batida, então vale ' : ''}o que ${mh.wd === 0 || mh.wd === 6 ? 'o' : 'a'} ${DSEM[mh.wd]} costuma vender`;
+    const blocoMeta = mh && !mh.fechada
       ? `<div style="display:flex;align-items:center;gap:8px;background:rgba(217,119,6,.10);border:1px solid rgba(217,119,6,.22);border-radius:10px;padding:9px 11px">
           <span style="font-size:15px;flex-shrink:0">🎯</span>
           <div style="flex:1;min-width:0">
-            <div style="font-size:10px;color:var(--t3)">Meta de hoje (${dm(c.diaHoje, c.mesAtual)}) — foi o que a loja vendeu em ${dm(c.diaHoje, c.mesAnt)}</div>
-            <div style="font-size:14px;font-weight:900;color:var(--txt-amber);margin-top:1px">${fR(c.metaHoje)}</div>
+            <div style="font-size:10px;color:var(--t3)">Meta de hoje (${dm(c.diaHoje, c.mesAtual)}): ${mhTxt}</div>
+            <div style="font-size:14px;font-weight:900;color:var(--txt-amber);margin-top:1px">${fR(mh.valor)}</div>
           </div>
         </div>`
-      : `<div style="font-size:10px;color:var(--t3)">Sem venda lançada em ${dm(c.diaHoje, c.mesAnt)} — hoje fica sem meta de comparação.</div>`;
+      : `<div style="font-size:10px;color:var(--t3)">${mh ? 'Loja fechada hoje: sem meta para o dia.' : 'Ainda não há venda suficiente deste dia da semana para dar a meta de hoje.'}</div>`;
 
-    _homeTile(el, { k: 'meta', rotulo: 'Meta de hoje', valor: c.metaHoje !== null ? _homeMil(c.metaHoje) : '—',
-      detalhe: c.ontem && c.ontem.atual !== null ? 'ontem: ' + _homeMil(c.ontem.atual) : (c.metaHoje === null ? 'sem venda no mesmo dia' : '') });
-    const metaMes = _metaMesLoja(porDia, hoje, parseFloat(((metas || [])[0] || {}).meta_mensal) || 0, d => !!(window.gnLojaFechada && window.gnLojaFechada(d, loja)));
+    _homeTile(el, { k: 'meta', rotulo: 'Meta de hoje', valor: mh && !mh.fechada ? _homeMil(mh.valor) : '—',
+      detalhe: mh && mh.fechada ? 'loja fechada hoje' : c.ontem && c.ontem.atual !== null ? 'ontem: ' + _homeMil(c.ontem.atual) : (!mh ? 'sem venda suficiente' : '') });
+    const metaMes = _metaMesLoja(porDia, hoje, metaVal, diaFechado);
     el.innerHTML = _metaMesHtml(metaMes) + `<div style="background:var(--s2);border:1px solid rgba(0,0,0,.06);border-left:3px solid ${cor};border-radius:18px;padding:14px 16px;margin:0 14px 14px;box-shadow:0 1px 10px rgba(0,0,0,.05);display:flex;flex-direction:column;gap:9px">
       <div style="font-size:12.5px;font-weight:800;color:var(--t1)">📈 Venda do mês vs mês anterior</div>
       ${blocoAcumulado}
@@ -7558,32 +7591,9 @@ async function _enviarAlertaUrgente(loja, confirmMsg, motivo) {
 //     está na lista daquele dia é outro item com o mesmo texto.
 // _data = 1ª vez que o texto apareceu nos 30 dias (o `id` não serve: muda entre os dias).
 // excluidos: [{ setor, descricao, em (ISO) }] da loja; ausente = só a regra 1.
-function _manutChaveExcl(setor, descricao) { return `${setor || ''}|${String(descricao || '').trim().toLowerCase()}`; }
-function _manutIsoLocal(t) { const d = new Date(t); return isNaN(d) ? '' : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-function _manutPendentesDaLoja(chkRows, lojaAllData, hojeISO, excluidos) {
-  const oldest = new Map();
-  let ult = null;
-  (chkRows || []).forEach(row => {
-    if (!Array.isArray(row.manutencao)) return;
-    if (row.manutencao.some(Boolean) && (!ult || row.data_operacao > ult.data_operacao)) ult = row;
-    row.manutencao.forEach(m => {
-      if (!m) return;
-      const k = `${m.setor}|${m.tipo}|${(m.descricao || '').trim().toLowerCase()}`;
-      if (!oldest.has(k) || row.data_operacao < oldest.get(k)) oldest.set(k, row.data_operacao);
-    });
-  });
-  const excl = {};
-  (excluidos || []).forEach(x => { if (!x || !x.em) return; const k = _manutChaveExcl(x.setor, x.descricao); if (!excl[k] || x.em > excl[k]) excl[k] = x.em; });
-  const chk = !ult ? [] : ult.manutencao.filter(m => {
-    if (!m) return false;
-    const em = excl[_manutChaveExcl(m.setor, m.descricao)];
-    if (!em || _manutIsoLocal(em) <= ult.data_operacao) return true;
-    return !!(m.criado_em && new Date(m.criado_em) > new Date(em));
-  }).map(m => ({ ...m, _data: oldest.get(`${m.setor}|${m.tipo}|${(m.descricao || '').trim().toLowerCase()}`), _dataUltima: ult.data_operacao }));
-  const oficiais = (Array.isArray((lojaAllData || {}).manut_oficial_items) ? lojaAllData.manut_oficial_items : [])
-    .map(m => ({ ...m, _data: m.created_at ? m.created_at.split('T')[0] : hojeISO }));
-  return [...chk, ...oficiais].filter(m => m.status !== 'Resolvido');
-}
+// O corpo mora em gn-lojas-config.js (gnManutPendentes), pra Gorjeta Mestra contar igual.
+const _manutIsoLocal = window.gnManutIsoLocal;
+function _manutPendentesDaLoja(chkRows, lojaAllData, hojeISO, excluidos) { return window.gnManutPendentes(chkRows, lojaAllData, hojeISO, excluidos); }
 function _manutParadasDaLoja(chkRows, lojaAllData, hojeISO, old5, excluidos) {
   return _manutPendentesDaLoja(chkRows, lojaAllData, hojeISO, excluidos)
     .filter(m => m._data && new Date(m._data + 'T00:00:00') < old5)
@@ -7639,22 +7649,23 @@ function _manutRedeResumo(manutRows, lojasOfRows, hojeISO, exclRows) {
   return { porLoja, total, paradaPorLoja, paradas, porLoja7 };
 }
 // Busca e calcula uma vez por minuto: o chip e o atalho pedem juntos ao abrir a Home.
+// Com `loja` (userKey), lê só a dela: na Home da loja a rede inteira era baixada pra mostrar um número.
 let _manutRedeCache = null;
-function _manutRedeCarregar() {
-  if (_manutRedeCache && Date.now() - _manutRedeCache.ts < 60000) return _manutRedeCache.p;
+function _manutRedeCarregar(loja) {
+  if (_manutRedeCache && _manutRedeCache.loja === (loja || '') && Date.now() - _manutRedeCache.ts < 60000) return _manutRedeCache.p;
   const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
   const d = new Date(), iso = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
   const from30 = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
   const p = Promise.all([
-    window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?select=data_operacao,loja,manutencao&data_operacao=gte.${from30}&order=data_operacao.desc`, H, 'manutRede:chk', null),
+    window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?select=data_operacao,loja,manutencao&data_operacao=gte.${from30}&order=data_operacao.desc${loja ? '&loja=eq.' + encodeURIComponent(LOJA_DB_KEY[loja] || loja) : ''}`, H, 'manutRede:chk', null, { gnJunto: true }),
     // Só a lista de manutenção oficial, não o all_data inteiro.
-    window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?select=loja,manut:all_data->manut_oficial_items`, H, 'manutRede:lojas', null),
-    _manutExclusoesBuscar(null, from30),
+    window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?select=loja,manut:all_data->manut_oficial_items${loja ? '&loja=eq.' + encodeURIComponent(LOJA_COM_KEY[loja] || loja) : ''}`, H, 'manutRede:lojas', null),
+    _manutExclusoesBuscar(loja ? (LOJA_DB_KEY[loja] || loja) : null, from30),
   ]).then(([chk, lojas, excl]) => {
     if (!chk || !lojas) { _manutRedeCache = null; return null; }
     return _manutRedeResumo(chk, lojas.map(l => ({ loja: l.loja, all_data: { manut_oficial_items: l.manut } })), iso(d), excl);
   });
-  _manutRedeCache = { ts: Date.now(), p };
+  _manutRedeCache = { ts: Date.now(), loja: loja || '', p };
   return p;
 }
 
@@ -9619,7 +9630,7 @@ async function _renderOcorrHome(mostrar, sess, isMasterAtivo) {
     const sel = []; for (let i = Math.max(0, idxs[0] - 4); i <= idxs[idxs.length - 1]; i++) sel.push(`w${i}:all_data->"${i}"`);   // com aspas: sem elas o PostgREST lê como índice de array e devolve null
     const comKeys = lojasRede.map(k => LOJA_COM_KEY[k] || k);
     const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
-    const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=in.(${comKeys.map(c => encodeURIComponent('"' + c + '"')).join(',')})&select=loja,${sel.join(',')}`, H, 'ocorrHome:escala', null);
+    const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=in.(${comKeys.map(c => encodeURIComponent('"' + c + '"')).join(',')})&select=loja,${sel.join(',')}`, H, 'ocorrHome:escala', null, { gnJunto: true });
     if (!rows || !rows.length) { _homeTile(el, null); el.innerHTML = _redeCaixa(titulo, 'Não deu pra carregar agora. Abra de novo daqui a pouco.'); return; }
     const comissoes = rows.map(r => { const all = {}; Object.keys(r).forEach(c => { const m = /^w(\d+)$/.exec(c); if (m && r[c]) all[m[1]] = r[c]; }); return { loja: r.loja, all_data: all }; });
     const lojas = lojasRede.map(k => _ocorDaLoja(k, dates, comissoes));
@@ -10456,6 +10467,8 @@ async function loadBadges(sess, isMaster) {
   const perms = sess.permissoes || {};
   const loja  = masterLoja || sess.loja;
   const disp  = LOJA_DISPLAY[loja] || loja;
+  // Na Home de uma loja as bolinhas são só dela (25/12/2026: a Nova América via as 139 manutenções da rede).
+  const soDela = LOJAS_LISTA.includes(loja) ? loja : null;
 
   if (perms.caixa) {
     if (isMaster && !masterLoja) setBadge('caixa', 'Todas as lojas', 'o');
@@ -10467,7 +10480,7 @@ async function loadBadges(sess, isMaster) {
     if (isMaster && !masterLoja) setBadge('utensilios', 'Todas as lojas', 'o');
     else loadUtensiliosBadge(LOJA_COM_KEY[loja] || loja).catch(() => setBadge('utensilios', '—'));
   }
-  if (perms.pedidos)  loadFaltasBadge().catch(()=>setBadge('pedidos','Online','g'));
+  if (perms.pedidos)  loadFaltasBadge(soDela).catch(()=>setBadge('pedidos','Online','g'));
   if (perms.avaliacoes) {
     if (isMaster && !masterLoja) setBadge('avaliacoes', 'Todas as lojas', 'o');
     else loadAvalBadge(disp, isMaster && !masterLoja);
@@ -10480,17 +10493,17 @@ async function loadBadges(sess, isMaster) {
   if (perms.master)   setBadge('mestra', 'Visão consolidada', 'o');
   if (perms.rh)       setBadge('rh', 'Online', 'b');
   if (perms.manutencao || ['gerente','mestre','admin'].includes(sess.cargo)) {
-    loadManutBadge().catch(()=>setBadge('manutencao','—'));
+    loadManutBadge(soDela).catch(()=>setBadge('manutencao','—'));
   }
   if (_visitasEhMestre(sess)) setBadge('visitas', 'Por supervisor', 'o');
   else if (_visitasEhSupervisor(sess)) setBadge('visitas', 'Suas visitas', 'o');
 }
 
-async function loadManutBadge() {
+async function loadManutBadge(loja) {
   // Mesmo número do card de manutenção do Painel (_manutRedeResumo).
-  const r = await _manutRedeCarregar();
+  const r = await _manutRedeCarregar(loja);
   if (!r) { setBadge('manutencao', '—'); return; }
-  const pend = r.total;
+  const pend = loja ? (r.porLoja[loja] || 0) : r.total;
   if(pend>0) setBadge('manutencao',`${pend} pendente${pend>1?'s':''}`, 'o');
   else setBadge('manutencao','Tudo resolvido','g');
 }
@@ -10510,17 +10523,19 @@ async function loadUtensiliosBadge(comKey) {
   if (!pecas.length) { setBadge('utensilios', 'Nada lançado', 'o'); return; }
   const zeradas = pecas.filter(v => (parseFloat(v.qtd) || 0) <= 0).length;
   const lbl = pecas.length + ' peça' + (pecas.length > 1 ? 's' : '');
-  if (zeradas) setBadge('utensilios', lbl + ' · ' + zeradas + ' zerada' + (zeradas > 1 ? 's' : ''), 'o');
-  else setBadge('utensilios', lbl + ' no controle', 'g');
+  // O número da bolinha é o primeiro do texto: só o que pede atenção (zerada) vem na frente. Antes saía o
+  // total de peças no controle ("46") e parecia pendência (25/12/2026).
+  if (zeradas) setBadge('utensilios', zeradas + ' zerada' + (zeradas > 1 ? 's' : '') + ' de ' + lbl, 'o');
+  else setBadge('utensilios', 'No controle: ' + lbl, 'g');
 }
 
-async function loadFaltasBadge() {
+async function loadFaltasBadge(loja) {
   const hojeStr=(d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'))(new Date());
-  try{
+  if(!loja) try{   // esta cópia é o total da rede, gravado pelo Pedidos
     const cached=JSON.parse(localStorage.getItem('gn_faltas_hoje')||'null');
     if(cached&&cached.date===hojeStr){ const n=cached.count; setBadge('pedidos',n>0?`${n} falta${n>1?'s':''} hoje`:'Online',n>0?'o':'g'); return; }
   }catch(_){}
-  const res=await fetch(`${SB_URL}/rest/v1/checklist_diario?select=faltas&data_operacao=eq.${hojeStr}`,{headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY}});
+  const res=await fetch(`${SB_URL}/rest/v1/checklist_diario?select=faltas&data_operacao=eq.${hojeStr}${loja?'&loja=eq.'+encodeURIComponent(LOJA_DB_KEY[loja]||loja):''}`,{headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY}});
   const d=await res.json();
   const n=(d||[]).reduce((t,r)=>t+(Array.isArray(r.faltas)?r.faltas.length:0),0);
   setBadge('pedidos',n>0?`${n} falta${n>1?'s':''} hoje`:'Online',n>0?'o':'g');
@@ -11452,7 +11467,7 @@ async function _loadLojaHealthChips(loja) {
     const [todayRows, weekFat, manutRede] = await Promise.all([
       window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?loja=eq.${encodeURIComponent(LOJA_DB_KEY[loja]||loja)}&data_operacao=eq.${hoje}&select=venda_salao,venda_delivery,manutencao`, H, 'chips:lojaTodayRows', []),
       _fetchFat(range.dates).catch(e=>{ window.gnLogError('chips:lojaWeekFat', e); return {}; }),
-      _manutRedeCarregar().catch(() => null),
+      _manutRedeCarregar(loja).catch(() => null),
     ]);
 
     const fatHoje = (todayRows||[]).reduce((t,r) => t + (parseFloat(r.venda_salao)||0) + (parseFloat(r.venda_delivery)||0), 0);
@@ -13185,7 +13200,7 @@ function _ondeAgirBuscar() {
       window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?data_operacao=gte.${per.de}&data_operacao=lte.${per.ate}&select=loja,data_operacao,venda_salao,venda_delivery`, H, 'ondeAgir:fat', null),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_caixa_fechamento?data=gte.${per.de}&data=lte.${per.ate}&select=loja,data,status,sem_cancelamento_por,sem_nota10_por,gn_caixa_cancelamento(valor,autorizado_por),gn_caixa_transferencia(id,autorizado_por),gn_caixa_gorjeta(valor,garcom),gn_caixa_despesa(categoria,valor,nome,justificativa)&gn_caixa_despesa.categoria=in.(funcionario_extra,outros)`, H, 'ondeAgir:fech', null),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_trios_agenda?data=gte.${per.de}&data=lte.${per.ate}&select=data,loja,artista,cache,couver_qtd,couver_valor,couver_lancado_em,presenca_confirmada,banda_nao_veio,banda_nao_veio_motivo,horario_inicio`, H, 'ondeAgir:trios', null),
-      sel.length ? window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=in.(${comKeys.map(c => encodeURIComponent('"' + c + '"')).join(',')})&select=loja,${sel.join(',')}`, H, 'ondeAgir:escala', null) : Promise.resolve(null),
+      sel.length ? window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=in.(${comKeys.map(c => encodeURIComponent('"' + c + '"')).join(',')})&select=loja,${sel.join(',')}`, H, 'ondeAgir:escala', null, { gnJunto: true }) : Promise.resolve(null),
       (window.GNVck && typeof _vckRegistrosRede === 'function') ? _vckRegistrosRede().catch(() => null) : Promise.resolve(null),
       // Banco de horas da rede inteira (~75 kB): a posição sai das HORAS, que não dependem de
       // salário. O R$ da loja aberta vem depois, com a escala completa dela (_ondeAgirBancoExato).
@@ -14887,7 +14902,7 @@ async function _fetchComDia(mondayISO) {
   const semIdx = String(_comSemIdx(mondayISO));
   const comKeys = Object.values(LOJA_COM_KEY).join(',');
   const res = await fetch(
-    `${SB_URL}/rest/v1/gn_comissoes?loja=in.(${comKeys})&select=loja,all_data`,
+    `${SB_URL}/rest/v1/gn_comissoes?loja=in.(${comKeys})&select=loja,brutos:all_data->%22${semIdx}%22->brutos`,   // só o repique da semana (25/12/2026: eram ~11 MB)
     { headers: {apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY} }
   );
   if (!res.ok) throw new Error('HTTP '+res.status);
@@ -14895,8 +14910,7 @@ async function _fetchComDia(mondayISO) {
   const totals = Array(7).fill(0);
   const byLoja = {};
   (rows || []).forEach(r => {
-    if (!r.all_data || !r.all_data[semIdx]) return;
-    const brutos = r.all_data[semIdx].brutos;
+    const brutos = r.brutos || ((r.all_data || {})[semIdx] || {}).brutos;
     if (!Array.isArray(brutos)) return;
     const lk = _COM_KEY_TO_LOJA[r.loja];
     if (!lk || !LOJAS_LISTA.includes(lk)) return;
@@ -15516,7 +15530,7 @@ async function _loadDashAll() {
       precisaCurComp ? _fetchFatLongo(curCompDates).catch(e=>{ _errCb('fatCurComp')(e); return null; }) : Promise.resolve(null),
       _fetchFatLongo(range2.dates).catch(e=>{ _errCb('fat2')(e); return {}; }),
       _fetchFatLongo(range3.dates).catch(e=>{ _errCb('fat3')(e); return {}; }),
-      window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?select=data_operacao,loja,manutencao&data_operacao=gte.${from30}&order=data_operacao.desc`, H, 'dash:manutRows', []),
+      window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?select=data_operacao,loja,manutencao&data_operacao=gte.${from30}&order=data_operacao.desc`, H, 'dash:manutRows', [], { gnJunto: true }),
       window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?data_operacao=eq.${hoje}&select=loja`, H, 'dash:chkRows', []),
       // todos os campos usados daqui (lojasOfRows e _dashLojasAll); precisou de outro, acrescente aqui
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?select=loja,${gnCampos('manut_oficial_items', 'ferias_equipe', 'ferias_gerencia', 'xml_enviado_mes', 'caixa_conferencias', 'avariasAll')}`, H, 'dash:lojasOfRows', []).then(gnComAllData),
@@ -15621,7 +15635,7 @@ async function _loadDashAll() {
     _dashBuffet = byBuffet;
     window._chipDetail = window._chipDetail || {};
     window._chipDetail.dashChk = { title: '📋 Lojas sem checklist hoje',
-      lines: LOJAS_LISTA.filter(l=>!_dashChk.has(l)).map(l=>({ nome: LOJA_DISPLAY[l] || l })),
+      lines: _chkLojasHoje().filter(l=>!_dashChk.has(l)).map(l=>({ nome: LOJA_DISPLAY[l] || l })),
       actionUrl: 'gn-checklist.html', actionLabel: 'Abrir Check-list' };
 
     // XML do mês — reaproveita lojasOfRows (já buscado pra manutenção oficial) pra achar
@@ -17157,8 +17171,9 @@ function _buildKPIRow() {
   const _emAndamento=((_dashRangeOf(_dashOff())||{}).isCurrent)===true;
   const stAbove=LOJAS_LISTA.filter(k=>_dashMetaDe(k)>0&&(fat[k]||0)>=_dashMetaDe(k)*(_emAndamento?_dashRitmoDe(k):1)).length;
   const stMN=LOJAS_LISTA.filter(k=>_dashMetaDe(k)>0).length;
-  const chkN=_dashChk?LOJAS_LISTA.filter(l=>_dashChk.has(l)).length:null;
-  const chkClr=chkN===null?'var(--t4)':chkN===LOJAS_LISTA.length?'#4ade80':chkN>0?'#fbbf24':'#f87171';
+  const chkLojas=_chkLojasHoje();
+  const chkN=_dashChk?chkLojas.filter(l=>_dashChk.has(l)).length:null;
+  const chkClr=chkN===null?'var(--t4)':chkN===chkLojas.length?'#4ade80':chkN>0?'#fbbf24':'#f87171';
   const t=(lbl,val,sub,vc='var(--t1)',onclick)=>`<div class="kpi-tile"${onclick?` onclick="${onclick}" style="cursor:pointer"`:''}>
     <div class="kpi-tile-lbl">${lbl}</div>
     <div class="kpi-tile-val" style="color:var(--t1)">${val}</div>
@@ -17181,7 +17196,7 @@ function _buildKPIRow() {
   const metaAviso=avgM===null&&(_dashPer==='sem'||_dashPer==='mes')?`<div class="kpi-meta-aviso" onclick="_setDashTab('metas')" style="grid-column:1/-1;cursor:pointer;font-size:10.5px;color:var(--t3);padding:2px 2px 0">🎯 Nenhuma meta cadastrada — <b style="color:var(--t2)">configurar ›</b></div>`:'';
   return `<div class="kpi-row">
     ${t('Faturamento',`<span title="${_fmtBRL(total)}">${_fmtBRLs(total)||'—'}</span>`,varHtml+avisoSemDados)}
-    ${t('CHK Hoje',chkN!==null?chkN+'/'+LOJAS_LISTA.length:'—',chkN===LOJAS_LISTA.length?'todas em dia':chkN>0?'algumas sem checklist · toque para ver':'nenhum hoje',chkClr,chkN!==null&&chkN<LOJAS_LISTA.length?"_openChipDetail('dashChk')":null)}
+    ${!chkLojas.length?t('CHK Hoje','—','lojas fechadas hoje','var(--t4)',null):t('CHK Hoje',chkN!==null?chkN+'/'+chkLojas.length:'—',chkN===chkLojas.length?'todas em dia':chkN>0?'algumas sem checklist · toque para ver':'nenhum hoje',chkClr,chkN!==null&&chkN<chkLojas.length?"_openChipDetail('dashChk')":null)}
     ${metaTile}${metaAviso}
   </div>`;
 }
@@ -18356,6 +18371,11 @@ function _boardGerenciaSimulado(){
   return board;
 }
 
+// Lojas cobradas pelo checklist de HOJE: Maglia não usa o Check-list e loja fechada no dia não abre.
+function _chkLojasHoje(){
+  const h=(d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'))(new Date());
+  return LOJAS_LISTA.filter(l=>!CHIPS_FORA.includes(l)&&!(window.gnLojaFechada&&window.gnLojaFechada(h,l)));
+}
 function _checarCoberturaGerencia(board){
   const issues=[];
   LOJAS_LISTA.forEach(k=>{
@@ -18363,8 +18383,9 @@ function _checarCoberturaGerencia(board){
     const gerentes=pessoas.filter(p=>p.cargo==='gerente');
     const subs=pessoas.filter(p=>p.cargo==='sub_gerente');
     const nome=LOJA_DISPLAY[k]||k;
-    if(!gerentes.length) issues.push({loja:k, tipo:'sem_gerente', msg:`${nome} sem gerente titular`});
-    if(!subs.length) issues.push({loja:k, tipo:'sem_sub', msg:`${nome} sem sub-gerente`});
+    const cobra=k!=='MAGLIA';   // gerência própria, fora do rodízio da rede
+    if(cobra&&!gerentes.length) issues.push({loja:k, tipo:'sem_gerente', msg:`${nome} sem gerente titular`});
+    if(cobra&&!subs.length) issues.push({loja:k, tipo:'sem_sub', msg:`${nome} sem sub-gerente`});
     pessoas.forEach(p=>{
       const aval=_avaliacaoDoUsuario(p.id);
       if(aval?.status==='ruim') issues.push({loja:k, tipo:'aval_ruim', msg:`${nome}: ${p.nome} avaliado como Não apto à função`});
@@ -23904,8 +23925,8 @@ function _computeAlertas() {
     // eram dois alertas da mesma fila. Parada há mais de 5 dias deixa a linha urgente.
     const mPend=_dashManut?(_dashManut[k]||0):0, mPar=_dashManutParada?(_dashManutParada[k]||0):0, mTot=Math.max(mPend,mPar);
     if(mTot>0) alerts.push({sev:mPar>0?0:1,cor:mPar>0?'#ef4444':'#f97316',ico:'🔧',tipo:'manut',msg:`${nome} com ${mTot} manut. pendente${mTot>1?'s':''}${mPar>0?` · ${mPar} parada${mPar>1?'s':''} há mais de 5 dias`:''}${_tendTxt(mPend,_dashManut7[k])}`,sub:'Toque no banner de manutenção pra ver',loja:k});
-    if(_dashChk&&!_dashChk.has(k))alerts.push({sev:2,cor:'#60a5fa',ico:'📋',msg:`${nome} sem checklist hoje`,sub:'Checklist do dia não enviado',loja:k});
-    if(!v)alerts.push({sev:3,cor:'var(--t4)',ico:'⚠️',msg:`${nome} sem faturamento no período`,sub:'Dados não enviados',loja:k});
+    if(_dashChk&&!_dashChk.has(k)&&_chkLojasHoje().includes(k))alerts.push({sev:2,cor:'#60a5fa',ico:'📋',msg:`${nome} sem checklist hoje`,sub:'Checklist do dia não enviado',loja:k});
+    if(!v&&!CHIPS_FORA.includes(k))alerts.push({sev:3,cor:'var(--t4)',ico:'⚠️',msg:`${nome} sem faturamento no período`,sub:'Dados não enviados',loja:k});
     if(_dashXmlPendentes&&_dashXmlPendentes.has(k)) alerts.push({sev:2,cor:'#ef4444',ico:'📄',msg:`${nome} sem XML do mês enviado`,sub:'Pendente pra contabilidade',loja:k});
     alerts.push(..._nfSemanaAlertas(k, nome));
     alerts.push(..._nfFaltandoAlertas(k, nome));
@@ -24001,6 +24022,7 @@ function _buildAlertsFeed() {
   if(!alerts.length) return infoHtml + '<div style="padding:24px;text-align:center;font-size:13px;color:var(--t1)">✅ Nenhum alerta</div>';
   const urg=_alertasUrgentes(alerts).length;
   const grupos = _agruparAlertasPorLoja(alerts);
+  const nCusto = alerts.filter(a => a.loja === CUSTO_ALTO_GRUPO).length, nLojasAl = grupos.filter(g => g.loja !== CUSTO_ALTO_GRUPO).length;   // custo × preço não é loja
   const chips = grupos.map(g=>`<span onclick="document.getElementById('att-loja-${g.loja}')?.scrollIntoView({behavior:'smooth',block:'start'})" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:700;color:var(--t1);background:${g.cor}18;border:1px solid ${g.cor}40;border-radius:999px;padding:3px 9px">${g.nome} <b>${g.items.length}</b></span>`).join('');
   const linha = a => `<div class="alrt" style="border-left-color:${a.cor}">
         <span class="alrt-ico">${a.ico}</span>
@@ -24018,7 +24040,7 @@ function _buildAlertsFeed() {
       ${vis.map(linha).join('')}
       ${resto>0?`<button class="att-mais" onclick="_attToggleLoja('${g.loja}')" style="background:none;border:none;color:var(--t2);font-size:11px;font-weight:700;padding:2px 4px;cursor:pointer;font-family:inherit">${aberto?'▴ mostrar só os 3 piores':`+ ${resto} alerta${resto>1?'s':''} menor${resto>1?'es':''}`}</button>`:''}
     </div>`;}).join('');
-  return infoHtml + `<div class="att-resumo" style="margin-bottom:8px;font-size:10px;font-weight:700;color:var(--t2);letter-spacing:.5px;text-transform:uppercase"><span style="color:${urg?'var(--txt-red)':'var(--txt-green)'}">${urg} urgente${urg===1?'':'s'}</span> · ${alerts.length} alerta${alerts.length>1?'s':''} em ${grupos.length} loja${grupos.length>1?'s':''} · pior primeiro</div>`
+  return infoHtml + `<div class="att-resumo" style="margin-bottom:8px;font-size:10px;font-weight:700;color:var(--t2);letter-spacing:.5px;text-transform:uppercase"><span style="color:${urg?'var(--txt-red)':'var(--txt-green)'}">${urg} urgente${urg===1?'':'s'}</span> · ${alerts.length} alerta${alerts.length>1?'s':''}${nLojasAl?` em ${nLojasAl} loja${nLojasAl>1?'s':''}`:''}${nCusto&&nLojasAl?` + custo × preço`:''} · pior primeiro</div>`
     + `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px">${chips}</div>`
     + grupoHtml;
 }
@@ -25653,6 +25675,8 @@ function _buildDiaGrid() {
     if (v >= 1000) return 'R$' + (v / 1000).toFixed(1).replace('.', ',') + 'k';
     return 'R$' + v.toFixed(0);
   };
+  // Na tabela sem o "R$": no celular um dia ficava por cima do outro (25/12/2026). O título diz que é em R$.
+  const fmtCel = v => fmtK(v).replace('R$', '');
 
   const headers = cols.map(c =>
     `<th style="text-align:center;font-size:9px;font-weight:700;color:var(--t1);padding:5px 3px 3px;white-space:nowrap">${c.dia}<br><span style="font-weight:400;font-size:8px">${c.ddmm}</span></th>`
@@ -25660,18 +25684,18 @@ function _buildDiaGrid() {
 
   const fatRow = cols.map(c => {
     const v = c.fat;
-    return `<td style="text-align:center;font-size:9px;font-weight:700;color:var(--t1);padding:4px 2px;${cellStyle(c.isHoje, c.isFuturo)}">${fmtK(v)}</td>`;
+    return `<td style="text-align:center;font-size:9px;font-weight:700;color:var(--t1);padding:4px 2px;${cellStyle(c.isHoje, c.isFuturo)}">${fmtCel(v)}</td>`;
   }).join('');
 
   const comRow = cols.map(c => {
     const v = c.com;
-    return `<td style="text-align:center;font-size:9px;font-weight:700;color:var(--t1);padding:4px 2px;${cellStyle(c.isHoje, c.isFuturo)}">${fmtK(v)}</td>`;
+    return `<td style="text-align:center;font-size:9px;font-weight:700;color:var(--t1);padding:4px 2px;${cellStyle(c.isHoje, c.isFuturo)}">${fmtCel(v)}</td>`;
   }).join('');
 
   const loadingMsg = _dashFatDia === null ? '<div style="text-align:center;font-size:10px;color:var(--t4);padding:8px 0">Carregando…</div>' : '';
 
   return `<div style="background:var(--fill-sutil);border:1px solid rgba(0,0,0,.07);border-radius:12px;padding:10px 10px 8px;margin-bottom:10px">
-    <div style="font-size:9px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:var(--t4);margin-bottom:7px">Dia a Dia · Semana Atual</div>
+    <div style="font-size:9px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:var(--t3);margin-bottom:7px">Dia a Dia · Semana Atual · em R$</div>
     ${loadingMsg}
     <div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
       <table class="let-fixa" style="width:100%;border-collapse:collapse;table-layout:fixed;min-width:300px">
@@ -27607,13 +27631,14 @@ function _buildComparativo27Panel() {
       ${_c27Mestre() ? `<button type="button" onclick="_c27AbrirForm('${l.k}')" style="border:1px solid var(--b1);background:var(--fill-sutil);border-radius:8px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;color:var(--t1)">✏️ ${l.pend.length ? 'Lançar' : 'Corrigir'}</button>` : ''}
     </div>`).join('')}</details></div>`;
   // Próxima data especial (destaque).
-  const prox = datas.filter(x => !x.passou).sort((a, b) => a.data < b.data ? -1 : 1)[0];
+  const { prox, fechadas } = _c27Prox(datas, L);
   const faltam = prox ? Math.round((new Date(prox.data + 'T12:00:00') - new Date(D.hoje + 'T12:00:00')) / 864e5) : 0;
   const proxHtml = prox ? `<div class="c27-prox" style="border:2px solid var(--cor);border-radius:14px;padding:10px 12px;margin-bottom:12px">
     <div style="font-size:10px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:var(--t2)">Próxima data · ${faltam === 0 ? 'é hoje' : faltam === 1 ? 'amanhã' : `faltam ${faltam} dias`}</div>
     <div style="font-size:17px;font-weight:900;color:var(--t1);margin:2px 0">${esc(prox.nome)} <span style="font-size:13px;font-weight:700;color:var(--t2)">${_c27Dsem(prox.data)} ${_carnesDM(prox.data)}/${C27_ANO}</span></div>
     <div style="font-size:12px;color:var(--t1)">Em ${C27_BASE} ${prox.ant ? `(${_c27Dsem(prox.ant)} ${_carnesDM(prox.ant)})` : ''}: <b>${_c27Fmt(prox.v26)}</b> · projeção ${C27_ANO}: <b>${_c27Fmt(prox.proj)}</b>${prox.faltam && prox.faltam.length ? `<br><span style="color:#c2410c">sem o ${C27_BASE} de: ${esc(prox.faltam.join(', '))}</span>` : ''}</div>
   </div>` : '';
+  const fechHtml = fechadas.length ? `<div class="c27-fechada" style="font-size:12px;color:var(--t2);margin:0 0 8px">🚫 ${esc(_c27FechadasTxt(fechadas, L))}</div>` : '';
   // Tabela de meses.
   const th = 'style="text-align:right;padding:4px 3px;font-size:9.5px;color:var(--t3);font-weight:800;white-space:nowrap"';
   const td = 'style="text-align:right;padding:5px 3px;font-size:11px;white-space:nowrap"';
@@ -27659,11 +27684,21 @@ function _buildComparativo27Panel() {
       <span style="flex:1;min-width:0;font-size:11px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l.nome)}</span>
       ${_c27Mestre() ? `<input class="c27-pct-in" data-chk="${esc(l.c)}" inputmode="decimal" value="${l.temPct ? l.pct : ''}" placeholder="0" style="width:48px;padding:4px;border:1px solid var(--b1);border-radius:6px;font-size:12px;text-align:right;font-family:inherit;background:#fff;color:#0f172a;-webkit-text-fill-color:#0f172a">%<button type="button" onclick="_c27SalvarPct('${esc(l.c).replace(/'/g, "\\'")}')" style="border:none;background:var(--cor);border-radius:6px;padding:4px 6px;font-size:11px;font-weight:800;cursor:pointer">OK</button>` : `<b style="font-size:12px">${l.pct.toLocaleString('pt-BR')}%</b>`}
     </div>`).join('')}</div></div>`;
-  return `<div class="c27-painel">${seletor}${_reportBtnsRowHtml('C27')}${statusHtml}${proxHtml}${tabMes}${tabDatas}${pctHtml}</div>`;
+  return `<div class="c27-painel">${seletor}${_reportBtnsRowHtml('C27')}${statusHtml}${fechHtml}${proxHtml}${tabMes}${tabDatas}${pctHtml}</div>`;
 }
 // ── Relatório (WhatsApp / PDF) do comparativo (12/12/2026) ─────────────────────────────────
 // Sai com o recorte da tela (Rede ou a loja escolhida no seletor). Mesma conta do painel
 // (_c27Calcular); o ano só compara 2027 com mês fechado, igual à tabela.
+// Próxima data em que as lojas ABREM; a que vem antes dela com tudo fechado (Ano Novo) sai numa linha à parte.
+// Antes o destaque era "Ano Novo · R$ 0 · projeção R$ 0" (25/12/2026).
+function _c27Prox(datas, L) {
+  const lojas = _lojasFatConsolidado(LOJAS_LISTA).filter(k => k !== 'GERAL' && LOJA_DB_KEY[k]);
+  const fech = d => !!window.gnLojaFechada && (L ? window.gnLojaFechada(d, L.k) : lojas.length > 0 && lojas.every(k => window.gnLojaFechada(d, k)));
+  const fila = datas.filter(x => !x.passou).sort((a, b) => a.data < b.data ? -1 : 1);
+  const i = fila.findIndex(x => !fech(x.data));
+  return { prox: i < 0 ? null : fila[i], fechadas: i < 0 ? fila : fila.slice(0, i) };
+}
+const _c27FechadasTxt = (fechadas, L) => fechadas.length ? `${fechadas.map(x => `${x.nome} (${_carnesDM(x.data)})`).join(' e ')}: ${L ? 'loja fechada' : 'lojas fechadas'}` : '';
 function _c27Visao() {
   const D = _c27Dados, vh = window.gnVendaHist;
   if (!vh || !D || !D.mens || !D.dias || !D.hist || !D.pct || !D.ini) return null;
@@ -27671,7 +27706,7 @@ function _c27Visao() {
   const C = _c27Calcular(D, lojas, k => LOJA_DB_KEY[k], D.hoje);
   const L = _c27Loja === 'REDE' ? null : (C.lojas.find(x => x.k === _c27Loja) || null);
   const meses = L ? L.meses : C.rede.meses, datas = L ? L.datas : C.rede.datas;
-  const prox = datas.filter(x => !x.passou).sort((a, b) => a.data < b.data ? -1 : 1)[0] || null;
+  const { prox, fechadas } = _c27Prox(datas, L);
   const faltaDias = prox ? Math.round((new Date(prox.data + 'T12:00:00') - new Date(D.hoje + 'T12:00:00')) / 864e5) : 0;
   const tot = { v26: 0, proj: 0, v27: 0, v26f: 0, projf: 0, tem27: false };
   meses.forEach(x => {
@@ -27682,7 +27717,7 @@ function _c27Visao() {
   const incompleto = x => L ? ((x.fonte === 'parcial' && !x.andando) || x.poucosDias || x.v26 == null) : !!(x.faltam && x.faltam.length);
   // O % do ano só é justo se os meses fechados de 2027 têm o 2026 completo.
   tot.incomp = meses.some(x => x.v27 != null && x.fechado27 && incompleto(x));
-  return { D, C, L, meses, datas, prox, faltaDias, tot, incompleto, nome: L ? L.nome : 'Rede',
+  return { D, C, L, meses, datas, prox, fechadas, faltaDias, tot, incompleto, nome: L ? L.nome : 'Rede',
     pctTxt: L ? `${L.pct.toLocaleString('pt-BR')}%${L.temPct ? '' : ' (não definido)'}` : 'o % de cada loja' };
 }
 function _c27VarTxt(a, b) {
@@ -27695,6 +27730,7 @@ function _c27RelatorioTexto(wpp) {
   const MES = window.gnVendaHist.MESES, b = t => wpp ? '*' + t + '*' : t;
   const quando = d => `${_c27Dsem(d)} ${_carnesDM(d)}`;
   let msg = `${wpp ? '📅 ' : ''}${b(`COMPARATIVO ${C27_ANO} × ${C27_BASE} — ${V.nome.toUpperCase()}`)}\nprojeção = ${C27_BASE} × (1 + ${V.pctTxt})\n`;
+  if (V.fechadas.length) msg += `\n${wpp ? '🚫 ' : ''}${_c27FechadasTxt(V.fechadas, V.L)}\n`;
   if (V.prox) {
     const p = V.prox;
     msg += `\n${b('Próxima data:')} ${p.nome} · ${quando(p.data)}/${C27_ANO} (${V.faltaDias === 0 ? 'é hoje' : V.faltaDias === 1 ? 'amanhã' : `faltam ${V.faltaDias} dias`})\n`;
@@ -27732,7 +27768,7 @@ function gerarPDFC27() {
   const td = 'style="text-align:right;padding:5px 8px;border-bottom:1px solid #eee;white-space:nowrap"';
   const td0 = 'style="padding:5px 8px;border-bottom:1px solid #eee"';
   const cor = v => !v ? '' : `<span style="color:${v[0] === '-' ? '#c0392b' : '#15803d'};font-weight:700">${v}</span>`;
-  let html = '';
+  let html = V.fechadas.length ? `<div style="font-size:9.5pt;color:#555;margin-bottom:8px">${esc(_c27FechadasTxt(V.fechadas, V.L))}</div>` : '';
   if (V.prox) {
     const p = V.prox;
     html += `<div style="border:2px solid ${window.GN_PDF_OURO};border-radius:10px;padding:10px 12px;margin-bottom:16px">
