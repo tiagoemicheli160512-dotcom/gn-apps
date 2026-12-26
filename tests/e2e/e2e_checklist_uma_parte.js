@@ -192,10 +192,18 @@ const abaDe = a => (a === 'equipe' || a === 'loja') ? 'dados' : a;
   await page.evaluate(() => { state.iniciadoEm = {}; delete state.concluidoEm.abertura; _chkMenuAtualizar(); });
   // Aviso dos dois blocos que saíram: número no botão Equipe e o motivo na grade.
   const n0 = await page.locator('#clm-menu button[data-clm="equipe"] i').count();
-  await page.evaluate(() => { comissoesWD.funcs[0].nome = 'Ana'; _renderCadastroIncompletoCard(); _docs = [{ nome: 'Alvará', venc: '2026-12-10' }, { nome: 'Extintor', venc: '2026-12-11' }]; atualizarAlertasDocs(); });
+  await page.evaluate(() => { comissoesWD.funcs[0].nome = 'Ana'; _renderCadastroIncompletoCard(); _docs = [{ nome: 'Alvará', venc: '2026-12-20' }, { nome: 'Extintor', venc: '2026-12-21' }]; atualizarAlertasDocs(); });
   check('cadastro incompleto e documento vencido: o número aparece sozinho no botão Equipe', n0 === 0 && await ate(async () => await page.locator('#clm-menu button[data-clm="equipe"] i').textContent() === '3', 3000));
   await menu(page, 'equipe'); const g = await page.evaluate(() => ['equipe', 'loja', 'escala'].map(a => document.querySelector(`#clm-grade button[data-clm-aba="${a}"]`)).map(b => b.className + '|' + b.querySelector('.q').textContent));
   check('na grade, o motivo em cada um', g[0] === 'alerta|1 cadastro incompleto' && g[1] === 'alerta|documento: 2 vencidos' && !/alerta/.test(g[2]), g);
+  // Conta de dias do vencimento: hoje é 22/12. Antes dava 1 dia a mais em todos.
+  const dd = await page.evaluate(() => {
+    const b = v => { _docs = [{ id: 'x', nome: 'Alvará', venc: v }]; renderDocs(); atualizarAlertasDocs(); const e = document.getElementById('docs-alerta-badge'); return e.style.display === 'none' ? '' : e.textContent; };
+    return { n: ['2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2027-01-01', '2027-01-02', ''].map(_diasDoc), ontem: b('2026-12-21'), tOntem: document.getElementById('docs-lista').textContent, hoje: b('2026-12-22'), tHoje: document.getElementById('docs-lista').textContent, dez: b('2027-01-01'), onze: b('2027-01-02') };
+  });
+  check('documentos: dias contados certo (ontem −1, hoje 0, amanhã 1, virada do ano)', dd.n.join() === '-2,-1,0,1,10,11,', JSON.stringify(dd.n));
+  check('venceu ontem = vencido há 1 dia; vence hoje = "VENCE HOJE"', /1 vencido/.test(dd.ontem) && /VENCIDO há 1 dia/.test(dd.tOntem) && /1 vence/.test(dd.hoje) && !/vencido/.test(dd.hoje) && /VENCE HOJE/.test(dd.tHoje), JSON.stringify(dd));
+  check('aviso começa 10 dias antes, não 11', /1 vence/.test(dd.dez) && dd.onze === '', JSON.stringify(dd));
   await page.evaluate(() => { comissoesWD.funcs[0].nome = 'Ana Teste Um'; _renderCadastroIncompletoCard(); _docs = []; atualizarAlertasDocs(); });
   check('resolvido: o número some', await ate(async () => await page.locator('#clm-menu button[data-clm="equipe"] i').count() === 0, 3000));
   await page.evaluate(() => loadDayFromHistory(state.data)); await page.waitForTimeout(150); e = await tela(page); check('dia aberto pelo Histórico: também enxuto', e.dados.join() === hojeAntes, e.dados.join());
