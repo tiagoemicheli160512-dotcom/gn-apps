@@ -563,6 +563,8 @@ window.GN_BUFFET_PRECOS = {
 window.GN_BUFFET_OBRIGATORIO = ['BOULEVARD', 'BANGU', 'SÃO GONÇALO', 'PEDREIRA', 'CAMPO GRANDE']; // userKey
 
 // A Maglia é operação independente e não trabalha com buffet/rodízio: nem vê o campo.
+// Alerta urgente no app Lojas (gn-alerta-lojas.js): o estoquista lê e confirma lá os alertas mandados a partir daqui.
+window.GN_ALERTA_LOJAS_DESDE = '2026-12-25T03:00:00Z';
 window.GN_BUFFET_FORA = ['MAGLIA']; // userKey
 
 // RODÍZIO: lojas que SERVEM rodízio (07/11/2026, definido pelo dono). Nas demais o campo
