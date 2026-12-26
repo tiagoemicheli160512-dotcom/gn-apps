@@ -237,8 +237,11 @@
     new MutationObserver(ver).observe(elemento, { attributes: true, attributeFilter: ['class', 'style'] });
   }
   // Janela que o app cria e tira do <body> a cada vez: mesmo cuidado, pelo id dela.
+  // Se quem está na janela desistiu de sair (fechar perguntou), ela continua valendo um voltar.
   function avulsa(id, fechar, ligado) {
-    new MutationObserver(function () { if (!el(id)) camadaFechar(id); else if (ligado()) camadaAbrir(id, fechar); })
+    var sair = function () { fechar(); if (el(id)) setTimeout(ver, 0); };
+    var ver = function () { if (!el(id)) camadaFechar(id); else if (ligado()) camadaAbrir(id, sair); };
+    new MutationObserver(ver)
       .observe(document.body, { childList: true });
   }
   window.gnFolha = { ligar: ligar, janela: janela, avulsa: avulsa, txt: txt };
