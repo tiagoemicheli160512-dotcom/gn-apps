@@ -15,13 +15,20 @@
    perder a rolagem. A folha fica FORA do #dash-section (que é apagado a cada desenho) e DENTRO
    do #home-screen (se a Home sai da tela, ela sai junto).
 
+   Nas abas do Painel com uma linha por loja que abria no lugar (LISTAS: Bloqueios, Nota,
+   Divergências, Ocorrências, Utensílios, Sem 10%, Cancelamentos, Transferências e Avarias) é a
+   mesma folha: tocar na loja traz o detalhe dela por cima e ‹ › vão para a loja de cima ou de
+   baixo na lista. O conteúdo, os relatórios e "Abrir todas" são os de sempre.
+
    Onde NÃO vale: computador (≥768 px), menu de baixo desligado (gn_painel_aba = 'todas') e
    gn_painel_folha = 'antigo' — o padrão das suítes (tests/_env.js): lá abre no lugar, como
    antes. Teste: tests/e2e/e2e_painel_folha.js. */
 (function () {
   'use strict';
   var CHAVE = 'gn_painel_folha';          // 'antigo' desliga
-  var aberta = null;                      // data-pt da linha aberta na folha
+  var aberta = null;                      // linha aberta na folha: data-pt, ou a loja de uma LISTA
+  var lista = null;                       // a LISTA de que ela é; null = Acompanhamento
+  var antes = false;                      // a loja já estava aberta no lugar ("Abrir todas")
   var sumiu = null;                       // espera antes de dizer que a linha não tem mais nada
   var ESPERA_SUMIU = 4000;
 
@@ -39,6 +46,8 @@
   #pt-folha .cab button:disabled{opacity:.3;cursor:default}
   #pt-folha .gav{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 14px calc(18px + env(safe-area-inset-bottom,0px))}
   #pt-folha .gav > div > :last-child{margin-bottom:0!important}
+  #pt-folha .gav > .pt-det{display:block!important;margin:0!important;padding:6px 14px 10px!important;background:var(--s2);border:1px solid var(--b1)!important;border-radius:14px}
+  #pt-folha .ocor-cab{display:flex!important}
   #pt-folha .nada{padding:26px 10px;text-align:center;font-size:14px;color:var(--t3)}
   @media (prefers-reduced-motion:reduce){ #pt-folha{animation:none} }
   `;
@@ -59,6 +68,34 @@
   function topo() { return document.getElementById('painel-topo'); }
   function linhas() { return [].slice.call(document.querySelectorAll('#painel-topo > .pt-lista > .pt-row')); }
   function linha(chave) { return linhas().filter(function (r) { return r.getAttribute('data-pt') === chave; })[0] || null; }
+
+  // As abas com uma linha por loja. `aberta`/`por` leem e mudam o MESMO estado que o Painel usa.
+  function umaSo(ler, gravar) { return { aberta: function (k) { return ler() === k; }, por: function (k, v) { gravar(v ? k : null); }, refaz: function () { renderDashboard(); } }; }
+  function varias(set) { return { aberta: function (k) { return set().has(k); }, por: function (k, v) { if (v) set().add(k); else set().delete(k); }, refaz: function () { renderDashboard(); } }; }
+  // Sem 10%, Cancelamentos, Transferências e Avarias: o detalhe já está no HTML, só escondido.
+  function pl(p) {
+    var o = varias(function () { return _plAbertas[p]; });
+    o.refaz = function (k) { _plAplicar(p, k); _plBotaoTodas(p); };
+    o.row = '.pl-loja[data-painel="' + p + '"]'; o.det = '.pl-notas';
+    o.sub = function (r) { return [].map.call(r.querySelectorAll('.pl-cab > div'), function (d, i) { return i ? txt(d).split(' · ')[0] : txt(d.lastElementChild); }).filter(Boolean).join(' · '); };
+    return o;
+  }
+  function junta(o, row, det, sub) { o.row = row; o.det = det; o.sub = sub; return o; }
+  function txt(e) { return e ? e.textContent.replace(/[▲▼▾▸]/g, '').replace(/\s+/g, ' ').trim() : ''; }
+  function de(sel, pre) { return function (r) { return (pre || '') + txt(r.querySelector(sel)); }; }
+  var LISTAS = {
+    bloq: junta(umaSo(function () { return _bloqAberta; }, function (k) { _bloqAberta = k; }), '.bloq-loja', '.bloq-tipos', de('.bloq-casos')),
+    div: junta(umaSo(function () { return _divAberta; }, function (k) { _divAberta = k; }), '.div-loja', '.div-casos', de('.div-pend')),
+    nota: junta(umaSo(function () { return _notaAberta; }, function (k) { _notaAberta = k; }), '.nota-loja', '.nota-itens', de('.nota-val', 'nota ')),
+    ocor: junta(varias(function () { return _ocorAbertas; }), '.ocor-loja', '.ocor-det', function (r) { return txt(r.querySelector('.ocor-sub')).split(' · ').slice(0, 2).join(' · '); }),
+    utens: junta(varias(function () { return _utensEstAberta; }), '.utensest-loja', '.utensest-pecas', function (r) { return txt(r.firstElementChild.lastElementChild.firstElementChild) + ' unidades'; }),
+    sem10: pl('sem10'), cancel: pl('cancel'), transf: pl('transf'), avarias: pl('avarias')
+  };
+  function rowsDe(L) { return [].slice.call(document.querySelectorAll('#dash-section ' + L.row)); }
+  function chaves() {
+    return lista ? rowsDe(lista).map(function (r) { return r.getAttribute('data-loja'); }) : linhas().map(function (r) { return r.getAttribute('data-pt'); });
+  }
+  function achar(k) { return lista ? (rowsDe(lista).filter(function (r) { return r.getAttribute('data-loja') === k; })[0] || null) : linha(k); }
   function folha() { return document.getElementById('pt-folha'); }
   function gaveta() { var f = folha(); return f ? f.querySelector('.gav') : null; }
 
@@ -85,37 +122,40 @@
   function devolver() {
     var g = gaveta(); if (!g) return;
     [].slice.call(g.children).forEach(function (c) {
-      if (c.__ptLugar && c.__ptLugar.isConnected) { c.style.display = 'none'; c.__ptLugar.parentNode.replaceChild(c, c.__ptLugar); c.__ptLugar = null; }
+      if (c.__ptLugar && c.__ptLugar.isConnected) { if (!c.classList.contains('pt-det')) c.style.display = 'none'; c.classList.remove('pt-det'); c.__ptLugar.parentNode.replaceChild(c, c.__ptLugar); c.__ptLugar = null; }
     });
   }
   function encaixar() {
     if (!aberta) return;
     if (!painelNaTela()) return fechar();
-    var g = gaveta(), t = topo(); if (!g || !t) return;
-    var card = [].slice.call(t.children).filter(function (c) { return c.getAttribute('data-pt-card') === aberta; })[0];
+    var g = gaveta(), t = topo(); if (!g || (!lista && !t)) return;
+    if (lista && [].some.call(g.children, function (c) { return c.__ptLugar && c.__ptLugar.isConnected; })) { titulo(); setas(); return; }   // nada foi redesenhado
+    var row = lista && achar(aberta);
+    var card = lista ? row && row.querySelector(lista.det) : [].slice.call(t.children).filter(function (c) { return c.getAttribute('data-pt-card') === aberta; })[0];
     if (!card) {
       var nada = function () { g.innerHTML = '<div class="nada">✓ Não há mais nada aqui agora.</div>'; setas(); };
       if (!g.firstElementChild) nada();
-      else if (!sumiu) sumiu = setTimeout(function () { sumiu = null; if (aberta && !linha(aberta)) nada(); }, ESPERA_SUMIU);
+      else if (!sumiu) sumiu = setTimeout(function () { sumiu = null; if (aberta && !achar(aberta)) nada(); }, ESPERA_SUMIU);
       return;
     }
     if (sumiu) { clearTimeout(sumiu); sumiu = null; }
     var lugar = document.createElement('span'); lugar.hidden = true; lugar.className = 'pt-lugar';
-    t.insertBefore(lugar, card);
+    card.parentNode.insertBefore(lugar, card);
     card.__ptLugar = lugar;
-    g.innerHTML = ''; g.appendChild(card); card.style.display = '';
+    g.innerHTML = ''; g.appendChild(card);
+    if (lista) card.classList.add('pt-det'); else card.style.display = '';
     titulo(); setas();
   }
   function titulo() {
-    var r = linha(aberta), tit = folha() && folha().querySelector('.tit');
+    var r = achar(aberta), tit = folha() && folha().querySelector('.tit');
     if (!r || !tit) return;
-    var b = r.querySelector('b'), s = b && b.nextElementSibling;
+    var b = !lista && r.querySelector('b'), s = b && b.nextElementSibling;
     tit.innerHTML = '<b></b><small></small>';
-    tit.firstChild.textContent = b ? b.textContent : '';
-    tit.lastChild.textContent = s ? s.textContent : '';
+    tit.firstChild.textContent = lista ? (LOJA_DISPLAY[aberta] || aberta) : (b ? b.textContent : '');
+    tit.lastChild.textContent = lista ? lista.sub(r) : (s ? s.textContent : '');
   }
   function vizinha(d) {
-    var ks = linhas().map(function (r) { return r.getAttribute('data-pt'); }), i = ks.indexOf(aberta);
+    var ks = chaves(), i = ks.indexOf(aberta);
     return i < 0 ? null : (ks[i + d] || null);
   }
   function setas() {
@@ -130,11 +170,25 @@
     [].forEach.call(g.querySelectorAll('details'), function (d) { if (d.open !== abrir) d.open = abrir; });
   }
 
-  function abrir(chave) {
-    var f = criar(); if (!f || !linha(chave)) return false;
-    aberta = chave;
-    window._painelTopoOrganizar();
-    if (!gaveta().firstChild) { aberta = null; return false; }
+  // Põe a linha `k` na folha: abre no estado do Painel e deixa o desenho de sempre montar o detalhe.
+  function por(k) {
+    if (!lista) { aberta = k; window._painelTopoOrganizar(); return; }
+    antes = lista.aberta(k); aberta = k;
+    lista.por(k, true); lista.refaz(k);
+    if (!gaveta().querySelector('.pt-det')) encaixar();
+  }
+  // Tira da folha a loja que estava nela, sem mexer na que já estava aberta no lugar.
+  function tirar() {
+    if (!lista || !aberta) return;
+    var k = aberta; aberta = null; devolver(); gaveta().innerHTML = '';
+    if (!antes) lista.por(k, false);
+    antes = false; return k;
+  }
+  function abrir(chave, L) {
+    var f = criar(); lista = L || null;
+    if (!f || !achar(chave)) { lista = null; return false; }
+    por(chave);
+    if (!gaveta().firstChild) { tirar(); aberta = null; lista = null; return false; }
     detalhes(true);
     f.classList.add('on');
     gaveta().scrollTop = 0;
@@ -147,8 +201,8 @@
   function mover(d) {
     var k = vizinha(d); if (!k) return;
     detalhes(false);
-    aberta = k;
-    window._painelTopoOrganizar();
+    var saiu = tirar(); if (saiu && lista.det === '.pl-notas') lista.refaz(saiu);
+    por(k);
     detalhes(true);
     gaveta().scrollTop = 0;
   }
@@ -156,12 +210,14 @@
   function fechar() { if (noTopo()) fecharTelaSobreposta(); else fechou(); }
   function fechou() {
     detalhes(false);
-    aberta = null;
+    var L = lista, saiu = tirar();
+    aberta = null; lista = null;
     if (sumiu) { clearTimeout(sumiu); sumiu = null; }
     devolver();
     var f = folha(), m = document.getElementById('pt-folha-marca');
     if (m) m.remove();
     if (f) { f.classList.remove('on'); gaveta().innerHTML = ''; }
+    if (L && saiu) L.refaz(saiu);          // a linha volta a aparecer fechada
   }
   window.gnPainelFolha = { aberta: function () { return aberta; }, fechar: fechar };
 
@@ -172,9 +228,9 @@
     if (typeof org !== 'function' || typeof tog !== 'function' || org.__ptf) return;
     window._painelTopoOrganizar = function () {
       var g = gaveta(), y = g ? g.scrollTop : 0;
-      try { devolver(); if (ligado()) _painelTopoAbertos.clear(); } catch (e) { falhou(e); }
+      try { if (!lista) devolver(); if (ligado()) _painelTopoAbertos.clear(); } catch (e) { falhou(e); }
       var r = org.apply(this, arguments);
-      try { encaixar(); if (aberta && g) g.scrollTop = y; } catch (e) { falhou(e); }
+      try { if (!lista) { encaixar(); if (aberta && g) g.scrollTop = y; } } catch (e) { falhou(e); }
       return r;
     };
     window._painelTopoOrganizar.__ptf = true;
@@ -185,9 +241,25 @@
     // Saiu de "Todas as lojas" com a folha aberta (escolheu uma loja): fecha.
     if (typeof menu === 'function') window._painelMenuAtualizar = function () {
       var r = menu.apply(this, arguments);
-      try { if (aberta && !painelNaTela()) fechar(); } catch (e) { falhou(e); }
+      try {
+        if (aberta && !painelNaTela()) fechar();
+        else if (aberta && lista) { var g = gaveta(), y = g.scrollTop; encaixar(); g.scrollTop = y; }   // fim de um renderDashboard
+      } catch (e) { falhou(e); }
       return r;
     };
+    // Tocar numa loja das LISTAS. Se ela já está aberta no lugar ("Abrir todas"), o toque fecha, como antes.
+    var toque = function (nome, daVez) {
+      var orig = window[nome]; if (typeof orig !== 'function') return;
+      window[nome] = function (a, b) {
+        try { var v = daVez(a, b); if (ligado() && parte() === 'abas' && v.L && !(v.fecha && v.L.aberta(v.k)) && abrir(v.k, v.L)) return; } catch (e) { falhou(e); }
+        return orig.apply(this, arguments);
+      };
+    };
+    [['_bloqToggle', 'bloq'], ['_divToggle', 'div'], ['_notaToggle', 'nota'], ['_ocorToggle', 'ocor'], ['_utensEstToggle', 'utens']].forEach(function (t) {
+      toque(t[0], function (k) { return { L: LISTAS[t[1]], k: k, fecha: true }; });
+    });
+    toque('_plToggle', function (p, k) { return { L: LISTAS[p], k: k, fecha: true }; });
+    toque('_plIrLoja', function (p, k) { return { L: LISTAS[p], k: k }; });
     // "Planejar visita" abre a tela Visitas por cima da folha. O voltar do celular fecha a que
     // está na frente (Visitas), não a folha que ficou embaixo.
     if (typeof plan === 'function') window._abrirPlanejarVisitaHoje = function () {
