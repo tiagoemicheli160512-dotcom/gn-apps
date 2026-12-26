@@ -128,7 +128,7 @@ async function toque(page, sel) {
         await toque(page, '#mnm-menu button[data-mnm="Chamados"]');   // sai do Registrar do mestre: volta a Todos
         const p = await comDatas(page);
         check(L + '"Esta semana": aberto há 20 dias entra no número e na lista; resolvido antigo não', p.n === '2' && p.cartoes === 'novo,velho', p);
-        check(L + 'Relatórios seguem o período (só o novo na semana)', p.rel === 'Mouse quebrado', p);
+        check(L + 'Relatórios: todos os abertos; resolvido só no período', p.rel === 'Azulejo solto,Mouse quebrado', p);
       }
       try { await page.screenshot({ path: require('path').join(CAMINHOS.TMP, 'manut-menu-' + largura + '.png') }); } catch (x) {}
       check(L + 'sem erro na página', !erros.length, erros.join(' | '));

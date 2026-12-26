@@ -20,7 +20,7 @@
   // Só as funções marcadas STABLE/IMMUTABLE no banco: o Postgres não deixa essas gravarem.
   var SO_LEITURA = ['gn_nf_tokens', 'gn_caixa_bandeiras_dif', 'gn_cartoes_ativos', 'gn_custo_merc', 'gn_efeito_notas', 'gn_efeito_travas',
     'gn_entrega_devolvidas', 'gn_entrega_falta_regra', 'gn_entrega_forn_nota', 'gn_entrega_nao_chegou', 'gn_entrega_preco_ref',
-    'gn_estoque_entradas_lojas', 'gn_estoque_minimo_dados', 'gn_nf_notas_faltando', 'gn_nf_semana', 'gn_nf_semana_notas',
+    'gn_estoque_entradas_lojas', 'gn_estoque_minimo_dados', 'gn_manut_chamados', 'gn_nf_notas_faltando', 'gn_nf_semana', 'gn_nf_semana_notas',
     'gn_nf_semana_notas_situacao', 'gn_venda_dias', 'gn_venda_inicio', 'gn_venda_mensal', 'gn_vendidos_normal'];
   // Quem libera como supervisão no teste entra em todos os apps da lista.
   var SUP = { checklist: true, lojas: true, pedidos: true, caixa: true, comissoes: true, avaliacoes: true, manutencao: true };

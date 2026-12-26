@@ -50,8 +50,8 @@ const ord = a => (a || []).slice().sort().join(',');
   const umaMenos = await page.evaluate(() => { renderizarPermissoes({ lojas: true }); document.getElementById('aba-lojas-relatorio').checked = false; return coletarPermissoes().lojas_abas ?? null; });
   check('tirar só Relatório: Vínculos, Barris, Avarias, Notas e Hortifruti continuam liberadas', Array.isArray(umaMenos) && ['vinculos', 'barris', 'avarias', 'entrega', 'pedido'].every(a => umaMenos.includes(a)) && !umaMenos.includes('relatorio'), umaMenos);
 
-  const est2 = await page.evaluate(() => ({ bloco: !!document.getElementById('abas-bloco-estoque'), rot: (APP_KEYS.find(k => k[0] === 'estoque') || [])[1] }));
-  check('bloco de abas "Estoque" (sem leitor em app nenhum) saiu e a linha avisa que vale o GN Lojas', !est2.bloco && /sem uso/i.test(est2.rot || ''), est2);
+  const est2 = await page.evaluate(() => ({ bloco: !!document.getElementById('abas-bloco-estoque'), linha: !!document.getElementById('perm-estoque'), fica: _permissoesForaDaTela({ estoque: 'admin', lojas: true }).estoque }));
+  check('"Estoque" (sem leitor em app nenhum) saiu da tela, e o valor gravado continua no cadastro', !est2.bloco && !est2.linha && est2.fica === 'admin', est2);
 
   // Lojas › Usuários (modal próprio do app Lojas) usa a mesma lista.
   const mc = lojasSrc.match(/const LOJAS_TABS_CONFIG = \[([\s\S]*?)\];/);
