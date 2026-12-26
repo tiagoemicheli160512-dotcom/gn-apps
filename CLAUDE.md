@@ -1443,6 +1443,13 @@ rolagem nem foco). ✕, toque fora, Esc e o voltar do celular fecham por `_regis
 fechar)`. ‹ › passam ao número vizinho sem fechar (`_homeTileMover`: só os que a senha vê, sem o
 Google, que segue direto pro Maps). Teste: `e2e_home_numero_folha.js`.
 
+**Toda a informação abre por cima** (26/12/2026, pedido do dono: "igual em números (…) em todos do app"): `public/gn-home-folha.js`,
+só no celular. Linhas de "Precisa de você hoje", "Em dia", Resultado do mês, Escala de hoje, Ocorrências da semana passada e Datas
+especiais abrem na folha `#home-folha`, igual à `#home-num`. O card é o vivo, mora na folha enquanto ela está aberta:
+`_homeOrganizar` pergunta (`gnHomeFolha.tem`/`lugar`) antes de mexer nele. A trava da ciência do mês leva o card emprestado: a
+folha devolve antes. Ficam no lugar os de preencher (Fechamento da semana, Advertência/Suspensão/Demissão) e o computador.
+Card de grupo novo: entrada em `GRUPO`. `gn_home_folha = 'antigo'` desliga (padrão das suítes). Teste: `e2e_home_folha.js`.
+
 ## Check-list — menu de baixo (layout 2027, escolhido em 19/12/2026)
 
 Entre 3 prévias (menu embaixo, passo a passo, grade de botões) o dono escolheu o **menu
