@@ -27,7 +27,7 @@ async function abrir(browser, app, largura, antigo) {
     await CAMINHOS.esperarApp(page, ['state'], ['switchTab', 'initAllStates', '_chkMenuAtualizar']);
     await page.evaluate(() => { try { hideLogin(); } catch (e) {} LOJA = 'Pedreira'; _pendenciasEssenciaisAtivas = []; initAllStates(); restoreUI(); switchTab('checklist', document.querySelectorAll('.tab-btn')[2]); _chkMenuAtualizar(); });
   } else {
-    await page.waitForFunction(() => { try { return typeof render === 'function' && typeof carregarPermissaoAbas === 'function' && typeof _ljMenuAtualizar === 'function'; } catch (e) { return false; } });
+    await page.waitForFunction(() => { try { return typeof render === 'function' && typeof carregarPermissaoAbas === 'function' && typeof _ljMenuAtualizar === 'function' && !!document.getElementById('loginOverlay'); } catch (e) { return false; } });
     await page.evaluate(() => { localStorage.setItem('gn_session_v1', JSON.stringify({ nome: 'Renata', cargo: 'gerente', loja: 'PEDREIRA', ts: Date.now(), permissoes: {} }));
       usuarioAtual = { nome: 'Renata', cargo: 'gerente', loja: 'PEDREIRA', id: 1, validado: true }; loja = 'PEDREIRA'; tab = 'home';
       document.getElementById('loginOverlay').style.display = 'none'; carregarPermissaoAbas(); render(); _ljMenuAtualizar(); });
