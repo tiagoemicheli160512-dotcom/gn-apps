@@ -1542,6 +1542,15 @@ do 🏠 Hoje) viram uma linha "📋 Acompanhamento · N" que abre no lugar. Liga
 e `gn_painel_idx = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam como antes. Aba nova em
 `DASH_GRUPOS` entra na folha sozinha. Teste: `tests/e2e/e2e_painel_indice_abas.js`.
 
+## Painel — linha do Acompanhamento abre por cima (desde 25/12/2026)
+
+Pedido do dono: os botões que abrem informação devem funcionar "igual fizemos no da home das lojas em números". `public/gn-painel-folha.js`:
+no celular, em 🏠 Hoje e 🗂 Abas, tocar numa linha do `#painel-topo` abre a folha `#pt-folha`, com a cara e o comportamento do `#home-num`
+(‹ › linha vizinha; ✕, toque fora, Esc e o voltar do celular por `_registrarTelaSobreposta`). O cartão é o vivo: mora na folha enquanto ela
+está aberta (`.pt-lugar` guarda o lugar, `data-pt-card` diz de qual linha ele é) e `_painelTopoOrganizar`, embrulhada, o devolve e traz de
+volta a cada redesenho, sem fechar nem perder a rolagem. Card novo no `#painel-topo` entra sozinho. Computador, menu desligado e
+`gn_painel_folha = 'antigo'` (padrão das suítes) abrem no lugar. Teste: `e2e_painel_folha.js`.
+
 ## Manutenção › Menu de baixo de 5 (layout 2027, escolhido em 22/12/2026)
 - `public/gn-manutencao-menu.js`, carregado no fim de `gn-manutencao.html`. Só celular (< 768 px) com `#app` à vista; `gn_mn_menu = 'antigo'` desliga (padrão das suítes).
 - Esconde o `#botNav` (fila de 13 que corria para o lado) e põe `#mnm-menu` fixo: Chamados · Visitas · Gastos · Relatórios · Mais (Auditoria, Guia e, mestre, Registrar). Botões chamam `setFiltro()`.
