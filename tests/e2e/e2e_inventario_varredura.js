@@ -3,6 +3,8 @@
 // + e − ficam na auditoria, abre no setor que tem item. Comandas fora da Página Inicial.
 const CAMINHOS = require('../_env');
 const fs = require('fs');
+const http = require('http');
+const path = require('path');
 const { chromium } = require('playwright');
 const ARQ = process.env.ARQ_INV || CAMINHOS.pub('gn-inventario.html');
 let ok = 0, falhou = 0;
@@ -21,11 +23,18 @@ const zera = () => {
 const pat = (l, nome) => (banco.inv[l].dados.patrimonio || []).filter(i => i.nome === nome).map(i => i.quantidade);
 
 (async () => {
+  // Por http, como no Vercel: aberto por file:// o Chromium às vezes perde o localStorage ao reabrir a página.
+  const srv = http.createServer((q, a) => {
+    const n = path.basename(q.url.split('?')[0]), f = n === 'gn-inventario.html' ? ARQ : path.join(path.dirname(ARQ), n);
+    fs.readFile(f, (e, d) => { a.writeHead(e ? 404 : 200, { 'content-type': n.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8' }); a.end(d); });
+  });
+  await new Promise(z => srv.listen(0, z));
+  const URL_APP = `http://localhost:${srv.address().port}/gn-inventario.html`;
   const b = await chromium.launch({ executablePath: CAMINHOS.CHROMIUM });
   const aparelho = async (loja = 'BANGU') => {
-    const x = await b.newContext({ viewport: { width: 360, height: 780 } });
+    const x = await b.newContext({ viewport: { width: 360, height: 780 }, serviceWorkers: 'block' });
     const st = { cai: false, soLe: false, demora: 0 };
-    await x.route('**/*', r => r.request().url().startsWith('file:') ? r.continue() : r.abort());
+    await x.route('**/*', r => r.request().url().startsWith('http://localhost') ? r.continue() : r.abort());
     await x.route('**/rest/v1/**', async r => {
       const q = r.request(), u = decodeURIComponent(q.url()), m = q.method(), j = (c, s) => r.fulfill({ status: s || 200, contentType: 'application/json', body: JSON.stringify(c) });
       if (st.cai || (st.soLe && m !== 'GET')) return r.abort();
@@ -58,7 +67,7 @@ const pat = (l, nome) => (banco.inv[l].dados.patrimonio || []).filter(i => i.nom
     p.on('pageerror', e => p.erros.push(e.message)); p.on('dialog', d => d.accept());
     return p;
   };
-  const abrir = async p => { await p.goto('file://' + ARQ); await p.waitForSelector('#app:not(.hidden)'); await p.evaluate(() => setTab('patrimonio')); };
+  const abrir = async p => { await p.goto(URL_APP); await p.waitForSelector('#app:not(.hidden)'); await p.evaluate(() => setTab('patrimonio')); };
   const txt = p => p.locator('#app-content').innerText();
   const mais = (p, id) => p.locator(`.icard:has(#pat-q-${id}) .qty-btn`).last().click();
 
@@ -86,7 +95,7 @@ const pat = (l, nome) => (banco.inv[l].dados.patrimonio || []).filter(i => i.nom
   zera(); await abrir(A); await A.waitForTimeout(200);
   A.st.cai = true; await mais(A, 'a'); await mais(A, 'a'); await A.waitForTimeout(300);
   check('sem internet: o aviso diz que falta enviar', /Falta enviar/.test(await A.locator('#cloud-badge').innerText()), await A.locator('#cloud-badge').innerText());
-  await A.goto('file://' + ARQ); await A.waitForSelector('#app:not(.hidden)'); await A.evaluate(() => setTab('patrimonio')); await A.waitForTimeout(300);
+  await A.goto(URL_APP); await A.waitForSelector('#app:not(.hidden)'); await A.evaluate(() => setTab('patrimonio')); await A.waitForTimeout(300);
   check('fechou e abriu sem internet: o lançado continua na tela', await A.locator('#pat-q-a').inputValue().catch(() => '') === '12');
   banco.inv.BANGU.dados.patrimonio[1].quantidade = 9; banco.inv.BANGU.rev++;
   A.st.cai = false; await A.evaluate(() => window.dispatchEvent(new Event('online')));
