@@ -1466,6 +1466,9 @@ lugar (lá se digita quantidade). `gn_pd_folha = 'antigo'` desliga. Teste: `e2e_
 **Check-list** (`gn-checklist-folha.js`): dias do mês do Caixa, ficha, parte do Guia e o lançamento em Utensílios › Esperando (o incompleto fica aberto na
 lista: é de preencher). Janelas que já abriam por cima fecham com o voltar (`gnFolha.janela`; as que o app cria e tira do `<body>`, `gnFolha.avulsa`).
 **Tela de trava nunca entra aí**: o voltar não pode fechar trava. `gn_ck_folha = 'antigo'` desliga. Teste: `e2e_checklist_folha.js`.
+**Gorjetas e Mestra** (`gn-gorjeta-folha.js`): pessoa, semana do Saldo Pool e Guia; na Mestra, pessoa, loja da Frequência e mês dos Alertas. O que já vem
+aberto fica no lugar. A guarda "não redesenhar com alguém digitando" (`gnAdiarSeDigitando`) vale também para o campo que está na folha (em `gn-folha.js`).
+`gn_gj_folha = 'antigo'` desliga. Teste: `e2e_gorjeta_folha.js`.
 
 ## Check-list — menu de baixo (layout 2027, escolhido em 19/12/2026)
 

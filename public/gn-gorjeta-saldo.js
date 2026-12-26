@@ -92,11 +92,11 @@
     var s = contaDaSemana(i, linhas), aberta = !!tela.abertas[i], w = CAL[i];
     var vazia = !tem(s.tinha) && !tem(s.totalSaidas);
     var resumo = aberta ? '' : '<small>' + (vazia ? 'sem saldo nesta semana' : 'tinha ' + brl(s.tinha) + ' · equipe ' + brl(s.equipe) + (tem(s.totalSaidas) ? ' · saída ' + brl(s.totalSaidas) : '') + ' · sobrou ' + brl(s.sobrou)) + '</small>';
-    var h = '<div class="card" id="saldo-row-' + i + '"><button type="button" class="tit" data-gjs-abrir="' + i + '" aria-expanded="' + aberta + '"><span><b>' + rot(i) + ' · ' + esc(w.header) + '</b>' + resumo + '</span>' +
+    var h = '<div class="card' + (aberta ? ' aberto' : '') + '" id="saldo-row-' + i + '" data-rf="sem" data-k="' + i + '"><button type="button" class="tit rf-cab" data-gjs-abrir="' + i + '" aria-expanded="' + aberta + '"><span><b>' + rot(i) + ' · ' + esc(w.header) + '</b>' + resumo + '</span>' +
       (i === atual ? '<span class="selo">atual</span>' : '<span class="seta">' + (aberta ? '▴' : '▾') + '</span>') + '</button>';
     if (!aberta) return h + '</div>';
     var como = s.wd.dist === 'SIM' ? (parseFloat(s.wd.vDist) > 0 ? 'valor escolhido no Pool' : 'Distribuir: SIM, tudo') : s.wd.dist === 'NÃO' ? 'Distribuir: NÃO' : 'Distribuir ainda sem marcar';
-    h += linha('Veio da semana anterior', brl(s.ant), s.ant < -0.005 ? 'rd' : '') +
+    h += '<div class="rf-det">' + linha('Veio da semana anterior', brl(s.ant), s.ant < -0.005 ? 'rd' : '') +
       linha(i === atual ? 'Entrou até agora' : 'Entrou nesta semana', '+ ' + brl(s.entrou)) +
       linha('Tinha para ratear', brl(s.tinha), 'or', 'tot') +
       linha(i < atual ? 'Foi para a equipe' : 'Vai para a equipe', '− ' + brl(s.equipe), tem(s.equipe) ? 'gr' : 'cz', '', como + (s.semElegivel ? '. Ninguém elegível nesta semana, confira a Equipe' : ''));
@@ -105,7 +105,7 @@
       h += '<div class="lin" style="align-items:center"><span>Saída' + (sub ? '<small>' + sub + '</small>' : '') + '</span><b class="rd" style="margin-left:auto">− ' + brl(parseFloat(x.valor) || 0) + '</b>' +
         '<button type="button" class="fora-x" data-gjs-excluir="' + i + ':' + n + '" aria-label="Excluir esta saída">✕</button></div>';
     });
-    return h + linha('Sobrou', brl(s.sobrou), s.sobrou < -0.005 ? 'rd' : i === atual && tem(s.sobrou) ? 'gr' : '', 'fim', paraOnde(i, atual, s)) + saidaHtml(i, s, linhas) + '</div>';
+    return h + linha('Sobrou', brl(s.sobrou), s.sobrou < -0.005 ? 'rd' : i === atual && tem(s.sobrou) ? 'gr' : '', 'fim', paraOnde(i, atual, s)) + saidaHtml(i, s, linhas) + '</div></div>';
   }
 
   function formComTexto() {
@@ -140,7 +140,7 @@
   function clique(e) {
     var b = e.target.closest && e.target.closest('.gjs button'); if (!b) return;
     var d = b.dataset, i;
-    if (d.gjsAbrir) { i = +d.gjsAbrir; tela.abertas[i] = !tela.abertas[i]; if (tela.form === i) tela.form = null; }
+    if (d.gjsAbrir) { i = +d.gjsAbrir; if (window.gnGorjetaFolha && gnGorjetaFolha.ligado() && gnGorjetaFolha.abrir('sem', String(i))) return; tela.abertas[i] = !tela.abertas[i]; if (tela.form === i) tela.form = null; }
     else if (d.gjsTodas) tela.todas = true;
     else if ('gjsForm' in d) {
       tela.form = d.gjsForm === '' ? null : +d.gjsForm; render();
@@ -163,4 +163,6 @@
   if (typeof antiga !== 'function') return;
   window.renderSaldo = function (ct) { if (!ligado()) return antiga.apply(this, arguments); return desenhar(ct); };
   document.addEventListener('click', clique);
+  // Para a folha que abre por cima (gn-gorjeta-folha.js).
+  window._gjSaldoAbrir = function (i, sim) { if (sim) tela.abertas[i] = true; else { delete tela.abertas[i]; if (tela.form === +i) tela.form = null; } };
 })();

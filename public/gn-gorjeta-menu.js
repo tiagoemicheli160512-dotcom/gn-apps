@@ -198,7 +198,7 @@
   var lojaDesenhada = null;
   function guardarSaidas() {
     if (abaAtual() !== 'saldo' || lojaDesenhada !== LOJA) return null;
-    return Array.prototype.filter.call(document.querySelectorAll('#content .saida-form input[id]'), function (i) { return i.value; })
+    return Array.prototype.filter.call(document.querySelectorAll('#content .saida-form input[id],#gj-folha .saida-form input[id]'), function (i) { return i.value; })
       .map(function (i) { return [i.id, i.value]; });
   }
   function devolverSaidas(l) {
