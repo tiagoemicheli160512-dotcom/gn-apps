@@ -1551,6 +1551,11 @@ está aberta (`.pt-lugar` guarda o lugar, `data-pt-card` diz de qual linha ele �
 volta a cada redesenho, sem fechar nem perder a rolagem. Card novo no `#painel-topo` entra sozinho. Computador, menu desligado e
 `gn_painel_folha = 'antigo'` (padrão das suítes) abrem no lugar. Teste: `e2e_painel_folha.js`.
 
+A mesma folha serve as abas com uma linha por loja que abria no lugar (`LISTAS`: Bloqueios, Divergências, Nota, Ocorrências, Utensílios,
+Sem 10%, Cancelamentos, Transferências, Avarias): os `_xxxToggle` são embrulhados, o estado é o mesmo do Painel (`_bloqAberta`, `_plAbertas`…)
+e o detalhe é o vivo (`.pt-det` enquanto está na folha). "Abrir todas" segue no lugar, e tocar numa loja já aberta assim fecha no lugar.
+Lista nova: a linha precisa de classe própria e `data-loja`, o detalhe de classe própria, e uma entrada em `LISTAS`. Teste: `e2e_painel_folha_lojas.js`.
+
 ## Manutenção › Menu de baixo de 5 (layout 2027, escolhido em 22/12/2026)
 - `public/gn-manutencao-menu.js`, carregado no fim de `gn-manutencao.html`. Só celular (< 768 px) com `#app` à vista; `gn_mn_menu = 'antigo'` desliga (padrão das suítes).
 - Esconde o `#botNav` (fila de 13 que corria para o lado) e põe `#mnm-menu` fixo: Chamados · Visitas · Gastos · Relatórios · Mais (Auditoria, Guia e, mestre, Registrar). Botões chamam `setFiltro()`.
