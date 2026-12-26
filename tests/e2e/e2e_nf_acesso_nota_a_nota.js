@@ -3,7 +3,7 @@
 // apps (gn-nf-acesso.js) só dizia recebido × lançado — a gerente não tinha como ver QUAIS notas
 // faltavam. Agora cada semana cobrada traz, da rpc gn_nf_semana_notas_situacao: nota lançada com
 // data de outra semana (⚠️), as não lançadas (número, fornecedor, valor) e o que chegou sem número.
-// Cenário: segunda 14/12, semana 07/12 com R$ 59.304 recebidos e R$ 28.774 lançados (números reais).
+// Cenário: segunda 11/01, semana 04/01 com R$ 59.304 recebidos e R$ 28.774 lançados (números reais).
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
 const pub = f => CAMINHOS.pub(f);
@@ -11,12 +11,12 @@ let ok = 0, falhou = 0;
 const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c || extra === undefined ? '' : ' → ' + JSON.stringify(extra).slice(0, 600))); c ? ok++ : falhou++; };
 
 const NOTAS = [
-  { fornecedor: 'ANGELO', numero: '18484', nota_digitada: '18484', valor: 522, recebido_em: '2026-12-08', situacao: 'certa', data_nf: null },
-  { fornecedor: 'CIA MATHEUS', numero: '2963443', nota_digitada: '2963443', valor: 1075.2, recebido_em: '2026-12-08', situacao: 'outra', data_nf: '2026-12-04' },
-  { fornecedor: 'AMBEV', numero: '46699', nota_digitada: '046699', valor: 5351.77, recebido_em: '2026-12-09', situacao: 'falta', data_nf: null },
-  { fornecedor: 'COCA COLA', numero: '2693688', nota_digitada: '2693688', valor: 3108.99, recebido_em: '2026-12-09', situacao: 'falta', data_nf: null },
-  { fornecedor: 'PETISCOS', numero: null, nota_digitada: null, valor: 4785.5, recebido_em: '2026-12-10', situacao: 'sem_numero', data_nf: null },
-  { fornecedor: 'TOP ALTO', numero: null, nota_digitada: null, valor: 1157.97, recebido_em: '2026-12-10', situacao: 'sem_numero', data_nf: null },
+  { fornecedor: 'ANGELO', numero: '18484', nota_digitada: '18484', valor: 522, recebido_em: '2027-01-05', situacao: 'certa', data_nf: null },
+  { fornecedor: 'CIA MATHEUS', numero: '2963443', nota_digitada: '2963443', valor: 1075.2, recebido_em: '2027-01-05', situacao: 'outra', data_nf: '2027-01-01' },
+  { fornecedor: 'AMBEV', numero: '46699', nota_digitada: '046699', valor: 5351.77, recebido_em: '2027-01-06', situacao: 'falta', data_nf: null },
+  { fornecedor: 'COCA COLA', numero: '2693688', nota_digitada: '2693688', valor: 3108.99, recebido_em: '2027-01-06', situacao: 'falta', data_nf: null },
+  { fornecedor: 'PETISCOS', numero: null, nota_digitada: null, valor: 4785.5, recebido_em: '2027-01-07', situacao: 'sem_numero', data_nf: null },
+  { fornecedor: 'TOP ALTO', numero: null, nota_digitada: null, valor: 1157.97, recebido_em: '2027-01-07', situacao: 'sem_numero', data_nf: null },
 ];
 
 function rotas(ctx, cen) {
@@ -41,7 +41,7 @@ function rotas(ctx, cen) {
   });
 }
 const cenario = extra => Object.assign({
-  rec: { '2026-11-30': 37522, '2026-12-07': 59304.46 }, nf: { '2026-11-30': 47171, '2026-12-07': 28774.75 },
+  rec: { '2026-12-28': 37522, '2027-01-04': 59304.46 }, nf: { '2026-12-28': 47171, '2027-01-04': 28774.75 },
   notas: NOTAS, notasPedidas: [],
 }, extra || {});
 
@@ -50,7 +50,7 @@ const cenario = extra => Object.assign({
   const erros = [];
   const abrir = async (arquivo, cen) => {
     const x = await browser.newContext({ viewport: { width: 390, height: 900 }, timezoneId: 'America/Sao_Paulo' });
-    await CAMINHOS.fixarRelogio(x, '2026-12-14T10:00:00');
+    await CAMINHOS.fixarRelogio(x, '2027-01-11T10:00:00');
     await x.addInitScript(() => { try { localStorage.setItem('gn_session_v1', JSON.stringify({ id: 9, nome: 'Luiz', cargo: 'gerente', loja: 'NORTE SHOPPING', permissoes: {}, ts: Date.now() })); } catch (e) {} });
     await rotas(x, cen);
     const p = await x.newPage(); p.on('pageerror', e => erros.push(arquivo + ': ' + String(e)));
@@ -68,12 +68,12 @@ const cenario = extra => Object.assign({
 
   let cen = cenario();
   let r = await abrir('gn-pedidos.html', cen);
-  check('Norte Shopping 14/12: Caixa trava pela semana 07/12 (lançado abaixo da metade)',
-    /Semana de 07\/12 a 13\/12/.test(r.t) && /NF lançada: R\$ 28\.774,75/.test(r.t) && !/Semana de 30\/11/.test(r.t), r.t.slice(0, 400));
+  check('Norte Shopping 11/01: Caixa trava pela semana 04/01 (lançado abaixo da metade)',
+    /Semana de 04\/01 a 10\/01/.test(r.t) && /NF lançada: R\$ 28\.774,75/.test(r.t) && !/Semana de 28\/12/.test(r.t), r.t.slice(0, 400));
   check('…pede o nota a nota só da semana pendente, com a loja do gn_lojas e o slug',
-    cen.notasPedidas.length === 1 && cen.notasPedidas[0].p_semana === '2026-12-07' && cen.notasPedidas[0].p_loja === 'NORTE SHOPPING' && cen.notasPedidas[0].p_slug === 'norte_shopping', cen.notasPedidas);
+    cen.notasPedidas.length === 1 && cen.notasPedidas[0].p_semana === '2027-01-04' && cen.notasPedidas[0].p_loja === 'NORTE SHOPPING' && cen.notasPedidas[0].p_slug === 'norte_shopping', cen.notasPedidas);
   check('⚠️ nota da semana lançada com data de outra semana: número, fornecedor, data que entrou',
-    r.outra === 1 && /Nota desta semana lançada com data de outra semana/.test(r.t) && /NF 2963443 · CIA MATHEUS \(chegou 08\/12\) — lançada com data 04\/12/.test(r.t) && /corrija a Data NF/.test(r.t), r.t);
+    r.outra === 1 && /Nota desta semana lançada com data de outra semana/.test(r.t) && /NF 2963443 · CIA MATHEUS \(chegou 05\/01\) — lançada com data 01\/01/.test(r.t) && /corrija a Data NF/.test(r.t), r.t);
   check('🧾 não lançadas: cada nota com número, fornecedor e valor, e o total',
     r.falta === 2 && /Não lançadas \(2\) — R\$ 8\.460,76/.test(r.t) && /NF 46699 · AMBEV · R\$ 5\.351,77/.test(r.t) && /NF 2693688 · COCA COLA · R\$ 3\.108,99/.test(r.t), r.t);
   check('📄 o que chegou sem número: valor e fornecedores',
@@ -87,16 +87,16 @@ const cenario = extra => Object.assign({
   cen = cenario({ notasFalha: true });
   r = await abrir('gn-pedidos.html', cen);
   check('rpc do nota a nota falhou: a trava continua igual, só sem o detalhe',
-    /Semana de 07\/12 a 13\/12/.test(r.t) && r.outra === 0 && r.falta === 0 && r.semnum === 0 && !/Não lançadas/.test(r.t), r.t.slice(0, 300));
+    /Semana de 04\/01 a 10\/01/.test(r.t) && r.outra === 0 && r.falta === 0 && r.semnum === 0 && !/Não lançadas/.test(r.t), r.t.slice(0, 300));
 
   const muitas = [];
-  for (let i = 0; i < 14; i++) muitas.push({ fornecedor: 'F' + i, numero: String(1000 + i), nota_digitada: String(1000 + i), valor: 100, recebido_em: '2026-12-09', situacao: 'falta', data_nf: null });
+  for (let i = 0; i < 14; i++) muitas.push({ fornecedor: 'F' + i, numero: String(1000 + i), nota_digitada: String(1000 + i), valor: 100, recebido_em: '2027-01-06', situacao: 'falta', data_nf: null });
   cen = cenario({ notas: muitas });
   r = await abrir('gn-pedidos.html', cen);
   check('14 notas faltando: mostra 10 e manda pra lista completa no Lojas',
     r.falta === 10 && /Não lançadas \(14\) — R\$ 1\.400,00/.test(r.t) && /\+ 4 nota\(s\) — lista completa em Lojas › Entradas/.test(r.t), r.t.slice(0, 900));
 
-  cen = cenario({ nf: { '2026-11-30': 47171, '2026-12-07': 30000 } });
+  cen = cenario({ nf: { '2026-12-28': 47171, '2027-01-04': 30000 } });
   r = await abrir('gn-pedidos.html', cen);
   check('lançado acima da metade: não trava e nem pede o nota a nota', r.t === '' && cen.notasPedidas.length === 0, { t: r.t.slice(0, 100), ped: cen.notasPedidas });
 
@@ -106,7 +106,7 @@ const cenario = extra => Object.assign({
     await p.goto('file://' + pub('gn-pedidos.html')).catch(() => {});
     const v = await p.evaluate(() => {
       const d = window.gnNfSemana.detalheSemana([
-        { situacao: 'certa', valor: 1 }, { situacao: 'outra', numero: '9', fornecedor: 'X', valor: 2, recebido_em: '2026-12-08', data_nf: '2026-12-04' },
+        { situacao: 'certa', valor: 1 }, { situacao: 'outra', numero: '9', fornecedor: 'X', valor: 2, recebido_em: '2027-01-05', data_nf: '2027-01-01' },
         { situacao: 'falta', numero: '8', fornecedor: 'Y', valor: 3 }, { situacao: 'sem_numero', fornecedor: 'Z', valor: 4 }, { situacao: 'sem_numero', fornecedor: 'Z', valor: 5 }]);
       return { certa: d.certa, outra: d.outra.length, falta: d.falta.length, sn: d.semNumero.valor, forn: d.semNumero.forn.join(), nulo: window.gnNfSemana.detalheSemana(null) };
     });

@@ -16,7 +16,7 @@ function rotas(ctx, cen, syncs) {
     const req = r.request(), u = decodeURIComponent(req.url());
     const json = b => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b) });
     if (/gn_lojas\?loja=like\.VALIDADES_/.test(u)) {
-      return json(cen.vencido ? [{ loja: 'VALIDADES_BANGU_camaras', all_data: { itens: [{ nome: 'Molho gigante', validade: '2026-12-15' }] } }] : []);
+      return json(cen.vencido ? [{ loja: 'VALIDADES_BANGU_camaras', all_data: { itens: [{ nome: 'Molho gigante', validade: '2027-01-12' }] } }] : []);
     }
     if (/gn_lojas\?loja=eq\.BANGU&/.test(u)) {
       const saldo = {}; for (let i = 0; i < 25; i++) saldo['u' + i] = 1;
@@ -26,12 +26,12 @@ function rotas(ctx, cen, syncs) {
     if (/rpc\/gn_nf_semana/.test(u)) {
       const sem = JSON.parse(req.postData() || '{}').p_semana;
       const rows = [{ tipo: 'nf', chave: 'BANGU', n: 0, valor: 0 }];
-      if (cen.nf && sem === '2026-12-07') rows.push({ tipo: 'rec', chave: 'bangu', n: 9, valor: 2500 });
+      if (cen.nf && sem === '2027-01-04') rows.push({ tipo: 'rec', chave: 'bangu', n: 9, valor: 2500 });
       return json(rows);
     }
     if (/gn_provisoes/.test(u) && /AGUARDANDO/.test(u)) {
-      // Entregue na semana de 07/12 → prazo sexta 18/12; vence à meia-noite.
-      return json(cen.entrega ? [{ id: 'p1', catalogo_id: 'c1', loja_slug: 'bangu', fornecedor: 'COCA COLA', data_entrega: '2026-12-10',
+      // Entregue na semana de 04/01 → prazo sexta 15/01; vence à meia-noite.
+      return json(cen.entrega ? [{ id: 'p1', catalogo_id: 'c1', loja_slug: 'bangu', fornecedor: 'COCA COLA', data_entrega: '2027-01-07',
         qtd_prevista: 8, valor_previsto: 320, status: 'AGUARDANDO', gn_catalogo: { produto: 'COCA LATA' } }] : []);
     }
     if (/rpc\/gn_travas_sync/.test(u)) { syncs.push(req.postData() || ''); return json(1); }
@@ -45,7 +45,7 @@ function rotas(ctx, cen, syncs) {
   const abrir = async (arquivo, cen, opts) => {
     opts = opts || {};
     const x = await browser.newContext({ viewport: { width: 390, height: 900 }, timezoneId: 'America/Sao_Paulo' });
-    await CAMINHOS.fixarRelogio(x, opts.quando || '2026-12-19T03:10:00' /* 00:10 em Brasília: o relógio fixo é UTC */);
+    await CAMINHOS.fixarRelogio(x, opts.quando || '2027-01-16T03:10:00' /* 00:10 em Brasília: o relógio fixo é UTC */);
     await x.addInitScript(([cargo]) => { try { localStorage.setItem('gn_session_v1', JSON.stringify({ id: 77, nome: 'Jonas', cargo, loja: 'BANGU', permissoes: {}, ts: Date.now() })); } catch (e) {} }, [opts.cargo || 'gerente']);
     const syncs = [];
     await rotas(x, cen, syncs);

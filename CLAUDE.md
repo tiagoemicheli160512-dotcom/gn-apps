@@ -121,8 +121,9 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   pelo mestre fica fora); a trava busca só pras semanas pendentes (`calcular(..., {comNotas: true})` — o card
   da Home não). Mostra até 10 não lançadas. Campo com duas notas ("123-456") divide o valor entre elas
   (nos dois lados), senão o total dobrava. Teste: `e2e_nf_acesso_nota_a_nota.js`.
-- Trava (desde 05/12/2026): toda semana fechada pendente desde 23/11 continua cobrada (não só a
-  última). No Lojas é leve (só Entradas) pra quem tem a aba; nos **outros** apps
+- Trava (desde 05/12/2026): toda semana fechada pendente **desde 21/12** (era 23/11; o dono mudou em 26/12/2026: nota antiga não trava
+  ninguém) continua cobrada, não só a última. Data em dois lugares: `DESDE` (`gn-nf-acesso.js`) e `NF_TRAVA_SEMANA_DESDE` (Lojas).
+  Corrigir valor de nota já lançada baixa o total da semana e pode travar a loja: conferir o `gn_nf_semana` de antes e depois (Nova Iguaçu, 26/12). No Lojas é leve (só Entradas) pra quem tem a aba; nos **outros** apps
   (`gn-nf-acesso.js`, carregado junto do `gn-semlanc-acesso.js`) fecha tudo pra gerente e sub
   até lançar. Motivo: na Caxias quem abre o Lojas é a estoquista (sem Entradas) e a trava de
   dentro do Lojas nunca pegava ninguém. Script novo que cobre lojas precisa entrar nos dois.

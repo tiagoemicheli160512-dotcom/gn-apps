@@ -4,8 +4,8 @@
 // Validade vencida só deixa o Check-list aberto (é onde se corrige); a NF da semana só deixa o
 // Lojas aberto (é onde se lança). Com as duas ativas, uma fechava a porta da outra: laço.
 // Regra nova: uma trava não cobre o app que é a porta de OUTRA trava ativa agora.
-// Cenário real: Itaquera, sexta 11/12, gerente. Molho Gigante (câmaras) venceu 10/12;
-// semana de 30/11 com R$ 3.417,20 recebidos e nenhuma nota.
+// Cenário real: Itaquera, sexta 08/01, gerente. Molho Gigante (câmaras) venceu 07/01;
+// semana de 28/12 com R$ 3.417,20 recebidos e nenhuma nota.
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
 const pub = f => CAMINHOS.pub(f);
@@ -19,7 +19,7 @@ function rotas(ctx, cen) {
     const json = b => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b) });
     if (/gn_lojas\?loja=like\.VALIDADES_/.test(u)) {
       return json(cen.vencido ? [{ loja: 'VALIDADES_ITAQUERA_camaras', all_data: { itens: [
-        { nome: 'Molho gigante', validade: '2026-12-10' }, { nome: 'Cupim', validade: '2026-12-20' }] } }] : []);
+        { nome: 'Molho gigante', validade: '2027-01-07' }, { nome: 'Cupim', validade: '2027-01-17' }] } }] : []);
     }
     // Utensílios cadastrados (25 peças) e validação da semana sem leitura (falha aberto):
     // o cenário isola validade × NF × entrega.
@@ -31,11 +31,11 @@ function rotas(ctx, cen) {
     if (/rpc\/gn_nf_semana/.test(u)) {
       const sem = JSON.parse(req.postData() || '{}').p_semana;
       const rows = [{ tipo: 'nf', chave: 'ITAQUERA', n: 0, valor: 0 }];
-      if (cen.nf && sem === '2026-11-30') rows.push({ tipo: 'rec', chave: 'itaquera', n: 14, valor: 3417.20 });
+      if (cen.nf && sem === '2026-12-28') rows.push({ tipo: 'rec', chave: 'itaquera', n: 14, valor: 3417.20 });
       return json(rows);
     }
     if (/gn_provisoes/.test(u) && /AGUARDANDO/.test(u)) {
-      return json(cen.entrega ? [{ id: 'p1', catalogo_id: 'c1', loja_slug: 'itaquera', fornecedor: 'PETISCOS', data_entrega: '2026-12-02',
+      return json(cen.entrega ? [{ id: 'p1', catalogo_id: 'c1', loja_slug: 'itaquera', fornecedor: 'PETISCOS', data_entrega: '2026-12-30',
         qtd_prevista: 12, valor_previsto: 70.8, status: 'AGUARDANDO', gn_catalogo: { produto: 'VATAPÁ 500G' } }] : []);
     }
     if (/rpc\/gn_travas_sync/.test(u)) return json(1);
@@ -49,7 +49,7 @@ function rotas(ctx, cen) {
   const abrir = async (arquivo, cen, opts) => {
     opts = opts || {};
     const x = await browser.newContext({ viewport: { width: 390, height: 900 }, timezoneId: 'America/Sao_Paulo' });
-    await CAMINHOS.fixarRelogio(x, opts.quando || '2026-12-15T10:00:00');
+    await CAMINHOS.fixarRelogio(x, opts.quando || '2027-01-12T10:00:00');
     await x.addInitScript(([cargo]) => { try { localStorage.setItem('gn_session_v1', JSON.stringify({ id: 77, nome: 'Jonas', cargo, loja: 'ITAQUERA', permissoes: {}, ts: Date.now() })); } catch (e) {} }, [opts.cargo || 'gerente']);
     await rotas(x, cen);
     const p = await x.newPage(); p.on('pageerror', e => erros.push(arquivo + ': ' + String(e)));
@@ -97,7 +97,7 @@ function rotas(ctx, cen) {
   // sessões (grampo no removeItem, anotado em window.name, que sobrevive ao reload) e recarrega.
   {
     const x = await browser.newContext({ viewport: { width: 390, height: 900 }, timezoneId: 'America/Sao_Paulo' });
-    await CAMINHOS.fixarRelogio(x, '2026-12-15T10:00:00');
+    await CAMINHOS.fixarRelogio(x, '2027-01-12T10:00:00');
     await x.addInitScript(() => {
       try {
         if (location.protocol !== 'file:') return;   // o about:blank inicial não conta
