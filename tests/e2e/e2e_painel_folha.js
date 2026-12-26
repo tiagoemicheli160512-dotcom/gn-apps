@@ -99,7 +99,7 @@ async function abrirPainel(browser, tela, chaves) {
     await tocar('🚨'); e = await est();
     check(T + 'tocar abre por cima, inteira na tela, na frente do menu e do cabeçalho', e.aberta && e.dentro && e.frente, e);
     check(T + 'nada abre mais embaixo da lista', e.embaixo === 0, e.embaixo);
-    check(T + 'título: nome da linha e o resumo dela', /Alertas urgentes 46 ativos/.test(e.tit), e.tit);
+    check(T + 'título: nome da linha e o resumo dela', /Alertas urgentes 46 recados abertos/.test(e.tit), e.tit);
     check(T + 'já chega mostrando quem falta, sem outro toque', /falta: /.test(e.corpo) && /Aviso de exemplo 46/.test(e.corpo), e.corpo.slice(0, 200));
     check(T + '‹ › e ✕ com tamanho de dedo; nada passa da largura', e.dedo && !e.larga && !e.gLarga, e);
     check(T + 'lista comprida rola por dentro', e.rola);
@@ -117,7 +117,7 @@ async function abrirPainel(browser, tela, chaves) {
     });
     e = await est();
     check(T + 'Painel redesenhado 3 vezes: a folha não fecha, não pisca e não perde a rolagem', e.aberta && !redes.piscou && Math.abs(redes.top - 700) <= 1 && redes.aberto, redes);
-    check(T + '… com o número novo no título (46 → 45) e um cartão só', /45 ativos/.test(e.tit) && e.n === 1, [e.tit, e.n]);
+    check(T + '… com o número novo no título (46 → 45) e um cartão só', /45 recados abertos/.test(e.tit) && e.n === 1, [e.tit, e.n]);
 
     // Botão de dentro abre outra tela por cima; o voltar fecha só ela.
     await page.evaluate(() => { document.querySelector('#pt-folha .gav').scrollTop = 0; });

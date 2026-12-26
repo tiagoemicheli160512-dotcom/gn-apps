@@ -306,6 +306,14 @@ não subiu = nenhum alerta sai. Armazenamento `gn-videos`: só aceita o nome dad
 o nome. O alerta aparece só na Home: caixa e estoquista não veem. Testes: `e2e_alerta_video.js` e
 `tests/sql/alerta_video_teste.sql`.
 
+**Um cartão por recado** (desde 26/12/2026, pedido do dono): o envio para 10 lojas grava 10 linhas; `_alertasRecados()` (`gn-home.html`)
+junta de novo (mesmo texto, autor e vídeo em até 10 min) e o cartão do Painel mostra só as lojas e os nomes da gerência que faltam. ✏️ corrige
+todas as lojas do envio. "N alertas em aberto" da Visão geral conta recado, não linha.
+- Lê **todos** os abertos (`_buscarAlertasUrgentes`); eram as 50 linhas mais novas e os antigos sumiam. Loja inativa fora.
+- Estoquista e caixa não abrem a Página Inicial (`_alertaSemHome`), então nunca confirmam: o cartão diz isso à parte e não os cobra. No banco
+  o alerta marcado para eles **não encerra sozinho** (108 linhas, nenhuma encerrada).
+Teste: `e2e_alertas_juntos.js`.
+
 ## 🎉 Cartões especiais (desde 24/12/2026)
 
 Pedido do dono: um cartão em tela cheia, como o alerta vermelho, para Natal, Ano Novo, Mães, Pais, Crianças

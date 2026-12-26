@@ -137,14 +137,14 @@
   // ── Até 5 avisos, do mais grave pro mais leve. Cada um diz o que fazer e leva pra onde resolve.
   function avisos(N) {
     var out = [];
-    var alertas = (_dashAlertasUrgentes || []).filter(function (a) { return !a.resolvido; });
+    var alertas = _alertasRecados().filter(function (g) { return g.aberto; });   // um por recado, não um por loja
     // Recado sem confirmar há mais de 2 dias (23/12/2026, gn-painel-recados.js): é o mesmo assunto
     // dos alertas em aberto, então entra no lugar desta linha, dizendo a loja e quem falta.
     var rec = null;
     try { rec = window.gnPainelRecados && window.gnPainelRecados.aviso(); } catch (e) { window.gnLogError && window.gnLogError('dash:recados', e); }
     if (rec) out.push(rec);
     else if (alertas.length) out.push({ g: 1, i: '🚨', t: alertas.length + ' alerta' + (alertas.length > 1 ? 's' : '') + ' urgente' + (alertas.length > 1 ? 's' : '') + ' em aberto',
-      d: alertas.slice(0, 2).map(function (a) { return nomeLoja(a.loja) + ': ' + (a.motivo || 'sem motivo'); }).join(' · '), ir: { topo: '🚨' } });
+      d: alertas.slice(0, 2).map(function (g) { return (g.lojas.length > 1 ? g.lojas.length + ' lojas' : nomeLoja(g.alertas[0].loja)) + ': ' + (g.alertas[0].motivo || (g.alertas[0].video ? 'com vídeo' : 'sem texto')); }).join(' · '), ir: { topo: '🚨' } });
     if (N.travadas.length) {
       var porTipo = {};
       N.travadas.forEach(function (k) { N.pend[k].forEach(function (it) { porTipo[it.label] = (porTipo[it.label] || 0) + 1; }); });

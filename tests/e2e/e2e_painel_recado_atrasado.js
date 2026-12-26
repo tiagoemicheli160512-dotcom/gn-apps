@@ -82,7 +82,7 @@ const US = [u('Renata', 'CAXIAS', 'gerente'), u('Marquinhos', 'CAXIAS', 'gerente
   const avisos = () => page.evaluate(() => [...document.querySelectorAll('.vg .vg-av')].map(a => ({ t: a.querySelector('.t').innerText.trim(), d: a.querySelector('.d').innerText.trim() })));
   await montar(); await espera(300);
   let a = await avisos();
-  check('sem recado atrasado, a linha dos alertas fica como era', a.length === 1 && /^2 alertas urgentes em aberto$/.test(a[0].t), a);
+  check('sem recado atrasado, a linha dos alertas fica (o mesmo recado para 2 lojas conta 1)', a.length === 1 && /^1 alerta urgente em aberto$/.test(a[0].t), a);
   R.al = AL; buscas = [];
   await montar(); await espera(350);
   a = await avisos();
@@ -111,7 +111,7 @@ const US = [u('Renata', 'CAXIAS', 'gerente'), u('Marquinhos', 'CAXIAS', 'gerente
   await page.evaluate(() => localStorage.setItem('gn_painel_modo', 'geral'));
   R.leFalha = true; await montar(); await espera(350);
   a = await avisos();
-  check('sem conseguir ler as confirmações, não acusa ninguém: volta a linha de antes', a.length === 1 && /alertas urgentes em aberto/.test(a[0].t), a);
+  check('sem conseguir ler as confirmações, não acusa ninguém: volta a linha de antes', a.length === 1 && /alerta urgente em aberto/.test(a[0].t), a);
   await page.evaluate(() => { const f = window.gnPainelRecados.aviso; window.gnPainelRecados.aviso = () => { throw new Error('teste'); }; renderDashboard(); window.gnPainelRecados.aviso = f; });
   check('erro nesta linha não derruba a visão geral', (await avisos()).length === 1);
   check('nenhuma gravação', gravou.length === 0, gravou);
