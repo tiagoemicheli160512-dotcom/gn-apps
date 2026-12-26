@@ -226,6 +226,7 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_inv_lista')) localStorage.setItem('gn_inv_lista', 'antigo'); // idem, Patrimônio em lista no celular (gn-inventario-lista.js)
   if (!localStorage.getItem('gn_rh_atencao')) localStorage.setItem('gn_rh_atencao', 'antigo'); // idem, RH da loja › Atenção primeiro (gn-rh-loja.js)
   if (!localStorage.getItem('gn_mn_menu')) localStorage.setItem('gn_mn_menu', 'antigo');     // idem, menu de baixo da Manutenção (gn-manutencao-menu.js)
+  if (!localStorage.getItem('gn_mn_folha')) localStorage.setItem('gn_mn_folha', 'antigo');   // idem, informação da Manutenção por cima (gn-manutencao-folha.js)
 } catch (e) {} };
 try {
   const pw = require('playwright');

@@ -1456,6 +1456,11 @@ parte que abre tem `.rf-det`; o estado é o de sempre (`S.*`) e a folha pega o c
 + entrada em `TIPOS` + o nome da função do toque. Conferência, foto e período do relatório fecham com o voltar do celular, que antes saía do RH
 (`camadaAbrir`/`camadaFechar`): janela nova por cima passa por lá. `gn_rh_folha = 'antigo'` desliga. Teste: `e2e_rh_folha.js`.
 
+**A folha agora é uma peça comum** (26/12/2026): `public/gn-folha.js` (`gnFolha.ligar`, instruções no topo do arquivo). App novo com
+"abre por cima" usa ela + um arquivo curto com o que abre; não copiar a do RH. **Manutenção** (`gn-manutencao-folha.js`): loja em Chamados
+(com mais de uma loja na lista), Resolvidos e Guia; a foto e o "Mais" fecham com o voltar. O status escolhido e não salvo sobrevive à
+recarga de 2 em 2 minutos. `gn_mn_folha = 'antigo'` desliga. Teste: `e2e_manutencao_folha.js`.
+
 ## Check-list — menu de baixo (layout 2027, escolhido em 19/12/2026)
 
 Entre 3 prévias (menu embaixo, passo a passo, grade de botões) o dono escolheu o **menu
