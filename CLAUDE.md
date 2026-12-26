@@ -1463,6 +1463,9 @@ recarga de 2 em 2 minutos. `gn_mn_folha = 'antigo'` desliga. Teste: `e2e_manuten
 **Pedidos** (`gn-pedidos-folha.js`): loja ou fornecedor em Provisões, loja na Entrega e nos Barris, e o Guia; os grupos das abas de pedido ficam no
 lugar (lá se digita quantidade). `gn_pd_folha = 'antigo'` desliga. Teste: `e2e_pedidos_folha.js`. Na Entrega, item se procura por `_provPorId`:
 `S.provisoes` só existe depois de abrir as Provisões.
+**Check-list** (`gn-checklist-folha.js`): dias do mês do Caixa, ficha, parte do Guia e o lançamento em Utensílios › Esperando (o incompleto fica aberto na
+lista: é de preencher). Janelas que já abriam por cima fecham com o voltar (`gnFolha.janela`; as que o app cria e tira do `<body>`, `gnFolha.avulsa`).
+**Tela de trava nunca entra aí**: o voltar não pode fechar trava. `gn_ck_folha = 'antigo'` desliga. Teste: `e2e_checklist_folha.js`.
 
 ## Check-list — menu de baixo (layout 2027, escolhido em 19/12/2026)
 
