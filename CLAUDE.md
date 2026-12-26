@@ -1502,6 +1502,11 @@ Números do menu: Rotina = itens que faltam da primeira fase incompleta (mesma c
 `gn_cl_menu = 'todas'` (padrão das suítes, `tests/_env.js`) ficam com a tira de antes. Teste:
 `tests/e2e/e2e_checklist_menu.js`.
 
+**Hoje só com o que é do dia** (26/12/2026, pedido do dono; prévia aprovada): saem Equipe e Loja (moram em 👥 Equipe, que ganha o número de cadastros incompletos +
+documentos vencidos ou perto de vencer, com o motivo na grade) e o Progresso vira a linha `#clm-prog`. A hora de começo e conclusão de cada fase (`_selo`) foi
+para a chave da Rotina. É CSS (`body.clm-hoje`): nada saiu do HTML. `switchTab('dados')` de fora do menu (trava, "Resolver", "Marcar a folga") e a rolagem até um
+cartão de Equipe ou Loja abrem a aba **inteira** (`inteira`) — não tirar, senão a trava leva a um bloco escondido. Teste: `e2e_checklist_uma_parte.js`.
+
 ## Caixa — menu de baixo (layout 2027, escolhido em 20/12/2026)
 
 Entre 3 prévias (menu embaixo, passo a passo, painel do caixa) o dono escolheu o **menu
