@@ -1,4 +1,4 @@
-/* ── Alerta urgente dentro do app Lojas, para o estoquista (26/12/2026, pedido do dono) ─────────────
+/* ── Alerta urgente dentro do app Lojas (estoquista) e do app Caixa (caixa) — 26/12/2026 ─────────────
    O alerta do "🚨 Alertar lojas" só aparecia na Página Inicial. O estoquista entra direto no Lojas: nenhum
    confirmou um alerta até 25/12, e o recado marcado para ele nunca encerrava.
 
@@ -7,23 +7,31 @@
    - não abre com alguém digitando: espera a pessoa sair do campo;
    - internet caída não prende: "Li e entendi" fecha, fica guardado no aparelho e sobe depois;
    - só recado a partir de GN_ALERTA_LOJAS_DESDE (gn-lojas-config.js): os antigos cairiam todos de uma vez.
-   Não conseguiu ler o banco = não mostra nada. Teste: tests/e2e/e2e_alerta_lojas.js. */
+   Não conseguiu ler o banco = não mostra nada. Teste: tests/e2e/e2e_alerta_lojas.js.
+
+   No Caixa (<script data-app="caixa">) tem cliente esperando, então é mais discreto:
+   - com um caixa aberto na tela, só depois de 2 minutos sem ninguém tocar em nada, e nunca com janela aberta;
+   - vídeo não prende o botão: dá para confirmar sem assistir.
+   Teste: tests/e2e/e2e_alerta_caixa.js. */
 (function () {
   'use strict';
   if (window.gnAlertaLojas) return;
   var PEND = 'gn_alerta_lido_pend';            // [{ id, u }] confirmados aqui e ainda não gravados no banco
-  var REGRA = { cada: 60000, digitando: 4000 };
+  var CAIXA = !!(document.currentScript && document.currentScript.getAttribute('data-app') === 'caixa');
+  var REGRA = { cada: 60000, digitando: 4000, parado: 120000 };
+  var toque = Date.now();
+  if (CAIXA && window.gnAlertaVideo) window.gnAlertaVideo.REGRA.solto = true;
   var ativos = [], lidos = {}, ocupado = false, buscando = false, espera = null, chave = '';
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function quem() {
-    var u = null; try { u = usuarioAtual; } catch (e) {}
-    return u && u.id && u.nome && u.loja && u.loja !== 'GERAL' && String(u.cargo).toLowerCase() === 'estoquista' ? u : null;
+    var u = null; try { u = CAIXA ? S.user : usuarioAtual; } catch (e) {}
+    return u && u.id && u.nome && u.loja && u.loja !== 'GERAL' && String(u.cargo).toLowerCase() === (CAIXA ? 'caixa' : 'estoquista') ? u : null;
   }
   function pend() { try { var l = JSON.parse(localStorage.getItem(PEND) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
   function gravarPend(l) { try { if (l.length) localStorage.setItem(PEND, JSON.stringify(l)); else localStorage.removeItem(PEND); } catch (e) {} }
   function tirarPend(id, u) { gravarPend(pend().filter(function (p) { return !(String(p.id) === String(id) && p.u === u); })); }
-  function confirmar(id, u) { return window.gnRpcCracha('gn_alerta_leitura_confirmar', { p_alerta_id: Number(id) }, { usuarioId: u.id, nome: u.nome, app: 'gn-lojas:alerta' }); }
+  function confirmar(id, u) { return window.gnRpcCracha('gn_alerta_leitura_confirmar', { p_alerta_id: Number(id) }, { usuarioId: u.id, nome: u.nome, app: CAIXA ? 'gn-caixa:alerta' : 'gn-lojas:alerta' }); }
 
   // O que ficou guardado sobe quando dá. Só com o crachá que o aparelho já tem: nunca pede senha sozinho.
   async function subirPend(u) {
@@ -67,18 +75,28 @@
   function tela() { return document.getElementById('alerta-urgente-overlay'); }
   function tirar() { var el = tela(); if (el) el.remove(); }
   function digitando() { var a = document.activeElement; return !!(a && a.matches && a.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]),textarea,select')); }
+  // Caixa aberto na tela: espera a pessoa parar. Fora dele (escolha do dia e turno), pode abrir.
+  function atendendo() {
+    if (!CAIXA) return false;
+    var vis = function (e) { return e && e.getClientRects().length > 0; };
+    // Qualquer janela por cima (lançamento, senha, assinatura): o que está no meio da tela mora numa camada fixa.
+    for (var e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e && e !== document.body && e.nodeType === 1; e = e.parentElement) {
+      if (getComputedStyle(e).position === 'fixed') return true;
+    }
+    return vis(document.getElementById('app')) && Date.now() - toque < REGRA.parado;
+  }
+  function preso(a) { return !!window.gnAlertaVideo && window.gnAlertaVideo.preso(a); }
   function mostrar() {
     clearTimeout(espera);
     if (!ativos.length || ocupado) return ativos.length ? undefined : tirar();
     if (document.getElementById('loginOverlay')) return;
     var av = window.gnAlertaVideo, el = tela();
     if (av && av.emTelaCheia()) return;
-    if (!el && digitando()) { espera = setTimeout(mostrar, REGRA.digitando); return; }
+    if (!el && (digitando() || atendendo())) { espera = setTimeout(mostrar, REGRA.digitando); return; }
     if (!el) { estilo(); el = document.createElement('div'); el.id = 'alerta-urgente-overlay'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Aviso da gestão'); document.body.appendChild(el); }
     var html = '<div class="cx"><div class="tt">' + (ativos.length > 1 ? ativos.length + ' avisos pra ler' : 'Aviso pra ler') + '</div>' + ativos.map(function (a) {
-      var preso = av && av.preso(a);
       return '<div class="it"><div class="msg">🚨 ' + (a.motivo ? esc(a.motivo) : 'Alerta urgente') + '</div>' + (a.criado_por ? '<div class="de">de ' + esc(a.criado_por) + '</div>' : '') + (av ? av.bloco(a) : '') +
-        '<button type="button" class="ok" ' + (preso ? 'disabled>🔒 Li e entendi' : 'data-al-ok="' + esc(a.id) + '">✅ Li e entendi') + '</button></div>';
+        '<button type="button" class="ok" ' + (preso(a) ? 'disabled>🔒 Li e entendi' : 'data-al-ok="' + esc(a.id) + '">✅ Li e entendi') + '</button></div>';
     }).join('') + '<div class="pe">Confirme a leitura para continuar no app. Cada pessoa confirma a sua.</div></div>';
     if (el._html === html) return;
     var y = el.scrollTop, vs = av ? av.guardar(el) : [];
@@ -88,7 +106,7 @@
   }
   async function li(id) {
     var u = quem(), a = ativos.filter(function (x) { return String(x.id) === String(id); })[0];
-    if (!u || !a || ocupado || (window.gnAlertaVideo && window.gnAlertaVideo.preso(a))) return;
+    if (!u || !a || ocupado || preso(a)) return;
     ocupado = true; tirar();
     var r = null; try { r = await confirmar(id, u); } catch (e) { r = { ok: false }; }
     ocupado = false;
@@ -116,6 +134,7 @@
 
   window._mostrarAlertaUrgenteOverlay = mostrar;   // o vídeo chama ao liberar o botão
   document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('#alerta-urgente-overlay [data-al-ok]'); if (b) li(b.getAttribute('data-al-ok')); });
+  ['pointerdown', 'keydown', 'input', 'scroll'].forEach(function (ev) { document.addEventListener(ev, function () { toque = Date.now(); }, { capture: true, passive: true }); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) checar(); });
   window.addEventListener('online', checar);
   // Entrou (ou trocou de pessoa): confere na hora; depois, de minuto em minuto.

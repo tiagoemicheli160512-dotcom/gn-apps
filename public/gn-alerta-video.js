@@ -10,7 +10,7 @@
   'use strict';
   if (window.gnAlertaVideo) return;
   var MAX = 30 * 1048576, PARTE = 0.9;
-  var REGRA = { parado: 20000 };               // ms sem andar até liberar (o teste encurta)
+  var REGRA = { parado: 20000, solto: false };  // ms sem andar até liberar (o teste encurta); solto = não prende (app Caixa)
   var NOME = /^alertas\/[0-9a-f-]{36}\.mp4$/;   // só o que o banco dá; outra coisa não vira endereço
   var _livre = {};      // id do alerta → 'visto' | 'falhou'
   var _envio = null;    // { arq, url } escolhido no modal
@@ -22,7 +22,7 @@
   function mb(n) { return (n / 1048576).toFixed(1).replace('.', ',') + ' MB'; }
 
   // ── Quem recebe ───────────────────────────────────────────────────────────────────────
-  function preso(row) { return tem(row) && !_livre[row.id]; }
+  function preso(row) { return !REGRA.solto && tem(row) && !_livre[row.id]; }
   function bloco(row) {
     if (!tem(row)) return '';
     var id = String(row.id).replace(/\D/g, ''), falhou = _livre[row.id] === 'falhou';
@@ -30,7 +30,7 @@
       'style="display:block;width:100%;max-height:52vh;background:#000;border-radius:10px"></video></div>' +
       '<div data-av-txt="' + id + '" style="color:#fff;font-size:13px;font-weight:700;line-height:1.4;margin:7px 0 9px">' +
       (falhou ? '⚠️ O vídeo não carregou. Pode confirmar assim mesmo. <span data-av-de-novo="' + id + '" style="text-decoration:underline;cursor:pointer">Tentar de novo</span>'
-        : _livre[row.id] ? '✅ Vídeo assistido' : '🎬 Assista ao vídeo para liberar o botão') + '</div>';
+        : _livre[row.id] ? '✅ Vídeo assistido' : REGRA.solto ? '🎬 Assista ao vídeo quando puder' : '🎬 Assista ao vídeo para liberar o botão') + '</div>';
   }
   function botaoPreso() { return '<span class="btn-item" aria-disabled="true" style="opacity:.6;cursor:not-allowed">🔒 Li e entendi</span>'; }
 
