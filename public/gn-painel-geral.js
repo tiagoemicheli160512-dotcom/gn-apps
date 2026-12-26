@@ -59,13 +59,13 @@
   .vg-ok{background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.25);border-radius:14px;padding:12px;font-size:12.5px;font-weight:700;color:var(--t1)}
   .vg-mais{font-size:11.5px;color:var(--t3);margin:2px 2px 0;cursor:pointer;text-decoration:underline}
   .vg-card{background:var(--s2);border:1px solid var(--b1);border-radius:16px;padding:12px 12px 10px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
-  .vg-barras{display:flex;align-items:flex-end;gap:6px;height:120px}
+  .vg-barras{display:flex;align-items:flex-end;gap:6px;height:150px}
   .vg-barra{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0}
-  .vg-barra .b{width:100%;border-radius:6px 6px 2px 2px;background:var(--cor);min-height:2px}
+  .vg-barra .b{width:100%;border-radius:6px 6px 2px 2px;background:var(--cor);min-height:2px;flex:none}
   .vg-barra.fds .b{background:#E8580A}
   .vg-barra.vazio .b{background:var(--fill-sutil2)}
   .vg-barra .n{font-size:9px;font-weight:700;color:var(--t2);margin-bottom:3px;white-space:nowrap}
-  .vg-barra .x{font-size:9.5px;color:var(--t3);margin-top:4px}
+  .vg-barra .x{font-size:9.5px;color:var(--t3);margin-top:4px;line-height:1.25;text-align:center;white-space:nowrap}
   .vg-nota{font-size:10.5px;color:var(--t4);margin-top:8px}
   .vg-loja{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--b1);cursor:pointer}
   .vg-loja:first-child{border-top:none}
@@ -323,8 +323,8 @@
       var nomesDia = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
       diasHtml += '<div class="vg-card"><div class="vg-barras">' + dias.map(function (d) {
         var v = byDay[d] || 0, dow = new Date(d + 'T12:00:00').getDay(), fds = dow === 0 || dow === 6 || dow === 5;
-        var h = v ? Math.max(4, Math.round(v / max * 92)) : 2;
-        return '<div class="vg-barra' + (fds ? ' fds' : '') + (v ? '' : ' vazio') + '"><div class="n">' + (v ? brl(v).replace('R$ ', '').replace('R$', '') : (d >= hojeIso ? '' : '—')) + '</div><div class="b" style="height:' + h + '%"></div><div class="x">' + nomesDia[dow] + ' ' + d.slice(8, 10) + '</div></div>';
+        var h = v ? Math.max(4, Math.round(v / max * 100)) : 2;
+        return '<div class="vg-barra' + (fds ? ' fds' : '') + (v ? '' : ' vazio') + '"><div class="n">' + (v >= 100000 ? Math.round(v / 1000) + 'k' : v ? brl(v).replace('R$ ', '').replace('R$', '') : (d >= hojeIso ? '' : '—')) + '</div><div class="b" style="height:calc((100% - 52px) * ' + (h / 100) + ')"></div><div class="x">' + nomesDia[dow] + '<br>' + d.slice(8, 10) + '</div></div>';
       }).join('') + '</div><div class="vg-nota">Soma das ' + N.lojas.length + ' lojas do consolidado. Sexta a domingo em laranja; o dia de hoje entra no fechamento.</div></div>';
     }
 
