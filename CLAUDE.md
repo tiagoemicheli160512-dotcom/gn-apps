@@ -1460,6 +1460,9 @@ parte que abre tem `.rf-det`; o estado é o de sempre (`S.*`) e a folha pega o c
 "abre por cima" usa ela + um arquivo curto com o que abre; não copiar a do RH. **Manutenção** (`gn-manutencao-folha.js`): loja em Chamados
 (com mais de uma loja na lista), Resolvidos e Guia; a foto e o "Mais" fecham com o voltar. O status escolhido e não salvo sobrevive à
 recarga de 2 em 2 minutos. `gn_mn_folha = 'antigo'` desliga. Teste: `e2e_manutencao_folha.js`.
+**Pedidos** (`gn-pedidos-folha.js`): loja ou fornecedor em Provisões, loja na Entrega e nos Barris, e o Guia; os grupos das abas de pedido ficam no
+lugar (lá se digita quantidade). `gn_pd_folha = 'antigo'` desliga. Teste: `e2e_pedidos_folha.js`. Na Entrega, item se procura por `_provPorId`:
+`S.provisoes` só existe depois de abrir as Provisões.
 
 ## Check-list — menu de baixo (layout 2027, escolhido em 19/12/2026)
 

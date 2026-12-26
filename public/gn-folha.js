@@ -16,8 +16,10 @@
      chave    localStorage[chave] = 'antigo' desliga (padrão das suítes, tests/_env.js)
      raiz     seletor de onde ficam os cartões          vista()  a tela atual; mudou, a folha fecha
      desenhos nomes das funções globais que redesenham  toques   [[função, tipo, chave fixa?]]
-     tipos    { t: { por(k, abrir), refaz(), tit(cartão, k) → [título, linha de baixo], vale?(k) } }
-              sem por = <details>: abre e fecha o próprio elemento.
+     tipos    { t: { por(k, abrir, cartão), refaz(), tit(cartão, k) → [título, linha de baixo], vale?(k, cartão) } }
+              sem por = <details>: abre e fecha o próprio elemento. sem refaz = a parte que abre já
+              está no HTML, escondida: não precisa redesenhar para abrir.
+   Desenho que busca no banco antes (async) mantém o cartão na folha até a tela nova chegar.
    Vale só no celular (< 768 px): no computador abre no lugar, como antes. */
 (function () {
   'use strict';
@@ -71,7 +73,7 @@
   ${f} .gav{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 14px calc(18px + env(safe-area-inset-bottom,0px))}
   ${f} .gav > [data-rf]{margin:0!important}
   ${f} .gav > [data-rf] > summary,${f} .gav > [data-rf] > .rf-cab{display:none!important}
-  ${f} .gav > [data-rf] > .rf-det{border-top:0!important}
+  ${f} .gav > [data-rf] > .rf-det{border-top:0!important;display:block}
   .rf-lugar{pointer-events:none}
   html.gn-folha-aberta{overflow:hidden}
   ${o.css || ''}`;
@@ -95,8 +97,8 @@
     function chaves() { return aberta ? naLista(aberta.t).map(function (c) { return c.getAttribute('data-k'); }) : []; }
     function vizinha(d) { var ks = chaves(), i = ks.indexOf(aberta.k); return i < 0 ? null : (ks[i + d] || null); }
     function por(T, k, v) {
-      if (T.por) return T.por(k, v);
-      var g = gaveta(), c = g && g.firstElementChild; if (!c && aberta) c = cartaoDaLista(k); if (c) c.open = v;
+      var g = gaveta(), c = g && g.firstElementChild; if (!c && aberta) c = cartaoDaLista(k);
+      if (T.por) T.por(k, v, c); else if (c) c.open = v;
     }
 
     function criar() {
@@ -117,7 +119,7 @@
     function encaixar() {
       var c = cartaoDaLista(aberta.k); if (!c || !c.querySelector('.rf-det')) return false;
       lugar = c.cloneNode(true); lugar.classList.add('rf-lugar'); lugar.setAttribute('aria-hidden', 'true'); lugar.inert = true;
-      if (lugar.open) lugar.open = false;
+      if (lugar.open) lugar.open = false; lugar.classList.remove('aberto');
       [].forEach.call(lugar.querySelectorAll('.rf-det'), function (d) { d.remove(); });
       [lugar].concat([].slice.call(lugar.querySelectorAll('[id]'))).forEach(function (x) { x.removeAttribute('id'); });
       c.parentNode.insertBefore(lugar, c);
@@ -133,7 +135,7 @@
       var g = gaveta(), c = g.firstElementChild, T = TIPOS[aberta.t];
       por(T, aberta.k, false);
       if (c && lugar && lugar.isConnected) {
-        if (T.por) [].forEach.call(c.querySelectorAll(':scope > .rf-det'), function (d) { d.remove(); });
+        if (T.refaz) [].forEach.call(c.querySelectorAll(':scope > .rf-det'), function (d) { d.remove(); });
         lugar.parentNode.replaceChild(c, lugar);
       }
       g.innerHTML = ''; lugar = null;
@@ -146,10 +148,12 @@
     }
     function pagina() { window.scrollTo(0, yPag); }
     function abrir(t, k) {
-      if (aberta || !TIPOS[t] || (TIPOS[t].vale && !TIPOS[t].vale(k))) return false;
+      if (aberta || !TIPOS[t]) return false;
+      var na = naLista(t).filter(function (x) { return x.getAttribute('data-k') === k; })[0];
+      if (!na || (TIPOS[t].vale && !TIPOS[t].vale(k, na))) return false;
       criar(); yPag = window.scrollY;
       aberta = { t: t, k: k, vista: vista() };
-      if (!mostrar(k)) { if (TIPOS[t].por) TIPOS[t].por(k, false); aberta = null; return false; }
+      if (!mostrar(k)) { por(TIPOS[t], k, false); aberta = null; return false; }
       el(o.id).classList.add('on'); gaveta().scrollTop = 0; pagina();
       document.documentElement.classList.add('gn-folha-aberta');
       camadaAbrir(nome, fechou);
@@ -175,18 +179,23 @@
 
     // Cada desenho da tela com a folha aberta: pega de novo o cartão, sem perder a rolagem. Se ele
     // não existe mais (mudou a tela, a loja ou o filtro), a folha fecha.
+    var noAr = 0;   // desenhos que ainda estão buscando
+    function conferir() {
+      try {
+        if (!aberta) return;
+        var mesma = vista() === aberta.vista, c = mesma && cartaoDaLista(aberta.k), y = gaveta().scrollTop;
+        if (c && !TIPOS[aberta.t].por) c.open = true;
+        if (c && encaixar()) { if (el(o.id).classList.contains('on')) { gaveta().scrollTop = y; pagina(); } }
+        else if (mesma && noAr) return;
+        else if (el(o.id).classList.contains('on') && !(mesma && lugar && lugar.isConnected)) { gaveta().innerHTML = ''; fechar(); }
+      } catch (e) { falhou(e); }
+    }
     o.desenhos.forEach(function (n) {
       embrulhar(n, function (orig) {
         return function () {
-          var g = aberta && gaveta(), y = g ? g.scrollTop : 0, r = orig.apply(this, arguments);
-          try {
-            if (aberta) {
-              var mesma = vista() === aberta.vista, c = mesma && cartaoDaLista(aberta.k);
-              if (c && !TIPOS[aberta.t].por) c.open = true;
-              if (c && encaixar()) { gaveta().scrollTop = y; pagina(); }
-              else if (el(o.id).classList.contains('on')) { gaveta().innerHTML = ''; fechar(); }
-            }
-          } catch (e) { falhou(e); }
+          var r = orig.apply(this, arguments);
+          if (r && typeof r.then === 'function') { noAr++; var fim = function () { noAr--; conferir(); }; r.then(fim, fim); }
+          else conferir();
           return r;
         };
       });
