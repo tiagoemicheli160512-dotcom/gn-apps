@@ -76,6 +76,12 @@ async function abrir(browser, cen, respostasIniciais) {
     }
     if (/gn_lojas/.test(url) && /FECHAMENTO_SEMANAL/.test(url)) return j([{ all_data: respostas }]);
     if (/gn_lojas/.test(url) && /select=all_data/.test(url)) return j([{ all_data: cen.lojaAllData }]);
+    // Leitura só dos campos usados (apelido:all_data->campo), como o banco devolve.
+    if (/gn_lojas\?loja=eq/.test(url) && /all_data->/.test(decodeURIComponent(url))) {
+      const lin = { loja: 'BANGU', rev: 1 };
+      for (const m2 of decodeURIComponent(url).matchAll(/([\w]+):all_data->"?([\w]+)"?/g)) lin[m2[1]] = cen.lojaAllData[m2[2]] ?? null;
+      return j([lin]);
+    }
     // Nota de disciplina gravada pelo Painel na semana (29/11/2026).
     if (/gn_nota_disciplina/.test(url)) return j(/semana_ini=eq\.2026-10-12/.test(url) ? [
       { loja: 'BANGU', nota: 72, itens: { bloq: { n: 2, pts: 8, txt: '2 caso(s)' }, s10: { n: 1, pts: 10, txt: '9,0% das vendas (rede 4,0%)' }, nf: { n: 0, pts: 0, txt: 'em dia' } } },

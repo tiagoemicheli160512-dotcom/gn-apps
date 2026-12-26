@@ -41,7 +41,9 @@ async function abrirHome(browser, saldo) {
 }
 
 const mostrarHome = (page, sess) => page.evaluate(async (sess) => {
-  window.gnFetchJson = async (u, h, c, fb) => fb;
+  // Os outros cartões ficam mudos; o badge de Utensílios lê pela função de verdade (desde 26/12/2026).
+  const ler = window.gnFetchJson;
+  window.gnFetchJson = async (u, h, c, fb, o) => c === 'badge:utensilios' ? ler(u, h, c, fb, o) : fb;
   session = sess; masterLoja = '';
   showHome(sess);
   await new Promise(r => setTimeout(r, 600));

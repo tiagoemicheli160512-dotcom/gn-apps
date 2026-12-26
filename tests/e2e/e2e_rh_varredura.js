@@ -36,7 +36,7 @@ const BH = [
       if (t === 'gn_banco_horas') return j(eq === 'Bangu' ? BH : []);
       const base = t === 'gn_comissoes' ? ESCALA : t === 'gn_lojas' ? LOJAS_BD : null;
       if (!base) return j([]);
-      lidas.push([t, sel]);
+      lidas.push([t, sel, /[?&]loja=eq\./.test(r.request().url())]);
       return j(Object.entries(base).filter(([k]) => !eq || k === eq).map(([loja, all]) => {
         const o = {};
         sel.split(',').forEach(c => {
@@ -114,7 +114,7 @@ const BH = [
   check('Férias continuam aparecendo', /Maria Teste/i.test(t));
 
   // Peso
-  const inteiras = lidas.filter(x => /(^|,)all_data(,|$)/.test(x[1]) && /loja/.test(x[1]));
+  const inteiras = lidas.filter(x => /(^|,)all_data(,|$)/.test(x[1]) && !x[2]);   // sem loja=eq. = todas as lojas
   check('nenhuma dessas abas baixa a linha inteira de todas as lojas', inteiras.length === 0, inteiras);
   check('sem erro de JavaScript', erros.length === 0, erros);
   await ctx.close();
