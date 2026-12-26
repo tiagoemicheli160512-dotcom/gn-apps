@@ -1473,6 +1473,8 @@ aberto fica no lugar. A guarda "não redesenhar com alguém digitando" (`gnAdiar
 fecham com o voltar, pelo caminho do Cancelar de cada uma; trava, carne obrigatória e login nunca. Janela nova no `<body>`: pôr o id na lista.
 `gn_lj_folha = 'antigo'` desliga. **Digitado na Entrega não volta ao previsto** (`_epDigitado`/`_epDevolverDigitado`, vale no computador também):
 confirmar um item, ou a lista recarregar, apagava em silêncio a quantidade já digitada nos outros. Teste: `e2e_lojas_folha.js`.
+**Caixa** (`gn-caixa-folha.js`): os três resumos do Fechar (Entradas, Saídas, Resumo do Dia) e o Guia; o resto é de preencher e fica no lugar. As
+janelas fecham com o voltar (do conferir volta para o lançar). `gn_cx_folha = 'antigo'` desliga. Teste: `e2e_caixa_folha.js`.
 
 ## Check-list — menu de baixo (layout 2027, escolhido em 19/12/2026)
 
