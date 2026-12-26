@@ -1450,6 +1450,12 @@ especiais abrem na folha `#home-folha`, igual à `#home-num`. O card é o vivo, 
 folha devolve antes. Ficam no lugar os de preencher (Fechamento da semana, Advertência/Suspensão/Demissão) e o computador.
 Card de grupo novo: entrada em `GRUPO`. `gn_home_folha = 'antigo'` desliga (padrão das suítes). Teste: `e2e_home_folha.js`.
 
+**O RH também** (26/12/2026, mesmo pedido): `public/gn-rh-folha.js`, só no celular. Loja em Operações, setor em RH / BH, despesas da
+loja, pessoa e Arquivo no Dossiê, boletos vencidos e Guia abrem na folha `#rh-folha`. O cartão tem `data-rf` (tipo) e `data-k` (chave), a
+parte que abre tem `.rf-det`; o estado é o de sempre (`S.*`) e a folha pega o cartão depois de cada `render*`. Lista nova: esses atributos
++ entrada em `TIPOS` + o nome da função do toque. Conferência, foto e período do relatório fecham com o voltar do celular, que antes saía do RH
+(`camadaAbrir`/`camadaFechar`): janela nova por cima passa por lá. `gn_rh_folha = 'antigo'` desliga. Teste: `e2e_rh_folha.js`.
+
 ## Check-list — menu de baixo (layout 2027, escolhido em 19/12/2026)
 
 Entre 3 prévias (menu embaixo, passo a passo, grade de botões) o dono escolheu o **menu
