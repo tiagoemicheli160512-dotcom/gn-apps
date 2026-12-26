@@ -56,9 +56,9 @@
     #home-screen[data-hb="hoje"] > #home-sec-resultado,#home-screen[data-hb="hoje"] > #home-sec-fech,#home-screen[data-hb="hoje"] > #home-sec-equipe,
     #home-screen[data-hb="hoje"] > #vendas-rede-home-card,#home-screen[data-hb="hoje"] > #venda-mes-home-card,#home-screen[data-hb="hoje"] > #cancel-rede-home-card,#home-screen[data-hb="hoje"] > #sem10-rede-home-card,#home-screen[data-hb="hoje"] > #couver-home-card,#home-screen[data-hb="hoje"] > #banco-home-card,#home-screen[data-hb="hoje"] > #ocorr-rede-home-card,#home-screen[data-hb="hoje"] > #acomp-home-loja,#home-screen[data-hb="hoje"] > #google-home-card,#home-screen[data-hb="hoje"] > #anual-home-card,
     #home-screen[data-hb="hoje"] > #mod-list,#home-screen[data-hb="hoje"] > #suporte-tecnico{display:none!important}
-    #home-screen[data-hb="numeros"] > :not(.app-hdr):not(#hero):not(#home-sec-resultado):not(#home-sec-fech):not(#vendas-rede-home-card):not(#venda-mes-home-card):not(#cancel-rede-home-card):not(#sem10-rede-home-card):not(#couver-home-card):not(#banco-home-card):not(#ocorr-rede-home-card):not(#acomp-home-loja):not(#google-home-card):not(#anual-home-card):not(.hb-menu):not(.hb-vazio),
-    #home-screen[data-hb="equipe"] > :not(.app-hdr):not(#hero):not(#home-sec-equipe):not(.hb-menu):not(.hb-vazio),
-    #home-screen[data-hb="apps"] > :not(.app-hdr):not(#hero):not(#mod-list):not(#suporte-tecnico):not(.hb-menu):not(.hb-vazio){display:none!important}
+    #home-screen[data-hb="numeros"] > :not(.app-hdr):not(#hero):not(#home-sec-resultado):not(#home-sec-fech):not(#vendas-rede-home-card):not(#venda-mes-home-card):not(#cancel-rede-home-card):not(#sem10-rede-home-card):not(#couver-home-card):not(#banco-home-card):not(#ocorr-rede-home-card):not(#acomp-home-loja):not(#google-home-card):not(#anual-home-card):not(.hb-menu):not(#home-folha):not(.hb-vazio),
+    #home-screen[data-hb="equipe"] > :not(.app-hdr):not(#hero):not(#home-sec-equipe):not(.hb-menu):not(#home-folha):not(.hb-vazio),
+    #home-screen[data-hb="apps"] > :not(.app-hdr):not(#hero):not(#mod-list):not(#suporte-tecnico):not(.hb-menu):not(#home-folha):not(.hb-vazio){display:none!important}
     .hb-vazio{display:none}
     #home-screen[data-hb] > .hb-vazio.on{display:block!important;margin:6px 16px 14px;padding:22px 16px;border-radius:18px;border:1px dashed var(--b2);
       text-align:center;font-size:13px;color:var(--t3)}
