@@ -313,8 +313,9 @@ todas as lojas do envio. "N alertas em aberto" da Visão geral conta recado, nã
 - **Estoquista lê no app Lojas** (`gn-alerta-lojas.js`, 26/12/2026): nunca passa pela Página Inicial e nenhum tinha confirmado um alerta. Só recado
   de `GN_ALERTA_LOJAS_DESDE` (25/12) em diante. Não abre com alguém digitando; sem internet não prende (guarda em `gn_alerta_lido_pend` e sobe
   depois); não leu o banco = não mostra. Vale só para o cargo estoquista: gerência continua lendo na Página Inicial.
-- O **caixa** ainda não recebe no app dele (`_alertaSemHome`): o cartão diz isso à parte. Alerta marcado para ele não encerra sozinho no banco.
-Testes: `e2e_alertas_juntos.js`, `e2e_alerta_lojas.js`.
+- **Caixa lê no app Caixa** (mesmo arquivo, `data-app="caixa"`): na escolha do dia e turno abre na hora; com um caixa aberto na tela, só depois de 2 min
+  sem toque e nunca com janela aberta; vídeo não prende o botão. Login dividido por duas pessoas confirma pelas duas.
+Testes: `e2e_alertas_juntos.js`, `e2e_alerta_lojas.js`, `e2e_alerta_caixa.js`.
 
 ## 🎉 Cartões especiais (desde 24/12/2026)
 
