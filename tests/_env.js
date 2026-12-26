@@ -223,6 +223,7 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_rh_folha')) localStorage.setItem('gn_rh_folha', 'antigo');   // idem, informação do RH por cima (gn-rh-folha.js)
   if (!localStorage.getItem('gn_ut_partes')) localStorage.setItem('gn_ut_partes', 'antigo'); // idem, Utensílios em três partes (gn-utens-partes.js)
   if (!localStorage.getItem('gn_av_equipe')) localStorage.setItem('gn_av_equipe', 'antigo'); // idem, Avaliações › Equipe primeiro (gn-aval-equipe.js)
+  if (!localStorage.getItem('gn_inv_lista')) localStorage.setItem('gn_inv_lista', 'antigo'); // idem, Patrimônio em lista no celular (gn-inventario-lista.js)
   if (!localStorage.getItem('gn_rh_atencao')) localStorage.setItem('gn_rh_atencao', 'antigo'); // idem, RH da loja › Atenção primeiro (gn-rh-loja.js)
   if (!localStorage.getItem('gn_mn_menu')) localStorage.setItem('gn_mn_menu', 'antigo');     // idem, menu de baixo da Manutenção (gn-manutencao-menu.js)
 } catch (e) {} };
