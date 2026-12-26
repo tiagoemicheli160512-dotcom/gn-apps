@@ -1,4 +1,4 @@
-/* Letras maiores no celular — Página Inicial e Painel (25/12/2026).
+/* Letras maiores no celular — Página Inicial, Painel, Check-list e Lojas (25/12/2026).
    Prévia antes/depois aprovada pelo Tiago. No celular (< 768 px) as letras miúdas sobem cerca de 2 pontos,
    mantendo a ordem de tamanhos (TABELA). De 13 px pra cima, cores, botões e contas ficam iguais; computador e
    impressão não mudam. Só CSS: nenhuma tela é redesenhada.
@@ -17,8 +17,10 @@
 
   // Nome cortado com "…" (11 px ou mais) também fica: crescer só cortaria antes.
   var css = '@media ' + TELA + '{' + Object.keys(TABELA).map(function (t) {
-    return ['font-size:', 'font-size: '].map(function (p) { return '[style*="' + p + t + 'px"]' + (t >= 11 ? ':not([style*="text-overflow"])' : '') + FORA; }).join(',') +
-      '{font-size:' + TABELA[t] + 'px!important}';
+    // :where = força zero: ganha do tamanho escrito no elemento, mas nunca de um !important que a página já tinha
+    // (os ícones do topo do Check-list encolhiam de 16 pra 12,5).
+    return ':where(' + ['font-size:', 'font-size: '].map(function (p) { return '[style*="' + p + t + 'px"]' + (t >= 11 ? ':not([style*="text-overflow"])' : '') + FORA; }).join(',') +
+      '){font-size:' + TABELA[t] + 'px!important}';
   }).join('') +
     // Onde a letra maior apertava:
     '.vg-per .vg-per-t{flex:none}.vg-per .vg-per-t button{padding-left:10px;padding-right:10px}' +
@@ -31,10 +33,20 @@
     // Nome da loja no cartão do Faturamento: 12 cortaria "Nova Iguaçu". Idem os gráficos por loja do Estoque.
     '.store-card .sc-nome{font-size:10.5px}.store-card .rank-badge{font-size:9px}' +
     '.est-g .pn-nome{font-size:11px}' +
+    // Check-list: nomes das três partes do dia, resumo dos grupos e chave da Rotina ("Fechamento" quebrava).
+    '#checklist-summary#checklist-summary > div > div:first-child > span:first-child{font-size:11px!important}' +
+    '#sync-label#sync-label#sync-label{font-size:11px!important}.dados-hoje-item .field-label{font-size:9.5px}.dados-grupo-res{font-size:11px}' +
+    // Grade antiga de abas (só aparece com o menu de baixo desligado): mais alta, não reabria ao voltar ao topo.
+    '.tabs-wrap .tab-btn{font-size:10px}.tabs-wrap .tabs-section-label{font-size:11px}' +
+    'body #clm-seg button{font-size:12.5px}body #clm-seg button small{font-size:10.5px}' +
+    // Lojas: a semana no topo ("21/12/2026 → 27/12/2026") mora numa caixinha estreita.
+    '#weekBox .week-range{font-size:11px}' +
     // Contagem na bolinha do ícone: a bolinha tem 16 px de altura.
     '.mod-row .mod-badge::after{font-size:9.5px}' +
     // Nome do app embaixo do ícone: maior que isso, "Manutenção" quebra no meio em tela de até 400 px.
     '}@media screen and (max-width:400px){.mod-row .mod-name{font-size:10.5px}' +
+    // Tela de 320 px: cada linha do progresso do dia quebrava em duas.
+    '}@media screen and (max-width:340px){.card.dados-prog [style*="font-size"]{font-size:10.5px!important}' +
     '}';
 
   function regras(dono) {
