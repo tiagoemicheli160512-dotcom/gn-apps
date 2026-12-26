@@ -1870,3 +1870,8 @@ Só o Patrimônio é usado (5 lojas, setembro). A linha `gn_inventario_cloud` gu
 - **Comandas** saiu da Página Inicial e do Usuários: tabelas fechadas desde 19/12. Para voltar, precisa ler o cardápio por loja.
 - No celular os botões do item quebram de linha (a linha tinha 650 px em tela de 360 e o + ficava fora).
 Teste: `e2e_inventario_varredura.js`.
+
+**Patrimônio em lista no celular** (26/12/2026, opção A da prévia): `public/gn-inventario-lista.js`. O app abre no Patrimônio, todos os
+setores juntos, uma linha por item, com busca; tocar abre por cima − número +, Transferir, Manutenção e Excluir. Só desenha: embrulha
+`renderPatrimonio`, `render`, `setTab` e `changeLojaAtiva` e chama as funções de sempre. O voltar do celular fecha a folha e os
+formulários. Computador e `gn_inv_lista = 'antigo'` (padrão das suítes) ficam como antes. Teste: `e2e_inventario_lista.js`.
