@@ -1732,6 +1732,8 @@ async function _sbPushLojaAgora(lojaAlvo) {
     // Supabase e o Financeiro nunca via a pendência.
     avariasAll: { [lojaAlvo]: (avariasAll[lojaAlvo] = _mergeAvariasPorId(avariasAll[lojaAlvo], (baseAllData.avariasAll||{})[lojaAlvo], _pendingDelIds.avariasAll)) },
   };
+  // Quem é de uma loja só não tem o resto da outra atualizado aqui: fica o que está na nuvem.
+  if (_sbLojaLeve() && lojaAlvo !== loja) ['vendasAll', 'contAll', 'entradasAll', 'pedidoAll', 'pedidoConfs', 'minAll'].forEach(c => delete payload[c]);
   const mergedAllData = { ...baseAllData, ...payload };
   if (await _patchSeAtual(lojaAlvo, rev, { all_data: mergedAllData, updated_at: new Date().toISOString(), updated_by: loja + "→" + lojaAlvo })) break;
   await _sbEsperaConflito(tent);
@@ -1748,14 +1750,34 @@ let _sbRevVisto = {};          // linha -> rev já aplicado por inteiro neste ap
 let _sbPuxadaNoAr = 0;         // início da puxada automática em andamento
 let _sbSalvouNaPuxada = 0;
 const SB_SALVAR_SEM_NOVIDADE_MS = 120000;
+// Abertura leve (26/12/2026): quem é de uma loja só não troca de loja, mas baixava o histórico de todas (≈16 MB).
+// Pra ele vem a linha da loja inteira e, das outras, só transferências, avarias, configurações e o estoque recente
+// (gn_lojas_leve). Mestre, compras e supervisão trocam de loja e veem o ranking: continuam com tudo.
+let _sbLeveDe = null;          // loja de quem foi a leitura leve em uso (null = este aparelho leu tudo)
+const _sbLojaLeve = () => (lojaForcada && lojaForcada === loja && LOJAS.includes(loja)) ? loja : null;
+async function _sbLerLeve(minha, quais) {
+  const rows = await sbRequest("rpc/gn_lojas_leve", { method: "POST",
+    body: JSON.stringify({ p_loja: minha, p_desde: wkKey(addDays(getMonday(new Date()), -7)), p_lojas: quais || null }) });
+  if (!Array.isArray(rows) || (!quais && !rows.some(r => r.loja === minha))) throw new Error("leitura leve sem a loja");
+  return rows;
+}
 async function _sbLinhasPraPuxar(silent) {
-  const completa = () => sbRequest("gn_lojas?select=loja,all_data,updated_at,rev", { method: "GET" });
+  const minha = _sbLojaLeve();
+  // Entrou outra pessoa sem recarregar a página: o que foi visto de leve não serve pra ela.
+  if (_sbLeveDe && _sbLeveDe !== minha) { _sbRevVisto = {}; _sbLeveDe = null; }
+  const completa = async () => {
+    if (minha) try { const r = await _sbLerLeve(minha); _sbLeveDe = minha; return r; } catch (e) { gnLogError('lojas:leve', e); }
+    const r = await sbRequest("gn_lojas?select=loja,all_data,updated_at,rev", { method: "GET" });
+    _sbLeveDe = null;
+    return r;
+  };
   if (!silent || !Object.keys(_sbRevVisto).length) return completa();
   const revs = await sbRequest("gn_lojas?select=loja,rev", { method: "GET" });
   if (!Array.isArray(revs) || revs.some(x => x.rev == null)) return completa();
   const mudou = revs.filter(x => _sbRevVisto[x.loja] !== x.rev).map(x => x.loja);
   if (!mudou.length) return [];
   if (mudou.length > 20) return completa();
+  if (minha) try { return await _sbLerLeve(minha, mudou); } catch (e) { gnLogError('lojas:leve', e); }
   const lista = mudou.map(l => '"' + String(l).replace(/["\\]/g, '\\$&') + '"').join(',');
   // Mais nova por último: nas configurações repetidas em cada linha, vale a última gravada.
   return sbRequest("gn_lojas?select=loja,all_data,updated_at,rev&loja=in.(" + encodeURIComponent(lista) + ")&order=updated_at", { method: "GET" });
@@ -10166,6 +10188,7 @@ async function confirmarLogin() {
     carregarPermissaoLoja();
     carregarPermissaoAbas();
     carregarPermissaoSemana();
+    if (_sbLeveDe && _sbLeveDe !== _sbLojaLeve()) sbPull(false);   // a página tinha lido só a loja de quem estava antes
     _iniciarVigiaHorario();
     render();
     _carneObrigVerificar();
@@ -14889,7 +14912,8 @@ async function carregarEntregas(silent) {
     const dot=document.getElementById('dot-entrega');
     const _devPend=(devolucoesAll[loja]||[]).filter(d=>d.status!=='finalizado'&&d.status!=='cancelado').length;
     if(dot) dot.classList.toggle('hidden',provisoesEntrega.length===0&&_devPend===0);
-    if(!silent) render(); else if(tab==='entrega') _renderNoFundo();   // com alguém digitando, espera sair do campo
+    // A tela inicial mostra as entregas atrasadas: sem redesenhar aqui, o quadro só aparecia se a puxada terminasse depois.
+    if(!silent) render(); else if(tab==='entrega'||tab==='home') _renderNoFundo();   // com alguém digitando, espera sair do campo
     _verificarAutoAlertaEntregas();
     // A lista acabou de vir do banco: a trava do prazo se refaz por ela (confirmou o último
     // atrasado → o app libera na hora, sem esperar recarregar).
