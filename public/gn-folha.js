@@ -12,10 +12,11 @@
    No HTML do app: o cartão leva data-rf (tipo) e data-k (chave, única no tipo); o título, .rf-cab
    ou <summary>; a parte que abre, .rf-det.
 
-   gnFolha.ligar({ id, chave, raiz, vista, desenhos, toques, tipos, z, css })
+   gnFolha.ligar({ id, chave, raiz, vista, desenhos, toques, tipos, z, css, rolagem, classe })
      chave    localStorage[chave] = 'antigo' desliga (padrão das suítes, tests/_env.js)
      raiz     seletor de onde ficam os cartões          vista()  a tela atual; mudou, a folha fecha
-     desenhos nomes das funções globais que redesenham  toques   [[função, tipo, chave fixa?]]
+     desenhos nomes das funções globais que redesenham  toques   [[função, tipo ou função(chave) → tipo, chave fixa?]]
+     rolagem  seletor de quem rola, quando não é a página   classe  classe extra da parte de dentro (estilo do app)
      tipos    { t: { por(k, abrir, cartão), refaz(), tit(cartão, k) → [título, linha de baixo], vale?(k, cartão) } }
               sem por = <details>: abre e fecha o próprio elemento. sem refaz = a parte que abre já
               está no HTML, escondida: não precisa redesenhar para abrir.
@@ -106,7 +107,7 @@
       f = document.createElement('div'); f.id = o.id;
       f.innerHTML = '<div class="fl" role="dialog" aria-modal="true" aria-label="Detalhe"><div class="pega"></div>' +
         '<div class="cab"><button type="button" data-rhf="-1" aria-label="Anterior">‹</button><button type="button" data-rhf="1" aria-label="Próximo">›</button>' +
-        '<div class="tit"></div><button type="button" data-rhf="x" aria-label="Fechar">✕</button></div><div class="gav"></div></div>';
+        '<div class="tit"></div><button type="button" data-rhf="x" aria-label="Fechar">✕</button></div><div class="gav' + (o.classe ? ' ' + o.classe : '') + '"></div></div>';
       f.addEventListener('click', function (e) {
         if (e.target === f) return fechar();
         var b = e.target.closest('[data-rhf]'); if (!b) return;
@@ -146,12 +147,16 @@
       if (T.refaz) T.refaz(); else encaixar();
       return !!gaveta().firstElementChild;
     }
-    function pagina() { window.scrollTo(0, yPag); }
+    function rolo() { return o.rolagem ? document.querySelector(o.rolagem) : null; }
+    function altura() { var r = rolo(); return r ? r.scrollTop : window.scrollY; }
+    function pagina() { var r = rolo(); if (r) r.scrollTop = yPag; else window.scrollTo(0, yPag); }
     function abrir(t, k) {
       if (aberta || !TIPOS[t]) return false;
+      // No iPhone o toque não tira o foco: o campo da lista grava antes de a folha abrir.
+      var a = document.activeElement; if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.closest(o.raiz)) a.blur();
       var na = naLista(t).filter(function (x) { return x.getAttribute('data-k') === k; })[0];
       if (!na || (TIPOS[t].vale && !TIPOS[t].vale(k, na))) return false;
-      criar(); yPag = window.scrollY;
+      criar(); yPag = altura();
       aberta = { t: t, k: k, vista: vista() };
       if (!mostrar(k)) { por(TIPOS[t], k, false); aberta = null; return false; }
       el(o.id).classList.add('on'); gaveta().scrollTop = 0; pagina();
@@ -204,7 +209,7 @@
     (o.toques || []).forEach(function (p) {
       embrulhar(p[0], function (orig) {
         return function (a) {
-          try { if (ligado() && !aberta && abrir(p[1], p[2] || String(a))) return; } catch (e) { falhou(e); }
+          try { if (ligado() && !aberta && abrir(typeof p[1] === 'function' ? p[1](String(a)) : p[1], p[2] || String(a))) return; } catch (e) { falhou(e); }
           return orig.apply(this, arguments);
         };
       });
@@ -212,6 +217,12 @@
     document.addEventListener('click', function (e) {
       var s = e.target.closest && e.target.closest(o.raiz + ' details[data-rf] > summary'); if (!s) return;
       try { var c = s.parentNode; if (ligado() && !aberta && abrir(c.getAttribute('data-rf'), c.getAttribute('data-k'))) e.preventDefault(); } catch (x) { falhou(x); }
+    });
+    // O app não redesenha a tela com alguém digitando nela: vale também para o campo que está na folha.
+    embrulhar('gnAdiarSeDigitando', function (orig) {
+      return function (onde, refazer) {
+        return orig.apply(this, arguments) || !!(aberta && onde && onde.matches && onde.matches(o.raiz) && orig(gaveta(), refazer));
+      };
     });
     document.addEventListener('keydown', function (e) { var t = camadas[camadas.length - 1]; if (e.key === 'Escape' && aberta && t && t.nome === nome) fechar(); });
     // Virou para a tela larga com a folha aberta: fecha.
@@ -221,8 +232,9 @@
   // Janela do app que já abria por cima: o voltar do celular fecha a janela, não o app. aberto() olha a tela.
   function janela(nome, elemento, aberto, fechar, ligado) {
     if (!elemento || elemento.__gnJanela) return; elemento.__gnJanela = true;
-    new MutationObserver(function () { if (aberto()) { if (ligado()) camadaAbrir(nome, fechar); } else camadaFechar(nome); })
-      .observe(elemento, { attributes: true, attributeFilter: ['class', 'style'] });
+    var ver = function () { if (aberto()) { if (ligado()) camadaAbrir(nome, fechar); } else camadaFechar(nome); };
+    ver();
+    new MutationObserver(ver).observe(elemento, { attributes: true, attributeFilter: ['class', 'style'] });
   }
   // Janela que o app cria e tira do <body> a cada vez: mesmo cuidado, pelo id dela.
   function avulsa(id, fechar, ligado) {
