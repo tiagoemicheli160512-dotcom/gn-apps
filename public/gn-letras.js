@@ -1,4 +1,4 @@
-/* Letras maiores no celular — Página Inicial, Painel, Check-list e Lojas (25/12/2026).
+/* Letras maiores no celular — todos os apps (Página Inicial, Painel, Check-list e Lojas em 25/12/2026; os outros em 26/12).
    Prévia antes/depois aprovada pelo Tiago. No celular (< 768 px) as letras miúdas sobem cerca de 2 pontos,
    mantendo a ordem de tamanhos (TABELA). De 13 px pra cima, cores, botões e contas ficam iguais; computador e
    impressão não mudam. Só CSS: nenhuma tela é redesenhada.
@@ -13,7 +13,10 @@
   var TABELA = { 6: 9, 7: 10, 7.5: 10, 8: 10.5, 8.5: 11, 9: 11.5, 9.5: 11.5, 10: 12, 10.5: 12, 11: 12.5, 11.5: 12.5, 12: 13, 12.5: 13 };
   // Fica como está: gráfico (escala própria), o cartão especial (arte de tela cheia) e o que for ou estiver dentro de
   // class="let-fixa", pra tabela ou linha apertada em que a letra maior faria um texto cobrir ou cortar o outro.
-  var FORA = ':not(svg *):not(#gn-cartao *):not(.let-fixa):not(.let-fixa *)';
+  var FORA = ':not(svg *):not(#gn-cartao *):not(.let-fixa):not(.let-fixa *):not(.let-cab):not(.let-cab *)';
+  // class="let-cab" = cabeçalho do app (e fileira de números que não cabe maior): nome da pessoa, botões e data já disputam a mesma linha. Vale também para o que vem de <style>.
+  var CAB = ':where(:not(.let-cab):not(.let-cab *))';
+  function semCab(sel) { return /[(]/.test(sel) ? sel : sel.split(',').map(function (p) { return /::/.test(p) ? p : p.trim() + CAB; }).join(','); }
 
   // Nome cortado com "…" (11 px ou mais) também fica: crescer só cortaria antes.
   var css = '@media ' + TELA + '{' + Object.keys(TABELA).map(function (t) {
@@ -41,12 +44,27 @@
     'body #clm-seg button{font-size:12.5px}body #clm-seg button small{font-size:10.5px}' +
     // Lojas: a semana no topo ("21/12/2026 → 27/12/2026") mora numa caixinha estreita.
     '#weekBox .week-range{font-size:11px}' +
+    // Nome de produto, prato ou pessoa: quebra em duas linhas em vez de cortar.
+    '.let-quebra,.prod-row .prod-nome,.user-info .user-name{white-space:normal!important}' +
+    // Caixa: a grade da Conferência por Bandeira tem colunas de largura fixa.
+    'body .cb-linha .cb-app,body .cb-linha .cb-dif,body .cb-linha.soma .cb-in-cab{font-size:10.5px}body .cb-linha .cb-nm{font-size:11px;white-space:normal}' +
+    // Caixa, lista do dia: Reimprimir, Relatório e Reabrir dividem uma linha (com 13, o Reabrir caía para a de baixo).
+    'body .hist-bt{font-size:12px}' +
+    // Gorjetas: três valores lado a lado em cada dia.
+    'body .caixa-row .vl{font-size:9.5px}body .caixa-row .vv{font-size:12px}' +
+    // Mestra: a primeira coluna do Resumo Mensal (90 px).
+    'body .rtbl td:first-child{font-size:11px;white-space:normal}body .rtbl td:first-child[style*="padding-left"]{font-size:10px!important;white-space:nowrap}' +
+    // Inventário: cinco abas embaixo, sem espaço para "Patrimônio" maior.
+    'body .bot-nav .bot-tab{font-size:10px}' +
     // Contagem na bolinha do ícone: a bolinha tem 16 px de altura.
     '.mod-row .mod-badge::after{font-size:9.5px}' +
     // Nome do app embaixo do ícone: maior que isso, "Manutenção" quebra no meio em tela de até 400 px.
     '}@media screen and (max-width:400px){.mod-row .mod-name{font-size:10.5px}' +
     // Tela de 320 px: cada linha do progresso do dia quebrava em duas.
+    // Usuários (nome ao lado dos botões), as cinco abas do Inventário e os três totais da Manutenção.
     '}@media screen and (max-width:340px){.card.dados-prog [style*="font-size"]{font-size:10.5px!important}' +
+    'body .user-info .user-name{font-size:13px;overflow-wrap:anywhere}body .user-info .user-cargo,body .user-info [style*="font-size"]{font-size:11px!important;overflow-wrap:anywhere}' +
+    'body .hist-bt{font-size:11px}body .bot-nav .bot-tab{font-size:9px}body .relat-summary-lab{font-size:9px}body .relat-summary-val{font-size:20px}' +
     '}';
 
   function regras(dono) {
@@ -56,7 +74,7 @@
       if (r.selectorText) {
         var f = r.style.fontSize, n = /^[\d.]+px$/.test(f) ? TABELA[parseFloat(f)] : 0;
         if (!n || /(^|[\s,])(svg|text|tspan)\b|#gn-cartao/.test(r.selectorText)) continue;
-        try { dono.insertRule('@media ' + TELA + '{' + r.selectorText + '{font-size:' + n + 'px' + (r.style.getPropertyPriority('font-size') ? '!important' : '') + '}}', i + 1); } catch (e) {}
+        try { dono.insertRule('@media ' + TELA + '{' + semCab(r.selectorText) + '{font-size:' + n + 'px' + (r.style.getPropertyPriority('font-size') ? '!important' : '') + '}}', i + 1); } catch (e) {}
       } else if (r.cssRules && !/print/.test((r.media && r.media.mediaText) || '') && !/keyframes/i.test(r.cssText.slice(0, 20))) regras(r);
     }
   }
