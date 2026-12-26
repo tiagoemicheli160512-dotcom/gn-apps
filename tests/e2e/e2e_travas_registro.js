@@ -11,7 +11,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
 (async () => {
   const browser = await chromium.launch(CAMINHOS.CHROMIUM ? { executablePath: CAMINHOS.CHROMIUM } : {});
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 900 }, timezoneId: 'America/Sao_Paulo' });
-  await CAMINHOS.fixarRelogio(ctx, '2026-11-30T10:00:00');
+  await CAMINHOS.fixarRelogio(ctx, '2026-12-28T10:00:00');
   const sync = [];
   await ctx.route('**/rest/v1/**', r => {
     if (/rpc\/gn_travas_sync/.test(r.request().url())) sync.push(JSON.parse(r.request().postData()));

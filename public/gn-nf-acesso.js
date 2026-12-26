@@ -21,7 +21,7 @@
   var SB_URL = 'https://ncxttwvpafajnilpjbol.supabase.co';
   var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jeHR0d3ZwYWZham5pbHBqYm9sIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE4NDcyMDEsImV4cCI6MjA5NzQyMzIwMX0.MGDZNGY8GfSzBKAgdR7OhvOeR71i4fj9YseJRhoh5sE';
 
-  var DESDE = '2026-11-23';               // primeira semana cobrada (a mesma da trava do Lojas)
+  var DESDE = '2026-12-21';               // primeira semana cobrada, igual no Lojas (era 23/11; 26/12/2026, Tiago: "Pode mudar pra 21/12")
   // Primeiro dia em que a tela fecha os apps (06/12/2026: "a trava já entrou agora, o certo é
   // amanhã"). O pedido foi "na segunda, quem não tiver lançado as notas vai precisar lançar",
   // mas a 23/11 já estava fechada desde 30/11 e a trava passou a bloquear no sábado em que
