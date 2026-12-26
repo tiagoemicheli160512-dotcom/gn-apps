@@ -55,10 +55,10 @@
     #home-screen[data-pa="hoje"] .dash-wrap.vg-geral > #painel-topo{display:block!important}
     #home-screen[data-pa="hoje"] #painel-topo::before{content:"Acompanhamento";display:block;font-size:11px;font-weight:800;letter-spacing:.6px;
       text-transform:uppercase;color:var(--t2);margin:18px 2px 8px}
-    #home-screen[data-pa="rede"] > :not(.app-hdr):not(#hero):not(#dash-section):not(.pa-menu),
-    #home-screen[data-pa="lojas"] > :not(.app-hdr):not(#hero):not(#dash-section):not(.pa-menu),
-    #home-screen[data-pa="abas"] > :not(.app-hdr):not(#hero):not(#dash-section):not(.pa-menu),
-    #home-screen[data-pa="apps"] > :not(.app-hdr):not(#hero):not(#mod-list):not(#suporte-tecnico):not(.pa-menu){display:none!important}
+    #home-screen[data-pa="rede"] > :not(.app-hdr):not(#hero):not(#dash-section):not(.pa-menu):not(#pt-folha),
+    #home-screen[data-pa="lojas"] > :not(.app-hdr):not(#hero):not(#dash-section):not(.pa-menu):not(#pt-folha),
+    #home-screen[data-pa="abas"] > :not(.app-hdr):not(#hero):not(#dash-section):not(.pa-menu):not(#pt-folha),
+    #home-screen[data-pa="apps"] > :not(.app-hdr):not(#hero):not(#mod-list):not(#suporte-tecnico):not(.pa-menu):not(#pt-folha){display:none!important}
     #home-screen[data-pa="rede"] .vg-p:not(.vg-p-rede){display:none!important}
     #home-screen[data-pa="lojas"] .vg-p:not(.vg-p-lojas){display:none!important}
     #home-screen[data-pa="rede"] .vg-p .vg-sec,#home-screen[data-pa="lojas"] .vg-p .vg-sec{margin-top:4px}

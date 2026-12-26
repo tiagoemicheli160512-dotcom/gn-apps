@@ -15,7 +15,7 @@
      - embaixo da barra, as últimas abas usadas neste aparelho (até 4), a um toque
        (localStorage gn_painel_recentes);
      - as linhas do acompanhamento (#painel-topo, as mesmas do "🏠 Hoje") viram UMA linha
-       "📋 Acompanhamento · N" que abre no lugar.
+       "📋 Acompanhamento · N" que abre no lugar (cada linha abre por cima: gn-painel-folha.js).
    Nada é apagado nem copiado: o HTML do Painel é o mesmo; isto é CSS + uma barra por cima.
 
    Onde NÃO vale: computador (≥768 px), loja específica, menu de baixo desligado
