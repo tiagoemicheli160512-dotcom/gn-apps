@@ -224,5 +224,10 @@
     new MutationObserver(function () { if (aberto()) { if (ligado()) camadaAbrir(nome, fechar); } else camadaFechar(nome); })
       .observe(elemento, { attributes: true, attributeFilter: ['class', 'style'] });
   }
-  window.gnFolha = { ligar: ligar, janela: janela, txt: txt };
+  // Janela que o app cria e tira do <body> a cada vez: mesmo cuidado, pelo id dela.
+  function avulsa(id, fechar, ligado) {
+    new MutationObserver(function () { if (!el(id)) camadaFechar(id); else if (ligado()) camadaAbrir(id, fechar); })
+      .observe(document.body, { childList: true });
+  }
+  window.gnFolha = { ligar: ligar, janela: janela, avulsa: avulsa, txt: txt };
 })();
