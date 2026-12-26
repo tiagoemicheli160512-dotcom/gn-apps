@@ -66,7 +66,8 @@ async function abrir(b, o) {
 const voltar = p => p.goBack().catch(() => {});
 const CARTAO = k => `#content [data-rf][data-k="${k}"]:not(.rf-lugar)`, CAB = k => `${CARTAO(k)} > :is(.rf-cab,summary)`;
 // Toca no cabeçalho fora do campo do nome (que na lista é de corrigir).
-const tocar = (p, k) => p.locator(CAB(k)).evaluate(x => x.scrollIntoView({ block: 'center' })).then(() => p.locator(CAB(k))).then(async l => { const r = await l.boundingBox(); return p.touchscreen.tap(r.x + r.width - 14, r.y + r.height / 2); }).then(() => p.waitForTimeout(80));
+// Rola e mede de uma vez só: o app redesenha a lista depois de gravar, e entre duas medidas o cartão podia estar sendo trocado.
+const tocar = async (p, k) => { await p.waitForSelector(CAB(k)); const r = await p.evaluate(s => { const x = document.querySelector(s); x.scrollIntoView({ block: 'center' }); const q = x.getBoundingClientRect(); return { x: q.right - 14, y: q.top + q.height / 2 }; }, CAB(k)); await p.touchscreen.tap(r.x, r.y); await p.waitForTimeout(80); };
 const igual = (a, q) => q instanceof RegExp ? q.test(a) : a === q;
 const LOJA = [
   { nome: 'pessoa', aba: 'funcs', k: '0', tit: 'ANA', sub: /^Líquido R\$/, prox: 'BRUNO', setas: 'off,on,on', no: 0 },
