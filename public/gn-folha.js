@@ -192,7 +192,7 @@
         if (c && !TIPOS[aberta.t].por) c.open = true;
         if (c && encaixar()) { if (el(o.id).classList.contains('on')) { gaveta().scrollTop = y; pagina(); } }
         else if (mesma && noAr) return;
-        else if (el(o.id).classList.contains('on') && !(mesma && lugar && lugar.isConnected)) { gaveta().innerHTML = ''; fechar(); }
+        else if (el(o.id).classList.contains('on') && !(mesma && lugar && lugar.isConnected)) { if (!lugar || !lugar.isConnected) gaveta().innerHTML = ''; fechar(); }   // o lugar ainda existe: o cartão volta (no Caixa ele é fixo da tela)
       } catch (e) { falhou(e); }
     }
     o.desenhos.forEach(function (n) {

@@ -231,6 +231,7 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_ck_folha')) localStorage.setItem('gn_ck_folha', 'antigo');   // idem, informação do Check-list por cima (gn-checklist-folha.js)
   if (!localStorage.getItem('gn_gj_folha')) localStorage.setItem('gn_gj_folha', 'antigo');   // idem, informação do Gorjetas e da Mestra por cima (gn-gorjeta-folha.js)
   if (!localStorage.getItem('gn_lj_folha')) localStorage.setItem('gn_lj_folha', 'antigo');   // idem, informação do Lojas por cima (gn-lojas-folha.js)
+  if (!localStorage.getItem('gn_cx_folha')) localStorage.setItem('gn_cx_folha', 'antigo');   // idem, informação do Caixa por cima (gn-caixa-folha.js)
 } catch (e) {} };
 try {
   const pw = require('playwright');
