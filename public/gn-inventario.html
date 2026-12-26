@@ -119,11 +119,13 @@ body{background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSys
 .mkt-nome{font-size:14px;font-weight:700}
 .mkt-sub{font-size:10px;color:var(--mut);margin-top:2px}
 .mkt-qty{font-size:26px;font-weight:800;color:var(--ouro);white-space:nowrap}
-.mkt-controls{padding:0 14px 12px;display:flex;gap:8px;align-items:center}
-.qty-wrap{display:flex;align-items:center;gap:6px;flex:1}
+.mkt-controls{padding:0 14px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+/* no celular a linha passava da tela (650 px em 360) e o +, Transferir e Excluir ficavam fora */
+.qty-wrap{display:flex;align-items:center;gap:6px;flex:1 1 160px;min-width:0}
+@media (max-width:767px){.qty-wrap{flex-basis:100%}.mkt-controls .btn-sm{padding-top:9px;padding-bottom:9px}}
 .qty-btn{width:34px;height:34px;border-radius:8px;background:var(--card2);border:1px solid var(--bd);color:var(--txt);font-size:20px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:inherit;flex-shrink:0;line-height:1}
 .qty-btn:active{opacity:.7}
-.qty-input{flex:1;background:var(--card2);border:1px solid var(--bd);color:var(--txt);border-radius:8px;padding:6px 10px;font-size:16px;font-weight:700;text-align:center;font-family:inherit;min-width:0}
+.qty-input{flex:1;background:var(--card2);border:1px solid var(--bd);color:var(--txt);border-radius:8px;padding:6px 10px;font-size:16px;font-weight:700;text-align:center;font-family:inherit;min-width:0;width:0}
 .qty-input:focus{outline:none;border-color:var(--laranja)}
 
 /* HISTORY */
@@ -235,7 +237,7 @@ body{background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSys
       <span id="cloud-badge" style="font-size:10px;font-weight:700;padding:3px 7px;border-radius:99px;"></span>
       <span class="hdr-user" id="hdr-user"></span>
       <button class="btn-logout" onclick="window.location.href='/gn-home.html'" title="Voltar ao início" style="font-size:16px;padding:2px 6px">←</button>
-      <button class="btn-logout" onclick="saveData();toast('✓ Sincronizando...')" style="color:var(--ok);border:1px solid rgba(22,163,74,.3);padding:4px 9px;border-radius:6px;font-size:11px;background:rgba(22,163,74,.08)">☁️<span class="sync-rotulo"> Sync</span></button>
+      <button class="btn-logout" onclick="_invBotaoSync()" style="color:var(--ok);border:1px solid rgba(22,163,74,.3);padding:4px 9px;border-radius:6px;font-size:11px;background:rgba(22,163,74,.08)">☁️<span class="sync-rotulo"> Sync</span></button>
       <button class="btn-logout" data-botao-tema onclick="gnTrocarTema()" title="Mudar pro tema escuro" style="font-size:14px;padding:2px 6px;color:inherit">🌙</button>
       <button class="btn-logout" onclick="doLogout()">Sair</button>
     </div>
@@ -330,6 +332,9 @@ const S = {
   relLojas:   null,         // lojas marcadas no Relatório; null/vazio = só a loja aberta
   relCache:   {},           // {userKey: dados} das OUTRAS lojas, lidos de gn_inventario_cloud
   relCarregando: false,
+  lido:       false,        // só lança depois de ler a loja (nuvem ou cópia deste aparelho)
+  base:       null,         // última versão da nuvem: é contra ela que se sabe o que mudou aqui
+  fonte:      '',           // 'nuvem' | 'copia' | 'erro' | 'carregando' | 'semloja'
 };
 
 // Catálogo global de nomes de patrimônio (gn_patrimonio_catalogo) — compartilhado entre
@@ -371,65 +376,196 @@ function storageKey(){
   return 'gn_inv_v1_'+(S.lojaAtiva||'geral').replace(/[\s/]+/g,'_');
 }
 
-function loadData(){
-  try{
-    const raw=localStorage.getItem(storageKey());
-    S.data=raw?JSON.parse(raw):null;
-  }catch(e){ S.data=null; }
-  if(!S.data) S.data={items:[],saidas:[],mkt:{},mktSaidas:[],mktCustomItems:[]};
-  if(!S.data.mktSaidas) S.data.mktSaidas=[];
-  if(!S.data.mktCustomItems) S.data.mktCustomItems=[];
-  if(!S.data.entradas) S.data.entradas=[];
-  if(!S.data.patrimonio) S.data.patrimonio=[];
-  if(!S.data.patrimonioTransferencias) S.data.patrimonioTransferencias=[];
-  if(!S.data.patrimonioManutencoes) S.data.patrimonioManutencoes=[];
-  MKT_ITEMS.forEach(m=>{ if(S.data.mkt[m.key]==null) S.data.mkt[m.key]=0; });
-  S.data.mktCustomItems.forEach(m=>{ if(S.data.mkt[m.id]==null) S.data.mkt[m.id]=0; });
+// GRAVAR SEM PERDER (26/12/2026). A loja inteira mora numa linha só. O app mandava a tela
+// toda por cima: leitura que falhava abria vazia e o primeiro toque apagava o patrimônio da
+// loja na nuvem; dois celulares juntos, um apagava o que o outro lançou. Agora:
+// · S.base = a última versão lida da nuvem; S.data = a tela. O que sobe é a diferença,
+//   somada ao que está na nuvem naquela hora (gnMesclar3 + `rev`, em gnLinhaMudar);
+// · o que ainda não subiu fica em gn_inv_pend_<loja> e sai sozinho quando a internet volta;
+// · sem conseguir ler e sem cópia no aparelho, a tela avisa e não deixa lançar.
+// Nunca gravar a linha de uma loja fora de _invSinc / _invDireto / _invRecadosEnviar.
+const _invMem={}, _invIndo={};
+const _invClone=o=>JSON.parse(JSON.stringify(o));
+function _invTexto(o){
+  if(Array.isArray(o)) return '['+o.map(_invTexto).join(',')+']';
+  if(o&&typeof o==='object') return '{'+Object.keys(o).filter(k=>o[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+_invTexto(o[k])).join(',')+'}';
+  return JSON.stringify(o===undefined?null:o);
+}
+const _invIgual=(a,b)=>_invTexto(a)===_invTexto(b);
+function _invGuardar(k,v){
+  _invMem[k]=v==null?null:v;
+  try{ if(v==null) localStorage.removeItem(k); else localStorage.setItem(k,JSON.stringify(v)); }catch(_){}
+}
+function _invGuardado(k){
+  if(k in _invMem) return _invMem[k];
+  try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(_){ return null; }
+}
+const _invPendKey=l=>'gn_inv_pend_'+l;
+const _invPend=l=>_invGuardado(_invPendKey(l));
+
+function _invCompleto(d){
+  d=d||{};
+  ['items','saidas','entradas','mktSaidas','mktCustomItems','patrimonio','patrimonioTransferencias','patrimonioManutencoes'].forEach(k=>{ if(!Array.isArray(d[k])) d[k]=[]; });
+  if(!d.mkt) d.mkt={};
+  MKT_ITEMS.forEach(m=>{ if(d.mkt[m.key]==null) d.mkt[m.key]=0; });
+  d.mktCustomItems.forEach(m=>{ if(d.mkt[m.id]==null) d.mkt[m.id]=0; });
+  return d;
 }
 
 function saveData(){
-  try{ localStorage.setItem(storageKey(),JSON.stringify(S.data)); }catch(e){}
-  saveDataCloud();
+  const l=S.lojaAtiva;
+  if(!l||!S.lido) return;
+  const p=_invPend(l), base=p?p.base:S.base;
+  if(_invIgual(S.data,base)) { if(!p) return; }
+  _invGuardar(_invPendKey(l),{base,meu:_invClone(S.data)});
+  _invSinc(l);
 }
 
 function setCloudBadge(mode){
   const el=document.getElementById('cloud-badge');
   if(!el) return;
-  if(mode==='cloud'){el.textContent='☁️ Cloud';el.style.background='rgba(22,163,74,.15)';el.style.color='var(--ok)';el.style.border='1px solid rgba(22,163,74,.3)';}
-  else if(mode==='local'){el.textContent='💾 Local';el.style.background='rgba(184,134,11,.1)';el.style.color='var(--ouro)';el.style.border='1px solid rgba(184,134,11,.2)';}
-  else{el.textContent='';el.style.border='none';el.style.background='none';}
+  const pinta=(t,c,f,b)=>{ el.textContent=t; el.style.color=c; el.style.background=f; el.style.border='1px solid '+b; };
+  if(mode==='cloud') pinta('☁️ Salvo','var(--ok)','rgba(22,163,74,.15)','rgba(22,163,74,.3)');
+  else if(mode==='pend') pinta('⏳ Falta enviar','var(--warn)','rgba(217,119,6,.12)','rgba(217,119,6,.35)');
+  else if(mode==='local') pinta('📴 Sem internet','var(--ouro)','rgba(184,134,11,.1)','rgba(184,134,11,.2)');
+  else{ el.textContent=''; el.style.border='none'; el.style.background='none'; }
 }
 
-async function saveDataCloud(){
-  if(!S.lojaAtiva) return;
-  try{
-    await sb('gn_inventario_cloud',{method:'POST',prefer:'resolution=merge-duplicates',body:{loja:S.lojaAtiva,dados:S.data,atualizado_em:new Date().toISOString(),atualizado_por:S.usuario.nome}});
+const _invLinha=(l,o)=>window.gnLinhaMudar({url:SB_URL,key:SB_KEY,tabela:'gn_inventario_cloud',
+  filtro:'loja=eq.'+encodeURIComponent(l),colunas:'dados',...o});
+const _invCorpo=d=>({dados:d,atualizado_em:nowISO(),atualizado_por:S.usuario?.nome||'—'});
+
+// A nuvem ficou com `final`; a tela parte dela, com o que foi mexido depois de `foto`.
+function _invAplicar(l,foto,final){
+  try{ localStorage.setItem('gn_inv_v1_'+l.replace(/[\s/]+/g,'_'),JSON.stringify(final)); }catch(_){}
+  if(l!==S.lojaAtiva||!S.lido) return;
+  const novo=_invCompleto(gnMesclar3(foto,S.data,final)), mudou=!_invIgual(novo,S.data);
+  S.base=_invClone(final); S.data=_invClone(novo);
+  if(mudou) _invRedesenhar();
+}
+function _invRedesenhar(){
+  const a=document.activeElement;
+  if(S.view!=='list'||S.saidaCtx||S.histCtx||S.entradaCtx||S.patTransferCtx||S.patManutCtx||S.tab==='auditoria') return;
+  if(a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)&&$('app-content')?.contains(a)) return;
+  render();
+}
+
+// Um envio por vez em cada loja. Devolve true quando não sobrou nada por enviar.
+function _invSinc(l){
+  if(_invIndo[l]) return _invIndo[l];
+  return _invIndo[l]=(async()=>{
+    try{
+      await null;   // sem isto, fila vazia terminava antes de a variável existir e travava os próximos envios
+      for(let p; (p=_invPend(l)); ){
+        const foto=_invClone(p.meu); let final=null;
+        await _invLinha(l,{
+          mudar:li=>{ final=_invCompleto(gnMesclar3(p.base,foto,_invCompleto(_invClone(li.dados||{})))); return _invCorpo(final); },
+          criar:()=>{ final=foto; return {loja:l,..._invCorpo(foto)}; } });
+        final=_invClone(final);
+        const q=_invPend(l), meu=q?_invCompleto(gnMesclar3(foto,q.meu,final)):final;
+        _invGuardar(_invPendKey(l),_invIgual(meu,final)?null:{base:final,meu:_invClone(meu)});
+        _invAplicar(l,foto,final);
+      }
+      if(l===S.lojaAtiva&&S.lido){ S.fonte='nuvem'; setCloudBadge('cloud'); }
+      return true;
+    }catch(e){
+      if(l===S.lojaAtiva) setCloudBadge('pend');
+      return false;
+    }finally{ delete _invIndo[l]; }
+  })();
+}
+
+// Mudança que só vale com a nuvem na mão (confirmar recebimento). fn(dados) muda no lugar;
+// devolver false desiste. Devolve false quando desistiu; estoura sem internet.
+async function _invDireto(l,fn){
+  if(!await _invSinc(l)) throw new Error('sem internet');
+  let final=null;
+  await _invLinha(l,{ mudar:li=>{ const d=_invCompleto(_invClone(li.dados||{})); final=null; if(fn(d)===false) return null; final=d; return _invCorpo(d); } });
+  if(!final) return false;
+  _invAplicar(l,_invClone(S.base||final),_invClone(final));
+  return true;
+}
+
+// Avisos pra linha de OUTRA loja (transferência). Fila: antes, se a internet caísse nessa hora,
+// o item saía de uma loja e nunca chegava na outra.
+const _INV_REC='gn_inv_recados';
+function _invRecado(loja,op,reg){ _invGuardar(_INV_REC,(_invGuardado(_INV_REC)||[]).concat([{n:uid(),loja,op,reg}])); }
+let _invRecIndo=null;
+function _invRecadosEnviar(){
+  if(_invRecIndo) return _invRecIndo;
+  return _invRecIndo=(async()=>{
+    try{
+      await null;
+      for(let x; (x=(_invGuardado(_INV_REC)||[])[0]); ){
+        const por=d=>{
+          const t=d.patrimonioTransferencias.find(z=>z.id===x.reg.id);
+          if(x.op==='add'){ if(t) return false; d.patrimonioTransferencias.push(_invClone(x.reg)); }
+          else { if(!t||t.confirmado) return false; Object.assign(t,{confirmado:true,confirmado_em:x.reg.confirmado_em,confirmado_por:x.reg.confirmado_por}); }
+        };
+        await _invLinha(x.loja,{
+          mudar:li=>{ const d=_invCompleto(_invClone(li.dados||{})); return por(d)===false?null:_invCorpo(d); },
+          criar:()=>{ if(x.op!=='add') return null; const d=_invCompleto({}); por(d); return {loja:x.loja,..._invCorpo(d)}; } });
+        _invGuardar(_INV_REC,(_invGuardado(_INV_REC)||[]).filter(z=>z.n!==x.n));
+      }
+      return true;
+    }catch(e){ return false; }
+    finally{ _invRecIndo=null; }
+  })();
+}
+
+// `quieto`: relê sem tirar a tela de quem está usando.
+async function loadDataCloud(quieto){
+  const l=S.lojaAtiva;
+  if(!quieto){ S.lido=false; S.base=null; S.data=_invCompleto({}); S.fonte=l?'carregando':'semloja'; setCloudBadge(''); }
+  if(!l) return;
+  let rows=null;
+  try{ rows=await sb(`gn_inventario_cloud?loja=eq.${encodeURIComponent(l)}&select=dados`); }catch(_){}
+  if(S.lojaAtiva!==l) return;             // trocou de loja no meio: esta leitura não vale mais
+  const p=_invPend(l);
+  if(Array.isArray(rows)){
+    const srv=_invCompleto((rows[0]&&rows[0].dados)||{}), antes=S.data, tinha=S.lido;
+    S.base=_invClone(srv);
+    S.data=_invCompleto(p?_invClone(gnMesclar3(p.base,p.meu,srv)):_invClone(srv));
+    if(p) _invGuardar(_invPendKey(l),_invIgual(S.data,srv)?null:{base:srv,meu:_invClone(S.data)});
+    S.lido=true; S.fonte='nuvem'; S.lidoEm=Date.now();
+    try{ localStorage.setItem(storageKey(),JSON.stringify(srv)); }catch(_){}
     setCloudBadge('cloud');
-  }catch(e){ setCloudBadge('local'); }
+    if(p) _invSinc(l);
+    if(quieto){ if(!tinha) render(); else if(!_invIgual(antes,S.data)) _invRedesenhar(); }
+    return;
+  }
+  if(quieto) return;
+  let copia=p?p.base:null;
+  if(!copia){ try{ copia=JSON.parse(localStorage.getItem(storageKey())||'null'); }catch(_){} }
+  if(!copia){ S.fonte='erro'; setCloudBadge('local'); return; }
+  S.base=_invCompleto(_invClone(copia)); S.data=_invCompleto(_invClone(p?p.meu:copia));
+  S.lido=true; S.fonte='copia'; setCloudBadge(p?'pend':'local');
 }
 
-async function loadDataCloud(){
-  if(!S.lojaAtiva){ loadData(); return; }
-  try{
-    const rows=await sb(`gn_inventario_cloud?loja=eq.${encodeURIComponent(S.lojaAtiva)}&select=dados,atualizado_em`);
-    if(rows&&rows.length&&rows[0].dados){
-      S.data=rows[0].dados;
-      if(!S.data.mktSaidas) S.data.mktSaidas=[];
-      if(!S.data.mktCustomItems) S.data.mktCustomItems=[];
-      if(!S.data.entradas) S.data.entradas=[];
-      if(!S.data.patrimonio) S.data.patrimonio=[];
-      if(!S.data.patrimonioTransferencias) S.data.patrimonioTransferencias=[];
-      if(!S.data.patrimonioManutencoes) S.data.patrimonioManutencoes=[];
-      MKT_ITEMS.forEach(m=>{ if(S.data.mkt[m.key]==null) S.data.mkt[m.key]=0; });
-      S.data.mktCustomItems.forEach(m=>{ if(S.data.mkt[m.id]==null) S.data.mkt[m.id]=0; });
-      try{ localStorage.setItem(storageKey(),JSON.stringify(S.data)); }catch(_){}
-      setCloudBadge('cloud');
-      return;
-    }
-  }catch(e){}
-  loadData();
-  setCloudBadge('local');
+async function _invBotaoSync(){
+  if(!S.lojaAtiva) return;
+  toast('Sincronizando…');
+  const ok=await _invSinc(S.lojaAtiva); _invRecadosEnviar(); _audEnviar();
+  await loadDataCloud(true);
+  toast(ok&&S.fonte==='nuvem'?'✅ Tudo salvo na nuvem':'📴 Sem internet: o que você lançou está guardado e vai sozinho quando voltar');
 }
+
+// Tenta de novo sozinho: o que não subiu (de qualquer loja), avisos e a leitura que falhou.
+async function _invTentar(){
+  if(!S.usuario) return;
+  const ls=new Set(Object.keys(_invMem).filter(k=>k.startsWith('gn_inv_pend_')));
+  try{ for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if(k.startsWith('gn_inv_pend_')) ls.add(k); } }catch(_){}
+  for(const k of ls) if(_invGuardado(k)) await _invSinc(k.slice(12));
+  await _invRecadosEnviar(); await _audEnviar();
+  if(S.lojaAtiva&&S.fonte!=='nuvem'&&S.fonte!=='carregando') await loadDataCloud(true);
+}
+setInterval(_invTentar,10000);
+window.addEventListener('online',_invTentar);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){ _qtdSoltar(); return; }
+  if(S.usuario&&S.lido&&Date.now()-(S.lidoEm||0)>60000) loadDataCloud(true);
+});
+window.addEventListener('pagehide',()=>_qtdSoltar());
 
 // ─── AUTH ────────────────────────────────────────────────
 async function doLogin(){
@@ -469,6 +605,7 @@ async function iniciarApp(){
   _resolverLojaAtiva();
   await loadDataCloud();
   _carregarCatalogoPatrimonio();
+  _invTentar();
   $('login').classList.add('hidden');
   $('app').classList.remove('hidden');
   $('hdr-user').textContent=S.usuario.nome+(S.usuario.loja?' · '+S.usuario.loja:'');
@@ -477,6 +614,7 @@ async function iniciarApp(){
 }
 
 function doLogout(){
+  _qtdSoltar();
   try{ localStorage.removeItem(SESSION_KEY); }catch(_){}
   S.usuario=null; S.data=null; S.lojaAtiva=null; S.lojaForcada=null;
   $('app').classList.add('hidden');
@@ -510,17 +648,17 @@ function _resolverLojaAtiva(){
 }
 
 function atualizarHeaderLoja(){
-  $('hdr-sub').textContent=S.lojaAtiva||'Sem loja definida';
-  if($('sidebar-loja')) $('sidebar-loja').textContent=S.lojaAtiva||'';
+  $('hdr-sub').textContent=S.lojaAtiva?_lojaDisplay(S.lojaAtiva):'Sem loja definida';
+  if($('sidebar-loja')) $('sidebar-loja').textContent=S.lojaAtiva?_lojaDisplay(S.lojaAtiva):'';
   const sel=$('selLoja');
   if(!sel) return;
-  if(!sel.dataset.built){
+  {   // refeito sempre: a situação da loja (inativa) pode chegar depois da tela
+    sel.innerHTML='';
     (window.GN_LOJAS||[]).forEach(l=>{
       const o=document.createElement('option');
-      o.value=l.userKey; o.textContent='● '+l.display; o.style.color=l.cor||'var(--txt)';
+      o.value=l.userKey; o.textContent='● '+l.display+(l.inativa?' (inativa)':''); o.style.color=l.cor||'var(--txt)';
       sel.appendChild(o);
     });
-    sel.dataset.built='1';
   }
   sel.value=S.lojaAtiva||'';
   sel.style.display=S.lojaForcada?'none':'';
@@ -538,15 +676,27 @@ async function changeLojaAtiva(v){
   S.lojaAtiva=v;
   S.relLojas=null;   // trocou de loja: o relatório volta a ser só o dela
   try{ localStorage.setItem('gn_inv_loja_ativa',v); }catch(_){}
+  _qtdSoltar();
   atualizarHeaderLoja();
-  await loadDataCloud();
+  const carga=loadDataCloud();
   setTab('inventario');
+  await carga;
+  if(S.lojaAtiva===v) setTab(S.tab);
 }
 
 // ─── NAVIGATION ──────────────────────────────────────────
 function setTab(tab){
   S.tab=tab; S.view='list'; S.saidaCtx=null; S.histCtx=null; S.entradaCtx=null; S.editCtx=null; S.invBusca=''; S.patTransferCtx=null; S.patManutCtx=null;
+  _setorComItens();
   render();
+}
+// Setor vazio com item em outro setor parecia "não há nada lançado": abre no que tem mais.
+function _setorComItens(){
+  const lista=S.tab==='patrimonio'?S.data?.patrimonio:S.tab==='inventario'?S.data?.items:null;
+  if(!lista||!lista.length||lista.some(i=>i.setor===S.setor)) return;
+  const n={}; lista.forEach(i=>{ n[i.setor]=(n[i.setor]||0)+1; });
+  const melhor=SETORES.map(x=>x.key).filter(k=>n[k]).sort((a,b)=>n[b]-n[a])[0];
+  if(melhor) S.setor=melhor;
 }
 
 function setSetor(idx){ S.setor=SETORES[idx].key; render(); }
@@ -578,11 +728,20 @@ function render(){
   });
   // FAB on inventory, marketing or patrimônio list
   const fab=$('fab');
-  const showFab=(S.tab==='inventario'||S.tab==='marketing'||S.tab==='patrimonio')&&S.view==='list'&&!S.saidaCtx&&!S.histCtx&&!S.entradaCtx&&!S.patTransferCtx&&!S.patManutCtx;
+  const showFab=(S.tab==='inventario'||S.tab==='marketing'||S.tab==='patrimonio')&&S.view==='list'&&!S.saidaCtx&&!S.histCtx&&!S.entradaCtx&&!S.patTransferCtx&&!S.patManutCtx&&S.lido;
   if(showFab) fab.classList.remove('hidden');
   else fab.classList.add('hidden');
 
   const c=$('app-content');
+  if(!S.lido&&S.tab!=='auditoria'){
+    c.innerHTML=S.fonte==='carregando'
+      ?`<div class="empty-state"><div class="empty-icon">⏳</div><div>Carregando ${esc(_lojaDisplay(S.lojaAtiva))}…</div></div>`
+      :S.fonte==='semloja'?`<div class="empty-state"><div class="empty-icon">🏪</div><div>Sem loja definida</div></div>`
+      :`<div class="empty-state"><div class="empty-icon">📴</div><div>Não consegui ler o inventário de ${esc(_lojaDisplay(S.lojaAtiva))}</div>
+        <div class="empty-hint">Verifique a internet. Nada pode ser lançado até a lista carregar.</div>
+        <button class="btn-sm pri" style="margin-top:14px;padding:12px 20px" onclick="_invTentarLer()">Tentar de novo</button></div>`;
+    return;
+  }
   if(S.histCtx){ renderHistPanel(c); return; }
   if(S.saidaCtx){ renderSaidaPanel(c); return; }
   if(S.entradaCtx){ renderEntradaPanel(c); return; }
@@ -620,7 +779,6 @@ function renderInventario(c){
 
   const list=items.length
     ?items.map((item)=>{
-      const globalIdx=S.data.items.indexOf(item);
       const saidas=S.data.saidas.filter(s=>s.item_id===item.id);
       const alertLow=item.minimo>0&&item.quantidade<item.minimo;
       return `<div class="icard" style="${alertLow?'border-color:rgba(220,38,38,.35)':''}">
@@ -633,10 +791,10 @@ function renderInventario(c){
           <div class="icard-qty" style="${alertLow?'color:var(--erro)':''}">${item.quantidade}</div>
         </div>
         <div class="icard-actions">
-          <button class="btn-sm pri" onclick="openSaida('inv',${globalIdx})">↩ Saída</button>
-          <button class="btn-sm ok" onclick="openEntrada('inv',${globalIdx})">➕ Entrada</button>
-          <button class="btn-sm edit" onclick="openEdit(${globalIdx})">✏️ Editar</button>
-          <button class="btn-sm sec" onclick="openHist('inv',${globalIdx})">📋 Histórico</button>
+          <button class="btn-sm pri" onclick="openSaida('inv','${esc(item.id)}')">↩ Saída</button>
+          <button class="btn-sm ok" onclick="openEntrada('inv','${esc(item.id)}')">➕ Entrada</button>
+          <button class="btn-sm edit" onclick="openEdit('${esc(item.id)}')">✏️ Editar</button>
+          <button class="btn-sm sec" onclick="openHist('inv','${esc(item.id)}')">📋 Histórico</button>
           <button class="btn-sm dan" onclick="delItem('${esc(item.id)}')">🗑️</button>
         </div>
       </div>`;
@@ -694,7 +852,11 @@ function renderAddItem(c){
   setTimeout(()=>$('f-nome')?.focus(),60);
 }
 
+async function _invTentarLer(){ toast('Tentando…'); await loadDataCloud(); setTab(S.tab); }
+
 function cancelView(){ S.view='list'; S.saidaCtx=null; S.histCtx=null; S.entradaCtx=null; S.editCtx=null; S.patTransferCtx=null; S.patManutCtx=null; render(); }
+
+const _itemInv=id=>(S.data.items||[]).find(i=>i.id===id);
 
 function addItem(){
   const nome=($('f-nome')?.value||'').trim();
@@ -705,6 +867,7 @@ function addItem(){
   S.data.items.push({id:uid(),nome,setor,quantidade:qty,minimo,criado_em:nowISO(),criado_por:S.usuario.nome});
   saveData(); S.setor=setor; S.view='list';
   toast('✅ Item adicionado!'); render();
+  _logAuditoriaInv('ADICIONAR_ITEM',{item:nome,quantidade:qty,setor});
 }
 
 function delItem(id){
@@ -743,7 +906,7 @@ function renderMarketing(c){
         <div class="qty-wrap">
           <button class="qty-btn" onclick="mktAdj('${esc(m.id)}',-1,${idx})">−</button>
           <input class="qty-input" type="number" min="0" id="mkt-q-${idx}" value="${qty}"
-            onchange="mktSetKey('${esc(m.id)}',this.value,${idx})" onblur="mktSetKey('${esc(m.id)}',this.value,${idx})">
+            onchange="mktSetKey('${esc(m.id)}',this.value,${idx})">
           <button class="qty-btn" onclick="mktAdj('${esc(m.id)}',1,${idx})">+</button>
         </div>
         <button class="btn-sm pri" onclick="openSaida('mkt','${esc(m.id)}')">↩ Saída</button>
@@ -799,6 +962,7 @@ function addMktItem(){
   S.data.mkt[id]=qty;
   saveData(); S.view='list';
   toast('✅ Item adicionado!'); render();
+  _logAuditoriaInv('ADICIONAR_ITEM_MKT',{item:nome,quantidade:qty});
 }
 
 function delMktItem(id){
@@ -811,18 +975,13 @@ function delMktItem(id){
   if(item) _logAuditoriaInv('EXCLUIR_ITEM_MKT',{item:item.nome});
 }
 
-function mktAdj(key,delta,idx){
-  S.data.mkt[key]=Math.max(0,(S.data.mkt[key]||0)+delta);
-  saveData();
-  const v=S.data.mkt[key];
-  const qi=$(`mkt-q-${idx}`); if(qi) qi.value=v;
-  const dq=$(`mkt-dq-${idx}`); if(dq) dq.textContent=v;
-}
-
-function mktSetKey(key,val,idx){
-  S.data.mkt[key]=Math.max(0,parseInt(val,10)||0);
-  saveData();
-  const v=S.data.mkt[key];
+const _mktNome=id=>allMktList().find(m=>m.id===id)?.nome||id;
+function mktAdj(key,delta,idx){ _mktPor(key,(S.data.mkt[key]||0)+delta,idx); }
+function mktSetKey(key,val,idx){ _mktPor(key,parseInt(val,10),idx); }
+function _mktPor(key,v,idx){
+  const de=S.data.mkt[key]||0;
+  v=Number.isFinite(v)?Math.max(0,v):de;      // campo apagado não é zero: volta o número de antes
+  if(v!==de){ S.data.mkt[key]=v; _qtdMudou('mkt|'+key,{item:_mktNome(key),setor:'Marketing'},de,v); saveData(); }
   const qi=$(`mkt-q-${idx}`); if(qi) qi.value=v;
   const dq=$(`mkt-dq-${idx}`); if(dq) dq.textContent=v;
 }
@@ -834,7 +993,7 @@ function renderSaidaPanel(c){
   const ctx=S.saidaCtx;
   let nome,maxQty;
   if(ctx.type==='inv'){
-    const item=S.data.items[ctx.ref];
+    const item=_itemInv(ctx.ref);
     if(!item){ cancelView(); return; }
     nome=item.nome; maxQty=item.quantidade;
   } else {
@@ -880,7 +1039,7 @@ function confirmarSaida(){
 
   let itemNome='';
   if(ctx.type==='inv'){
-    const item=S.data.items[ctx.ref];
+    const item=_itemInv(ctx.ref);
     if(!item){ toast('Item não encontrado'); return; }
     if(qty>item.quantidade){ toast(`Máximo: ${item.quantidade}`); return; }
     item.quantidade-=qty;
@@ -891,7 +1050,7 @@ function confirmarSaida(){
     const avail=S.data.mkt[key]||0;
     if(qty>avail){ toast(`Máximo: ${avail}`); return; }
     S.data.mkt[key]=avail-qty;
-    itemNome=key;
+    itemNome=_mktNome(key);
     S.data.mktSaidas.push({id:uid(),item:key,quantidade:qty,obs,data:nowISO(),usuario:S.usuario.nome});
   }
   saveData(); S.saidaCtx=null; toast('✅ Saída registrada!'); render();
@@ -905,7 +1064,7 @@ function renderHistPanel(c){
   const ctx=S.histCtx;
   let nome,saidas;
   if(ctx.type==='inv'){
-    const item=S.data.items[ctx.ref];
+    const item=_itemInv(ctx.ref);
     if(!item){ cancelView(); return; }
     nome=item.nome;
     saidas=[...S.data.saidas.filter(s=>s.item_id===item.id)].sort((a,b)=>b.data.localeCompare(a.data));
@@ -960,7 +1119,7 @@ function delSaida(type,id){
     const s=S.data.mktSaidas.find(x=>x.id===id);
     if(s){
       S.data.mkt[s.item]=(S.data.mkt[s.item]||0)+s.quantidade;
-      itemNome=s.item; qtdRestaurada=s.quantidade;
+      itemNome=_mktNome(s.item); qtdRestaurada=s.quantidade;
       S.data.mktSaidas=S.data.mktSaidas.filter(x=>x.id!==id);
     }
   }
@@ -973,7 +1132,7 @@ function openEntrada(type,ref){ S.entradaCtx={type,ref}; render(); }
 
 function renderEntradaPanel(c){
   const ctx=S.entradaCtx;
-  const item=S.data.items[ctx.ref];
+  const item=_itemInv(ctx.ref);
   if(!item){ cancelView(); return; }
   c.innerHTML=`
     <div class="back-hdr">
@@ -1008,7 +1167,7 @@ function confirmarEntrada(){
   const qty=parseInt($('e-qty')?.value||0,10);
   const obs=($('e-obs')?.value||'').trim();
   if(!qty||qty<1){ toast('Quantidade inválida'); return; }
-  const item=S.data.items[ctx.ref];
+  const item=_itemInv(ctx.ref);
   if(!item){ toast('Item não encontrado'); return; }
   item.quantidade+=qty;
   S.data.entradas.push({id:uid(),item_id:item.id,item_nome:item.nome,setor:item.setor,quantidade:qty,obs,data:nowISO(),usuario:S.usuario.nome});
@@ -1020,7 +1179,7 @@ function confirmarEntrada(){
 function openEdit(idx){ S.view='edit'; S.editCtx=idx; render(); }
 
 function renderEditItem(c){
-  const item=S.data.items[S.editCtx];
+  const item=_itemInv(S.editCtx);
   if(!item){ cancelView(); return; }
   c.innerHTML=`
     <div class="back-hdr">
@@ -1060,7 +1219,7 @@ function renderEditItem(c){
 }
 
 function saveEditItem(){
-  const item=S.data.items[S.editCtx];
+  const item=_itemInv(S.editCtx);
   if(!item){ cancelView(); return; }
   const nome=($('ed-nome')?.value||'').trim();
   const setor=$('ed-setor')?.value||item.setor;
@@ -1120,7 +1279,7 @@ function toggleRelLoja(key){
   S.relLojas=nova; render(); _relCarregarLojas();
 }
 function relTodasLojas(){
-  S.relLojas=(window.GN_LOJAS||[]).map(l=>l.userKey);
+  S.relLojas=(window.GN_LOJAS||[]).filter(l=>!l.inativa).map(l=>l.userKey);
   render(); _relCarregarLojas();
 }
 function relSoLojaAtual(){ S.relLojas=[S.lojaAtiva]; render(); }
@@ -1243,12 +1402,12 @@ function renderRelatorioMulti(c){
 
 function renderRelatorio(c){
   if(_relMulti()){ renderRelatorioMulti(c); return; }
-  const loja=S.lojaAtiva||'Loja';
+  const loja=S.lojaAtiva?_lojaDisplay(S.lojaAtiva):'Loja';
   const hoje=new Date().toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric'});
   const itemsAbaixo=S.data.items.filter(i=>i.minimo>0&&i.quantidade<i.minimo);
   const bannerAlerta=itemsAbaixo.length?`
     <div style="background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.3);border-radius:10px;padding:12px 14px;margin-bottom:10px">
-      <div style="font-size:12px;font-weight:800;color:var(--erro);margin-bottom:8px">⚠️ ${itemsAbaixo.length} item${itemsAbaixo.length!==1?'s':''} abaixo do mínimo</div>
+      <div style="font-size:12px;font-weight:800;color:var(--erro);margin-bottom:8px">⚠️ ${itemsAbaixo.length} ${itemsAbaixo.length!==1?'itens':'item'} abaixo do mínimo</div>
       ${itemsAbaixo.slice(0,8).map(i=>`
         <div style="display:flex;justify-content:space-between;font-size:11px;padding:4px 0;border-bottom:1px solid rgba(220,38,38,.1)">
           <span style="color:var(--txt)">${setorIcon(i.setor)} ${esc(i.nome)}</span>
@@ -1268,7 +1427,7 @@ function renderRelatorio(c){
 
   const invRows=porSetor.map(s=>
     `<div class="relat-row">
-      <div class="relat-name">${s.icon} ${esc(s.key)} (${s.items.length} iten${s.items.length!==1?'s':''})</div>
+      <div class="relat-name">${s.icon} ${esc(s.key)} (${s.items.length} ${s.items.length!==1?'itens':'item'})</div>
       <div class="relat-val">${s.totalQty}</div>
     </div>`).join('');
 
@@ -1296,7 +1455,7 @@ function renderRelatorio(c){
       <div class="relat-card">
         <div class="relat-title">📦 Inventário</div>
         ${invRows||`<div style="color:var(--mut);font-size:12px;text-align:center;padding:12px 0">Sem itens cadastrados</div>`}
-        ${totalInvItems?`<div class="relat-total"><span>Total</span><span style="color:var(--ouro)">${totalInvQty} un · ${totalInvItems} item${totalInvItems!==1?'s':''}</span></div>`:''}
+        ${totalInvItems?`<div class="relat-total"><span>Total</span><span style="color:var(--ouro)">${totalInvQty} un · ${totalInvItems} ${totalInvItems!==1?'itens':'item'}</span></div>`:''}
       </div>
       <div class="relat-card">
         <div class="relat-title">📣 Marketing</div>
@@ -1353,7 +1512,7 @@ function _buildTextoMultiLojas(wpp){
 
 function _buildTextoInventario(){
   if(_relMulti()) return _buildTextoMultiLojas(false);
-  const loja=S.lojaAtiva||'Loja';
+  const loja=S.lojaAtiva?_lojaDisplay(S.lojaAtiva):'Loja';
   const hoje=new Date().toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric'});
   let txt=`GN Inventário — ${loja}\n${hoje}\n`;
   txt+=`\n─ INVENTÁRIO ─\n`;
@@ -1378,7 +1537,7 @@ function _buildTextoInventario(){
 
 function compartilharWpp(){
   if(_relMulti()){ _enviarWpp(_buildTextoMultiLojas(true)); return; }
-  const loja=S.lojaAtiva||'Loja';
+  const loja=S.lojaAtiva?_lojaDisplay(S.lojaAtiva):'Loja';
   const hoje=new Date().toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric'});
   let txt=`📦 *GN Inventário — ${loja}*\n📅 ${hoje}\n`;
 
@@ -1427,7 +1586,7 @@ function gerarPDF(texto, titulo) {
   window.gnRelatorioPDFTexto(texto, titulo);
 }
 function _tituloRelatorio(){
-  return _relMulti()?`GN Inventário — ${_relLojasSel().length} lojas`:`GN Inventário — ${S.lojaAtiva||'Loja'}`;
+  return _relMulti()?`GN Inventário — ${_relLojasSel().length} lojas`:`GN Inventário — ${S.lojaAtiva?_lojaDisplay(S.lojaAtiva):'Loja'}`;
 }
 function gerarPDFInventario(){ gerarPDF(_buildTextoInventario(),_tituloRelatorio()); }
 
@@ -1511,29 +1670,6 @@ function _lojaDisplay(userKey){
   return (window.GN_LOJAS||[]).find(l=>l.userKey===userKey)?.display || userKey || '—';
 }
 
-// Lê/grava a linha de OUTRA loja em gn_inventario_cloud — necessário pra registrar a
-// transferência dos dois lados (mesma técnica de sbPushLoja() do app Lojas). A mesma linha
-// guarda TODOS os dados do Inventário/Marketing daquela loja (não só patrimônio) — por
-// isso precisa completar todos os campos que loadDataCloud()/loadData() esperam (senão o
-// próximo carregamento da OUTRA loja quebra em MKT_ITEMS.forEach por causa de "mkt"
-// undefined, cai no catch, e descarta os dados da nuvem voltando pro armazenamento local).
-async function _fetchDadosLoja(lojaKey){
-  const rows=await sb(`gn_inventario_cloud?loja=eq.${encodeURIComponent(lojaKey)}&select=dados`);
-  const d=(rows&&rows[0]&&rows[0].dados)||{};
-  if(!d.items) d.items=[];
-  if(!d.saidas) d.saidas=[];
-  if(!d.entradas) d.entradas=[];
-  if(!d.mkt) d.mkt={};
-  if(!d.mktSaidas) d.mktSaidas=[];
-  if(!d.mktCustomItems) d.mktCustomItems=[];
-  if(!d.patrimonio) d.patrimonio=[];
-  if(!d.patrimonioTransferencias) d.patrimonioTransferencias=[];
-  return d;
-}
-async function _pushDadosLoja(lojaKey,dados){
-  await sb('gn_inventario_cloud',{method:'POST',prefer:'resolution=merge-duplicates',body:{loja:lojaKey,dados,atualizado_em:nowISO(),atualizado_por:S.usuario.nome}});
-}
-
 // tipo: 'patrimonio' | 'mkt' — os dois compartilham S.data.patrimonioTransferencias,
 // diferenciados pelo campo t.tipo (registros antigos sem o campo contam como 'patrimonio').
 function _patPendentesDestino(tipo){ return (S.data.patrimonioTransferencias||[]).filter(t=>t.destino===S.lojaAtiva&&!t.confirmado&&(t.tipo||'patrimonio')===tipo); }
@@ -1583,7 +1719,6 @@ function renderPatrimonio(c){
 
   const items=(S.data.patrimonio||[]).filter(i=>i.setor===S.setor);
   const list=items.length?items.map(item=>{
-    const idx=S.data.patrimonio.indexOf(item);
     return `<div class="icard">
       <div class="icard-head">
         <div class="icard-icon">${setorIcon(item.setor)}</div>
@@ -1594,10 +1729,10 @@ function renderPatrimonio(c){
       </div>
       <div class="mkt-controls" style="padding:0 12px 10px">
         <div class="qty-wrap">
-          <button class="qty-btn" onclick="patAdj(${idx},-1)">−</button>
-          <input class="qty-input" type="number" min="0" id="pat-q-${idx}" value="${item.quantidade}"
-            onchange="patSetQty(${idx},this.value)" onblur="patSetQty(${idx},this.value)">
-          <button class="qty-btn" onclick="patAdj(${idx},1)">+</button>
+          <button class="qty-btn" onclick="patAdj('${esc(item.id)}',-1)">−</button>
+          <input class="qty-input" type="number" min="0" id="pat-q-${esc(item.id)}" value="${item.quantidade}"
+            onchange="patSetQty('${esc(item.id)}',this.value)">
+          <button class="qty-btn" onclick="patAdj('${esc(item.id)}',1)">+</button>
         </div>
         <button class="btn-sm pri" onclick="openTransferPatrimonio('${esc(item.id)}')">🔁 Transferir</button>
         <button class="btn-sm sec" onclick="openManutencaoPatrimonio('${esc(item.id)}')">🔧 Manutenção</button>
@@ -1695,7 +1830,34 @@ function _atualizarFpJaExiste(){
     :'';
 }
 
-async function addPatrimonioItem(){
+// Nome igual no catálogo (sem ligar pra maiúscula, acento e espaço) é o mesmo item.
+const _catChave=n=>String(n||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toLowerCase();
+async function _catPegarOuCriar(nome){
+  const acha=()=>_patCatalogo.find(it=>_catChave(it.nome)===_catChave(nome));
+  _patCatalogo=await sb('gn_patrimonio_catalogo?select=id,nome&order=nome.asc');
+  if(acha()) return acha();
+  try{
+    const rows=await sb('gn_patrimonio_catalogo',{method:'POST',prefer:'return=representation',body:{nome,criado_por:S.usuario.nome}});
+    const novo={id:rows[0].id,nome};
+    _patCatalogo.push(novo); _patCatalogo.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+    return novo;
+  }catch(e){                                   // outro aparelho criou o mesmo nome agora
+    _patCatalogo=await sb('gn_patrimonio_catalogo?select=id,nome&order=nome.asc');
+    if(acha()) return acha();
+    throw e;
+  }
+}
+// Um toque por vez: o segundo toque no Salvar lançava o mesmo item de novo.
+const _ocupado=new Set();
+async function _umaVez(k,fn){
+  if(_ocupado.has(k)) return;
+  _ocupado.add(k);
+  try{ return await fn(); } finally{ _ocupado.delete(k); }
+}
+
+function addPatrimonioItem(){ return _umaVez('addPat',_addPatrimonioItem); }
+async function _addPatrimonioItem(){
+  const loja=S.lojaAtiva;
   const catId=$('fp-catalogo')?.value||'';
   const setor=$('fp-setor')?.value||S.setor;
   const qty=Math.max(0,parseInt($('fp-qty')?.value||0,10)||0);
@@ -1703,12 +1865,9 @@ async function addPatrimonioItem(){
   if(catId==='__novo__'){
     nome=($('fp-nome-novo')?.value||'').trim();
     if(!nome){ toast('Digite o nome do novo item'); return; }
-    try{
-      const rows=await sb('gn_patrimonio_catalogo',{method:'POST',prefer:'return=representation',body:{nome,criado_por:S.usuario.nome}});
-      catalogoId=rows[0].id;
-      _patCatalogo.push({id:catalogoId,nome});
-      _patCatalogo.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
-    }catch(e){ toast('⚠️ Erro ao criar item no catálogo'); return; }
+    try{ const c=await _catPegarOuCriar(nome); catalogoId=c.id; nome=c.nome; }
+    catch(e){ toast('⚠️ Sem internet: não consegui criar o item. Tente de novo.'); return; }
+    if(S.lojaAtiva!==loja||S.view!=='addPat') return;   // saiu do formulário enquanto criava
   }else{
     const cat=_patCatalogo.find(it=>it.id===catId);
     if(!cat){ toast('Escolha um item'); return; }
@@ -1733,17 +1892,14 @@ async function addPatrimonioItem(){
   render();
 }
 
-function patAdj(idx,delta){
-  const it=S.data.patrimonio[idx]; if(!it) return;
-  it.quantidade=Math.max(0,it.quantidade+delta);
-  saveData();
-  const qi=$(`pat-q-${idx}`); if(qi) qi.value=it.quantidade;
-}
-function patSetQty(idx,val){
-  const it=S.data.patrimonio[idx]; if(!it) return;
-  it.quantidade=Math.max(0,parseInt(val,10)||0);
-  saveData();
-  const qi=$(`pat-q-${idx}`); if(qi) qi.value=it.quantidade;
+function patAdj(id,delta){ const it=_itemPat(id); if(it) _patPor(it,(Number(it.quantidade)||0)+delta); }
+function patSetQty(id,val){ const it=_itemPat(id); if(it) _patPor(it,parseInt(val,10)); }
+const _itemPat=id=>(S.data.patrimonio||[]).find(i=>i.id===id);
+function _patPor(it,v){
+  const de=Number(it.quantidade)||0;
+  v=Number.isFinite(v)?Math.max(0,v):de;      // campo apagado não é zero: volta o número de antes
+  if(v!==de){ it.quantidade=v; _qtdMudou('pat|'+it.id,{item:it.nome,setor:it.setor},de,v); saveData(); }
+  const qi=$('pat-q-'+it.id); if(qi) qi.value=v;
 }
 
 function delPatrimonioItem(id){
@@ -1770,7 +1926,7 @@ function renderTransferPatrimonio(c){
     if(!item){ S.patTransferCtx=null; render(); return; }
     nome=item.nome; maxQty=item.quantidade;
   }
-  const destinos=(window.GN_LOJAS||[]).filter(l=>l.userKey!==S.lojaAtiva);
+  const destinos=(window.GN_LOJAS||[]).filter(l=>l.userKey!==S.lojaAtiva&&!l.inativa);
   c.innerHTML=`
     <div class="back-hdr">
       <button class="back-btn" onclick="cancelView()">← Voltar</button>
@@ -1828,7 +1984,7 @@ async function confirmarTransferPatrimonio(){
     if(!item) return;
     if(qty<=0||qty>item.quantidade){ toast('Quantidade inválida'); return; }
     registro={
-      id:uid(), tipo:'patrimonio', origem:S.lojaAtiva, destino, catalogo_id:item.catalogo_id,
+      id:uid(), tipo:'patrimonio', origem:S.lojaAtiva, destino, catalogo_id:item.catalogo_id, item_id:item.id,
       item_nome:item.nome, setor:item.setor, quantidade:qty, motivo,
       criado_em:nowISO(), criado_por:S.usuario.nome,
       confirmado:false, confirmado_em:null, confirmado_por:null,
@@ -1840,87 +1996,83 @@ async function confirmarTransferPatrimonio(){
   S.data.patrimonioTransferencias.push(registro);
   saveData();
 
-  // Grava o mesmo registro (mesmo id) na linha da loja de destino, pra ela ver a pendência
-  try{
-    const dadosDestino=await _fetchDadosLoja(destino);
-    dadosDestino.patrimonioTransferencias.push(registro);
-    await _pushDadosLoja(destino,dadosDestino);
-  }catch(e){
-    toast('⚠️ Salvo aqui, mas não consegui avisar a loja de destino agora — tente novamente mais tarde');
-  }
-
+  // O mesmo registro (mesmo id) vai pra linha da loja de destino, pela fila que tenta de novo.
+  _invRecado(destino,'add',registro);
   _logAuditoriaInv(tipo==='mkt'?'TRANSFERIR_MKT':'TRANSFERIR_PATRIMONIO',{item:registro.item_nome,quantidade:qty,destino:_lojaDisplay(destino)});
   S.patTransferCtx=null;
-  toast('✅ Transferência enviada!');
   render();
+  toast(await _invRecadosEnviar()?'✅ Transferência enviada!':`📴 Guardada: ${_lojaDisplay(destino)} será avisada quando a internet voltar`);
 }
 
-async function cancelarTransferPatrimonio(id){
-  const t=(S.data.patrimonioTransferencias||[]).find(r=>r.id===id);
-  if(!t||t.origem!==S.lojaAtiva||t.confirmado) return;
-  if(!confirm('Cancelar esta transferência? A quantidade volta pra loja.')) return;
-  const tipo=t.tipo||'patrimonio';
-
-  if(tipo==='mkt'){
-    S.data.mkt[t.item_ref]=(S.data.mkt[t.item_ref]||0)+t.quantidade;
-  }else{
-    const item=(S.data.patrimonio||[]).find(i=>(t.catalogo_id&&i.catalogo_id===t.catalogo_id)||i.nome===t.item_nome);
-    if(item) item.quantidade+=t.quantidade;
+// Devolve a quantidade pro item de onde saiu; se ele foi excluído nesse meio-tempo, recria
+// (antes a quantidade sumia).
+function _patCreditar(d,x){
+  const l=d.patrimonio, cat=i=>(x.catalogo_id&&i.catalogo_id===x.catalogo_id)||i.nome===x.item_nome;
+  let item=(x.item_id&&l.find(i=>i.id===x.item_id))||l.find(i=>cat(i)&&i.setor===x.setor)||l.find(cat);
+  if(!item){
+    item={id:uid(),catalogo_id:x.catalogo_id||null,nome:x.item_nome,setor:x.setor||'Outros',quantidade:0,criado_em:nowISO(),criado_por:S.usuario.nome};
+    l.push(item);
   }
-  S.data.patrimonioTransferencias=(S.data.patrimonioTransferencias||[]).filter(r=>r.id!==id);
-  saveData();
+  item.quantidade=(Number(item.quantidade)||0)+x.quantidade;
+}
 
+// Cancelar e confirmar olham a nuvem na hora: com a tela velha dava pra cancelar o que a outra
+// loja já tinha confirmado, e o item ficava nas duas.
+function cancelarTransferPatrimonio(id){ return _umaVez('transf',()=>_cancelarTransfer(id)); }
+async function _cancelarTransfer(id){
+  const l=S.lojaAtiva, acha=()=>(S.data.patrimonioTransferencias||[]).find(r=>r.id===id);
+  const t=acha();
+  if(!t||t.origem!==l||t.confirmado) return;
+  if(!confirm('Cancelar esta transferência? A quantidade volta pra loja.')) return;
+  let ja=null;
   try{
-    const dadosDestino=await _fetchDadosLoja(t.destino);
-    dadosDestino.patrimonioTransferencias=(dadosDestino.patrimonioTransferencias||[]).filter(r=>r.id!==id);
-    await _pushDadosLoja(t.destino,dadosDestino);
-  }catch(e){}
-
-  _logAuditoriaInv(tipo==='mkt'?'CANCELAR_TRANSFERENCIA_MKT':'CANCELAR_TRANSFERENCIA_PATRIMONIO',{item:t.item_nome,quantidade:t.quantidade});
+    if(!await _invRecadosEnviar()) throw new Error('sem internet');
+    await _invLinha(t.destino,{ mudar:li=>{
+      ja=null;
+      const d=_invCompleto(_invClone(li.dados||{})), r=d.patrimonioTransferencias.find(x=>x.id===id);
+      if(!r) return null;
+      if(r.confirmado){ ja=r; return null; }
+      d.patrimonioTransferencias=d.patrimonioTransferencias.filter(x=>x.id!==id);
+      return _invCorpo(d);
+    } });
+  }catch(e){ toast('📴 Precisa de internet pra cancelar. Tente de novo.'); return; }
+  const meu=S.lojaAtiva===l?acha():null;
+  if(!meu) return;
+  if(ja){
+    Object.assign(meu,{confirmado:true,confirmado_em:ja.confirmado_em,confirmado_por:ja.confirmado_por});
+    saveData(); render(); toast(`${_lojaDisplay(t.destino)} já confirmou o recebimento`); return;
+  }
+  if((meu.tipo||'patrimonio')==='mkt') S.data.mkt[meu.item_ref]=(S.data.mkt[meu.item_ref]||0)+meu.quantidade;
+  else _patCreditar(S.data,meu);
+  S.data.patrimonioTransferencias=S.data.patrimonioTransferencias.filter(r=>r.id!==id);
+  saveData();
+  _logAuditoriaInv(meu.tipo==='mkt'?'CANCELAR_TRANSFERENCIA_MKT':'CANCELAR_TRANSFERENCIA_PATRIMONIO',{item:meu.item_nome,quantidade:meu.quantidade});
   toast('Cancelado'); render();
 }
 
-async function confirmarRecebimentoPatrimonio(id){
-  const t=(S.data.patrimonioTransferencias||[]).find(r=>r.id===id);
-  if(!t||t.destino!==S.lojaAtiva||t.confirmado) return;
-  t.confirmado=true; t.confirmado_em=nowISO(); t.confirmado_por=S.usuario.nome;
-  const tipo=t.tipo||'patrimonio';
-
-  if(tipo==='mkt'){
-    if(!S.data.mktCustomItems) S.data.mktCustomItems=[];
-    if(!t.isDefault&&!S.data.mktCustomItems.find(m=>m.id===t.item_ref)){
-      S.data.mktCustomItems.push({id:t.item_ref,nome:t.item_nome,icon:t.icon||'📣',criado_em:nowISO(),criado_por:S.usuario.nome});
-    }
-    S.data.mkt[t.item_ref]=(S.data.mkt[t.item_ref]||0)+t.quantidade;
-  }else{
-    // Credita no patrimônio desta loja — reaproveita um item já existente (mesmo catálogo
-    // ou mesmo nome) em vez de duplicar, se a loja já tiver esse item cadastrado.
-    let item=(S.data.patrimonio||[]).find(i=>(t.catalogo_id&&i.catalogo_id===t.catalogo_id)||i.nome===t.item_nome);
-    if(!item){
-      item={id:uid(),catalogo_id:t.catalogo_id,nome:t.item_nome,setor:t.setor||'Outros',quantidade:0,criado_em:nowISO(),criado_por:S.usuario.nome};
-      if(!S.data.patrimonio) S.data.patrimonio=[];
-      S.data.patrimonio.push(item);
-    }
-    item.quantidade+=t.quantidade;
-  }
-  saveData();
-
-  // Avisa a loja de origem que foi confirmado (best-effort — se a origem tiver cancelado
-  // nesse meio-tempo, o registro já não existe lá e essa parte só não faz nada).
+function confirmarRecebimentoPatrimonio(id){ return _umaVez('transf',()=>_confirmarRecebimento(id)); }
+async function _confirmarRecebimento(id){
+  const l=S.lojaAtiva; let t=null, deu;
   try{
-    const dadosOrigem=await _fetchDadosLoja(t.origem);
-    const idx=dadosOrigem.patrimonioTransferencias.findIndex(r=>r.id===id);
-    if(idx>=0){
-      dadosOrigem.patrimonioTransferencias[idx].confirmado=true;
-      dadosOrigem.patrimonioTransferencias[idx].confirmado_em=t.confirmado_em;
-      dadosOrigem.patrimonioTransferencias[idx].confirmado_por=t.confirmado_por;
-      await _pushDadosLoja(t.origem,dadosOrigem);
-    }
-  }catch(e){}
-
-  _logAuditoriaInv(tipo==='mkt'?'CONFIRMAR_RECEBIMENTO_MKT':'CONFIRMAR_RECEBIMENTO_PATRIMONIO',{item:t.item_nome,quantidade:t.quantidade,origem:_lojaDisplay(t.origem)});
+    deu=await _invDireto(l,d=>{
+      t=d.patrimonioTransferencias.find(r=>r.id===id);
+      if(!t||t.destino!==l||t.confirmado) return false;
+      Object.assign(t,{confirmado:true,confirmado_em:nowISO(),confirmado_por:S.usuario.nome});
+      if((t.tipo||'patrimonio')==='mkt'){
+        if(!t.isDefault&&!d.mktCustomItems.find(m=>m.id===t.item_ref))
+          d.mktCustomItems.push({id:t.item_ref,nome:t.item_nome,icon:t.icon||'📣',criado_em:nowISO(),criado_por:S.usuario.nome});
+        d.mkt[t.item_ref]=(d.mkt[t.item_ref]||0)+t.quantidade;
+      }else _patCreditar(d,{...t,item_id:null});   // item_id é da loja de origem
+    });
+  }catch(e){ toast('📴 Precisa de internet pra confirmar. Tente de novo.'); return; }
+  if(!deu){
+    await loadDataCloud(true); if(S.lojaAtiva===l) render();
+    toast(t?'Este recebimento já estava confirmado':'A loja de origem cancelou esta transferência'); return;
+  }
+  _invRecado(t.origem,'conf',t); _invRecadosEnviar();
+  _logAuditoriaInv(t.tipo==='mkt'?'CONFIRMAR_RECEBIMENTO_MKT':'CONFIRMAR_RECEBIMENTO_PATRIMONIO',{item:t.item_nome,quantidade:t.quantidade,origem:_lojaDisplay(t.origem)},l);
+  if(S.lojaAtiva===l) render();
   toast('✅ Recebimento confirmado!');
-  render();
 }
 
 // ─── PATRIMÔNIO: ENVIO PRA MANUTENÇÃO ─────────────────────
@@ -1979,7 +2131,7 @@ function confirmarEnvioManutencao(){
   item.quantidade-=qty;
   if(!S.data.patrimonioManutencoes) S.data.patrimonioManutencoes=[];
   S.data.patrimonioManutencoes.push({
-    id:uid(), item_id:item.id, item_nome:item.nome, quantidade:qty, local,
+    id:uid(), item_id:item.id, catalogo_id:item.catalogo_id, setor:item.setor, item_nome:item.nome, quantidade:qty, local,
     responsavel_nome:respNome, responsavel_contato:respContato,
     enviado_em:nowISO(), enviado_por:S.usuario.nome,
     devolvido:false, devolvido_em:null, devolvido_por:null,
@@ -1995,8 +2147,7 @@ function confirmarDevolucaoManutencao(id){
   const m=(S.data.patrimonioManutencoes||[]).find(r=>r.id===id);
   if(!m||m.devolvido) return;
   m.devolvido=true; m.devolvido_em=nowISO(); m.devolvido_por=S.usuario.nome;
-  const item=(S.data.patrimonio||[]).find(i=>i.id===m.item_id) || (S.data.patrimonio||[]).find(i=>i.nome===m.item_nome);
-  if(item) item.quantidade+=m.quantidade;
+  _patCreditar(S.data,m);
   saveData();
   _logAuditoriaInv('CONFIRMAR_DEVOLUCAO_MANUTENCAO',{item:m.item_nome,quantidade:m.quantidade,local:m.local});
   toast('✅ Devolução confirmada!');
@@ -2015,6 +2166,9 @@ const AUD_ACOES_INV = {
   EXCLUIR_SAIDA:    { icon: '🗑️', label: 'Excluiu registro de saída', cor: '#DC2626' },
   EXCLUIR_ITEM:     { icon: '🗑️', label: 'Excluiu item do inventário', cor: '#DC2626' },
   EXCLUIR_ITEM_MKT: { icon: '🗑️', label: 'Excluiu item de marketing', cor: '#DC2626' },
+  AJUSTAR_QTD:      { icon: '🔢', label: 'Mudou a quantidade',       cor: '#2563EB' },
+  ADICIONAR_ITEM:   { icon: '➕', label: 'Adicionou item',           cor: '#16A34A' },
+  ADICIONAR_ITEM_MKT:{ icon: '➕', label: 'Adicionou item de marketing', cor: '#16A34A' },
   EDITAR_ITEM:      { icon: '✏️', label: 'Editou item diretamente',  cor: '#2563EB' },
   ADICIONAR_PATRIMONIO:  { icon: '🏛️', label: 'Adicionou item de patrimônio', cor: '#16A34A' },
   EXCLUIR_PATRIMONIO:    { icon: '🗑️', label: 'Excluiu item de patrimônio',   cor: '#DC2626' },
@@ -2028,12 +2182,40 @@ const AUD_ACOES_INV = {
   CONFIRMAR_DEVOLUCAO_MANUTENCAO: { icon: '✅', label: 'Confirmou devolução da manutenção', cor: '#16A34A' },
 };
 
-async function _logAuditoriaInv(acao, detalhes){
-  try{
-    await sb('gn_inv_auditoria',{method:'POST',body:{
-      loja: S.lojaAtiva || null, usuario: S.usuario?.nome || 'SISTEMA', acao, detalhes: detalhes || null
-    }});
-  }catch(e){ console.error('Erro ao registrar auditoria:', e.message||e); }
+// Fila no aparelho: sem internet o registro de quem fez não se perde. O id nasce aqui, então
+// reenviar não duplica.
+const _INV_AUD='gn_inv_aud_pend';
+const _uuid=()=>(window.crypto&&crypto.randomUUID)?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(+c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>+c/4).toString(16));
+function _logAuditoriaInv(acao, detalhes, loja){
+  _invGuardar(_INV_AUD,(_invGuardado(_INV_AUD)||[]).concat([{ id:_uuid(), criado_em:nowISO(),
+    loja: loja || S.lojaAtiva || null, usuario: S.usuario?.nome || 'SISTEMA', acao, detalhes: detalhes || null }]).slice(-500));
+  return _audEnviar();
+}
+let _audIndo=null;
+function _audEnviar(){
+  if(_audIndo) return _audIndo;
+  return _audIndo=(async()=>{
+    try{
+      await null;
+      for(let x; (x=(_invGuardado(_INV_AUD)||[])[0]); ){
+        try{ await sb('gn_inv_auditoria',{method:'POST',body:x}); }
+        catch(e){ if(!/23505|duplicate key/.test(e.message||'')) throw e; }
+        _invGuardar(_INV_AUD,(_invGuardado(_INV_AUD)||[]).filter(z=>z.id!==x.id));
+      }
+    }catch(e){} finally{ _audIndo=null; }
+  })();
+}
+// + e − em sequência viram um registro só ("de 10 para 14"), 2 s depois do último toque.
+const _qtdFila={}; let _qtdRel=null;
+function _qtdMudou(k,det,de,para){
+  k=S.lojaAtiva+'|'+k;
+  if(_qtdFila[k]) _qtdFila[k].para=para; else _qtdFila[k]={loja:S.lojaAtiva,det,de,para};
+  clearTimeout(_qtdRel); _qtdRel=setTimeout(_qtdSoltar,2000);
+}
+function _qtdSoltar(){
+  clearTimeout(_qtdRel);
+  Object.keys(_qtdFila).forEach(k=>{ const x=_qtdFila[k]; delete _qtdFila[k];
+    if(x.de!==x.para) _logAuditoriaInv('AJUSTAR_QTD',{...x.det,qty_antigo:x.de,qty_novo:x.para},x.loja); });
 }
 
 function _fmtDetalhesAuditoriaInv(acao, d){
@@ -2043,6 +2225,8 @@ function _fmtDetalhesAuditoriaInv(acao, d){
     if(acao==='EXCLUIR_SAIDA')    return `${d.item||''} — ${d.quantidade||0} un. restaurada(s)`;
     if(acao==='EXCLUIR_ITEM')     return d.item||'';
     if(acao==='EXCLUIR_ITEM_MKT') return d.item||'';
+    if(acao==='AJUSTAR_QTD') return `${d.item||''}${d.setor?' ('+d.setor+')':''} — de ${d.qty_antigo} para ${d.qty_novo}`;
+    if(acao==='ADICIONAR_ITEM'||acao==='ADICIONAR_ITEM_MKT') return `${d.item||''} — qtd ${d.quantidade||0}`;
     if(acao==='EDITAR_ITEM')      return `${d.item||''} — qtd ${d.qty_antigo}→${d.qty_novo}`;
     if(acao==='ADICIONAR_PATRIMONIO') return `${d.item||''} — qtd ${d.quantidade||0} (${d.setor||''})`;
     if(acao==='EXCLUIR_PATRIMONIO')   return d.item||'';
@@ -2125,6 +2309,8 @@ function _positionFab(){
 }
 window.addEventListener('resize',_positionFab);
 window.addEventListener('orientationchange',_positionFab);
+
+window.addEventListener('gn-lojas-status',()=>{ if(S.usuario) atualizarHeaderLoja(); });
 
 document.addEventListener('DOMContentLoaded',()=>{
   $('ln-pass').addEventListener('keydown',e=>{ if(e.key==='Enter') doLogin(); });

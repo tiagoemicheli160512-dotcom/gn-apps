@@ -621,7 +621,7 @@ function renderizarUsuarios() {
         : `<button class="btn-sm btn-unblock" onclick="toggleAtivo(${u.id}, true)">Ativar</button>`;
       const diasSenha = u.senha_alterada_em ? Math.floor((Date.now() - new Date(u.senha_alterada_em).getTime()) / 86400000) : null;
       const senhaVencida = diasSenha === null || diasSenha >= 90;
-      const senhaInfo = `<span style="color:${senhaVencida?'var(--erro)':'var(--mut3)'}"> · senha ${diasSenha===null?'sem registro':'há '+diasSenha+' dia'+(diasSenha===1?'':'s')}${senhaVencida?' ⚠️':''}</span>`;
+      const senhaInfo = `<span style="color:${senhaVencida?'var(--erro)':'var(--mut3)'}">🔑 senha ${diasSenha===null?'sem registro':'há '+diasSenha+' dia'+(diasSenha===1?'':'s')}${senhaVencida?' ⚠️':''}</span>`;
       // Quem é de loja e não tem vínculo com a escala passa direto na folga e nas férias —
       // o bloqueio simplesmente não alcança esse login. Fica visível na lista pra não virar
       // um silêncio que ninguém descobre.
@@ -638,9 +638,7 @@ function renderizarUsuarios() {
         <div class="user-info">
           <div class="user-name">${esc(u.nome)}${badgeHtml}</div>
           <div class="user-cargo">${esc(cargoLabel)}</div>
-          <!-- A senha não vem mais nas listagens (Fase 2 do hardening de segurança revogou a
-               leitura direta) — u.senha sempre undefined aqui, então sempre mostra "—". -->
-          <div style="font-size:11px;color:var(--mut3);margin-top:2px">🔑 ${esc(u.senha)||'—'}${senhaInfo}</div>
+          <div style="font-size:11px;color:var(--mut3);margin-top:2px">${senhaInfo}</div>
           ${escalaInfo}
         </div>
         <div class="user-actions">
@@ -663,6 +661,15 @@ function renderizarUsuarios() {
 // ─── TOGGLE ATIVO ──────────────────────────────────────────────────────────────
 
 async function toggleAtivo(id, novoStatus) {
+  const alvo = todosUsuarios.find(u => u.id === id) || {};
+  const quem = `${alvo.nome || "este usuário"} (${CARGO_LABELS[alvo.cargo] || alvo.cargo || "sem cargo"}, ${LOJA_DISPLAY_OVERRIDE[alvo.loja] || alvo.loja || "sem loja"})`;
+  if (!novoStatus) {
+    if (usuarioLogado && id === usuarioLogado.id) { mostrarToast("Você não pode bloquear a si mesmo. Peça a outro mestre.", true); return; }
+    if (!confirm(`Bloquear ${quem}?\n\nA pessoa não consegue mais entrar em nenhum app, até você ativar de novo.`)) return;
+  } else {
+    const outro = todosUsuarios.find(u => u.ativo && u.id !== id && (u.nome || "").trim().toLowerCase() === (alvo.nome || "").trim().toLowerCase());
+    if (outro && !confirm(`Já existe outro usuário ativo com o nome ${outro.nome}. Se as senhas forem iguais, o app confunde os dois.\n\nAtivar ${quem} mesmo assim?`)) return;
+  }
   try {
     const res = await window.gnRpcCracha("gn_usuario_salvar", { p_id: id, p_dados: { ativo: novoStatus } },
       { usuarioId: usuarioLogado.id, nome: usuarioLogado.nome, app: "gn-usuarios" });
@@ -767,10 +774,8 @@ elModalLoja.addEventListener("change", () => {
 
 const APP_KEYS = [
   ["lojas", "GN Lojas"],
-  // "GN Estoque" é só a chave antiga: nenhum app lê permissoes.estoque (nem estoque_abas).
-  // O app de estoque das lojas é o GN Lojas (no celular ele aparece como "GN Estoque") e
-  // quem manda nele é a linha "GN Lojas" + as abas do bloco Lojas. Conferido em 10/12/2026.
-  ["estoque", "GN Estoque (sem uso — vale o GN Lojas)"],
+  // "GN Estoque" saiu da tela (25/12/2026): nenhum app lê permissoes.estoque. O app de estoque
+  // é o GN Lojas. O valor gravado continua no cadastro (ver _permissoesForaDaTela).
   ["pedidos", "GN Pedidos"],
   ["checklist", "GN Check-list"],
   ["comissoes", "GN Gorjetas"],
@@ -779,15 +784,16 @@ const APP_KEYS = [
   ["caixa", "GN Caixa"],
   ["manutencao", "GN Manutenção"],
   ["rh", "GN RH"],
-  ["comandas", "GN Comandas"],
+  // Comandas saiu da Página Inicial (26/12/2026); a permissão gravada continua no cadastro.
 ];
 const ABAS_CONFIG = [
   { key: "checklist", label: "Check-list", abas: [
     {id:"dados",lb:"Dados"},{id:"abertura",lb:"Abertura"},{id:"checklist",lb:"Check-list"},
     {id:"fechamento",lb:"Fechamento"},{id:"carnes",lb:"Carnes"},{id:"faltas",lb:"Insumos"},
     {id:"manutencao",lb:"Manutenção"},{id:"caixa",lb:"Caixa"},{id:"fichas",lb:"Fichas"},
-    {id:"banco",lb:"Banco Hrs"},{id:"supervisao",lb:"Supervisão"},{id:"historico",lb:"Histórico"},
-    {id:"banda",lb:"Banda"},{id:"vendas",lb:"Vendas"},{id:"escala",lb:"Escala"},{id:"gestao",lb:"Gestão"}
+    {id:"banco",lb:"Banco Hrs"},{id:"historico",lb:"Histórico"},{id:"utensilios",lb:"Utensílios"},
+    {id:"banda",lb:"Banda"},{id:"vendas",lb:"Vendidos"},{id:"escala",lb:"Escala"},{id:"ferias",lb:"Férias"},
+    {id:"sim5x2",lb:"Simular 5x2"},{id:"gestao",lb:"Gestão"}
   ]},
   // Todas as abas que o app Pedidos conhece (ALL_TABS em gn-pedidos.html). Antes só 8 estavam
   // aqui: salvar o Eduardo ou o Oseas por esta tela apagava Edu/Oseas/Carnes/Trios/Terceiros/
@@ -808,7 +814,7 @@ const ABAS_CONFIG = [
   { key: "comissoes", label: "Gorjetas", abas: [
     {id:"semana",lb:"Semana"},{id:"funcs",lb:"Funcionários"},{id:"pool",lb:"Pool"},
     {id:"resumo",lb:"Resumo"},{id:"relatorio",lb:"Relatório"},{id:"whatsapp",lb:"WhatsApp"},
-    {id:"saldo",lb:"Saldo"},{id:"backup",lb:"Dados"},{id:"log",lb:"Log"}
+    {id:"saldo",lb:"Saldo"},{id:"backup",lb:"Dados"},{id:"log",lb:"Log"},{id:"auditoria",lb:"Auditoria"}
   ]},
   // Todas as abas que o GN Lojas confere (lista de permissão em gn-lojas.html). Antes faltavam
   // Hortifruti, Vínculos, Notas, Barris, Avarias e Gestão: marcar "quase tudo" aqui travava
@@ -822,13 +828,15 @@ const ABAS_CONFIG = [
     {id:"avarias",lb:"Avarias"},{id:"relatorio",lb:"Relatório"},{id:"gestao",lb:"Gestão"}
   ], nota: "Hortifruti vem junto com Pedido e Notas com Entrega. Barris entra sozinha pra quem é de loja (cobrança dos barris). Fichas e Gestão só abrem pra compras e mestre."},
   { key: "rh", label: "GN RH", abas: [
-    {id:"operacoes",lb:"Operações"},{id:"financeiro",lb:"Financeiro"},{id:"rh",lb:"RH / BH"},{id:"comparativo",lb:"Comparativo"},
-    {id:"vencimentos",lb:"Boletos"}
+    {id:"operacoes",lb:"Operações"},{id:"financeiro",lb:"Financeiro"},{id:"despesas",lb:"Despesas"},{id:"rh",lb:"RH / BH"},{id:"comparativo",lb:"Comparativo"},
+    {id:"admissoes",lb:"Admissões"},{id:"avarias",lb:"Avarias"},{id:"documentos",lb:"Documentos"},{id:"dossie",lb:"Dossiê"},
+    {id:"vencimentos",lb:"Boletos"},{id:"ferias",lb:"Férias"},{id:"auditoria",lb:"Auditoria"}
   ]},
 ];
 
 function valorParaSelect(v) {
-  if (v === "view") return "view";
+  // "Visualização" saiu (25/12/2026): nenhum app respeitava, quem a tinha mexia em tudo.
+  if (v === "view") return "true";
   if (v === "admin") return "admin";
   if (v === true) return "true";
   return "";
@@ -842,7 +850,6 @@ function renderizarPermissoes(permissoes) {
       <select id="perm-${key}" onchange="atualizarAbas()">
         <option value="">Sem acesso</option>
         <option value="true">Acesso</option>
-        <option value="view">Visualização</option>
         <option value="admin">Admin</option>
       </select>
     </div>
@@ -932,6 +939,7 @@ function coletarPermissoes() {
 
 function abrirModal(titulo, user = null) {
   elModalTitle.textContent = titulo;
+  _modalMexeu = false;
   elModalId.value = user ? user.id : "";
   elModalNome.value = user ? user.nome : "";
   elModalSenha.value = "";
@@ -948,9 +956,27 @@ function abrirModal(titulo, user = null) {
 
 function fecharModal() { elOverlay.classList.add("hidden"); }
 
+// O que não tem campo na tela continua como está no cadastro: montar as permissões só com os
+// campos apagava o resto a cada salvamento (metas do Painel, "estoque"...).
+function _permissoesForaDaTela(anterior) {
+  const naTela = new Set(["escala_nome", "lojas_supervisor"]);
+  APP_KEYS.forEach(([k]) => naTela.add(k));
+  ABAS_CONFIG.forEach(a => naTela.add(a.key + "_abas"));
+  return Object.fromEntries(Object.entries(anterior || {}).filter(([k]) => !naTela.has(k)));
+}
+
+// Tocar fora da janela ou em Cancelar com algo mudado pergunta antes de jogar fora.
+let _modalMexeu = false;
+["input", "change"].forEach(ev => elOverlay.addEventListener(ev, () => { _modalMexeu = true; }));
+function tentarFecharModal() {
+  if (document.getElementById("modal-save").disabled) return;   // gravando
+  if (_modalMexeu && !confirm("Sair sem salvar?\n\nO que você mudou neste usuário será perdido.")) return;
+  fecharModal();
+}
+
 document.getElementById("btn-novo").addEventListener("click", () => abrirModal("Novo Usuário"));
-document.getElementById("modal-cancel").addEventListener("click", fecharModal);
-elOverlay.addEventListener("click", e => { if (e.target === elOverlay) fecharModal(); });
+document.getElementById("modal-cancel").addEventListener("click", tentarFecharModal);
+elOverlay.addEventListener("click", e => { if (e.target === elOverlay) tentarFecharModal(); });
 
 function abrirEdicao(id) {
   const user = todosUsuarios.find(u => u.id === id);
@@ -976,32 +1002,10 @@ document.getElementById("modal-save").addEventListener("click", async () => {
   btn.disabled = true; btn.textContent = "Salvando...";
 
   try {
-    // Login usa só nome+senha (sem loja) pra autenticar — então nome+senha
-    // repetidos entre dois usuários ativos são ambíguos pro login mesmo que a
-    // loja marcada seja diferente (um dos dois nunca consegue entrar como
-    // pretendia, ou o app pega o usuário errado). Bloqueia antes de salvar.
-    // A senha em si não chega mais nesta tela (Fase 2 do hardening revogou a
-    // leitura direta) — existe_login_duplicado() resolve a senha efetiva (a
-    // nova, se veio; senão a atual do usuário sendo editado) dentro do banco.
-    {
-      const duplicado = await sbFetch("rpc/existe_login_duplicado", {
-        method: "POST",
-        body: JSON.stringify({ p_nome: nome, p_senha: senha || "", p_excluir_id: id ? Number(id) : null })
-      });
-      if (duplicado) {
-        showModalErr("Já existe outro usuário ativo com esse nome e essa senha — mesmo com loja diferente, o login não consegue diferenciar os dois. Troque o nome ou a senha.");
-        return;
-      }
-    }
+    // Nome + senha repetidos entre dois ativos confundem o login: quem confere é o próprio
+    // gn_usuario_salvar, com crachá de mestre (a pergunta solta respondia a qualquer um).
     const permissoes = coletarPermissoes();
-    // coletarPermissoes() monta um objeto NOVO a partir dos campos da tela, então o que
-    // não estiver aqui some a cada salvamento. `dashboard_metas` é gravado pelo Painel de
-    // Gestão (app Home) e não tem campo nesta tela — sem este resgate, editar um usuário
-    // apagava as metas dele. `escala_nome` tem campo próprio logo abaixo.
-    {
-      const anterior = (todosUsuarios.find(u => String(u.id) === String(id)) || {}).permissoes || {};
-      if (anterior.dashboard_metas && !permissoes.dashboard_metas) permissoes.dashboard_metas = anterior.dashboard_metas;
-    }
+    Object.assign(permissoes, _permissoesForaDaTela((todosUsuarios.find(u => String(u.id) === String(id)) || {}).permissoes));
     if (_escalaTemLoja(loja) && elModalEscala.value) permissoes.escala_nome = elModalEscala.value;
     else delete permissoes.escala_nome;
     if (cargo === "supervisor" || cargo === "administrador") {

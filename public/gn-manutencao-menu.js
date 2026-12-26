@@ -107,7 +107,7 @@
       var porTipo = {};
       base.forEach(function (m) { var t = m.tipo || 'Estrutura'; porTipo[t] = (porTipo[t] || 0) + 1; });
       var urg = base.filter(function (m) { return m.prioridade === 'Urgente'; }).length;
-      return { total: base.length, urg: urg, porTipo: porTipo };
+      return { total: base.length, urg: urg, porTipo: porTipo, sep: typeof _separadoTxt === 'function' ? _separadoTxt(base) : '' };
     } catch (e) { return null; }
   }
 
@@ -116,7 +116,7 @@
     var f = filtro();
     var hero = c.total
       ? '<div class="n">' + c.total + '</div><div class="l">' + (c.total === 1 ? 'chamado pendente' : 'chamados pendentes') + '</div><div class="s">' +
-        (c.urg ? '<b>' + c.urg + (c.urg === 1 ? ' urgente' : ' urgentes') + '</b>' : 'nenhum urgente') + '</div>'
+        (c.urg ? '<b>' + c.urg + (c.urg === 1 ? ' urgente' : ' urgentes') + '</b>' : 'nenhum urgente') + (c.sep ? ' · ' + esc(c.sep) : '') + '</div>'
       : '<div class="n ok">0</div><div class="l">chamados pendentes</div><div class="s">nada esperando conserto</div>';
     var tipos = [];
     try { tipos = TIPOS.filter(function (t) { return c.porTipo[t.key] || t.key === f; }); } catch (e) {}

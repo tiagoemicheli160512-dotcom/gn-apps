@@ -32,6 +32,7 @@ const APPS = ['avaliacoes', 'caixa', 'checklist', 'comandas', 'comissoes-mestra'
       if (m[1] === 'gn_cartoes_listar') return J(banco.cartoes.map(c => Object.assign({ viram: banco.vistos.filter(v => v.id === c.id).map(v => ({ nome: v.u, loja: 'BANGU' })), faltam: [{ nome: 'Fulano', loja: 'GERAL' }] }, c)));
       return J([]);
     });
+    await require('../_env').fixarRelogio(ctx, '2026-12-24T15:00:00Z');   // o cartão é o do Natal: sem dia fixo, a lista mudava em 26/12
     if (sess) await ctx.addInitScript(s => { if (!localStorage.getItem('gn_session_v1')) localStorage.setItem('gn_session_v1', JSON.stringify(Object.assign({ ts: Date.now() }, s))); if (s.cracha) localStorage.setItem('gn_cracha_v1', JSON.stringify({ token: 'tk:' + s.nome, usuario_id: s.id })); }, sess);
     const pg = await ctx.newPage(); pg.erros = []; pg.on('pageerror', e => pg.erros.push(e.message));
     pg.abrir = async () => {

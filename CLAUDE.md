@@ -1757,3 +1757,71 @@ Pedido do dono: "Pode corrigir tudo do Painel".
   fechado e diz (`_c27Prox`). Dia a Dia sem "R$" na célula. Xadrez e "sem faturamento" não cobram a Maglia.
 - Leituras: `_fetchComDia` pede só `brutos` da semana; o acompanhamento de uma loja lê só os vendidos dela.
 Teste: `e2e_painel_varredura.js`.
+
+## RH: varredura (desde 25/12/2026)
+
+- **Boletos**: nota parcelada divide o valor pelas datas (`carregarVencimentos`); antes cada data levava a nota inteira (R$ 2,2 mi a
+  mais). O app não registra pagamento, então nada é chamado de "a pagar": conta de hoje em diante, e o vencido fica recolhido.
+- **Banco de horas**: `_rhBhContexto` mostra um período de 6 meses por vez, o atual por padrão, como no Check-list (decisão do dono de
+  06/11: nenhum período soma mês de outro). O encerrado fica no botão ao lado, com aviso por 45 dias. `_rhBhPorFunc` junta a mesma pessoa
+  escrita de dois jeitos ou renomeada. Esperando uma loja confirmar: as horas parecem digitadas em horas.minutos (6.48 =
+  6h48) e RH, Check-list e Home leem como decimal; mudar nos três juntos.
+- **Semana que não chegou não conta**: a Escala tem 2027 planejado. Dossiê e admissões param na semana vigente; `getWDComFallback` usa a
+  mais nova até ela. Nunca pegar "a última chave" do `all_data`.
+- Escala de várias lojas se lê por semana: `_rhEscalaSemanas([idx], campo)`, com o número **entre aspas** (sem elas o banco devolve vazio).
+- `_rhLojasComMovimento`: inativa e Maglia só entram em lista de cobrança com movimento no período.
+Teste: `e2e_rh_varredura.js`.
+
+## Avaliações: varredura (desde 25/12/2026)
+
+Pedido do dono: "Pode corrigir tudo do Avaliações". Em 25/12 havia 30 fechadas com pergunta sem resposta (ficaram como estão).
+- **Só fecha completa** (`gnAvalOQueFalta`, `gn-avaliacoes-pesos.js`): nome, cargo, data que não seja futura e as 12 respostas. Finalizar
+  leva ao passo que falta.
+- **Fechada é registro**: não volta a rascunho, nome e data travados, corrigir não refaz a conta de faltas. **Avaliar de novo**
+  cria outra e guarda a anterior (São Gonçalo trocava a data da antiga e perdia a nota).
+- **Regra antiga × atual da nota não se misturam** (`gnAvalRegraAtual`, desde 10/10): ranking e por cargo só na atual, com a última
+  de cada pessoa (`gnAvalUltimas`), sem Maglia e sem inativa; relatório da loja põe as antigas à parte; evolução não compara.
+- Faixa sempre por `gnAvalFaixa`, nunca pela porcentagem (também no Dossiê do RH).
+- "Todas as lojas" abre no ranking (`semLoja`); tocar abre a loja. Nomes = equipe da semana atual, a mesma da trava; semana
+  futura da Escala não vale. Leituras da Escala só por `fetchEscala` (semanas e `funcs`), nunca a linha inteira.
+- `gnAvalContarFaltas` segue `_nomesAnteriores`. O que já está carimbado não muda.
+- Layout: número puro em `style` não vira px neste arquivo; escreva `"12px"`. Consertar as telas antigas só com prévia aprovada.
+Teste: `e2e_aval_varredura.js`.
+
+## Manutenção: varredura (desde 25/12/2026)
+
+- A lista vem de `rpc gn_manut_chamados(p_loja, p_dias)`: último Check-list com itens de cada loja, desde quando cada item está
+  aberto e o que foi resolvido em 120 dias (0,1 MB no lugar de 1,7 MB). Função fora do ar = lê o Check-list como antes.
+  Abertura = `criado_em` do item; sem ele, a 1ª vez do texto depois da última vez que foi resolvido. A **quantidade** continua
+  a mesma regra da Home (`_manutItensAtuais` / `gnManutPendentes`).
+- Relatório, WhatsApp e PDF: **todos os abertos**, de qualquer data; o período vale para os resolvidos, pelo dia da resolução (`_res`).
+- Conserto e louça sempre separados (`_separadoTxt`). Loja inativa fora do total; escolhendo a loja, aparece.
+- `S.usuario.loja` é a chave do Check-list (`_comLojaChk`): o login traz "BANGU" e gerente via o app vazio. O banco grava visita
+  de gerente como "BANGU": consulta de visita usa `_lojaIn`.
+- Novidade (sirene) se mede pelo texto (`_chavesPend`): o `id` do item muda todo dia. Auditoria guarda a loja do chamado.
+Teste: `e2e_manut_varredura.js`.
+
+## Usuários: varredura (desde 25/12/2026)
+
+- **`gn_usuarios_publico` é só leitura.** View nova sobre tabela fechada: tirar INSERT/UPDATE/DELETE de anon e authenticated.
+- **Limite de senha errada**: 10 erros do mesmo nome em 15 min → `verificar_login` e `gn_sessao_abrir` recusam com o código
+  `GN429` (também a senha certa); acerto ou senha nova do mestre zera. Senha do mestre nas autorizações: 20 erros na janela
+  (contados na sequence `gn_autoriza_erros_seq`, porque a recusa desfaz a transação). O aviso mora só em `gn-lojas-config.js`.
+- Trocar a senha ou bloquear derruba os crachás (trigger); o aparelho que trocou continua. Não encerra a tela já aberta (12 h).
+- Nome + senha repetidos: quem confere é `gn_usuario_salvar`, com crachá. Não recriar pergunta aberta sobre senha.
+- Na tela: bloquear pergunta e nunca vale para si mesmo; fechar com algo mudado pergunta; "Visualização" saiu (nenhum app
+  respeitava). Permissão sem campo na tela fica (`_permissoesForaDaTela`). Aba nova em app entra em `ABAS_CONFIG`.
+- Gorjetas Mestra: a permissão "Gorjetas Mestra" basta para quem é GERAL, pela Home ou pelo login dela.
+Testes: `e2e_usuarios_varredura.js` e `tests/sql/usuarios_seguranca_teste.sql`.
+
+## Inventário: varredura (desde 26/12/2026)
+
+Só o Patrimônio é usado (5 lojas, setembro). A linha `gn_inventario_cloud` guarda a loja inteira.
+- **Nunca gravar a tela por cima**: leitura que falhava abria vazia e o primeiro toque apagava a loja. `saveData` guarda a mudança em
+  `gn_inv_pend_<loja>` e `_invSinc` soma na nuvem (`gnMesclar3` + `rev`). Sem ler e sem cópia no aparelho, a tela não deixa lançar.
+- Transferência: aviso para a outra loja vai por fila (`_invRecado`); confirmar e cancelar olham a nuvem na hora (`_invDireto`).
+- Item se acha pelo `id`, nunca pela posição. + e − viram um registro `AJUSTAR_QTD`; a auditoria também tem fila.
+- Catálogo de patrimônio: nome único no banco (maiúscula e espaço não contam); 13 repetidos unidos.
+- **Comandas** saiu da Página Inicial e do Usuários: tabelas fechadas desde 19/12. Para voltar, precisa ler o cardápio por loja.
+- No celular os botões do item quebram de linha (a linha tinha 650 px em tela de 360 e o + ficava fora).
+Teste: `e2e_inventario_varredura.js`.
