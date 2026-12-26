@@ -58,16 +58,21 @@ const envio = (motivo, em, extra) => LOJAS.map(loja => ({ id: ++id, loja, cargos
   let v = await montar(), c = v.cards[0];
   check('63 linhas no banco viram 3 recados abertos', v.cards.length === 3 && /3 recados abertos/.test(v.txt), v.cards.map(x => x.txt.slice(0, 60)));
   check('o mais novo primeiro, dizendo para quantas lojas foi', /^🔴 10 lojas/.test(c.txt), c.txt.slice(0, 80));
-  check('conta as lojas em que a gerência toda leu', /Gerência completa em 3 de 10 lojas/.test(c.txt), c.txt);
+  check('conta as lojas em que todos leram', /Leitura completa em 3 de 10 lojas/.test(c.txt), c.txt);
   check('lista só as 7 lojas que faltam', c.falta.length === 7 && !c.falta.some(x => /Bangu|Caxias|São Gonçalo/.test(x)), c.falta);
   check('com o nome só de quem não leu', c.falta[0] === 'Norte Shopping falta: Sub3' && /falta: Ger4, Sub4$/.test(c.falta[1]), c.falta);
   check('loja inativa não entra na conta', !/Campo Grande/.test(v.txt));
   check('o mesmo texto noutro dia é outro recado', /^🔴 2 lojas/.test(v.cards[1].txt), v.cards[1].txt.slice(0, 60));
   check('alerta antigo que ficava fora dos 50 últimos aparece', /Antigo de novembro/.test(v.cards[2].txt) && /^🔴 Caxias/.test(v.cards[2].txt));
-  check('recado que a gerência já leu vira uma linha só, e explica por que não encerrou', /Mais 5 recados que a gerência já leu.*estoquista e caixa não abrem a Página Inicial/.test(v.txt.replace(/\n/g, ' ')), v.txt.slice(-300));
+  check('recado antigo já lido vira uma linha só, e explica por que não encerrou', /Mais 5 recados já lidos.*estoquista ou caixa, que não receberam no app/.test(v.txt.replace(/\n/g, ' ')), v.txt.slice(-300));
   check('estoquista não aparece como quem falta', !c.falta.concat(v.cards[1].falta).some(x => /Est\d/.test(x)));
   check('nada sai da tela a 360 px', v.larg <= 0, v.larg);
   check('o cartão cabe em poucas telas', v.alt < 1300, v.alt);
+
+  // Estoquista: de 25/12/2026 em diante lê no app Lojas, então entra na conta.
+  const est = await p.evaluate(() => { const g = _dashAlertasUrgentes, L = _dashAlertasLeituras; const m = (em, le) => { _dashAlertasUrgentes = [{ id: 9001, loja: 'BANGU', cargos: ['gerente', 'sub_gerente', 'estoquista'], resolvido: false, criado_por: 'Dono', criado_em: em, motivo: 'x' }]; _dashAlertasLeituras = { 9001: le }; const r = _alertasRecados()[0]; return [r.aberto, r.lojas[0].falta.map(u => u.nome).join(), r.lojas[0].semHome.map(u => u.nome).join()]; };
+    const o = { novo: m('2026-12-26T12:00:00Z', ['Ger0', 'Sub0']), todos: m('2026-12-26T12:00:00Z', ['Ger0', 'Sub0', 'Est0']), antigo: m('2026-12-24T12:00:00Z', ['Ger0', 'Sub0']) }; _dashAlertasUrgentes = g; _dashAlertasLeituras = L; return o; });
+  check('estoquista: recado novo espera por ele; o de antes de 25/12, não', JSON.stringify(est) === JSON.stringify({ novo: [true, 'Est0', ''], todos: [false, '', ''], antigo: [false, '', 'Est0'] }), est);
 
   // ── ver tudo
   const alt = () => p.evaluate(() => { const c = document.querySelector('.al-recado'); return { fim: (t => t.scrollHeight - t.clientHeight)(c.querySelector('.al-texto')), txt: c.innerText }; });
@@ -88,7 +93,7 @@ const envio = (motivo, em, extra) => LOJAS.map(loja => ({ id: ++id, loja, cargos
 
   // ── loja sem gerente cadastrado, e leitura que falhou
   const pe = USU.filter(u => u.loja === 'PEDREIRA'); pe.forEach(u => USU.splice(USU.indexOf(u), 1));
-  v = await montar(); check('loja sem ninguém para receber: dita à parte, não conta como lida', /Gerência completa em 3 de 9 lojas/.test(v.cards[0].txt) && /Sem ninguém cadastrado para receber: Pedreira/.test(v.cards[0].txt), v.cards[0].txt);
+  v = await montar(); check('loja sem ninguém para receber: dita à parte, não conta como lida', /Leitura completa em 3 de 9 lojas/.test(v.cards[0].txt) && /Sem ninguém cadastrado para receber: Pedreira/.test(v.cards[0].txt), v.cards[0].txt);
   const antes = v.cards[0].falta.length; falhaLeitura = true;
   await p.evaluate(async () => { await _carregarLeiturasAlertas(); document.getElementById('_t').innerHTML = _buildAlertasUrgentesCard(); });
   check('sem conseguir ler as confirmações, fica com o que já sabia (não acusa todo mundo)', await p.evaluate(() => document.querySelectorAll('.al-recado')[0].querySelectorAll('.al-falta > div').length) === antes);

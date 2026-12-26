@@ -310,9 +310,11 @@ o nome. O alerta aparece só na Home: caixa e estoquista não veem. Testes: `e2e
 junta de novo (mesmo texto, autor e vídeo em até 10 min) e o cartão do Painel mostra só as lojas e os nomes da gerência que faltam. ✏️ corrige
 todas as lojas do envio. "N alertas em aberto" da Visão geral conta recado, não linha.
 - Lê **todos** os abertos (`_buscarAlertasUrgentes`); eram as 50 linhas mais novas e os antigos sumiam. Loja inativa fora.
-- Estoquista e caixa não abrem a Página Inicial (`_alertaSemHome`), então nunca confirmam: o cartão diz isso à parte e não os cobra. No banco
-  o alerta marcado para eles **não encerra sozinho** (108 linhas, nenhuma encerrada).
-Teste: `e2e_alertas_juntos.js`.
+- **Estoquista lê no app Lojas** (`gn-alerta-lojas.js`, 26/12/2026): nunca passa pela Página Inicial e nenhum tinha confirmado um alerta. Só recado
+  de `GN_ALERTA_LOJAS_DESDE` (25/12) em diante. Não abre com alguém digitando; sem internet não prende (guarda em `gn_alerta_lido_pend` e sobe
+  depois); não leu o banco = não mostra. Vale só para o cargo estoquista: gerência continua lendo na Página Inicial.
+- O **caixa** ainda não recebe no app dele (`_alertaSemHome`): o cartão diz isso à parte. Alerta marcado para ele não encerra sozinho no banco.
+Testes: `e2e_alertas_juntos.js`, `e2e_alerta_lojas.js`.
 
 ## 🎉 Cartões especiais (desde 24/12/2026)
 

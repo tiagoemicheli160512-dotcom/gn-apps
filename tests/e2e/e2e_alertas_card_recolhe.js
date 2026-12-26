@@ -90,18 +90,18 @@ const CARGOS = ['gerente', 'sub_gerente'];
   // ── 2. O cabeçalho diz o suficiente pra decidir se abre ───────────────────────────
   check('o mesmo recado para 2 lojas conta como um só', /1 recado aberto/.test(inicial.html));
   check('e diz quantas lojas ainda não tiveram a gerência toda lendo',
-    /falta a gerência em 2 lojas/.test(inicial.html));
+    /falta leitura em 2 lojas/.test(inicial.html));
 
   leituras = [{ alerta_id: 1, usuario: 'Taynara' }, { alerta_id: 1, usuario: 'Carol' }];
   await carregar();
   const umaLida = await montar();
-  check('com uma loja completa, o resumo cai pra 1 loja', /falta a gerência em 1 loja ·/.test(umaLida.html));
+  check('com uma loja completa, o resumo cai pra 1 loja', /falta leitura em 1 loja ·/.test(umaLida.html));
 
   leituras = [{ alerta_id: 1, usuario: 'Taynara' }, { alerta_id: 1, usuario: 'Carol' }, { alerta_id: 2, usuario: 'Walter' }];
   await carregar();
   const todasLidas = await montar();
-  check('quando todas leram, o resumo diz que a gerência já leu',
-    /A gerência já leu todos/.test(todasLidas.html));
+  check('quando todas leram, o resumo diz que todos já leram',
+    /Todos já leram/.test(todasLidas.html));
 
   // ── 3. Abrir e o estado sobreviver ao re-render ───────────────────────────────────
   const depoisDeAbrir = await page.evaluate(() => {
