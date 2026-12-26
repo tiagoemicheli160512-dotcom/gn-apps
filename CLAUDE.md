@@ -1469,6 +1469,10 @@ lista: é de preencher). Janelas que já abriam por cima fecham com o voltar (`g
 **Gorjetas e Mestra** (`gn-gorjeta-folha.js`): pessoa, semana do Saldo Pool e Guia; na Mestra, pessoa, loja da Frequência e mês dos Alertas. O que já vem
 aberto fica no lugar. A guarda "não redesenhar com alguém digitando" (`gnAdiarSeDigitando`) vale também para o campo que está na folha (em `gn-folha.js`).
 `gn_gj_folha = 'antigo'` desliga. Teste: `e2e_gorjeta_folha.js`.
+**Lojas** (`gn-lojas-folha.js`): fornecedor da Entrega (a confirmar e já recebido), nota e Guia. As janelas do app, a contagem em lista e o "Mais"
+fecham com o voltar, pelo caminho do Cancelar de cada uma; trava, carne obrigatória e login nunca. Janela nova no `<body>`: pôr o id na lista.
+`gn_lj_folha = 'antigo'` desliga. **Digitado na Entrega não volta ao previsto** (`_epDigitado`/`_epDevolverDigitado`, vale no computador também):
+confirmar um item, ou a lista recarregar, apagava em silêncio a quantidade já digitada nos outros. Teste: `e2e_lojas_folha.js`.
 
 ## Check-list — menu de baixo (layout 2027, escolhido em 19/12/2026)
 
