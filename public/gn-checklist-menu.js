@@ -4,8 +4,9 @@
 
    O que muda: no celular (< 768 px), a tira de 19 abas do topo some e entra um menu fixo
    no pé com 4 botões:
-     ☀️ Hoje     — a aba Dados de sempre (O que falta hoje, progresso, venda do dia…);
-     ✅ Rotina   — Abertura, Check-list e Fechamento, com uma chave de três no topo;
+     ☀️ Hoje     — só o que é do dia (pedido do Tiago, 26/12/2026): data, O que falta hoje, progresso numa linha,
+                   faturamento, foto da gorjeta e banda. Equipe e Loja moram no botão Equipe, que avisa quando há pendência;
+     ✅ Rotina   — Abertura, Check-list e Fechamento, com uma chave de três no topo e a hora de cada uma;
      🧰 Operação — grade com Carnes, Vendidos, Insumos, Utensílios, Manutenção, Caixa,
                    Fichas e Banco;
      👥 Equipe   — grade com Equipe (cartões da semana, onde se marca a folga), Escala,
@@ -52,7 +53,7 @@
   var GRUPO_DADOS = { equipe: 'dados-grupo-equipe', loja: 'dados-grupo-loja' };
 
   var css = `
-  .clm-menu,#clm-seg,#clm-grade,#clm-espaco,#clm-voltar{display:none}
+  .clm-menu,#clm-seg,#clm-grade,#clm-espaco,#clm-voltar,#clm-prog{display:none}
   @media (max-width:767px){
     body.clm-on .chk-header .tabs-wrap,body.clm-on #tabsCollapsedBar,body.clm-on #tabs-recentes{display:none!important}
     body.clm-on #clm-espaco{display:block;height:calc(88px + env(safe-area-inset-bottom,0px))}
@@ -77,6 +78,7 @@
     #clm-seg button small{display:block;font-size:10.5px;font-weight:700;color:var(--t3)}
     #clm-seg button.on{background:var(--s1,#fff);color:var(--t1);box-shadow:0 1px 0 rgba(0,0,0,.08),0 0 0 1px var(--b2,rgba(0,0,0,.12))}
     #clm-seg button.ok small{color:#15803d}
+    #clm-seg button em{display:block;font-style:normal;line-height:1.25}
 
     /* Operação / Equipe: grade de botões no lugar das abas */
     body.clm-on.clm-grade-on #clm-grade{display:block}
@@ -104,6 +106,15 @@
       box-shadow:0 2px 0 rgba(0,0,0,.08)}
     :root[data-tema="escuro"] #clm-voltar{box-shadow:0 2px 0 rgba(0,0,0,.55)}
     #clm-voltar:active{transform:translateY(1px)}
+    /* Hoje: só o que é do dia. Equipe e Loja moram no botão Equipe; o progresso vira uma linha. */
+    body.clm-on.clm-hoje #dados-grupo-equipe,body.clm-on.clm-hoje #dados-grupo-loja,body.clm-on.clm-hoje #tab-dados > .dados-prog{display:none!important}
+    body.clm-on.clm-hoje #clm-prog{display:flex}
+    #clm-prog{align-items:center;gap:10px;width:100%;min-height:48px;box-sizing:border-box;border:1px solid var(--b2,rgba(0,0,0,.12));background:var(--s1,#fff);color:var(--t1);
+      border-radius:14px;padding:8px 14px;margin:0 0 14px;font-family:inherit;font-size:12.5px;font-weight:800;text-align:left;cursor:pointer;box-shadow:0 2px 0 rgba(0,0,0,.08)}
+    :root[data-tema="escuro"] #clm-prog{box-shadow:0 2px 0 rgba(0,0,0,.55)}
+    #clm-prog span{flex:1;height:8px;border-radius:4px;background:var(--s3,rgba(0,0,0,.1));overflow:hidden}
+    #clm-prog span i{display:block;height:100%;background:var(--gn,#E8580A);border-radius:4px}
+    #clm-prog.ok span i{background:#16a34a}
     /* Aba de fora do .page-content: sem o vão de 80 px que sobrava antes dela */
     body.clm-on.clm-fora .page-content{padding-bottom:0}
     #clm-grade .clm-nota{font-size:11.5px;color:var(--t3);margin:10px 2px 0;line-height:1.4}
@@ -167,6 +178,18 @@
   function manutConta() { try { return _manutContagem(); } catch (e) { return { conserto: 0, confirmar: 0, louca: 0 }; } }
   function faltasDoDia() { try { return (state.faltas || []).length; } catch (e) { return 0; } }
 
+  // O que pede atenção nos dois blocos que saíram do Hoje: aparece no botão Equipe e na grade.
+  function avisosEquipe() {
+    var r = { cad: 0, docs: 0, docTxt: '' };
+    try { var c = document.getElementById('cadastro-incompleto-card'); if (c && c.innerHTML.trim()) r.cad = _cadastroFuncIncompletos(comissoesWD.funcs).length; } catch (e) {}
+    try {
+      var b = document.getElementById('docs-alerta-badge'), t = b && b.style.display !== 'none' ? b.textContent.trim() : '';
+      if (t) { r.docs = parseInt((/\d+/.exec(t) || [1])[0], 10); r.docTxt = t.replace(/^\D+/, ''); }
+    } catch (e) {}
+    return r;
+  }
+
+  var inteira = false;   // a aba Dados foi pedida por uma trava ou atalho: mostra tudo
   var grade = null;      // 'operacao' | 'equipe' quando a grade está na tela
   var vistaEquipe = false; // aba Dados aberta pelo botão Equipe (grupo da equipe/loja)
   var grupoSo = '';        // 'equipe' | 'loja': qual grupo da aba Dados está sozinho na tela
@@ -204,12 +227,14 @@
   function desenharGrade(qual) {
     var g = document.getElementById('clm-grade'); if (!g) return;
     var lista = (qual === 'operacao' ? OPER : GEST).filter(function (r) { return abaVisivel(r[0]); });
-    var mc = manutConta(), mp = mc.conserto, fl = faltasDoDia();
+    var mc = manutConta(), mp = mc.conserto, fl = faltasDoDia(), av = avisosEquipe();
     var html = '<div class="clm-tit">' + (qual === 'operacao' ? 'Operação da loja' : 'Equipe e gestão') + '</div><div class="clm-g">' +
       lista.map(function (r) {
         var q = r[3], cls = '';
         if (r[0] === 'manutencao' && mp > 0) { q = mp + (mp === 1 ? ' pendente' : ' pendentes'); cls = 'alerta'; }
         else if (r[0] === 'manutencao' && mc.confirmar > 0) q = mc.confirmar + ' para confirmar';
+        if (r[0] === 'equipe' && av.cad > 0) { q = av.cad + (av.cad === 1 ? ' cadastro incompleto' : ' cadastros incompletos'); cls = 'alerta'; }
+        if (r[0] === 'loja' && av.docs > 0) { q = 'documento: ' + av.docTxt; cls = 'alerta'; }
         if (r[0] === 'utensilios' && mc.louca > 0) q = mc.louca + ' esperando';
         if (r[0] === 'faltas' && fl > 0) { q = fl + (fl === 1 ? ' falta lançada' : ' faltas lançadas'); }
         return '<button type="button" data-clm-aba="' + r[0] + '" class="' + cls + '"><span class="e">' + r[1] + '</span><span><span class="nm">' + esc(r[2]) +
@@ -252,7 +277,7 @@
 
     if (!ok) {
       classe(body, 'clm-on', false); classe(body, 'clm-rotina', false); classe(body, 'clm-grade-on', false);
-      ['clm-so-equipe', 'clm-so-loja', 'clm-parte', 'clm-fora'].forEach(function (c) { classe(body, c, false); });
+      ['clm-so-equipe', 'clm-so-loja', 'clm-parte', 'clm-fora', 'clm-hoje'].forEach(function (c) { classe(body, c, false); });
       if (menu && menu.innerHTML) menu.innerHTML = '';
       grade = null; sairDoGrupo(true);
       return;
@@ -264,6 +289,17 @@
     classe(body, 'clm-rotina', !grade && parte === 'rotina');
     if (grade) desenharGrade(grade);
     Object.keys(GRUPO_DADOS).forEach(function (g) { classe(body, classeSo(g), !grade && ativa === 'dados' && grupoSo === g); });
+    classe(body, 'clm-hoje', !grade && ativa === 'dados' && !grupoSo && !inteira);
+    var prog = document.querySelector('#tab-dados > .dados-prog');
+    prog = prog ? el('clm-prog', 'button', prog.parentNode, prog) : null;
+    if (prog) {
+      if (!prog.dataset.pronto) { prog.dataset.pronto = '1'; prog.type = 'button'; prog.addEventListener('click', function () { window._chkMenuIr('rotina'); }); }
+      var pf = 0, pt = 0; ROTINA.forEach(function (r) { var c = contaFase(r[0]); if (c && abaVisivel(r[0])) { pf += c.feito; pt += c.total; } });
+      var ph = '📋 Progresso <span><i style="width:' + (pt ? Math.round(pf * 100 / pt) : 0) + '%"></i></span>' + pf + ' de ' + pt + ' ›';
+      if (prog.dataset.h !== ph) { prog.dataset.h = ph; prog.innerHTML = ph; }
+      classe(prog, 'ok', pt > 0 && pf >= pt);
+      prog.hidden = !pt;
+    }
     var naParte = !grade && (parte === 'operacao' || parte === 'equipe');
     classe(body, 'clm-parte', naParte);
     var tela = document.getElementById('tab-' + ativa);
@@ -275,7 +311,7 @@
 
     // Menu: some o botão que não tem nenhuma aba liberada pra esta sessão.
     var agora = faseDeAgora();
-    var mp = manutConta().conserto;
+    var mp = manutConta().conserto, av = avisosEquipe();
     var itens = MENU.filter(function (m) {
       if (m[0] === 'hoje') return abaVisivel('dados');
       if (m[0] === 'rotina') return ROTINA.some(function (r) { return abaVisivel(r[0]); });
@@ -283,7 +319,7 @@
     });
     menu.style.setProperty('--clm-n', String(itens.length || 1));
     var html = itens.map(function (m) {
-      var n = m[0] === 'rotina' && agora ? agora.falta : m[0] === 'operacao' && abaVisivel('manutencao') ? mp : 0;
+      var n = m[0] === 'rotina' && agora ? agora.falta : m[0] === 'operacao' && abaVisivel('manutencao') ? mp : m[0] === 'equipe' && abaVisivel('dados') ? av.cad + av.docs : 0;
       return '<button type="button" data-clm="' + m[0] + '" class="' + (parte === m[0] ? 'on' : '') + '"' + (parte === m[0] ? ' aria-current="page"' : '') +
         '><b>' + m[1] + '</b>' + m[2] + (n > 0 ? '<i>' + n + '</i>' : '') + '</button>';
     }).join('');
@@ -294,10 +330,11 @@
       seg.style.setProperty('--clm-sn', String(vis.length || 1));
       var sh = vis.map(function (r) {
         var c = contaFase(r[0]) || { feito: 0, total: 0 };
+        var hora = ''; try { hora = _selo(r[0]); } catch (e) {}   // começou / concluiu, a mesma conta do resumo do dia
         var cls = (ativa === r[0] ? 'on' : '') + (c.total && c.feito >= c.total ? ' ok' : '');
-        return '<button type="button" data-clm-fase="' + r[0] + '" class="' + cls.trim() + '">' + r[1] + ' ' + r[2] + '<small>' + c.feito + '/' + c.total + '</small></button>';
+        return '<button type="button" data-clm-fase="' + r[0] + '" class="' + cls.trim() + '">' + r[1] + ' ' + r[2] + '<small>' + c.feito + '/' + c.total + '</small>' + (hora ? '<em>' + hora + '</em>' : '') + '</button>';
       }).join('');
-      if (seg.innerHTML !== sh) seg.innerHTML = sh;
+      if (seg.__h !== sh) { seg.__h = sh; seg.innerHTML = sh; }
     }
   }
 
@@ -322,7 +359,7 @@
 
   window._chkMenuIr = function (parte) {
     confirmarDigitado();
-    if (parte === 'hoje') { trocar('dados'); topo(); atualizar(); return; }
+    if (parte === 'hoje') { inteira = false; trocar('dados'); topo(); atualizar(); return; }
     if (parte === 'rotina') {
       var ativa = abaAtiva();
       var f = ROTINA.some(function (r) { return r[0] === ativa; }) && !grade ? ativa : (faseDeAgora() || {}).aba;
@@ -340,12 +377,15 @@
     if (typeof orig !== 'function' || orig.__clm) return typeof orig === 'function';
     var novo = function (tab) {
       var r = orig.apply(this, arguments);
-      if (abaAtiva() === tab) { grade = null; sairDoGrupo(peloMenu || tab !== 'dados'); }
+      if (abaAtiva() === tab) { grade = null; if (!peloMenu) inteira = tab === 'dados'; else if (tab !== 'dados') inteira = false; sairDoGrupo(peloMenu || tab !== 'dados'); }
       atualizar();
       return r;
     };
     novo.__clm = true;
     window.switchTab = novo;
+    // Dia aberto pelo Histórico não é trava: mostra o Hoje enxuto.
+    var doHist = window.loadDayFromHistory;
+    if (typeof doHist === 'function') window.loadDayFromHistory = function () { var r = doHist.apply(this, arguments); inteira = false; atualizar(); return r; };
     // Rolar até um cartão da aba Dados que não é do grupo na tela: mostra a aba inteira antes,
     // senão a rolagem iria até algo escondido.
     var abrirPara = window._dadosGrupoAbrirPara;
@@ -353,6 +393,7 @@
       try {
         if (grupoSo && alvo.closest('#tab-dados') && !alvo.closest('#' + GRUPO_DADOS[grupoSo])) { sairDoGrupo(false); atualizar(); }
       } catch (e) {}
+      try { if (!grupoSo && !inteira && alvo.closest('#dados-grupo-equipe,#dados-grupo-loja')) { inteira = true; atualizar(); } } catch (e) {}
       return abrirPara.apply(this, arguments);
     };
     return true;
@@ -368,6 +409,10 @@
       resumo.__clm = true;
       new MutationObserver(function () { atualizar(); }).observe(resumo, { childList: true, subtree: true, characterData: true });
     }
+    // Os avisos da Equipe e da Loja chegam depois (rede): atualiza o número do botão.
+    if (window.MutationObserver) ['dados-res-equipe', 'dados-res-loja'].forEach(function (i) {
+      var e = document.getElementById(i); if (e) new MutationObserver(function () { atualizar(); }).observe(e, { childList: true, subtree: true, characterData: true });
+    });
     try { window.matchMedia('(max-width: 767px)').addEventListener('change', atualizar); } catch (e) { window.addEventListener('resize', atualizar); }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();

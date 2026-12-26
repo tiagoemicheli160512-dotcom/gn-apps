@@ -175,24 +175,49 @@ const abaDe = a => (a === 'equipe' || a === 'loja') ? 'dados' : a;
   // ══ B. Equipe e Loja: só o grupo delas ══════════════════════════════════════════════
   let { ctx, page, erros, srv } = await abrir(browser);
   let e = await tela(page);
+  const inteira = e.dados.join();   // o abrir() chega pelo switchTab de fora, como uma trava
+  check('caminho de fora do menu: a aba Dados inteira', e.dados.includes('dados-grupo-dia') && e.dados.includes('dados-grupo-equipe') && e.dados.includes('dados-grupo-loja'), JSON.stringify(e));
+  // Hoje enxuto (pedido do Tiago, 26/12/2026): Equipe e Loja só no botão Equipe; o progresso é uma linha.
+  await menu(page, 'hoje'); e = await tela(page);
   const hojeAntes = e.dados.join();
-  check('Hoje começa com a aba Dados inteira', e.dados.includes('dados-grupo-dia') && e.dados.includes('dados-grupo-equipe') && e.dados.includes('dados-grupo-loja'), JSON.stringify(e));
+  check('Hoje: só o que é do dia', !/dados-grupo-(equipe|loja)|dados-prog/.test(hojeAntes) && ['falta-hoje-card', 'clm-prog', 'dados-hoje', 'dados-grupo-dia', 'dados-data-linha'].every(x => hojeAntes.includes(x)), hojeAntes);
+  const conta = await page.evaluate(() => { const n = [SETORES_ABERTURA, SETORES_CHECKLIST, SETORES_FECHAMENTO].reduce((t, m) => t + Object.values(m).reduce((a, x) => a + x.items.length, 0), 0); return [document.getElementById('clm-prog').textContent, n]; });
+  check('Progresso: o total das três fases', conta[0].includes('0 de ' + conta[1]), conta);
+  await tocar(page, '#clm-prog'); e = await tela(page); check('tocar no progresso leva para a Rotina', e.on === 'rotina' && e.abas.join() === 'abertura', JSON.stringify(e));
+  // A hora de cada fase fica na Rotina, com a mesma conta do resumo do dia.
+  const horas = await page.evaluate(() => { state.iniciadoEm = { abertura: '2026-12-22T09:00:00-03:00', checklist: '2026-12-22T14:40:00-03:00' }; state.concluidoEm = Object.assign({}, state.concluidoEm, { abertura: '2026-12-22T09:18:00-03:00' }); _chkMenuAtualizar();
+    const b = f => document.querySelector(`#clm-seg button[data-clm-fase="${f}"]`); return { a: b('abertura').textContent, c: b('checklist').textContent, f: b('fechamento').textContent, larg: document.documentElement.scrollWidth, cabe: [...document.querySelectorAll('#clm-seg button')].every(x => x.scrollWidth <= x.clientWidth + 1) }; });
+  check('Rotina: concluída com hora e duração, em andamento com a hora do começo, sem começar sem hora', /✅ 09:18 · 18min/.test(horas.a) && /⏱ 14:40 · 20min/.test(horas.c) && !/\d\d:\d\d/.test(horas.f) && horas.cabe && horas.larg <= 390, JSON.stringify(horas));
+  await page.setViewportSize({ width: 320, height: 740 }); check('320px: a hora cabe no botão', await page.evaluate(() => document.documentElement.scrollWidth <= 320 && [...document.querySelectorAll('#clm-seg button')].every(x => x.scrollWidth <= x.clientWidth + 1))); await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => { state.iniciadoEm = {}; delete state.concluidoEm.abertura; _chkMenuAtualizar(); });
+  // Aviso dos dois blocos que saíram: número no botão Equipe e o motivo na grade.
+  const n0 = await page.locator('#clm-menu button[data-clm="equipe"] i').count();
+  await page.evaluate(() => { comissoesWD.funcs[0].nome = 'Ana'; _renderCadastroIncompletoCard(); _docs = [{ nome: 'Alvará', venc: '2026-12-10' }, { nome: 'Extintor', venc: '2026-12-11' }]; atualizarAlertasDocs(); });
+  check('cadastro incompleto e documento vencido: o número aparece sozinho no botão Equipe', n0 === 0 && await ate(async () => await page.locator('#clm-menu button[data-clm="equipe"] i').textContent() === '3', 3000));
+  await menu(page, 'equipe'); const g = await page.evaluate(() => ['equipe', 'loja', 'escala'].map(a => document.querySelector(`#clm-grade button[data-clm-aba="${a}"]`)).map(b => b.className + '|' + b.querySelector('.q').textContent));
+  check('na grade, o motivo em cada um', g[0] === 'alerta|1 cadastro incompleto' && g[1] === 'alerta|documento: 2 vencidos' && !/alerta/.test(g[2]), g);
+  await page.evaluate(() => { comissoesWD.funcs[0].nome = 'Ana Teste Um'; _renderCadastroIncompletoCard(); _docs = []; atualizarAlertasDocs(); });
+  check('resolvido: o número some', await ate(async () => await page.locator('#clm-menu button[data-clm="equipe"] i').count() === 0, 3000));
+  await page.evaluate(() => loadDayFromHistory(state.data)); await page.waitForTimeout(150); e = await tela(page); check('dia aberto pelo Histórico: também enxuto', e.dados.join() === hojeAntes, e.dados.join());
+  // Rolar até uma pessoa (completar cadastro, trava) mostra o bloco dela.
+  await page.evaluate(() => { __limpar(); document.getElementById('func-lista').scrollIntoView(); }); e = await tela(page); check('algo pede um cartão da Equipe a partir do Hoje: a aba inteira aparece', e.dados.join() === inteira && e.grupo === true, JSON.stringify(e));
+  await page.evaluate(() => { document.getElementById('dados-grupo-equipe').open = false; });
   await abrirParte(page, 'equipe', 'equipe'); e = await tela(page);
   check('Equipe › Equipe: só o grupo da equipe, aberto', e.dados.join() === 'dados-grupo-equipe' && e.grupo === true, JSON.stringify(e));
   check('…com as pessoas da semana', await page.locator('#cf-0').count() === 1 && await page.locator('#cf-1').count() === 1);
   await abrirParte(page, 'equipe', 'loja'); e = await tela(page);
   check('Equipe › Loja: só o grupo da loja', e.dados.join() === 'dados-grupo-loja' && e.on === 'equipe', JSON.stringify(e));
   await menu(page, 'hoje'); e = await tela(page);
-  check('Hoje volta inteiro, com o grupo da equipe recolhido como estava', e.dados.join() === hojeAntes && e.grupo === false && e.on === 'hoje' && !e.voltar, JSON.stringify(e));
+  check('Hoje volta como estava, com o grupo da equipe recolhido como estava', e.dados.join() === hojeAntes && e.grupo === false && e.on === 'hoje' && !e.voltar, JSON.stringify(e));
 
   // Caminhos que não são do menu continuam abrindo a aba Dados inteira.
   await abrirParte(page, 'equipe', 'equipe');
   await page.evaluate(() => switchTab('dados', document.querySelector('.tab-btn'))); e = await tela(page);
-  check('"Resolver"/"Marcar a folga" (switchTab de fora): Dados inteira, com a equipe aberta', e.dados.join() === hojeAntes && e.grupo === true, JSON.stringify(e));
+  check('"Resolver"/"Marcar a folga" (switchTab de fora): Dados inteira, com a equipe aberta', e.dados.join() === inteira && e.grupo === true, JSON.stringify(e));
   await menu(page, 'hoje'); await page.evaluate(() => { document.getElementById('dados-grupo-equipe').open = false; });
   await abrirParte(page, 'equipe', 'equipe');
   await page.evaluate(() => document.getElementById('card-fotos-dia').scrollIntoView()); e = await tela(page);
-  check('rolar até um cartão de outro grupo mostra a aba inteira (nunca vai até algo escondido)', e.dados.join() === hojeAntes && await page.evaluate(() => document.getElementById('card-fotos-dia').getBoundingClientRect().height > 0), JSON.stringify(e));
+  check('rolar até um cartão de outro grupo sai do grupo e mostra o cartão (nunca vai até algo escondido)', e.dados.join() === hojeAntes && await page.evaluate(() => document.getElementById('card-fotos-dia').getBoundingClientRect().height > 0), JSON.stringify(e));
 
   // Trava de pendência: barra igual, e a tela fica como estava.
   await abrirParte(page, 'equipe', 'equipe'); await menu(page, 'operacao');
@@ -327,7 +352,7 @@ const abaDe = a => (a === 'equipe' || a === 'loja') ? 'dados' : a;
     check(nome + ': aba Dados inteira, sem grade e sem voltar', e.dados.includes('dados-grupo-dia') && e.dados.includes('dados-grupo-loja') && !e.grade && !e.voltar, JSON.stringify(e));
     await page.evaluate(() => switchTab('escala', null)); e = await tela(page);
     check(nome + ': Escala sozinha, sem botão de voltar', e.abas.join() === 'escala' && !e.voltar, JSON.stringify(e));
-    check(nome + ': nenhuma classe nova no corpo da página', await page.evaluate(() => !/clm-(so|parte|fora|grade)/.test(document.body.className)));
+    check(nome + ': nenhuma classe nova no corpo da página', await page.evaluate(() => !/clm-(so|parte|fora|grade|hoje)/.test(document.body.className)));
     await ctx.close();
   }
 
