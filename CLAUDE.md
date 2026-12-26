@@ -1813,3 +1813,15 @@ Teste: `e2e_manut_varredura.js`.
   respeitava). Permissão sem campo na tela fica (`_permissoesForaDaTela`). Aba nova em app entra em `ABAS_CONFIG`.
 - Gorjetas Mestra: a permissão "Gorjetas Mestra" basta para quem é GERAL, pela Home ou pelo login dela.
 Testes: `e2e_usuarios_varredura.js` e `tests/sql/usuarios_seguranca_teste.sql`.
+
+## Inventário: varredura (desde 26/12/2026)
+
+Só o Patrimônio é usado (5 lojas, setembro). A linha `gn_inventario_cloud` guarda a loja inteira.
+- **Nunca gravar a tela por cima**: leitura que falhava abria vazia e o primeiro toque apagava a loja. `saveData` guarda a mudança em
+  `gn_inv_pend_<loja>` e `_invSinc` soma na nuvem (`gnMesclar3` + `rev`). Sem ler e sem cópia no aparelho, a tela não deixa lançar.
+- Transferência: aviso para a outra loja vai por fila (`_invRecado`); confirmar e cancelar olham a nuvem na hora (`_invDireto`).
+- Item se acha pelo `id`, nunca pela posição. + e − viram um registro `AJUSTAR_QTD`; a auditoria também tem fila.
+- Catálogo de patrimônio: nome único no banco (maiúscula e espaço não contam); 13 repetidos unidos.
+- **Comandas** saiu da Página Inicial e do Usuários: tabelas fechadas desde 19/12. Para voltar, precisa ler o cardápio por loja.
+- No celular os botões do item quebram de linha (a linha tinha 650 px em tela de 360 e o + ficava fora).
+Teste: `e2e_inventario_varredura.js`.
