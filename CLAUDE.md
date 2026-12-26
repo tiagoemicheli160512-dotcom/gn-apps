@@ -1755,6 +1755,12 @@ O Painel e o Pedidos baixavam os 16 MB de `gn_lojas` de todas as lojas pra usar 
   celular parado desfazia o vínculo corrigido pelo Compras.
 Teste: `e2e_leituras_menores.js`.
 
+## Documentos da loja (alvará, incêndio, dedetização…)
+
+Preenchidos em Check-list › Equipe › Loja, gravados em `gn_lojas` na linha `DOCS_` + **chkKey** ("DOCS_Bangu", nunca o comKey "DOCS_BANGU": por isso
+o cartão da Página Inicial ficou vazio em todas as lojas até 26/12/2026). Aviso de 10 dias antes; dias contados de data a data. `updated_at` dessa linha não
+muda ao salvar: para saber se mexeram, use o `rev`. Teste: `e2e_home_documentos.js`.
+
 ## Pedidos: aviso de entregas atrasadas (desde 25/12/2026)
 
 Pedido do dono: a **Maglia** (não confirma entrega pelo app) e **loja inativa** (Campo Grande) ficam fora do aviso
