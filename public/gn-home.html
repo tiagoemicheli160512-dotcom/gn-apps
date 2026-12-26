@@ -1852,7 +1852,7 @@ async function _renderXmlMesHome(mostrar, sess, isMasterAtivo) {
   const loja = (isMasterAtivo && masterLoja) ? masterLoja : sess.loja;
   const comKey = LOJA_COM_KEY[loja] || loja;
   const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
-  const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'xmlMes:rows', []);
+  const rows = await _homeLinhaLoja(comKey, H, 'xmlMes:rows', []);
   const allData = (rows[0] && rows[0].all_data) || {};
   if (allData.xml_enviado_mes === mesRef) {
     _homeMarcar(el, 'ok', { titulo: 'XML do mês' });
@@ -4043,9 +4043,17 @@ function _somaPorMes(lista, campos, camposMax) {
   if ('fecha' in z) z.fecha = ok.every(x => x.fecha);
   return z;
 }
+// A linha da loja em gn_lojas, só com o que a Página Inicial mostra. Bangu, Caxias, Boulevard, Nova Iguaçu, Pedreira,
+// Itaquera e Guarulhos usam a mesma linha do app Lojas (1 a 2 MB de notas e contagens): vinha inteira 3 ou 4 vezes por
+// abertura. Campo novo desta linha = acrescentar aqui, senão ele chega vazio sem erro.
+const HOME_LOJA_CAMPOS = ['caixa_conferencias', 'caixa_dias_juntos', 'manut_oficial_items', 'utensilios_saldo', 'xml_enviado_mes', 'xml_enviado_por', 'xml_enviado_em'];
+async function _homeLinhaLoja(comKey, H, ctx, fallback) {
+  const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=loja,${gnCampos(...HOME_LOJA_CAMPOS)}`, H, ctx, null, { gnJunto: true, gnRev: true });
+  return rows === null ? fallback : gnComAllData(rows);
+}
 async function _mesDadosComissoes(comKey, iniISO, fimISO, opts, H) {
   if (!(opts && opts.semanasDoMes) || typeof COMISSOES_CAL === 'undefined') {
-    return window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'mesAnt:comissoes', [], { gnJunto: true });
+    return window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'mesAnt:comissoes', [], { gnJunto: true, gnRev: true });
   }
   const idxs = [];
   COMISSOES_CAL.forEach((sem, i) => {
@@ -4090,7 +4098,7 @@ async function _mesDadosDaLoja(loja, iniMesAnterior, opts) {
   const avRowsP = window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?loja=in.(${_avLinhasIn([loja])})&select=loja,av:all_data->avariasAll`, H, 'mesAnt:avarias', []);
   const [vendaRows, lojaRows, vendaAntRows, comissoesRows, caixaRowsLidos, bancoRows, triosRows] = await Promise.all([
     window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?loja=eq.${encodeURIComponent(chkKey)}&data_operacao=gte.${vendaDe}&data_operacao=lte.${vendaAte}&select=${R ? 'data_operacao,' : ''}venda_salao,venda_delivery`, H, 'mesAnt:venda', []),
-    window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'mesAnt:lojas', [], { gnJunto: true }),
+    _homeLinhaLoja(comKey, H, 'mesAnt:lojas', []),
     iniAntISO ? window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?loja=eq.${encodeURIComponent(chkKey)}&data_operacao=gte.${iniAntISO}&data_operacao=lte.${fimAntISO}&select=venda_salao,venda_delivery`, H, 'mesAnt:vendaAnt', []) : Promise.resolve([]),
     _mesDadosComissoes(comKey, iniISO, fimISO, opts, H),
     // Funcionário extra sai da despesa do Caixa; a data está no fechamento, não na despesa,
@@ -4684,7 +4692,7 @@ async function _renderPraHojeHome(mostrar, sess, isMasterAtivo) {
   try {
     const [cxOntem, lojaRows, chkHoje, chkManut, manutExcl] = await Promise.all([
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_caixa_fechamento?loja=eq.${encodeURIComponent(loja)}&status=eq.FECHADO&data=eq.${ontem}&select=id,turno`, H, 'praHoje:caixa', []),
-      window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'praHoje:lojas', [], { gnJunto: true }),
+      _homeLinhaLoja(comKey, H, 'praHoje:lojas', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?loja=eq.${encodeURIComponent(chkKey)}&data_operacao=in.(${chkDiaAnt},${chkDia})&select=data_operacao,checklist_pct,dia_fechado_em,dia_fechado_por`, H, 'praHoje:chk', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?loja=eq.${encodeURIComponent(chkKey)}&data_operacao=gte.${from30}&select=data_operacao,manutencao&order=data_operacao.desc`, H, 'praHoje:manut', []),
       _manutExclusoesBuscar(chkKey, from30),
@@ -5674,7 +5682,7 @@ async function _fechaMontarRelatorio(loja) {
     window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?loja=eq.${encodeURIComponent(chkKey)}&data_operacao=gte.${iniISO}&data_operacao=lte.${fimISO}&select=data_operacao,venda_salao,venda_delivery,faltas,manutencao`, H, 'fecha:dias', []),
     window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?loja=eq.${encodeURIComponent(chkKey)}&data_operacao=gte.${_fechaISO(antIni)}&data_operacao=lte.${_fechaISO(antFim)}&select=venda_salao,venda_delivery`, H, 'fecha:diasAnt', []),
     window.gnFetchJson(`${SB_URL}/rest/v1/checklist_carnes?loja=eq.${encodeURIComponent(chkKey)}&semana_inicio=eq.${iniISO}&select=carnes`, H, 'fecha:carnes', []),
-    window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'fecha:loja', [], { gnJunto: true }),
+    _homeLinhaLoja(comKey, H, 'fecha:loja', []),
     window.gnFetchJson(`${SB_URL}/rest/v1/gn_caixa_fechamento?loja=eq.${encodeURIComponent(loja)}&data=gte.${iniISO}&data=lte.${fimISO}&select=data`, H, 'fecha:caixa', []),
     window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?loja=in.(${_avLinhasIn([loja])})&select=loja,av:all_data->avariasAll`, H, 'fecha:avarias', []),
     // Nota de disciplina da semana fechada (29/11/2026): a que o Painel gravou por último
@@ -6448,7 +6456,7 @@ async function _renderOcorrenciasSemanaHome(mostrar, sess, isMasterAtivo) {
   if (idx == null) { el.innerHTML = ''; return; }
 
   const rows = await window.gnFetchJson(
-    `${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'ocorrSemana:rows', [], { gnJunto: true });
+    `${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'ocorrSemana:rows', [], { gnJunto: true, gnRev: true });
   const allData = (rows[0] && rows[0].all_data) || {};
   const wd = allData[String(idx)];
   if (!wd || !Array.isArray(wd.funcs)) { el.innerHTML = ''; _ocorrenciasHomeData = null; return; }
@@ -7088,7 +7096,7 @@ async function _renderEscalaDiaHome(mostrar, sess, isMasterAtivo) {
   const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
   // Sentinela `null` em vez de `[]`: assim dá pra separar "a busca falhou" de "a loja não
   // tem escala". Com o mesmo `[]` nos dois, o card sumia igual e não havia como saber qual.
-  const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'escalaDia:rows', null, { gnJunto: true });
+  const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'escalaDia:rows', null, { gnJunto: true, gnRev: true });
   if (rows === null) {
     _escalaDiaHomeAviso(el, 'Não consegui carregar a escala agora (falha de conexão).', true);
     return;
@@ -7315,7 +7323,7 @@ async function _renderPlantaoHome(mostrar, sess, isMasterAtivo) {
   // estar, a confirmação diz quem disse que está. Era a diferença que faltava — esta linha
   // deduzia a presença e não tinha como saber que estava deduzindo errado.
   const [rows, presRows] = await Promise.all([
-    window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'plantaoHome:rows', null, { gnJunto: true }),
+    window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'plantaoHome:rows', null, { gnJunto: true, gnRev: true }),
     window.gnFetchJson(`${SB_URL}/rest/v1/gn_presenca_loja?loja=eq.${encodeURIComponent(loja)}&data=eq.${hojeISO}&select=nome,escala_nome,estado,hora_confirmacao,corrigiu_horario`, H, 'plantaoHome:presenca', []),
   ]);
   if (rows === null) { _plantaoAviso(el, 'Não consegui carregar o plantão agora.', true); return; }
@@ -7711,9 +7719,9 @@ async function _renderPendenciasLojaHome(mostrar, sess, isMasterAtivo) {
 
   try {
     const [comRows, bhRows, lojaRows, chkManutRows, caixaRows, nfSemana, manutExcl] = await Promise.all([
-      window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'pendLoja:com', [], { gnJunto: true }),
+      window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'pendLoja:com', [], { gnJunto: true, gnRev: true }),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_banco_horas?loja=eq.${encodeURIComponent(chkKey)}&mes=eq.CONFIG&select=registros`, H, 'pendLoja:bh', []),
-      window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'pendLoja:lojas', [], { gnJunto: true }),
+      _homeLinhaLoja(comKey, H, 'pendLoja:lojas', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?loja=eq.${encodeURIComponent(chkKey)}&data_operacao=gte.${from30}&select=data_operacao,manutencao&order=data_operacao.desc`, H, 'pendLoja:chk', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_caixa_fechamento?loja=eq.${encodeURIComponent(loja)}&status=eq.FECHADO&data=gte.${from30}&select=id,data,turno`, H, 'pendLoja:caixa', []),
       // Nota fiscal da semana fechada — a MESMA conta do Painel › Atenção e da trava do app
@@ -9559,7 +9567,7 @@ async function _renderBancoHome(mostrar, sess, isMasterAtivo) {
   try {
     const [bh, com] = await Promise.all([
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_banco_horas?loja=eq.${encodeURIComponent(chkKey)}&select=mes,registros`, H, 'bancoHome:bh', null),
-      window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'bancoHome:escala', null, { gnJunto: true }),
+      window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'bancoHome:escala', null, { gnJunto: true, gnRev: true }),
     ]);
     // Sem o banco não há o que mostrar; sem a escala o saldo em horas segue certo e o
     // cartão diz "sem salário" no R$ — o mesmo comportamento do Painel.
@@ -10532,11 +10540,8 @@ async function loadManutBadge(loja) {
    nenhuma tabela nova. "Nada lançado" é informação de verdade aqui: é o estado de 10 das
    11 lojas hoje, e é o que faz a loja entender que o controle dela ainda não começou. */
 async function loadUtensiliosBadge(comKey) {
-  const res = await window.gnFetchJunto(
-    `${SB_URL}/rest/v1/gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`,
-    { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } }
-  );
-  const rows = await res.json();
+  const rows = await _homeLinhaLoja(comKey, { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, 'badge:utensilios', null);
+  if (rows === null) { setBadge('utensilios', '—'); return; }   // não leu: não dizer "Nada lançado"
   const saldo = (rows && rows[0] && rows[0].all_data && rows[0].all_data.utensilios_saldo) || {};
   const pecas = Object.values(saldo).filter(v => v && v.nome);
   if (!pecas.length) { setBadge('utensilios', 'Nada lançado', 'o'); return; }
@@ -10612,11 +10617,14 @@ function loadAvalBadge(disp) {
 }
 
 async function loadComBadge(comKey) {
-  const res = await fetch(
-    `${SB_URL}/rest/v1/gn_comissoes?loja=eq.${comKey}&select=updated_at,all_data&limit=1`,
-    { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } }
-  );
-  const d = await res.json();
+  // A mesma linha dos outros cartões; a data vem à parte, que é uma resposta minúscula.
+  const Hb = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, base = `${SB_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}`;
+  const [d, q] = await Promise.all([
+    window.gnFetchJson(base + '&select=all_data', Hb, 'badge:gorjetas', null, { gnJunto: true, gnRev: true }),
+    window.gnFetchJson(base + '&select=updated_at', Hb, 'badge:gorjetasData', null),
+  ]);
+  if (d === null || q === null) { setBadge('comissoes', '—'); return; }
+  if (d[0] && q[0]) d[0].updated_at = q[0].updated_at;
   if (!d || !d.length || !d[0]?.updated_at) { setBadge('comissoes', 'Sem dados', 'x'); return; }
   const row = d[0];
   const ad = typeof row.all_data === 'string' ? JSON.parse(row.all_data) : (row.all_data || {});
@@ -15552,12 +15560,12 @@ async function _loadDashAll() {
       window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?select=data_operacao,loja,manutencao&data_operacao=gte.${from30}&order=data_operacao.desc`, H, 'dash:manutRows', [], { gnJunto: true }),
       window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?data_operacao=eq.${hoje}&select=loja`, H, 'dash:chkRows', []),
       // todos os campos usados daqui (lojasOfRows e _dashLojasAll); precisou de outro, acrescente aqui
-      window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?select=loja,${gnCampos('manut_oficial_items', 'ferias_equipe', 'ferias_gerencia', 'xml_enviado_mes', 'caixa_conferencias', 'avariasAll')}`, H, 'dash:lojasOfRows', []).then(gnComAllData),
+      window.gnFetchJson(`${SB_URL}/rest/v1/gn_lojas?select=loja,${gnCampos('manut_oficial_items', 'ferias_equipe', 'ferias_gerencia', 'xml_enviado_mes', 'caixa_conferencias', 'avariasAll')}`, H, 'dash:lojasOfRows', [], { gnRev: true }).then(gnComAllData),
       _fetchFatByDay(_dashPer==='sem' ? range.dates : weekRange.dates).catch(e=>{ _errCb('fatDia')(e); return {byDay:{},byLojaDay:{}}; }),
       _fetchComDia(_dashPer==='sem' ? range.dates[0] : weekRange.dates[0]).catch(e=>{ _errCb('comDia')(e); return {totals:Array(7).fill(0),byLoja:{}}; }),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_chk_visitas?data=eq.${hoje}&select=loja,visitante,cargo,hora_chegada,hora_saida`, H, 'dash:visitasChkRows', []),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_manut_visitas?data=eq.${hoje}&select=loja,oficial,hora_chegada,hora_saida`, H, 'dash:visitasManutRows', []),
-      window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=in.(${comKeysAll})&select=loja,all_data`, H, 'dash:comissoesAllRows', []),
+      window.gnFetchJson(`${SB_URL}/rest/v1/gn_comissoes?loja=in.(${comKeysAll})&select=loja,all_data`, H, 'dash:comissoesAllRows', [], { gnRev: true }),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_banco_horas?mes=eq.CONFIG&select=loja,registros`, H, 'dash:bhConfigRows', []),
       // Cancelamentos do período, aninhados no fechamento porque a DATA mora no
       // fechamento e não no cancelamento — mesma forma da consulta de funcionário extra

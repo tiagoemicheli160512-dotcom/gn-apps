@@ -856,9 +856,57 @@ window.gnFetchJunto = function(url, opts) {
   }
   return p.then(copia => copia());
 };
-// fetchOpts.gnJunto: usa a leitura junta acima.
+// Releitura barata de linha grande (26/12/2026). `gn_lojas` e `gn_comissoes` têm `rev`, que sobe a cada gravação:
+// na 1ª vez baixa a linha e guarda o texto na memória da página; nas seguintes pergunta só `loja,rev` e baixa de novo
+// apenas a loja cujo número mudou. O dado é sempre o do banco agora — não é cache por tempo. Cada chamada recebe a
+// própria cópia (JSON.parse), então quem mexe no objeto não atinge o outro. Linha sem `rev` na resposta = nada guardado.
+const _gnLinhas = new Map(), _gnLinhasIndo = new Map();
+window.gnLinhasLer = function(url, headers, junto, buscar) {
+  const ja = junto && _gnLinhasIndo.get(url);
+  if (ja && Date.now() - ja.t < 5000) return ja.p.then(f => f());
+  const p = _gnLinhasBuscar(url, headers, buscar || fetch);
+  if (junto) {
+    const eu = { p, t: Date.now() }, sai = () => { if (_gnLinhasIndo.get(url) === eu) _gnLinhasIndo.delete(url); };
+    _gnLinhasIndo.set(url, eu); p.then(sai, sai);
+  }
+  return p.then(f => f());
+};
+async function _gnLinhasBuscar(url, headers, buscar) {
+  const m = /([?&])select=([^&]*)/.exec(url), sel = m[2].split(',');
+  const pedir = async u => {
+    const r = await buscar(u, { headers });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' — ' + u);
+    return r.json();
+  };
+  const com = s => url.replace(m[0], m[1] + 'select=' + s);
+  const cheia = com([...sel, ...['loja', 'rev'].filter(c => !sel.includes(c))].join(','));
+  const limpa = txt => { const r = JSON.parse(txt); if (!sel.includes('rev')) delete r.rev; return r; };
+  const tem = _gnLinhas.get(url);
+  if (tem) {
+    const revs = await pedir(com('loja,rev'));
+    if (Array.isArray(revs) && revs.every(r => r && r.rev != null)) {
+      const mudou = revs.filter(r => !tem.has(r.loja) || tem.get(r.loja).rev !== r.rev).map(r => r.loja);
+      if (mudou.length <= revs.length / 2) {
+        const novas = mudou.length ? await pedir(cheia + '&loja=in.(' + mudou.map(l => encodeURIComponent('"' + l + '"')).join(',') + ')') : [];
+        const por = new Map(novas.map(r => [r.loja, { rev: r.rev, txt: JSON.stringify(r) }]));
+        const agora = new Map();
+        revs.forEach(r => { const x = por.get(r.loja) || (mudou.includes(r.loja) ? null : tem.get(r.loja)); if (x) agora.set(r.loja, x); });
+        if (agora.size === revs.length) { _gnLinhas.set(url, agora); return () => [...agora.values()].map(x => limpa(x.txt)); }
+      }
+    }
+  }
+  const rows = await pedir(cheia);
+  if (Array.isArray(rows) && rows.length && rows.every(r => r && r.loja && r.rev != null)) {
+    const novo = new Map(rows.map(r => [r.loja, { rev: r.rev, txt: JSON.stringify(r) }]));
+    if (novo.size === rows.length) { _gnLinhas.set(url, novo); return () => [...novo.values()].map(x => limpa(x.txt)); }
+  }
+  const txt = JSON.stringify(rows);
+  return () => JSON.parse(txt);
+}
+// fetchOpts.gnJunto: usa a leitura junta acima. fetchOpts.gnRev: linha de gn_lojas/gn_comissoes, só baixa se mudou.
 window.gnFetchJson = async function(url, headers, context, fallback, fetchOpts) {
   try {
+    if (fetchOpts && fetchOpts.gnRev) return await window.gnLinhasLer(url, headers, fetchOpts.gnJunto, fetchOpts.gnBuscar);
     const r = fetchOpts && fetchOpts.gnJunto ? await window.gnFetchJunto(url, { headers })
       : await fetch(url, Object.assign({ headers }, fetchOpts));
     if (!r.ok) { window.gnLogError(context, 'HTTP ' + r.status + ' — ' + url); return fallback; }

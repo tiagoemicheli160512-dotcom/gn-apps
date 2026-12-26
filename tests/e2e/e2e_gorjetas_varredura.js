@@ -132,7 +132,7 @@ async function mestra(browser) {
     if (/checklist_diario/.test(u) && /manutencao/.test(u)) return j([
       { loja: 'Bangu', data_operacao: '2026-12-23', manutencao: man }, { loja: 'Bangu', data_operacao: '2026-12-10', manutencao: [...man, { id: 'c', setor: 'Bar', tipo: 'x', descricao: 'já resolvida', status: 'Pendente' }] }]);
     if (/gn_chk_auditoria/.test(u)) return j([{ loja: 'Bangu', detalhes: { setor: 'Copa', descricao: 'pia' }, criado_em: '2026-12-24T12:00:00-03:00' }]);
-    if (/gn_caixa_fechamento/.test(u)) return j(['BANGU', 'MAGLIA'].map(loja => ({ loja, status: 'FECHADO' })));
+    if (/gn_caixa_fechamento/.test(u)) { const dia = (/data=in\.\((\d{4}-\d\d-\d\d)/.exec(decodeURIComponent(u)) || [])[1]; return j(['BANGU', 'MAGLIA'].map(loja => ({ loja, data: dia, status: 'FECHADO' }))); }   // o caixa é o do último dia aberto
     return j([]);
   });
   const page = await ctx.newPage(), erros = []; page.on('pageerror', e => erros.push(String(e.message || e)));

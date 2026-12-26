@@ -43,7 +43,10 @@ async function rotas(ctx, B) {
     if (/checklist_diario\?/.test(u)) { const f = filtroDatas(u, 'data_operacao'); return json((B.chk || []).filter(x => f(x.data_operacao))); }
     if (/gn_trios_agenda\?/.test(u)) { const f = filtroDatas(u, 'data'); return json((B.trios || []).filter(x => f(x.data))); }
     if (/gn_vendidos_diario\?/.test(u)) { const f = filtroDatas(u, 'data'); return json((B.vend || []).filter(x => f(x.data))); }
-    if (/gn_comissoes\?/.test(u)) return json([{ loja: 'BANGU', rev: 1, all_data: B.escala || {} }]);
+    if (/gn_comissoes\?/.test(u)) {
+      if (B._esc !== B.escala) { B._esc = B.escala; B._rev = (B._rev || 0) + 1; }   // como no banco: mudou a escala, sobe o rev
+      return json([{ loja: 'BANGU', rev: B._rev || 1, all_data: B.escala || {} }]);
+    }
     return json([]);
   });
 }

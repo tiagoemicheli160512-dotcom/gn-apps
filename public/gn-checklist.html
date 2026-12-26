@@ -1612,7 +1612,7 @@
   <!-- Histórico Comercial -->
   <div class="card p-4 mb-3">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-      <div style="font-size:12px;font-weight:700;">📊 Histórico Comercial da Semana</div>
+      <div style="font-size:12px;font-weight:700;">📊 Mais e menos vendidos da semana</div>
       <button class="btn-secondary" style="font-size:10px;padding:4px 9px;" onclick="loadHistoricoComercial()">🔄 Atualizar</button>
     </div>
     <div id="historico-comercial-container">
@@ -3086,12 +3086,31 @@ function getComissoesWD(allData, idx){
   if(!wd.brutos) wd.brutos=Array(7).fill(0);
   return wd;
 }
-async function fetchComissoesAllData(lojaKey){
+// A Escala inteira da loja (0,2 MB já comprimida) era baixada de novo a cada aba que se abria. Agora guarda a última
+// leitura e pergunta só o `rev`: não mudou = usa o que já veio (uma cópia nova pra cada chamada). Quem grava continua
+// protegido pelo `rev` em patchComissoesAllData. `direto` = sem perguntar (acabou de dar conflito, com certeza mudou).
+let _comissoesUltima = null;   // { loja, rev, texto }
+async function fetchComissoesAllData(lojaKey, direto){
+  const u = _comissoesUltima;
+  if(!direto && u && u.loja===lojaKey){
+    const r = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${lojaKey}&select=rev`,{headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const q = await r.json();
+    if(Array.isArray(q) && q.length===1 && q[0].rev === u.rev){
+      const ad = JSON.parse(u.texto);
+      _comissoesLido.set(ad, { rev: u.rev, texto: u.texto });
+      return ad;
+    }
+  }
   const res = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${lojaKey}&select=all_data,rev`,{headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}});
   if(!res.ok) throw new Error('HTTP '+res.status);
   const rows = await res.json();
   const ad = (rows.length && rows[0].all_data) ? rows[0].all_data : {};
-  if(rows.length && rows[0].rev != null) _comissoesLido.set(ad, { rev: rows[0].rev, texto: JSON.stringify(ad) });
+  if(rows.length && rows[0].rev != null){
+    const texto = JSON.stringify(ad);
+    _comissoesLido.set(ad, { rev: rows[0].rev, texto });
+    _comissoesUltima = { loja: lojaKey, rev: rows[0].rev, texto };
+  }
   return ad;
 }
 // De cada leitura: o `rev` da linha e o retrato dela (ver gnLinhaMudar em gn-lojas-config.js).
@@ -3118,7 +3137,7 @@ async function patchComissoesAllData(lojaKey, allData, umaVez){
     if(umaVez) return false;
     if(i>=7) throw new Error('outro aparelho está gravando a Escala ao mesmo tempo');
     await new Promise(z=>setTimeout(z, 60+Math.random()*240*(i+1)));
-    const fresco = await fetchComissoesAllData(lojaKey);
+    const fresco = await fetchComissoesAllData(lojaKey, true);
     const junto = window.gnMesclar3(JSON.parse(lido.texto), allData, fresco);
     Object.keys(allData).forEach(k=>{ if(!(k in junto)) delete allData[k]; });
     Object.assign(allData, junto);
@@ -22586,39 +22605,41 @@ async function loadHistoricoComercial(){
   if(!container) return;
   container.innerHTML='<div style="text-align:center;color:var(--t2);font-size:11px;padding:12px;">⏳ Carregando...</div>';
   try{
+    // Vendidos do dia (lançados e assinados pela gerência). Até 26/12/2026 lia checklist_diario.vendas, que ninguém
+    // preenche desde 11/08: dizia sempre "sem dados". `q` já inclui o delivery.
     const ref=new Date(); ref.setDate(ref.getDate()-7);
     const from7=ref.getFullYear()+'-'+String(ref.getMonth()+1).padStart(2,'0')+'-'+String(ref.getDate()).padStart(2,'0');
-    const {data,error}=await sb.from('checklist_diario').select('data_operacao,vendas').eq('loja',LOJA).gte('data_operacao',from7).order('data_operacao',{ascending:false});
+    const lojaVend=(window.gnLojaPorChave(LOJA)||{}).userKey||LOJA;
+    const {data,error}=await sb.from('gn_vendidos_diario').select('data,itens').eq('loja',lojaVend).gte('data',from7).lt('data',hojeLocal());
     if(error) throw error;
-    const agg={};
-    (data||[]).forEach(row=>{
-      if(!row.vendas) return;
-      Object.entries(row.vendas).forEach(([cod,qtd])=>{
-        agg[cod]=(agg[cod]||0)+(parseInt(qtd)||0);
-      });
-    });
-    const lookup={};
-    PRATOS_VENDA.forEach(p=>{ lookup[p.c]=p.n; });
-    const items=Object.entries(agg).filter(([,q])=>q>0).sort((a,b)=>b[1]-a[1]);
+    const agg={}, lookup={};
+    (data||[]).forEach(r=>Object.entries(r.itens||{}).forEach(([cod,it])=>{
+      const q=parseFloat(it&&it.q)||0;
+      if(q<=0||/EMBALAGEM/i.test(it.nome||cod)) return;
+      agg[cod]=(agg[cod]||0)+q; lookup[cod]=it.nome||cod;
+    }));
+    const items=Object.entries(agg).sort((a,b)=>b[1]-a[1]);
     if(!items.length){
-      container.innerHTML='<div style="text-align:center;color:var(--t2);font-size:11px;padding:12px;">Sem dados de vendas nos últimos 7 dias.</div>';
+      container.innerHTML='<div style="text-align:center;color:var(--t2);font-size:11px;padding:12px;">Nenhum dia com os Vendidos lançados nos últimos 7 dias. Lance em Check-list › Vendidos.</div>';
       return;
     }
+    const nDias=(data||[]).length;
     const top5=items.slice(0,5);
-    const bot5=items.filter(([,q])=>q>0).sort((a,b)=>a[1]-b[1]).slice(0,5);
+    const bot5=items.slice(5).sort((a,b)=>a[1]-b[1]).slice(0,5);   // quem já está nos mais vendidos não repete
     const row=([cod,qtd])=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid rgba(0,0,0,.05)">
-      <span style="font-size:11px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${lookup[cod]||cod}</span>
-      <span style="font-size:12px;font-weight:800;font-family:monospace;color:var(--t1);margin-left:8px">${qtd}</span>
+      <span style="font-size:11px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(lookup[cod]||cod)}</span>
+      <span style="font-size:12px;font-weight:800;font-family:monospace;color:var(--t1);margin-left:8px">${Math.round(qtd).toLocaleString('pt-BR')}</span>
     </div>`;
     container.innerHTML=`
+      <div style="font-size:10px;color:var(--t2);margin-bottom:8px">Dos Vendidos lançados: ${nDias} dia${nDias>1?'s':''} dos últimos 7.</div>
       <div style="margin-bottom:10px">
         <div style="font-size:10px;font-weight:700;color:var(--t1);margin-bottom:5px">🔼 Mais Vendidos (7 dias)</div>
         ${top5.map(row).join('')}
       </div>
-      <div>
+      ${bot5.length?`<div>
         <div style="font-size:10px;font-weight:700;color:var(--t1);margin-bottom:5px">🔽 Menos Vendidos (7 dias)</div>
         ${bot5.map(row).join('')}
-      </div>`;
+      </div>`:''}`;
   }catch(e){
     container.innerHTML='<div style="color:var(--t1);font-size:11px;padding:8px;">Erro ao carregar histórico.</div>';
   }

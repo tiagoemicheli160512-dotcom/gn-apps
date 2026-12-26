@@ -596,12 +596,21 @@ async function carregarChecklistSemana(semIdx) {
 }
 
 // ── STATUS HOJE (caixa + checklist) ──────────────────────────────
+// O caixa é o do ÚLTIMO dia aberto (vira às 4h): o de hoje só fecha à noite, e "0/10 cx" ficava vermelho o dia todo.
+// Mesma regra do topo da Página Inicial. O Check-list é o de hoje.
+function _cxDiaM(key){
+  const op=new Date(Date.now()-4*3600e3), iso=gnManutIsoLocal(op);
+  return window.gnUltimoDiaAberto(iso,key);
+}
 async function carregarStatusHoje() {
   const dataHoje = hojeLocalM();
+  if(window.gnLojasFechadasPronto) await gnLojasFechadasPronto();
+  const cxDe={}; LOJAS_LIST.forEach(([k])=>{ cxDe[k]=_cxDiaM(k); });
+  const cxDias=[...new Set(Object.values(cxDe))];
   const h = {'apikey':SB_ANON,'Authorization':'Bearer '+SB_ANON};
   try {
     const [caixaRes, chkRes] = await Promise.all([
-      fetch(`${SB_URL}/rest/v1/gn_caixa_fechamento?data=eq.${dataHoje}&select=loja,status`, {headers:h}),
+      fetch(`${SB_URL}/rest/v1/gn_caixa_fechamento?data=in.(${cxDias.join(',')})&select=loja,data,status`, {headers:h}),
       fetch(`${SB_URL}/rest/v1/checklist_diario?data_operacao=eq.${dataHoje}&select=loja,checklist_pct`, {headers:h})
     ]);
     const caixaRows = caixaRes.ok ? await caixaRes.json() : [];
@@ -609,6 +618,7 @@ async function carregarStatusHoje() {
     _statusHoje = {};
     (Array.isArray(caixaRows)?caixaRows:[]).forEach(r => {
       const mk = CAIXA_TO_MESTRA[r.loja] || r.loja;
+      if (cxDe[mk] && String(r.data).slice(0,10)!==cxDe[mk]) return;
       if (!_statusHoje[mk]) _statusHoje[mk] = {fechados:0,abertos:0,chkEnviado:false};
       if (r.status === 'FECHADO') _statusHoje[mk].fechados++;
       else _statusHoje[mk].abertos++;
@@ -908,15 +918,15 @@ function renderConsolidado(ct, sem) {
   }).join('');
 
   // ── Card: Status das Lojas Hoje ───────────────────────────────
-  const hoje_str=new Date().toLocaleDateString('pt-BR');
   const _stLista=LOJAS_LIST.map(([k])=>_statusHoje[k]).filter(Boolean);
-  const nFechou=_stLista.filter(s=>s.fechados>0).length;
+  const nFechou=_stLista.filter(s=>s.fechados>0&&!s.abertos).length;
+  const cxDiasTxt=[...new Set(LOJAS_LIST.map(([k])=>_cxDiaM(k)))].sort().map(d=>d.slice(8)+'/'+d.slice(5,7)).join(' e ');
   const nChkEnv=_stLista.filter(s=>s.chkEnviado).length;
   const hasStatusData=Object.keys(_statusHoje).length>0;
   const statusRows=LOJAS_LIST.map(([key,nome])=>{
     const st=_statusHoje[key];
-    const cxFechado=st&&st.fechados>0;
-    const cxAberto=st&&st.abertos>0&&st.fechados===0;
+    const cxFechado=st&&st.fechados>0&&!st.abertos;
+    const cxAberto=st&&st.abertos>0;
     const cxIco=cxFechado?'✅':cxAberto?'⏳':'○';
     const cxCor=cxFechado?'var(--gr2)':cxAberto?'var(--gd)':'var(--gy)';
     const chkOk=st&&st.chkEnviado;
@@ -929,7 +939,7 @@ function renderConsolidado(ct, sem) {
   }).join('');
   const statusHojeHtml=`<div style="background:var(--bg3);border:1px solid var(--bd2);border-radius:12px;padding:12px 14px;margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-      <div style="font-size:9px;font-weight:800;color:var(--or);letter-spacing:1.5px;text-transform:uppercase">📋 Status Hoje · ${hoje_str}</div>
+      <div style="font-size:9px;font-weight:800;color:var(--or);letter-spacing:1.5px;text-transform:uppercase">📋 Caixa de ${cxDiasTxt} · Check-list de hoje</div>
       <div style="font-size:10px">${hasStatusData?`<span style="color:var(--gr2)">${nFechou}/${LOJAS_LIST.length} cx</span> <span style="color:var(--bd3)">·</span> <span style="color:var(--bl2)">${nChkEnv}/${LOJAS_LIST.length} chk</span>`:'<span style="color:var(--gy)">carregando…</span>'}</div>
     </div>
     <div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none">${hasStatusData?statusRows:'<div style="font-size:10px;color:var(--gy);padding:4px 0">Buscando dados de hoje…</div>'}</div>
@@ -958,12 +968,14 @@ function renderConsolidado(ct, sem) {
   const manutPorLoja={};
   _manutPend.forEach(m=>{ const k=m._loja||'?'; manutPorLoja[k]=(manutPorLoja[k]||0)+1; });
   const manutTotal=_manutPend.length;
+  const manutLouca=_manutPend.filter(m=>m.tipo==='Utensílio / Louça').length, manutCons=manutTotal-manutLouca;   // separados, como nos outros apps
   const topManut=Object.entries(manutPorLoja).sort((a,b)=>b[1]-a[1]).slice(0,4);
   const manutHtml=`<div style="background:var(--bg3);border:1px solid var(--bd2);border-radius:12px;padding:12px 14px;margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
       <div style="font-size:9px;font-weight:800;color:var(--gd);letter-spacing:1.5px;text-transform:uppercase">🔧 Manutenções Abertas</div>
       <span style="font-size:15px;font-weight:700;font-family:Consolas,monospace;color:${manutTotal>0?'var(--gd)':'var(--gr2)'}">${manutTotal}</span>
     </div>
+    ${manutTotal?`<div style="font-size:10px;color:var(--txt2);margin-bottom:4px">${manutCons} conserto${manutCons===1?'':'s'} · ${manutLouca} de louça e utensílio</div>`:''}
     ${manutTotal===0?'<div style="font-size:10px;color:var(--gr2)">✅ Nenhuma pendência nos últimos 30 dias</div>':topManut.map(([loja,n],i)=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0${i<topManut.length-1?';border-bottom:1px solid var(--bd)':''}"><span style="font-size:10px;color:var(--txt2)">${LOJA_DISPLAY_M[loja]||loja}</span><span style="font-size:10px;font-weight:700;color:var(--gd)">${n}</span></div>`).join('')}
   </div>`;
 
@@ -1022,7 +1034,7 @@ function renderRanking(ct, sem) {
       <div class="rank-pos ${posClass(i)}">${i+1}</div>
       <div class="rank-info">
         <div class="rank-nome">${l.nome}</div>
-        <div class="rank-loja">${l.nAtivos} func · Pool: ${fmtBRLShort(l.pool)}${l.retido>1?` · <span style="color:var(--rd)">R$ ${fmtBRLShort(l.retido)} ret.</span>`:''}${sharePct>0?` · <span style="color:var(--t-laranja)">${sharePct}%</span>`:''}</div>
+        <div class="rank-loja">${l.nAtivos} func · Pool: ${fmtBRLShort(l.pool)}${l.retido>1?` · <span style="color:var(--rd)">${fmtBRLShort(l.retido)} ret.</span>`:''}${sharePct>0?` · <span style="color:var(--t-laranja)">${sharePct}%</span>`:''}</div>
       </div>
       <div class="rank-val">
         <div>${fmtBRLShort(l.bruto)}</div>
@@ -1566,7 +1578,13 @@ function setFinMode(m){state.finMode=m;renderFinanceiro(document.getElementById(
 // aba Gestão do Check-list. Até 25/12/2026 nunca carregava: pedia ao banco colunas que não existem e montava
 // a data com o ano da segunda-feira (01/01/2027 virava 01/01/2026).
 let _entradasM=null;
-async function _entradasTodas(H){
+// Duas contas pedem juntas (consolidado e por loja): uma leitura só.
+let _entradasIndo=null;
+function _entradasTodas(H){
+  if(!_entradasIndo){ const p=_entradasLer(H), sai=()=>{ if(_entradasIndo===p) _entradasIndo=null; }; _entradasIndo=p; p.then(sai,sai); }
+  return _entradasIndo;
+}
+async function _entradasLer(H){
   if(_entradasM&&Date.now()-_entradasM.t<300000) return _entradasM.l;
   const r=await fetch(`${SB_URL}/rest/v1/gn_lojas?select=loja,${gnCampos('entradasAll')}`,{headers:H});
   if(!r.ok) throw new Error('HTTP '+r.status);
