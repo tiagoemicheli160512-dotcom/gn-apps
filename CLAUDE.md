@@ -1539,14 +1539,19 @@ antes. Teste: `tests/e2e/e2e_utens_partes.js`.
 
 No celular (< 768 px) o app Avaliações abre na equipe, não na lista de avaliações
 (public/gn-aval-equipe.js + `_avEquipeTela` no gn-avaliacoes.html). Topo: "X de N em dia",
-barra até os 50% que liberam os apps e o prazo. Chave Falta avaliar / Em dia / Feitas. Cada
+barra até os 50% que liberam os apps e o prazo. Chave Falta avaliar / Em dia / Fichas. Cada
 pessoa que falta tem **Avaliar** (formulário de sempre já com o nome) ou **Continuar** (quando
-há rascunho dela). Feitas = a lista de sempre (busca, filtros, Editar/Excluir).
+há rascunho dela).
 - A conta é a MESMA da trava e do card da Home: `gnAvalAcesso.calcular` (equipe da Escala da
   semana corrente ou até 2 anteriores × avaliações finalizadas). Nada novo é gravado.
 - Fica como antes: computador (≥ 768 px), `gn_av_equipe = 'antigo'` (padrão das suítes em
   tests/_env.js), Maglia, GERAL, loja inativa, "Todas as lojas" do mestre, sem Escala ou erro
   de rede.
+- **Uma pergunta por vez e ficha da pessoa** (26/12/2026, opção A da prévia): `gn-aval-tela.js`, ligado e desligado junto com a
+  equipe primeiro. Tocar na resposta grava e passa para a próxima; o resumo deixa mudar uma só; "Fichas" fica no lugar de
+  "Feitas" e "Relatórios". Só desenha: nota, gravação (`avMudar`) e textos são os de sempre, e a etapa continua em `secao`
+  (`qDe`/`posDe`), para virar o celular sem perder o lugar. O voltar do celular anda uma tela. Faixa presa no pé sobe quando há
+  botão embaixo. Teste: `e2e_aval_uma_pergunta.js`.
 - Teste: tests/e2e/e2e_aval_equipe.js. Prévia: https://claude.ai/artifact/LejVwcvSqjau6qQP78PAYL
 
 ## Painel — "🗂 Abas" com índice de abas (layout 2027, escolhido em 20/12/2026)
