@@ -223,6 +223,13 @@ aparelho baixava as linhas de todas as lojas (~15 MB) e regravava a própria. Ag
 - `pedidoConfs` agora é mesclado no envio, como o resto (abrir o app apagava o histórico da nuvem).
 Teste: `e2e_lojas_puxada_leve.js` (dois aparelhos, nuvem de mentira).
 
+**Abertura leve** (26/12/2026): quem é de uma loja só (`_sbLojaLeve`: `lojaForcada`) lê por `rpc gn_lojas_leve(p_loja, p_desde, p_lojas)` a linha da loja
+inteira e, das outras, só transferências, avarias, mínimos, configurações e o estoque da semana passada em diante: 15,9 MB → 2 MB. Função fora do ar = leitura
+completa. Mestre, compras e supervisão trocam de loja e continuam com tudo.
+- Campo novo de `gn_lojas` lido no `sbPull` = acrescentar na lista da função, senão chega vazio para a loja, sem erro.
+- Nesse modo `sbPushLoja` (outra ponta do empréstimo) só grava estoque, transferências e avarias da outra loja: o resto dela aqui pode estar velho.
+- O que chega depois da puxada precisa redesenhar a própria tela (`carregarEntregas` na inicial). Teste: `e2e_lojas_abertura_leve.js`.
+
 ## Nota repetida só com a senha do mestre (desde 22/12/2026)
 
 O aviso "Esta nota já foi lançada" não segurou: a Norte lançou 11 notas 2 ou 3 vezes (14 cópias,
