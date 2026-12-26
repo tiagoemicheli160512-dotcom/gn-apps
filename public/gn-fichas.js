@@ -26,7 +26,7 @@
   var H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
   var CMV_IDEAL = 29;
 
-  function get(url, ctx) { return window.gnFetchJson(SB_URL + '/rest/v1/' + url, H, 'fichas:' + ctx, null); }
+  function get(url, ctx) { return window.gnFetchJson(SB_URL + '/rest/v1/' + url, H, 'fichas:' + ctx, null, { gnJunto: true }); }
   function rpc(nome, corpo) {
     return fetch(SB_URL + '/rest/v1/rpc/' + nome, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify(corpo) })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error((j && j.message) || ('HTTP ' + r.status)); return j; }); });

@@ -686,14 +686,21 @@ function getWDComFallback(allData, semIdx) {
   return k === undefined ? null : allData[String(k)];
 }
 
+// A Escala inteira de uma loja, no formato do supabase-js. Aba RH, Dossiê e relatórios pediam a mesma linha a cada
+// visita; só baixa de novo se ela mudou (gnLinhasLer).
+async function _rhEscalaDaLoja(comKey) {
+  const rows = await gnFetchJson(`${SUPA_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`,
+    { apikey: SUPA_KEY, Authorization: 'Bearer ' + SUPA_KEY }, 'rh:escala', null, { gnJunto: true, gnRev: true, gnBuscar: _dbFetchComTimeout });
+  return rows && rows.length ? { data: rows[0], error: null } : { data: null, error: { message: 'falha ao ler a Escala' } };
+}
 // Só as semanas pedidas da Escala, no mesmo formato de sempre ({ loja, all_data: { "50": {…} } }). A linha inteira das
 // lojas tem ~11 MB. As aspas no número são obrigatórias: sem elas o banco lê como posição de lista e devolve vazio.
 async function _rhEscalaSemanas(idxs, campo) {
   const ks = [...new Set(idxs)].filter(i => i >= 0);
-  const { data, error } = await db.from('gn_comissoes')
-    .select('loja,' + ks.map(i => `s${i}:all_data->"${i}"` + (campo ? '->' + campo : '')).join(','))
-    .in('loja', LOJAS.map(l => l.comKey));
-  if (error) throw new Error(error.message || 'falha ao ler a Escala');
+  const data = await gnFetchJson(`${SUPA_URL}/rest/v1/gn_comissoes?loja=in.(${LOJAS.map(l => encodeURIComponent(l.comKey)).join(',')})&select=loja,` +
+    ks.map(i => `s${i}:all_data->"${i}"` + (campo ? '->' + campo : '')).join(','),
+    { apikey: SUPA_KEY, Authorization: 'Bearer ' + SUPA_KEY }, 'rh:escalaSemanas', null, { gnJunto: true, gnRev: true, gnBuscar: _dbFetchComTimeout });
+  if (!data) throw new Error('falha ao ler a Escala');
   return (data || []).map(row => {
     const all_data = {};
     ks.forEach(i => { const v = row['s' + i]; if (v !== null && v !== undefined) all_data[String(i)] = campo ? { [campo]: v } : v; });
@@ -1089,7 +1096,7 @@ async function carregarRH() {
 
   const [resBH, resCom] = await Promise.all([
     db.from('gn_banco_horas').select('mes,registros').eq('loja', loja.chkKey),
-    db.from('gn_comissoes').select('all_data').eq('loja', loja.comKey).single(),
+    _rhEscalaDaLoja(loja.comKey),
   ]);
   const configRow = (resBH.data || []).find(r => r.mes === 'CONFIG');
   S.bhConfig = configRow?.registros || null;
@@ -4947,7 +4954,7 @@ async function _escalaRelPeriodo(range, bold) {
   const b = s => bold ? `*${s}*` : s;
   const DIAS_SEM = ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
   const PRESENTE_SET = new Set(['PRESENTE','HORISTA','JOVEM APRENDIZ','FOLGA','BANCO DE HORAS','FÉRIAS','MEIO TURNO']);
-  const { data } = await db.from('gn_comissoes').select('all_data').eq('loja', S.rhLoja.comKey).single();
+  const { data } = await _rhEscalaDaLoja(S.rhLoja.comKey);
   const allData = data?.all_data;
   if (!allData) return null;
 
@@ -5039,7 +5046,7 @@ async function carregarDossie() {
   if (S.dossPeriodoSemIdx === null) S.dossPeriodoSemIdx = mestraWeekIdx(getMondayOfWeek());
   const loja = S.dossLoja;
   const [resCom, resBH, resAval, resLoja] = await Promise.all([
-    db.from('gn_comissoes').select('all_data').eq('loja', loja.comKey).single(),
+    _rhEscalaDaLoja(loja.comKey),
     db.from('gn_banco_horas').select('mes,registros').eq('loja', loja.chkKey),
     db.from('gn_avaliacoes_colab').select('all_data').eq('loja', loja.userKey).maybeSingle(),
     db.from('gn_lojas').select(gnCampos('funcionarios_arquivados')).eq('loja', loja.comKey).maybeSingle().then(r => ({ ...r, data: gnComAllData(r.data) })),

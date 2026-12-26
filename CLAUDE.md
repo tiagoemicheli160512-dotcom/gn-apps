@@ -1755,6 +1755,17 @@ O Painel e o Pedidos baixavam os 16 MB de `gn_lojas` de todas as lojas pra usar 
   celular parado desfazia o vínculo corrigido pelo Compras.
 Teste: `e2e_leituras_menores.js`.
 
+## Releitura de linha grande: pergunta o `rev` antes de baixar (desde 26/12/2026)
+
+`gnFetchJson(url, H, ctx, fallback, { gnRev: true })` (`gnLinhasLer`, `gn-lojas-config.js`): em `gn_lojas` e `gn_comissoes`, a 1ª leitura baixa e guarda
+na memória da página; as seguintes perguntam só `loja,rev` e baixam a loja que mudou. **Não é cache por tempo**: o dado é o do banco agora; sem rede =
+falha de sempre. No Check-list é `fetchComissoesAllData`. Só serve em tabela com `rev`. Medido (Bangu, sem compactar): Home 17,2 → 9,2 MB, Caixa 3,5 → 0,7.
+- Home: a linha da loja vem por `_homeLinhaLoja`, só com `HOME_LOJA_CAMPOS`; usou outro campo, acrescente lá, senão chega vazio sem erro.
+- Presença lê 3 semanas da Escala (`_presEscala`), não a linha inteira. RH: `_rhEscalaDaLoja`.
+- Check-list › Loja › "Mais e menos vendidos" lê `gn_vendidos_diario` (`checklist_diario.vendas` não é preenchido desde 11/08).
+- Mestra: o status cobra o caixa do último dia aberto (`_cxDiaM`, vira às 4h), como o topo da Home; conserto e louça separados.
+Teste: `e2e_leituras_repetidas.js`.
+
 ## Documentos da loja (alvará, incêndio, dedetização…)
 
 Preenchidos em Check-list › Equipe › Loja, gravados em `gn_lojas` na linha `DOCS_` + **chkKey** ("DOCS_Bangu", nunca o comKey "DOCS_BANGU": por isso
