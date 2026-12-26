@@ -124,6 +124,8 @@
     '.avt-aviso{background:color-mix(in srgb,var(--erro) 9%,var(--card));border:1px solid color-mix(in srgb,var(--erro) 30%,var(--card));border-radius:14px;padding:12px 14px;margin-bottom:12px}',
     // Faixas presas no pé (vendas de 2026, versão nova) sobem para não cobrir os botões daqui.
     'body:has(.avt-pe) #gn-vendahist-faixa,body:has(#av-eq-nova) #gn-vendahist-faixa,body:has(.avt-pe) #gn-deploy-update-banner,body:has(#av-eq-nova) #gn-deploy-update-banner{bottom:calc(88px + env(safe-area-inset-bottom,0px))!important}',
+    // …e a página ganha espaço no fim, para a faixa não tapar o último botão.
+    'body:has(#gn-vendahist-faixa) .avt-corpo,body:has(#gn-deploy-update-banner) .avt-corpo,body:has(#gn-vendahist-faixa) #av-equipe,body:has(#gn-deploy-update-banner) #av-equipe{padding-bottom:240px!important}',
     '.avt-ok{color:#15803d;font-weight:800}:root[data-tema="escuro"] .avt-ok{color:#4ade80}.avt-ru{color:var(--erro);font-weight:800}'
   ].join('\n');
   function estilo() { if (document.getElementById('avt-css')) return; var s = document.createElement('style'); s.id = 'avt-css'; s.textContent = CSS; document.head.appendChild(s); }

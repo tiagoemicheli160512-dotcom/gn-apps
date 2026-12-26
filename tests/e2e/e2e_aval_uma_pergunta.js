@@ -188,6 +188,18 @@ const AVS = () => [
     await x.close();
   }));
 
+  // ── Faixa azul das vendas de 2026 no pé: rolando até o fim, o último botão fica inteiro acima dela ──
+  ({ p, x } = await abrir({ largura: 360 }));
+  const fimLivre = sel => p.evaluate(async sel => { const f = document.getElementById('gn-vendahist-faixa'); if (!f) return 'sem faixa'; window.scrollTo(0, 9e9); await new Promise(r => setTimeout(r, 80));
+    const u = [...document.querySelectorAll(sel)].pop().getBoundingClientRect(); return Math.round(f.getBoundingClientRect().top - u.bottom); }, sel);
+  await toca(p, '[data-av-parte="feitas"]');
+  let folga = await fimLivre('#avt-rel-loja'); check('faixa não cobre o fim das fichas', folga >= 0, folga);
+  await p.evaluate(() => scrollTo(0, 0)); await p.evaluate(() => document.querySelector('[data-avt-pessoa="Ana Souza"]').click()); await p.waitForTimeout(150);
+  folga = await fimLivre('#avt-excluir'); check('faixa não cobre o Excluir da ficha', folga >= 0, folga);
+  await p.evaluate(() => document.getElementById('avt-corrigir').click()); await p.waitForTimeout(150);
+  folga = await fimLivre('[data-avt-q="0"]'); check('faixa não cobre o fim do resumo', folga >= 0, folga);
+  await x.close();
+
   // ── Como antes ──
   ({ p, x } = await abrir({ com: false }));
   await p.evaluate(() => [...document.querySelectorAll('button')].find(b => /^\+ Nova/.test(b.innerText)).click()); await p.waitForTimeout(200);
