@@ -22,6 +22,7 @@ async function abrir(browser, quando) {
     if (/gn_caixa_fechamento/.test(u) && req.method() === 'POST') { const b = JSON.parse(req.postData() || '{}'); posts.push(b); return json([b]); }
     return json([]);
   });
+  await CAMINHOS.caixaComCracha(ctx);   // abrir o caixa grava pela função com crachá (22/12/2026)
   const page = await ctx.newPage();
   const erros = []; page.on('pageerror', e => erros.push(String(e.message || e)));
   await page.goto('file://' + CAIXA);

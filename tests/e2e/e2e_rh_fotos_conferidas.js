@@ -5,6 +5,8 @@
 // (o Caixa e a aba Despesas do RH mostravam foto que não abre).
 // Agora: tira o link de gn_caixa_despesa e só então apaga o arquivo; se tirar o link falhar,
 // não apaga (nunca deixa link pra arquivo que não existe).
+// 22/12/2026: o link sai pela função do banco com crachá (gn_rh_caixa_fotos_limpar), que devolve
+// os links que tirou; o app só apaga esses arquivos.
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
 const RH = process.env.ARQ_RH || CAMINHOS.pub('gn-rh.html');
@@ -21,11 +23,12 @@ async function rodar(browser, falharPatch) {
   await ctx.route('**/storage/v1/object/**', route => { log.push({ t: 'del', m: route.request().method(), u: route.request().url() }); return route.fulfill({ status: 200, body: '{}' }); });
   await ctx.route('**/rest/v1/**', async route => {
     const req = route.request(), url = decodeURIComponent(req.url()), m = req.method();
-    if (/gn_caixa_despesa/.test(url)) {
-      if (m === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ id: 11, foto: FOTO('a') }, { id: 12, foto: FOTO('b') }]) });
-      if (m === 'PATCH') { log.push({ t: 'patch_desp', u: url, b: req.postData() });
-        return falharPatch ? route.fulfill({ status: 400, contentType: 'application/json', body: '{"message":"erro"}' }) : route.fulfill({ status: 204, body: '' }); }
+    if (/rpc\/gn_rh_caixa_fotos_limpar/.test(url)) {
+      log.push({ t: 'limpar', b: req.postData() });
+      return falharPatch ? route.fulfill({ status: 400, contentType: 'application/json', body: '{"code":"P0001","message":"erro"}' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ foto_sistema: null, despesas: [FOTO('a'), FOTO('b')] }) });
     }
+    if (/\/gn_caixa_(despesa|fechamento)/.test(url) && m !== 'GET') log.push({ t: 'direto', u: url });
     if (/checklist_diario/.test(url) && m === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ despesas: [{ id: 'x', valor: 10, foto: FOTO('a') }] }]) });
     if (m === 'PATCH') log.push({ t: 'patch', u: url, b: req.postData() });
     return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
@@ -35,7 +38,7 @@ async function rodar(browser, falharPatch) {
     try { await page.waitForFunction(() => { try { return typeof _limparFotosCaixaConferido === 'function' && typeof db !== 'undefined'; } catch (e) { return false; } }, { timeout: 25000 }); break; }
     catch (e) { if (t >= 3) { console.log('FALHOU: o RH não carregou'); console.log('\n0 ok, 1 falhou'); await browser.close(); process.exit(1); } }
   }
-  await page.evaluate(async () => { await _limparFotosCaixaConferido('F1', { chkKey: 'Bangu' }, '2026-12-10', null); await new Promise(r => setTimeout(r, 300)); });
+  await page.evaluate(async () => { S.usuario = { id: 6, nome: 'Rita', cargo: 'rh' }; window.gnCrachaDe = () => 'cracha-rh'; await _limparFotosCaixaConferido('F1', { chkKey: 'Bangu' }, '2026-12-10', null); await new Promise(r => setTimeout(r, 300)); });
   await ctx.close();
   return log;
 }
@@ -43,9 +46,10 @@ async function rodar(browser, falharPatch) {
 (async () => {
   const browser = await chromium.launch(CAMINHOS.CHROMIUM ? { executablePath: CAMINHOS.CHROMIUM } : {});
   let log = await rodar(browser, false);
-  const pd = log.find(x => x.t === 'patch_desp');
-  check('tira o link da foto em gn_caixa_despesa, só das despesas daquele fechamento', !!pd && /fechamento_id=eq\.F1/.test(pd.u) && /"foto":null/.test(pd.b), JSON.stringify(log));
-  const idxPatch = log.findIndex(x => x.t === 'patch_desp');
+  const pd = log.find(x => x.t === 'limpar');
+  check('tira os links pela função, com crachá e só daquele fechamento', !!pd && /"p_fechamento_id":"F1"/.test(pd.b) && /"p_token":"cracha-rh"/.test(pd.b), JSON.stringify(log));
+  check('nada grava direto nas tabelas do caixa', !log.some(x => x.t === 'direto'), JSON.stringify(log));
+  const idxPatch = log.findIndex(x => x.t === 'limpar');
   const dels = log.filter(x => x.t === 'del' && x.m === 'DELETE').map(x => x.u);
   check('apaga os dois arquivos das despesas', dels.some(u => /caixa-despesa\/a\.jpeg/.test(u)) && dels.some(u => /caixa-despesa\/b\.jpeg/.test(u)), JSON.stringify(dels));
   check('…só DEPOIS de tirar o link', log.findIndex(x => x.t === 'del' && /b\.jpeg/.test(x.u)) > idxPatch, JSON.stringify(log.map(x => x.t)));

@@ -4601,19 +4601,20 @@ async function compartilharPDFConferenciaAtualWpp() {
 // despesas ficaram apontando pra arquivo apagado (link quebrado no Caixa). Best-effort: erro
 // aqui não deve travar a confirmação da conferência em si (já foi salva antes desta chamada).
 async function _limparFotosCaixaConferido(fechId, lojaObj, data, fotoSistemaAntiga) {
+  if (window.__gnTesteLigado) return;   // Testar travas: nada é gravado, e não pede senha
   try {
-    await db.from('gn_caixa_fechamento').update({ foto_sistema: null }).eq('id', fechId);
-    if (fotoSistemaAntiga) window.gnDeleteFotoStorage(SUPA_URL, SUPA_KEY, fotoSistemaAntiga);
-    // Despesas do fechamento: apaga o arquivo e tira o link no MESMO passo. Só apaga o
-    // arquivo se o link saiu da despesa — nunca deixa link pra arquivo que não existe.
-    try {
-      var despRes = await db.from('gn_caixa_despesa').select('id,foto').eq('fechamento_id', fechId).not('foto', 'is', null);
-      var comFoto = (despRes.data || []).filter(function(d) { return d.foto; });
-      if (comFoto.length) {
-        var upd = await db.from('gn_caixa_despesa').update({ foto: null }).eq('fechamento_id', fechId).not('foto', 'is', null);
-        if (!upd.error) comFoto.forEach(function(d) { window.gnDeleteFotoStorage(SUPA_URL, SUPA_KEY, d.foto); });
-      }
-    } catch(_) {}
+    // 22/12/2026: o link sai pela função do banco que confere o crachá (gn_rh_caixa_fotos_limpar),
+    // a foto do sistema e as das despesas juntas, e ela devolve o que tirou. Só apaga arquivo de
+    // link que saiu — nunca deixa link pra arquivo que não existe. Senha cancelada ou erro: as
+    // fotos ficam como estão e a conferência continua salva.
+    var u = S.usuario || {};
+    var limpou = await window.gnRpcCracha('gn_rh_caixa_fotos_limpar', { p_fechamento_id: fechId },
+      { usuarioId: u.id, nome: u.nome, app: 'gn-rh' });
+    if (!limpou.ok) return;
+    var tirados = limpou.data || {};
+    [tirados.foto_sistema].concat(tirados.despesas || []).forEach(function(f) {
+      if (f) window.gnDeleteFotoStorage(SUPA_URL, SUPA_KEY, f);
+    });
     if (lojaObj && data) {
       var chkRes = await db.from('checklist_diario').select('despesas')
         .eq('loja', lojaObj.chkKey).eq('data_operacao', data).limit(1);
@@ -6087,6 +6088,8 @@ async function doLogin() {
     return;
   }
 
+  // Crachá de sessão: confirmar a conferência tira o link das fotos do caixa por função do banco.
+  if (window.gnCrachaAbrir) await window.gnCrachaAbrir(nome, senha, 'gn-rh');
   // Salva sessão
   try { localStorage.setItem(SESSION_KEY, JSON.stringify({...data, ts: Date.now()})); } catch(_) {}
   S.usuario = data;
