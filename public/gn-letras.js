@@ -48,6 +48,8 @@
     '.let-quebra,.prod-row .prod-nome,.user-info .user-name{white-space:normal!important}' +
     // Caixa: a grade da Conferência por Bandeira tem colunas de largura fixa.
     'body .cb-linha .cb-app,body .cb-linha .cb-dif,body .cb-linha.soma .cb-in-cab{font-size:10.5px}body .cb-linha .cb-nm{font-size:11px;white-space:normal}' +
+    // Caixa, lista do dia: Reimprimir, Relatório e Reabrir dividem uma linha (com 13, o Reabrir caía para a de baixo).
+    'body .hist-bt{font-size:12px}' +
     // Gorjetas: três valores lado a lado em cada dia.
     'body .caixa-row .vl{font-size:9.5px}body .caixa-row .vv{font-size:12px}' +
     // Mestra: a primeira coluna do Resumo Mensal (90 px).
@@ -59,7 +61,10 @@
     // Nome do app embaixo do ícone: maior que isso, "Manutenção" quebra no meio em tela de até 400 px.
     '}@media screen and (max-width:400px){.mod-row .mod-name{font-size:10.5px}' +
     // Tela de 320 px: cada linha do progresso do dia quebrava em duas.
+    // Usuários (nome ao lado dos botões), as cinco abas do Inventário e os três totais da Manutenção.
     '}@media screen and (max-width:340px){.card.dados-prog [style*="font-size"]{font-size:10.5px!important}' +
+    'body .user-info .user-name{font-size:13px;overflow-wrap:anywhere}body .user-info .user-cargo,body .user-info [style*="font-size"]{font-size:11px!important;overflow-wrap:anywhere}' +
+    'body .hist-bt{font-size:11px}body .bot-nav .bot-tab{font-size:9px}body .relat-summary-lab{font-size:9px}body .relat-summary-val{font-size:20px}' +
     '}';
 
   function regras(dono) {

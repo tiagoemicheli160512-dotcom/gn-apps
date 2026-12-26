@@ -20,11 +20,11 @@ const medir = () => {
     '<div class="let-cab" style="font-size:10px"><b style="font-size:11px">a</b></div>' +
     '<div class="cb-linha"><i class="cb-app">1</i><i class="cb-nm">1</i></div><div class="caixa-row"><i class="vl">1</i><i class="vv">1</i></div>' +
     '<nav class="bot-nav"><i class="bot-tab">1</i></nav><table class="rtbl"><tr><td>1</td><td>2</td></tr></table>' +
-    '<div class="prod-row"><i class="prod-nome">1</i></div><div class="user-info"><i class="user-name">1</i></div>';
+    '<div class="hist-bts"><button class="hist-bt">1</button></div><div class="prod-row"><i class="prod-nome">1</i></div><div class="user-info"><i class="user-name">1</i></div>';
   document.body.appendChild(d);
   const cs = s => getComputedStyle(d.querySelector(s)), f = s => parseFloat(cs(s).fontSize);
   const r = { soltas: [...d.querySelectorAll('p')].map(e => parseFloat(getComputedStyle(e).fontSize)).join(), cab: f('.let-cab') + ',' + f('.let-cab b'),
-    band: f('.cb-app') + ',' + f('.cb-nm'), dia: f('.vl') + ',' + f('.vv'), aba: f('.bot-tab'), mes: f('.rtbl td'), prod: cs('.prod-nome').whiteSpace, pes: cs('.user-name').whiteSpace };
+    band: f('.cb-app') + ',' + f('.cb-nm'), dia: f('.vl') + ',' + f('.vv'), aba: f('.bot-tab'), hist: f('.hist-bt'), mes: f('.rtbl td'), prod: cs('.prod-nome').whiteSpace, pes: cs('.user-name').whiteSpace };
   d.remove();
   const cab = document.querySelector('.let-cab') || document.querySelector('.app-header,.header,.hdr,header');
   r.temCab = !!document.querySelector('.let-cab');
@@ -61,6 +61,7 @@ const encolheu = (novo, velho) => { const q = {}; velho.forEach(([k, v]) => (q[k
     check(app + ': computador igual e chave "antigo" desliga', JSON.stringify(d.todas) === JSON.stringify(da.todas) && d.soltas === '10,11,13,15' && a.soltas === '10,11,13,15', [d.soltas, a.soltas]);
     check(app + ': sem erro de JavaScript', !m.erros.filter(x => !a.erros.includes(x)).length, m.erros);
     if (app === 'caixa') check('caixa: grade por bandeira cabe na coluna fixa', m.band === '10.5,11', m.band);
+    if (app === 'caixa') check('caixa: Relançar, Reimprimir e Reabrir cabem na mesma linha', m.hist === 12 && p.hist === 11, [m.hist, p.hist]);
     if (app === 'comissoes') check('comissoes: três valores do dia cabem lado a lado', m.dia === '9.5,12', m.dia);
     if (app === 'inventario') check('inventario: as cinco abas de baixo cabem', m.aba === 10, m.aba);
     if (app === 'comissoes-mestra') check('mestra: primeira coluna do mês', m.mes === 11, m.mes);
