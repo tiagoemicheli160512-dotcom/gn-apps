@@ -1639,6 +1639,14 @@ Lista nova: a linha precisa de classe própria e `data-loja`, o detalhe de class
 - Embrulha `window.render`; telas, cálculos, travas e relatórios iguais. Faixas presas no pé (`#gn-vendahist-faixa`, `#gn-deploy-update-banner`) sobem para cima do menu.
 - Teste: `tests/e2e/e2e_gorjeta_menu.js` (toque de verdade, 320/360 px; esconde `#gate-presenca` e as travas).
 
+## Gorjetas Mestra › Menu de baixo (layout 2027, prévia aprovada em 26/12/2026)
+- `public/gn-mestra-menu.js`. Só celular (< 768 px) com o app à vista; `gn_ms_menu = 'antigo'` desliga (padrão das suítes em `tests/_env.js`).
+- Rede (consolidado) · Lojas (ranking) · Equipe (frequência) · Dinheiro (`financeiro` e `resumo`, com a chave CMV / Mês) · Mais (Alertas, WhatsApp, Auditoria). Aba nova em
+  `TABS_MESTRA` precisa entrar em `MENU`, `MAIS` ou `PAI`, senão ninguém chega nela no celular.
+- A fila de lojas saiu do topo: a loja abre pela lista e o ‹ (ou o voltar do celular) devolve ao mesmo ponto. Inativas, Maglia e a de teste, que só existiam na fila, ficam no
+  fim de Lojas. No WhatsApp › Loja Detalhe a fila volta. A semana fica presa em cima; Auditoria de 20 em 20.
+- Só desenho: embrulha `render`, `setTab`, `setLoja` e `setWhaTipo`; nenhuma conta mora lá. Teste: `e2e_mestra_menu.js`.
+
 ## RH da loja › Atenção primeiro (layout 2027, escolhido em 22/12/2026)
 
 No celular (< 768 px) a folha do 👥 RH da loja abre em "N pessoas pedem atenção" + quantas sem
