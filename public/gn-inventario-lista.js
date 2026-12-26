@@ -51,7 +51,9 @@
     '.inl-mm input{width:130px;min-width:0;text-align:center;font-size:44px;font-weight:900;line-height:1.1;border:0;background:none;padding:0;-moz-appearance:textfield}.inl-mm input::-webkit-inner-spin-button{appearance:none}',
     '.inl-dois{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}',
     '.inl-exc{display:block;margin:12px auto 0;min-height:44px;padding:0 18px;border:0;background:none;color:var(--erro)!important;font-weight:700;font-size:14px;cursor:pointer}',
-    'body:has(.inl-pe) #gn-vendahist-faixa,body:has(.inl-pe) #gn-deploy-update-banner{bottom:136px!important}'
+    'body:has(.inl-pe) #gn-vendahist-faixa,body:has(.inl-pe) #gn-deploy-update-banner{bottom:136px!important}',
+    // …e a página ganha espaço no fim, para a faixa não tapar o último item.
+    'body:has(#gn-vendahist-faixa) .inl,body:has(#gn-deploy-update-banner) .inl{padding-bottom:280px}'
   ].join('\n');
   var st = document.createElement('style'); st.id = 'inl-css'; st.textContent = CSS; document.head.appendChild(st);
 

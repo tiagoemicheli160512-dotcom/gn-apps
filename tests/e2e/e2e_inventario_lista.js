@@ -110,6 +110,9 @@ const novoBanco = () => ({ BANGU: { rev: 1, dados: { patrimonio: [item('a', 'Cad
     await foto(z, 'item_' + largura); await toca(z, '[data-f="pronto"]');
     await z.evaluate(() => scrollTo(0, 9e9)); await z.waitForTimeout(100);
     const livre = await z.evaluate(() => { const u = [...document.querySelectorAll('[data-inl]')].pop().getBoundingClientRect(), n = document.getElementById('inl-novo').getBoundingClientRect(), v = document.querySelector('.bot-nav').getBoundingClientRect(); return u.bottom <= n.top && n.bottom <= v.top; });
+    const faixa = await z.evaluate(async () => { const f = document.createElement('div'); f.id = 'gn-vendahist-faixa'; f.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;height:96px;z-index:2147483000'; document.body.appendChild(f);
+      scrollTo(0, 9e9); await new Promise(r => setTimeout(r, 80)); const t = f.getBoundingClientRect(); return t.bottom <= document.getElementById('inl-novo').getBoundingClientRect().top && [...document.querySelectorAll('[data-inl]')].pop().getBoundingClientRect().bottom <= t.top; });
+    check(largura + ' px: a faixa das vendas não cobre o Novo item nem o último da lista', faixa);
     check(largura + ' px: cabe, botões grandes, e o último item não fica embaixo do botão', pior <= 0 && cabe && livre, [pior, cabe, livre]); }));
   await Promise.all([['antigo', { modo: 'antigo' }], ['computador', { largura: 1200, cel: false }]].map(async ([n, o]) => { const z = await abrir(o);
     const antes = await z.evaluate(() => S.tab); await z.evaluate(() => setTab('patrimonio'));
