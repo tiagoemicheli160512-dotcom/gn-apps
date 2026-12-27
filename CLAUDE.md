@@ -693,6 +693,10 @@ explícito, mostrando qual eles vão precisar trocar".
   seguinte a pessoa folga sem falta (`excAnt`) e não dá pra autorizar de novo. "Daqui para frente" (mulher com `rev5x2`
   alternado) troca a turma das duas nas semanas já criadas (`trocarTurma`; folga futura mexida à mão fica).
   A senha não afasta o art. 386 da CLT: a tela avisa do pagamento em dobro. Teste: `e2e_folgas_troca_autorizada.js`.
+- **Domingo tirado sem senha pede o motivo** (27/12/2026, ok do dono; **só avisa, nunca trava**): tirar a folga do domingo na
+  Equipe (`_domingoPedirMotivo`) ou em "Mudar os dias" de quem passa do limite (mulher 2 seguidos, homem 4) pergunta o
+  motivo. "Agora não" fica "Não informado". Auditoria `DOMINGO_SEM_FOLGA`, legível em Histórico › Auditoria (a troca
+  autorizada também). Domingo passado, Maglia, estoque, horista e sem rede: não pergunta. Teste: `e2e_folgas_domingo_motivo.js`.
 - Teste: `e2e_folgas_domingo.js` (servido por http, por causa do localStorage no reload).
 
 ## 🧪 Testar travas — mestre vê como o gerente, sem gravar (desde 24/12/2026)

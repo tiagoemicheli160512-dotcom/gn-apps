@@ -9234,6 +9234,7 @@ function updComissoesDia(i,d,sel){
   }
   // Entrar ou sair do meio turno muda a estrutura do dia (o coletor de turno aparece ou
   // some), então esse caso também exige redesenhar — não basta trocar o valor do select.
+  const tirouFolgaDom=d===6&&(comissoesWD.funcs[i]&&comissoesWD.funcs[i].dias||[])[6]==='FOLGA'&&['PRESENTE','MEIO TURNO'].includes(v);
   const eraMeioTurno=(comissoesWD.funcs[i]&&comissoesWD.funcs[i].dias[d])==='MEIO TURNO';
   const mudouMeioTurno=eraMeioTurno!==(v==='MEIO TURNO');
   const mutator=wd=>{ wd={...wd}; wd.funcs=[...wd.funcs]; const f={...wd.funcs[i]};
@@ -9246,6 +9247,32 @@ function updComissoesDia(i,d,sel){
   comissoesWD=mutator(comissoesWD);
   scheduleComissoesOp(mutator);
   if(diasFinal||mudouMeioTurno) renderComissoesFuncs();
+  if(tirouFolgaDom) _domingoPedirMotivo(i);
+}
+// Tirou a folga do domingo pela Equipe e a pessoa passa do limite de domingos seguidos: avisa e pergunta o
+// motivo (gn-folgas-domingo.js). A folga já está gravada; isto nunca impede nem espera. Sem rede, não pergunta.
+async function _domingoPedirMotivo(i){
+  try{
+    const G=window.gnFolgas, idx=comissoesWeekIdx, loja=comissoesLojaKey(), f=comissoesWD.funcs[i], dia=(COMISSOES_CAL[idx]||{days:[]}).days[6];
+    if(!G||!G.perguntarMotivo||!f||!f.nome||!f.sexo||!dia||G.LOJAS_FORA.includes(loja)) return;
+    if(/horista/i.test(f.tipo||'')||/estoque|estoquista/i.test(f.setor||'')) return;
+    const iso=`${dia.y}-${String(dia.m).padStart(2,'0')}-${String(dia.d).padStart(2,'0')}`;
+    if(new Date(iso+'T23:59:59')<new Date()) return;   // domingo que já passou é correção, não troca
+    const ad=await fetchComissoesAllData(loja);
+    if(!ad||(((ad.folgas_conf||{})[String(idx)]||{}).excecoes||[]).some(x=>x&&_comissoesNormNome(x.nome)===_comissoesNormNome(f.nome))) return;   // já autorizada com senha
+    const seguidos=G.domingosSeguidos(ad,idx,f), sexo=String(f.sexo).toUpperCase();
+    const ainda=()=>comissoesWeekIdx===idx&&comissoesLojaKey()===loja&&comissoesWD&&comissoesWD.funcs[i]&&comissoesWD.funcs[i].nome===f.nome&&['PRESENTE','MEIO TURNO'].includes(comissoesWD.funcs[i].dias[6]);
+    if(!G.acimaDoLimite(sexo,seguidos)||!ainda()) return;
+    const lojaChk=LOJA;
+    G.perguntarMotivo({nome:f.nome,sexo,seguidos,dia:iso.slice(8)+'/'+iso.slice(5,7)},motivo=>{
+      if(motivo===null){
+        if(ainda()){ updComissoesDia(i,6,{value:'FOLGA',setAttribute(){}}); renderComissoesFuncs(); }
+        else showToast('A escala mudou na tela. Confira a folga do domingo.','error');
+        return;
+      }
+      if(LOJA===lojaChk) _logAuditoriaChk('DOMINGO_SEM_FOLGA',{nome:f.nome,domingo:iso,seguidos,motivo,onde:'Equipe'});
+    });
+  }catch(e){ console.error('[GN:domingo-motivo]',e.message||e); }
 }
 
 // Dia ou noite no meio expediente: muda quanto aquele dia paga e, por tabela, o que sobra
@@ -15873,6 +15900,8 @@ const HISTORICO_AUDIT_ACOES = {
   EXCLUIR_FOTO_FUNC:        { icon: '🗑️', label: 'Excluiu foto de funcionário',      cor: '#f87171' },
   EXCLUIR_FUNCIONARIO:      { icon: '🗑️', label: 'Removeu funcionário da escala',    cor: '#f87171' },
   FOLGA_NO_BLOQUEIO:        { icon: '🌴', label: 'Marcou folga na tela de bloqueio', cor: '#22d3ee' },
+  DOMINGO_SEM_FOLGA:        { icon: '☀️', label: 'Tirou a folga do domingo',        cor: '#f59e0b' },
+  TROCA_DOMINGO_AUTORIZADA: { icon: '🔓', label: 'Autorizou troca de domingo',      cor: '#4ade80' },
   EFETIVAR_ESCALA_5X2:      { icon: '✅', label: 'Efetivou a escala 5x2',            cor: '#4ade80' },
 };
 
@@ -15887,6 +15916,8 @@ function _formatarDetalhesAuditoriaChk(acao, d){
   if(!d) return '';
   try{
     if(acao==='EFETIVAR_ESCALA_5X2')      return `a partir de ${d.semana_ini||''} — ${d.pessoas||0} pessoas, validada por ${d.validado_por||''}`;
+    if(acao==='DOMINGO_SEM_FOLGA')        return `${d.nome||''} — domingo ${fmtBR(d.domingo)}, ${d.seguidos} seguidos — ${d.motivo||''}`;
+    if(acao==='TROCA_DOMINGO_AUTORIZADA') return `${d.nome||''} trabalha no domingo ${fmtBR(d.domingo)}${d.lugar?', '+d.lugar+' folga no lugar':''} — ${d.motivo||''}${d.detalhe?' ('+d.detalhe+')':''}`;
     if(acao==='FOLGA_NO_BLOQUEIO')        return `${d.dia||''} — ${(d.pessoas||[]).map(p=>p.nome).join(', ')}`;
     if(acao==='EXCLUIR_MANUTENCAO')       return `${d.setor||''} — ${d.descricao||''}${d.motivo?' · motivo: '+d.motivo:''}`;
     if(acao==='CONFIRMAR_MANUTENCAO')     return `${d.setor||''} — ${d.descricao||''}`;
