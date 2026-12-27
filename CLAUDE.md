@@ -1951,3 +1951,13 @@ Teste: `e2e_inventario_varredura.js`.
 setores juntos, uma linha por item, com busca; tocar abre por cima − número +, Transferir, Manutenção e Excluir. Só desenha: embrulha
 `renderPatrimonio`, `render`, `setTab` e `changeLojaAtiva` e chama as funções de sempre. O voltar do celular fecha a folha e os
 formulários. Computador e `gn_inv_lista = 'antigo'` (padrão das suítes) ficam como antes. Teste: `e2e_inventario_lista.js`.
+
+## Painel › Ocorrências: quem são as pessoas (desde 27/12/2026)
+
+Pedido do dono. O quadradinho de cada tipo mostra dias + pessoas e abre `#op-folha` (`public/gn-ocor-pessoas.js`), só daquele tipo, por
+loja, com nome e datas; relatórios de lá seguem a loja escolhida. Nenhuma conta mora lá: vem de `_ocorDaLoja` / `_raioxDaLoja`.
+- Quem mudou de nome na Escala conta uma vez (`juntar`, por `_nomesAnteriores`; os dois nomes na mesma semana = duas pessoas).
+- **Atestado sai sem nome** no WhatsApp e no PDF; com nome, só no botão próprio. Relatório novo de ocorrência segue a regra.
+- 7+ faltas seguidas (folga não interrompe) pedem conferência: pode ser quem saiu e continuou na escala.
+- A folha mora no `<body>`: o menu de baixo esconde os filhos novos do `#home-screen`.
+Teste: `e2e_ocor_pessoas.js`.

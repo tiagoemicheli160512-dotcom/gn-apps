@@ -635,6 +635,7 @@
 <script src="gn-painel-seletor.js"></script>
 <script src="gn-painel-abas.js"></script>
 <script src="gn-painel-folha.js"></script>
+<script src="gn-ocor-pessoas.js"></script>
 <script src="gn-home-menu.js"></script>
 <script src="gn-home-folha.js"></script>
 <script src="gn-push-lembrete.js"></script>
@@ -15013,9 +15014,12 @@ function _raioxDaLoja(lojaKey, dates, opts) {
   const pessoas = {};   // nome -> {nome, setor, FALTA, ATESTADO, ...}
   const feriasPes = {}; // nome -> setor (pessoa conta UMA vez, mesmo com 7 dias de férias)
   let funcsDoFim = null;
-  const marca = (nome, setor, tipo) => {
-    const p = pessoas[nome] = pessoas[nome] || { nome, setor };
+  const seguidas = {}; // faltas seguidas de cada um: folga não interrompe, qualquer outro dia sim
+  const marca = (nome, setor, tipo, iso) => {
+    const p = pessoas[nome] = pessoas[nome] || { nome, setor, dias: {}, seguidas: 0 };
     p[tipo] = (p[tipo] || 0) + 1;
+    (p.dias[tipo] = p.dias[tipo] || []).push(iso);
+    if (tipo === 'FALTA') p.seguidas = Math.max(p.seguidas, seguidas[nome] = (seguidas[nome] || 0) + 1);
     r.ocor[tipo]++;
   };
   CAL.forEach((semana, idx) => {
@@ -15046,10 +15050,11 @@ function _raioxDaLoja(lojaKey, dates, opts) {
       const setor = (f.setor || '').trim() || 'Sem setor';
       diasNoPeriodo.forEach(i => {
         const st = (f.dias || [])[i];
+        if (st !== 'FALTA' && st !== 'FOLGA' && st !== 'NÃO TRABALHADO') seguidas[nome] = 0;
         if (st === 'FÉRIAS') { feriasPes[nome] = setor; return; }
         if (!RAIOX_STATUS_DIA.includes(st)) return;
         const iso = _raioxIsoDoDia(semana.days[i]);
-        marca(nome, setor, st);
+        marca(nome, setor, st, iso);
         const d = r.ocor.porDia[iso] = r.ocor.porDia[iso] || {};
         d[st] = (d[st] || 0) + 1;
       });
@@ -15057,7 +15062,7 @@ function _raioxDaLoja(lojaKey, dates, opts) {
       // não entram em porDia — datar no primeiro dia do período seria inventar a data.
       if (semanaSalva) {
         const docs = f.docs || {};
-        RAIOX_DOCS.forEach(k => { if (docs[k]) marca(nome, setor, k); });
+        RAIOX_DOCS.forEach(k => { if (docs[k]) marca(nome, setor, k, _raioxIsoDoDia(semana.days[0])); });
       }
     });
   });
@@ -24456,9 +24461,15 @@ function _ocorDatasAteHoje(dates) {
 // Uma loja no recorte de ocorrências (mesma conta do raio-x).
 function _ocorDaLoja(k, dates, comissoes) {
   const x = _raioxDaLoja(k, dates, { cancel: {}, comissoes });
-  const pessoas = x.ocor.pessoas
-    .map(p => { const o = { nome: p.nome, setor: p.setor }; OCOR_TIPOS.forEach(([t]) => { o[t] = p[t] || 0; }); return o; })
-    .filter(p => OCOR_TIPOS.some(([t]) => p[t]))
+  let lista = x.ocor.pessoas
+    .map(p => { const o = { nome: p.nome, setor: p.setor, dias: p.dias || {}, seguidas: p.seguidas || 0 }; OCOR_TIPOS.forEach(([t]) => { o[t] = p[t] || 0; }); return o; })
+    .filter(p => OCOR_TIPOS.some(([t]) => p[t]));
+  // Quem mudou de nome na Escala é uma pessoa só (gn-ocor-pessoas.js).
+  if (window.gnOcorPessoas) {
+    const row = (comissoes || _dashComissoesAll || []).find(r => r.loja === (LOJA_COM_KEY[k] || k));
+    lista = window.gnOcorPessoas.juntar(lista, row && row.all_data, OCOR_TIPOS.map(o => o[0]));
+  }
+  const pessoas = lista
     .sort((a, b) => _ocorSoma(b) - _ocorSoma(a) || (b.ATESTADO - a.ATESTADO) || a.nome.localeCompare(b.nome, 'pt-BR'));
   const n = {}; OCOR_TIPOS.forEach(([t]) => { n[t] = x.ocor[t] || 0; });
   return { k, nome: LOJA_DISPLAY[k] || k, n, total: _ocorSoma(n), pessoas, equipe: x.equipe.total, escala: x.escala };
@@ -24503,10 +24514,10 @@ function _buildOcorrenciasPanel() {
   const d = _ocorDados();
   const num = (v, cor) => `<span style="font-variant-numeric:tabular-nums;font-weight:800;color:${v ? cor : 'var(--t4)'}">${v}</span>`;
   const kpis = `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px">${OCOR_TIPOS.map(([t, rot, cor]) => `
-    <div class="kpi-tile" style="border-left-color:${d.tot[t] ? cor : 'var(--t3)'};min-width:0">
+    <div class="kpi-tile" data-ocor-tipo="${t}"${d.tot[t] && window.gnOcorPessoas ? ` role="button" tabindex="0" onclick="gnOcorPessoas.abrir('${t}')" onkeydown="if(event.key==='Enter')gnOcorPessoas.abrir('${t}')"` : ''} style="border-left-color:${d.tot[t] ? cor : 'var(--t3)'};min-width:0${d.tot[t] ? ';cursor:pointer' : ''}">
       <div class="kpi-tile-lbl" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${rot}</div>
       <div class="kpi-tile-val" style="color:${d.tot[t] ? cor : 'var(--t1)'}">${d.tot[t]}</div>
-      <div class="kpi-tile-sub">${t === 'ADVERTENCIA' ? (d.tot[t] === 1 ? 'documento' : 'documentos') : (d.tot[t] === 1 ? 'dia' : 'dias')}</div>
+      <div class="kpi-tile-sub">${t === 'ADVERTENCIA' ? (d.tot[t] === 1 ? 'documento' : 'documentos') : (d.tot[t] === 1 ? 'dia' : 'dias')}</div>${d.tot[t] && window.gnOcorPessoas ? (n => `<div class="ocor-gente" style="font-size:12.5px;font-weight:700;color:var(--t1);margin-top:3px;display:flex;justify-content:space-between;gap:6px"><span>👤 ${n} ${n === 1 ? 'pessoa' : 'pessoas'}</span><span style="color:var(--t3)">›</span></div>`)(gnOcorPessoas.pessoasDe(t, d)) : ''}
     </div>`).join('')}</div>
     <div style="font-size:10px;color:var(--t3);margin:-2px 2px 10px;line-height:1.5">${esc(d.range.label)} · da escala de cada loja. Falta, suspensão e atestado contam <b>dias</b> (3 dias de suspensão = 3); advertência conta o documento anexado. Atestado aparece à parte: não entra no índice.${(() => { const z = d.lojas.filter(_ocorZerada); return z.length ? `<br><b style="color:var(--txt-amber)">🔎 ${z.length} loja${z.length > 1 ? 's' : ''} com zero</b> (${z.map(l => esc(l.nome)).join(', ')}): confira se a escala está sendo marcada — zero pode ser falta de registro.` : ''; })()}<br><b>Índice</b> = falta + advertência + suspensão por pessoa da equipe · <b>1º = menos ocorrências</b>${d.idx.redeIndice !== null ? ` · rede: <b>${_ocorFmtIndice(d.idx.redeIndice)}</b> por pessoa` : ''}.</div>`;
   const cab = `<div style="display:flex;gap:6px;padding:0 14px 4px;font-size:9px;font-weight:800;color:var(--t4);letter-spacing:.8px;text-transform:uppercase">
