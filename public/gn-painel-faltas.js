@@ -1,14 +1,17 @@
-/* ── Painel › Visão geral: 3 FALTAS SEGUIDAS — prévia de 27/12/2026 ─────────────────────────
-   Uma linha em "Precisa de você hoje" com quem está faltando AGORA há 3 dias de trabalho ou mais.
+/* ── 3 FALTAS SEGUIDAS: Painel › Visão geral e Página Inicial da loja — 27/12/2026 ─────────────
+   Prévia aprovada pelo Tiago ("Pode finalizar o aviso e mergear ao finalizar, e pode fazer também a
+   sugestão"). Quem está faltando AGORA há 3 dias de trabalho ou mais: uma linha em "Precisa de você
+   hoje" no Painel (mestre e supervisão) e outra na Página Inicial da loja (gerente e sub-gerente).
    Motivo: 33 faltas seguidas de uma pessoa só apareceram num relatório de trimestre.
 
    Regra (calcular, pura), andando para trás a partir de ontem (hoje só conta se já for falta: dia
    que a loja não mexeu fica PRESENTE):
      - FOLGA, não trabalhado, banco de horas e dia de loja fechada não somam nem interrompem;
-     - presente, atestado, suspensão, férias ou outro estado encerra a sequência (some do aviso);
-     - última falta há mais de 7 dias não conta; só quem ainda está na escala; horista fora;
+     - presente, atestado, suspensão, férias ou outro estado encerra a sequência (sai do aviso);
+     - última falta há mais de 7 dias não conta; só quem ainda está na escala; horista e Maglia fora;
      - semana sem escala salva não é lida (a herança enche de PRESENTE).
-   SÓ AVISA e SÓ LÊ: usa a escala que o Painel já carregou (_dashComissoesAll). */
+   SÓ AVISA e SÓ LÊ. Depende de a loja marcar a falta: quem não marca não aparece.
+   Teste: tests/e2e/e2e_faltas_seguidas.js. */
 (function () {
   'use strict';
   var MIN = 3, CONFERE = 7, VELHA = 7, VOLTA = 60, CHAVE = 'gn_painel_faltas_visto';
@@ -107,5 +110,34 @@
     });
     document.body.appendChild(tela); _registrarTelaSobreposta(tela);
   }
-  window.gnPainelFaltas = { calcular: calcular, aviso: aviso, abrir: abrir, texto: texto, _agora: lojasAgora };
+  // ── Página Inicial da loja ──────────────────────────────────────────────────────────────
+  var vez = 0;
+  function pessoasHtml(l) {
+    return l.pessoas.map(function (p) {
+      return '<div style="display:flex;gap:11px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--b1)"><div style="flex:none;width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:900;' + (p.n >= CONFERE ? 'background:#fee2e2;color:#b91c1c' : 'background:#fef3c7;color:#92400e') + '">' + p.n + '</div>' +
+        '<div style="min-width:0;font-size:13.5px;font-weight:700;color:var(--t1);line-height:1.3;overflow-wrap:anywhere">' + esc(p.nome) + '<div style="font-size:12.5px;font-weight:500;color:var(--t2);margin-top:2px">' + (p.setor ? esc(p.setor) + ' · ' : '') + 'de ' + dm(p.de) + ' a ' + dm(p.ate) + '</div></div></div>'; }).join('');
+  }
+  async function home(mostrar, sess, isMaster) {
+    var el = document.getElementById('faltas-seguidas-home-card'); if (!el) return;
+    var minha = ++vez, limpa = function () { el.innerHTML = ''; _homeMarcar(el, '', {}); };
+    var naLoja = isMaster && masterLoja, k = sess ? (naLoja || sess.loja) : null;
+    var pode = naLoja || (sess && (sess.cargo === 'gerente' || sess.cargo === 'sub_gerente'));
+    if (!mostrar || !pode || !k || k === 'MAGLIA' || LOJAS_LISTA.indexOf(k) < 0) { limpa(); return; }
+    if (el.dataset.loja !== k) { limpa(); el.dataset.loja = k; }      // nunca deixa a lista da outra loja
+    var com = LOJA_COM_KEY[k] || k;
+    if (window.gnLojasFechadasPronto) { try { await window.gnLojasFechadasPronto(); } catch (e) {} }
+    var rows = await window.gnFetchJson(SB_URL + '/rest/v1/gn_comissoes?loja=eq.' + encodeURIComponent(com) + '&select=all_data', { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, 'faltasSeguidas:rows', null, { gnJunto: true, gnRev: true });
+    if (minha !== vez) return;
+    if (!Array.isArray(rows) || !rows[0]) { limpa(); return; }
+    var l = calcular([{ loja: com, all_data: rows[0].all_data }], isoDe(new Date()), [k], function () { return com; }, COMISSOES_CAL, function (i, x) { return !!(window.gnLojaFechada && window.gnLojaFechada(i, x)); })[0];
+    if (!l) { limpa(); return; }
+    var n = l.pessoas.length;
+    el.innerHTML = '<div style="margin:0 14px 12px;padding:4px 2px">' + pessoasHtml(l) +
+      '<div style="font-size:12.5px;color:var(--t2);line-height:1.5;margin-top:10px"><b>O que fazer:</b><br>1. Fale com a pessoa e anote o que aconteceu.<br>2. Tem atestado? Troque a falta por atestado na escala.<br>3. Saiu da loja? Avise o RH hoje.</div>' +
+      '<a href="gn-checklist.html?tab=dados" onclick="return _irComLoja(this)" style="display:block;text-align:center;margin-top:11px;background:#1d4ed8;color:#fff;border-radius:11px;padding:12px;font-size:13px;font-weight:800;text-decoration:none">Abrir a escala no Check-list</a></div>';
+    _homeMarcar(el, 'acao', { icone: '🚷', titulo: n === 1 ? l.pessoas[0].n + ' faltas seguidas' : n + ' pessoas com faltas seguidas', n: n, urgente: true,
+      resumo: l.pessoas.map(function (p) { return p.nome + (n > 1 ? ' (' + p.n + ')' : ''); }).join(' · ') });
+  }
+
+  window.gnPainelFaltas = { home: home, calcular: calcular, aviso: aviso, abrir: abrir, texto: texto, _agora: lojasAgora };
 })();

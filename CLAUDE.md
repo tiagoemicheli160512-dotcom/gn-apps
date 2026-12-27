@@ -1961,3 +1961,14 @@ loja, com nome e datas; relatórios de lá seguem a loja escolhida. Nenhuma cont
 - 7+ faltas seguidas (folga não interrompe) pedem conferência: pode ser quem saiu e continuou na escala.
 - A folha mora no `<body>`: o menu de baixo esconde os filhos novos do `#home-screen`.
 Teste: `e2e_ocor_pessoas.js`.
+
+## 🚷 3 faltas seguidas (desde 27/12/2026)
+
+Pedido do dono, prévia aprovada: 33 faltas seguidas de uma pessoa (Pedreira) só apareceram num relatório de trimestre.
+`public/gn-painel-faltas.js`, **só avisa e só lê**: quem falta AGORA há 3 dias de trabalho ou mais, em "Precisa de você hoje" do Painel
+(com "Perguntar à loja" no WhatsApp e "Já estou cuidando", por aparelho, que volta com +3 faltas) e da Página Inicial da loja
+(gerente e sub; mestre olhando a loja).
+- Anda para trás a partir de ontem. Folga, não trabalhado, banco de horas e loja fechada não somam nem interrompem; presente,
+  atestado, suspensão e férias encerram. Horista, Maglia, inativa, quem saiu da escala e falta de mais de 7 dias atrás ficam fora.
+- Só lê semana **salva**. Dia que a loja não mexe fica PRESENTE: loja que não marca falta não aparece no aviso.
+Teste: `e2e_faltas_seguidas.js`.
