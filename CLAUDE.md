@@ -697,6 +697,9 @@ explícito, mostrando qual eles vão precisar trocar".
   Equipe (`_domingoPedirMotivo`) ou em "Mudar os dias" de quem passa do limite (mulher 2 seguidos, homem 4) pergunta o
   motivo. "Agora não" fica "Não informado". Auditoria `DOMINGO_SEM_FOLGA`, legível em Histórico › Auditoria (a troca
   autorizada também). Domingo passado, Maglia, estoque, horista e sem rede: não pergunta. Teste: `e2e_folgas_domingo_motivo.js`.
+- **Painel › Equipe › ☀️ Domingos** (27/12/2026, `gn-painel-domingos.js`, só leitura): todas as lojas, domingo a domingo. **Quem** sai
+  da Escala (só domingo trabalhado conta: mulher 2+ seguidos, homem 4+), o **motivo** sai da auditoria; sem nenhuma = "Sem registro".
+  Loja sem a escala da semana salva aparece como tal, nunca zero. Quem está sem `sexo` fica fora e é contado à parte. Teste: `e2e_painel_domingos.js`.
 - Teste: `e2e_folgas_domingo.js` (servido por http, por causa do localStorage no reload).
 
 ## 🧪 Testar travas — mestre vê como o gerente, sem gravar (desde 24/12/2026)
