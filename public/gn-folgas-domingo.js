@@ -903,7 +903,7 @@
   }
 
   window.gnFolgas = { AVISO_SEMANA: AVISO_SEMANA, IDEAL_SEGUIDOS: IDEAL_SEGUIDOS, TRAVA_DESDE: TRAVA_DESDE, HORA_INICIO: HORA_INICIO, alvo: alvo, montar: montar, propor: propor, erro: erro,
-    aplicar: aplicar, maiorSequencia: maiorSequencia, diasSemGerencia: diasSemGerencia, podemAssumir: podemAssumir, passarVez: passarVez, podeAutorizar: podeAutorizar, podemCobrir: podemCobrir, autorizar: autorizar, desautorizar: desautorizar, trocarTurma: trocarTurma, acimaDoLimite: acimaDoLimite, domingosSeguidos: domingosSeguidos, tirouDomingo: tirouDomingo, perguntarMotivo: perguntarMotivo, LOJAS_FORA: LOJAS_FORA, verificar: verificar, mostrar: mostrar, fechar: fechar };
+    aplicar: aplicar, maiorSequencia: maiorSequencia, diasSemGerencia: diasSemGerencia, podemAssumir: podemAssumir, passarVez: passarVez, podeAutorizar: podeAutorizar, podemCobrir: podemCobrir, autorizar: autorizar, desautorizar: desautorizar, trocarTurma: trocarTurma, acimaDoLimite: acimaDoLimite, domingosSeguidos: domingosSeguidos, tirouDomingo: tirouDomingo, perguntarMotivo: perguntarMotivo, LOJAS_FORA: LOJAS_FORA, mesmaPessoa: _mesmaPessoa, verificar: verificar, mostrar: mostrar, fechar: fechar };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _iniciar);
   else _iniciar();
