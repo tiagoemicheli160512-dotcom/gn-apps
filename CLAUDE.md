@@ -686,6 +686,13 @@ explícito, mostrando qual eles vão precisar trocar".
   6 dias seguidos (a lei; acima disso é troca obrigatória) e a proposta procura até 5 (Abrasel): com exatamente 6 é
   só sugestão e não segura a confirmação, nunca um dia sem ninguém da gerência; quem já está certo não é mexido; `rev5x2` vale. Quem está sem
   `sexo` no cadastro é perguntado antes.
+- **Troca de domingo autorizada** (27/12/2026, pedido do dono: funcionária trocou o domingo por problema pessoal e a tela
+  barrava pelos 15 dias): "Trocar com autorização" no cartão pede quem folga no lugar (mesmo setor), motivo e senha de
+  **supervisor ou mestre**. Libera só o domingo; 2 folgas, 6 dias seguidos e gerência continuam valendo. Fica em
+  `folgas_conf[idx].excecoes` e na auditoria `TROCA_DOMINGO_AUTORIZADA` (só depois de a gerência confirmar). No domingo
+  seguinte a pessoa folga sem falta (`excAnt`) e não dá pra autorizar de novo. "Daqui para frente" (mulher com `rev5x2`
+  alternado) troca a turma das duas nas semanas já criadas (`trocarTurma`; folga futura mexida à mão fica).
+  A senha não afasta o art. 386 da CLT: a tela avisa do pagamento em dobro. Teste: `e2e_folgas_troca_autorizada.js`.
 - Teste: `e2e_folgas_domingo.js` (servido por http, por causa do localStorage no reload).
 
 ## 🧪 Testar travas — mestre vê como o gerente, sem gravar (desde 24/12/2026)
