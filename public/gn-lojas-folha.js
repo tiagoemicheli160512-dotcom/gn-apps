@@ -43,7 +43,7 @@
     function tirar(i) { return function () { var e = id(i); if (e) e.remove(); }; }
     ['modalMinimos', 'modalContatos', 'modalMapa', 'modalFator', 'modalRevForn', 'modalEntregaCarneNF', 'modalNovoProduto', 'confSyncModal', '_relValorModal',
       '_relEstVigModal', 'avisoZeradosHortiModal', '_pedidoPreviaModal', 'avarAssinaModal', 'modalFinalizarBarril', 'modalEditarValidadeBarril', 'modalNotaEntrega',
-      'modalBarrilValidade', 'modalChegadaEntrega', 'modalTrocaForn'].forEach(function (i) { gnFolha.avulsa(i, tirar(i), F.ligado); });
+      'modalBarrilValidade', 'modalChegadaEntrega', 'modalNotaRepetida', 'modalTrocaForn'].forEach(function (i) { gnFolha.avulsa(i, tirar(i), F.ligado); });
     gnFolha.avulsa('modalConfBarris', function () { tirar('modalConfBarris')(); render(); }, F.ligado);
     gnFolha.avulsa('modalBarrisResposta', function () { _barrisRespAdiar(); }, F.ligado);
     gnFolha.avulsa('modalQRScan', function () { fecharScanQR(); }, F.ligado);

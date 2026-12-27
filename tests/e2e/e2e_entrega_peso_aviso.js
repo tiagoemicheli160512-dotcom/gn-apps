@@ -4,6 +4,8 @@
 //   · Bangu 22/12: carne de sol 199,301 kg com o valor de 100 kg, confirmada 2× em 13 segundos;
 //   · Norte 16/12 e 21/12: 320 kg e depois 220,4 kg na mesma nota;
 //   · Nova Iguaçu 16/12: 100 + 60 kg na mesma nota, cada um igual ao pedido = normal, sem aviso.
+// 27/12/2026: na nota repetida a loja escolhe (é a mesma carne? chegou mais? outra nota?). Caxias
+// 27/12: 120 + 20 + 40 kg da nota de 23/12 entraram em dobro, com o OK/Cancelar de antes na tela.
 // Roda o fluxo de verdade (confirmarEntrega → fila → rpc) interceptando o que iria ao banco.
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
@@ -35,7 +37,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (!c
     qtd_prevista: 100, valor_previsto: 4599, status: 'AGUARDANDO',
     gn_catalogo: { produto: 'Carne de Sol', und: 'KG', item_id: 207, origem_item_id: null },
   }, extra || {});
-  const HIST = (o) => ({ id: o.id || 'velha', loja_slug: o.loja || 'bangu', catalogo_id: o.cat || 'cat-sol', status: 'RECEBIDO_OK', gn_recebimentos: [{ qtd_recebida: o.q, valor_recebido: 1, nota_numero: o.nf || NF, validado_em: o.em }] });
+  const HIST = (o) => ({ id: o.id || 'velha', qtd_prevista: o.prev, loja_slug: o.loja || 'bangu', catalogo_id: o.cat || 'cat-sol', status: 'RECEBIDO_OK', gn_recebimentos: [{ qtd_recebida: o.q, valor_recebido: 1, nota_numero: o.nf || NF, validado_em: o.em }] });
 
   const preparar = (provs, opts) => page.evaluate(({ provs, opts, FORN, NF }) => {
     loja = opts.loja || 'BANGU';
@@ -43,6 +45,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (!c
     provisoesEntrega = provs; provisoesHistorico = opts.hist || [];
     _epNotaPorForn = {}; _epFilaPendente = {}; _epConfirmadosSessao = {}; _epPrecoRef = {};
     if (!opts.manterSessao) _epConfirmadasAqui = [];
+    ['modalNotaRepetida', 'modalNotaEntrega'].forEach(i => { const e = document.getElementById(i); if (e) e.remove(); });
     window.__gravado = []; window.__alert = null; window.__confirmTxt = []; window.__resp = (opts.respostas || []).slice();
     sbRequest = async (rota, opt) => {
       window.__gravado.push({ rota, corpo: opt && opt.body ? JSON.parse(opt.body) : null });
@@ -67,7 +70,8 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (!c
     });
   }, { provs, opts: opts || {}, FORN, NF });
   const rodar = (id) => page.evaluate(async (id) => { await _epCarregarPrecoRef(); confirmarEntrega(id); await _epProcessarFila(); }, id || 'prov-1');
-  const estado = () => page.evaluate(() => ({ alert: window.__alert, confirms: window.__confirmTxt, recs: window.__gravado.filter(x => x.rota === 'rpc/gn_entrega_confirmar').map(x => x.corpo) }));
+  const estado = () => page.evaluate(() => ({ modal: ((document.getElementById('modalNotaRepetida') || {}).innerText || '').replace(/\s+/g, ' '), botoes: [...document.querySelectorAll('#modalNotaRepetida [data-acao]')].map(b => b.dataset.acao).join(), alert: window.__alert, confirms: window.__confirmTxt, recs: window.__gravado.filter(x => x.rota === 'rpc/gn_entrega_confirmar').map(x => x.corpo) }));
+  const escolher = async (acao) => { await page.click('#modalNotaRepetida [data-acao="' + acao + '"]'); await page.evaluate(() => _epProcessarFila()); return estado(); };
   const avisou = s => /Confira na nota/.test(s.confirms[0] || '');
 
   // 1. Peso e valor certos: nada muda (uma pergunta só, a de sempre).
@@ -89,9 +93,42 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (!c
   const dois = [PROV(), PROV({ id: 'prov-2', pedido_id: 'ped-2' })];
   await preparar(dois, { qtd: [199.301, 199.301], val: [9100, 9100] });
   await rodar('prov-1'); await rodar('prov-2'); s = await estado();
-  check('mesma nota e peso no segundo pedido: avisa que já foi confirmada', s.confirms.length === 3 && /Esta nota já foi confirmada neste item/.test(s.confirms[1]) && /199,301|199,30/.test(s.confirms[1]) && /em 22\/12/.test(s.confirms[1]), JSON.stringify(s.confirms));
-  check('a primeira não avisou de nota repetida', !/já foi confirmada/.test(s.confirms[0]), s.confirms[0]);
-  check('o segundo recebimento leva a marca', s.recs.length === 2 && /NOTA REPETIDA CONFERIDA POR LUIZ: já tinha 199,30/.test(s.recs[1].p_obs || ''), JSON.stringify(s.recs[1]));
+  check('mesma nota e peso no segundo pedido: pergunta se é a mesma carne, sem gravar', /É a mesma carne\?/.test(s.modal) && /199,30 KG confirmados em 22\/12/.test(s.modal) && s.recs.length === 1 && s.confirms.length === 1, JSON.stringify(s));
+  check('três saídas e o Cancelar', s.botoes === 'mesma,soma,outra,cancelar', s.botoes);
+  s = await escolher('soma');
+  check('"chegaram mais": segue o Confirmar de sempre e leva a marca', !s.modal && s.confirms.length === 2 && /Confirmar recebimento/.test(s.confirms[1]) && s.recs.length === 2 && Number(s.recs[1].p_qtd_recebida) === 199.301 && /NOTA REPETIDA CONFERIDA POR LUIZ: já tinha 199,30 KG em 22\/12/.test(s.recs[1].p_obs || ''), JSON.stringify(s));
+  await preparar(dois, { qtd: [199.301, 199.301], val: [9100, 9100] });
+  await rodar('prov-1'); await rodar('prov-2'); s = await escolher('mesma');
+  const m = s.recs[1] || {};
+  check('"é a mesma carne": fecha com 0 e não soma', s.recs.length === 2 && Number(m.p_qtd_recebida) === 0 && Number(m.p_valor_recebido) === 0 && Number(m.p_diferenca) === -100 && m.p_status === 'DIVERGENCIA' && m.p_nota_numero === NF && !m.p_chegou_em, JSON.stringify(m));
+  check('a observação diz em que dia entrou, e não é NÃO CHEGOU', /^MESMA MERCADORIA: já entrou em 22\/12 \(199,30 KG\) — informado por Luiz$/.test(m.p_obs || ''), m.p_obs);
+  check('sem outro "tem certeza" depois da escolha', s.confirms.length === 1, JSON.stringify(s.confirms));
+  check('o item fica como já entrado na lista', await page.evaluate(() => (_epConfirmadosSessao['prov-2'] || {})._mesmaMerc === '22/12'));
+  // Dois toques seguidos no mesmo botão gravam uma vez.
+  await preparar(dois, { qtd: [199.301, 199.301], val: [9100, 9100] }); await rodar('prov-1'); await rodar('prov-2');
+  await page.evaluate(async () => { const b = document.querySelector('#modalNotaRepetida [data-acao="mesma"]'); b.click(); b.click(); await _epProcessarFila(); }); s = await estado();
+  check('toque duplo: grava uma vez', s.recs.filter(x => x.p_prov === 'prov-2').length === 1, JSON.stringify(s.recs));
+  await preparar(dois, { qtd: [199.301, 199.301], val: [9100, 9100] }); await rodar('prov-1'); await rodar('prov-2'); s = await escolher('cancelar');
+  check('Cancelar: nada gravado no segundo', !s.modal && s.recs.length === 1 && s.confirms.length === 1, JSON.stringify(s));
+  await rodar('prov-2'); s = await escolher('outra');
+  const nota = await page.evaluate(() => { const e = document.getElementById('modalNotaEntrega'); return e ? e.dataset.provId : ''; });
+  check('"outra nota": abre o número da nota deste item, sem gravar', nota === 'prov-2' && s.recs.length === 1, JSON.stringify([nota, s.recs.length]));
+
+  // 4b. Caxias 27/12: a entrada de 23/12 já tinha o peso dos dois pedidos. O app mostra a sobra.
+  await preparar([PROV({ qtd_prevista: 120, valor_previsto: 5518.8 })], { hist: [HIST({ q: 204.26, prev: 100, em: '2026-12-19T19:22:00Z' })] }); await rodar(); s = await estado();
+  check('Caxias: diz que o pedido era de 100 e entraram 204,26', /Em 19\/12 o pedido era de 100,00 KG e entraram 204,26 KG/.test(s.modal) && s.recs.length === 0, s.modal);
+  s = await escolher('mesma');
+  check('Caxias: os 120 kg não entram de novo', s.recs.length === 1 && Number(s.recs[0].p_qtd_recebida) === 0 && /já entrou em 19\/12 \(204,26 KG\)/.test(s.recs[0].p_obs || ''), JSON.stringify(s.recs));
+  // São Gonçalo 24/12: 100 kg de um pedido de 100, e mais 41,7 da mesma nota. Sem dica de sobra.
+  await preparar([PROV({ qtd_prevista: 40, valor_previsto: 1839.6 })], { qtd: [41.7], val: [1917], hist: [HIST({ q: 100, prev: 100, em: '2026-12-22T20:00:00Z' })] }); await rodar(); s = await estado();
+  check('São Gonçalo: pergunta, sem dica de sobra', /É a mesma carne\?/.test(s.modal) && !/o pedido era de/.test(s.modal), s.modal);
+  s = await escolher('soma');
+  check('São Gonçalo: soma os 41,7 kg', s.recs.length === 1 && Number(s.recs[0].p_qtd_recebida) === 41.7, JSON.stringify(s.recs));
+  // Peso × valor junto com nota repetida: primeiro a pergunta; o aviso do peso só se for somar.
+  await preparar([PROV()], { qtd: [199.301], hist: [HIST({ q: 199.301, prev: 100, em: '2026-12-19T15:00:00Z' })] }); await rodar(); s = await estado();
+  check('peso errado e nota repetida: a pergunta vem primeiro', !!s.modal && s.confirms.length === 0, JSON.stringify(s));
+  s = await escolher('soma');
+  check('somando, o aviso do peso continua, e as duas marcas ficam', avisou(s) && !/já foi confirmada/.test(s.confirms[0]) && s.confirms.length === 2 && /PESO X VALOR CONFERIDO POR LUIZ.*NOTA REPETIDA CONFERIDA POR LUIZ/.test((s.recs[0] || {}).p_obs || ''), JSON.stringify(s));
 
   // 5. Uma nota, dois pedidos, cada um com o seu peso: normal, sem aviso.
   await preparar([PROV(), PROV({ id: 'prov-2', qtd_prevista: 60, valor_previsto: 2759.4 })], {});
@@ -100,20 +137,25 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (!c
 
   // 6. Carne com a nota confirmada noutro dia avisa mesmo com o peso do pedido (Pedreira 14/12).
   await preparar([PROV()], { hist: [HIST({ q: 160, em: '2026-12-16T15:00:00Z' })] }); await rodar(); s = await estado();
-  check('nota de 6 dias atrás na mesma carne: avisa', avisou(s) && /160,00 KG confirmados em 16\/12/.test(s.confirms[0]), JSON.stringify(s.confirms));
+  check('nota de 6 dias atrás na mesma carne: pergunta', /160,00 KG confirmados em 16\/12/.test(s.modal) && s.recs.length === 0, JSON.stringify(s));
   await preparar([PROV()], { hist: [HIST({ q: 160, em: '2026-12-01T15:00:00Z' })] }); await rodar(); s = await estado();
   check('nota de mais de 14 dias: não avisa', s.confirms.length === 1, JSON.stringify(s.confirms));
   await preparar([PROV()], { hist: [HIST({ q: 160, em: '2026-12-16T15:00:00Z', loja: 'caxias' }), HIST({ id: 'v2', q: 20, cat: 'cat-seca', em: '2026-12-16T15:00:00Z' }), HIST({ id: 'v3', q: 160, nf: '999111', em: '2026-12-16T15:00:00Z' })] }); await rodar(); s = await estado();
   check('outra loja, outro item ou outra nota: não avisa', s.confirms.length === 1, JSON.stringify(s.confirms));
   await preparar([PROV({ parcial_origem: 'prov-0' })], { hist: [HIST({ id: 'prov-0', q: 60, em: '2026-12-20T15:00:00Z' })] }); await rodar(); s = await estado();
-  check('restante de entrega parcial com a mesma nota: não avisa', !s.confirms.some(t => /já foi confirmada/.test(t)) && s.recs.length === 1, JSON.stringify(s.confirms));
+  check('restante de entrega parcial com a mesma nota: não pergunta', !s.modal && s.recs.length === 1, JSON.stringify(s.confirms));
 
   // 7. Item comum: preço não entra; nota repetida só com a MESMA quantidade e diferente do pedido.
   const CEB = (o) => PROV(Object.assign({ catalogo_id: 'cat-ceb', qtd_prevista: 10, valor_previsto: 1250, gn_catalogo: { produto: 'Cebola saco 20 kg', und: 'SC', item_id: 101, origem_item_id: null } }, o));
   await preparar([CEB()], { qtd: [10], val: [750], hist: [HIST({ q: 6, cat: 'cat-ceb', em: '2026-12-15T15:00:00Z' })] }); await rodar(); s = await estado();
   check('cebola com preço 40% menor e número de nota que se repete: não avisa', s.confirms.length === 1, JSON.stringify(s.confirms));
   await preparar([CEB()], { qtd: [6], val: [750], hist: [HIST({ q: 6, cat: 'cat-ceb', em: '2026-12-15T15:00:00Z' })] }); await rodar(); s = await estado();
-  check('cebola: 6 de novo na mesma nota, com pedido de 10: avisa', avisou(s) && /já foi confirmada/.test(s.confirms[0]), JSON.stringify(s.confirms));
+  check('cebola: 6 de novo na mesma nota, com pedido de 10: pergunta pela mercadoria', /É a mesma mercadoria\?/.test(s.modal) && s.recs.length === 0, JSON.stringify(s));
+  // Barril já gravou as validades antes daqui: não oferece fechar com 0.
+  await preparar([CEB()], { qtd: [6], val: [750], hist: [HIST({ q: 6, cat: 'cat-ceb', em: '2026-12-15T15:00:00Z' })] });
+  await page.evaluate(() => { BARRIS_VALIDADE_CONFIG['cat-ceb'] = { label: 'x' }; }); await rodar(); s = await estado();
+  await page.evaluate(() => { delete BARRIS_VALIDADE_CONFIG['cat-ceb']; });
+  check('barril: sem a opção de fechar com 0', s.botoes === 'soma,outra,cancelar', s.botoes);
 
   // 7b. Unidades no lugar de caixas (25/12/2026): Stella Pure Gold, pedido 1 CX, conferido 24.
   const STE = (o, c) => PROV(Object.assign({ catalogo_id: 'cat-ste', qtd_prevista: 1, valor_previsto: 6.34, gn_catalogo: Object.assign({ produto: 'ESTELLA PURE GOLD LN', und: 'CX', und_por_caixa: 24, item_id: 512, origem_item_id: null }, c) }, o));
@@ -143,9 +185,19 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (!c
   await page.click('#modalChegadaEntrega [data-acao="depois"]'); await page.waitForTimeout(150); s = await estado();
   check('com a pergunta da chegada, o aviso aparece uma vez', s.confirms.filter(t => /Confira na nota/.test(t)).length === 1 && s.recs.length === 1, JSON.stringify(s));
 
+  await preparar([PROV({ data_entrega: '2026-12-18' })], { hist: [HIST({ q: 160, em: '2026-12-19T15:00:00Z' })] }); await rodar();
+  await page.click('#modalChegadaEntrega [data-acao="antes"]'); await page.waitForTimeout(150); s = await escolher('soma');
+  check('com a pergunta da chegada antes: a resposta dela vale', s.recs.length === 1 && s.recs[0].p_chegou_em === '2026-12-18' && s.confirms.length === 1, JSON.stringify(s));
+  // Lote: a nota repetida fica pra confirmar sozinha.
+  await preparar([PROV(), PROV({ id: 'prov-2', catalogo_id: 'cat-x', qtd_prevista: 2, valor_previsto: 20, gn_catalogo: { produto: 'Copo', und: 'CX', item_id: 900, origem_item_id: null } })], { hist: [HIST({ q: 160, em: '2026-12-16T15:00:00Z' })] });
+  await page.evaluate(async (f) => { confirmarFornecedorTudo(f, '2026-12-22'); await _epProcessarFila(); }, FORN); s = await estado();
+  check('lote: nota repetida fica de fora, com o motivo', /Carne de Sol — nota já confirmada neste item/.test(s.confirms[0] || '') && s.recs.length === 1 && s.recs[0].p_prov === 'prov-2' && !s.modal, JSON.stringify(s));
+
   // 10. Maglia fora; e sem o arquivo da regra a Entrega confirma como antes.
   await preparar([PROV({ loja_slug: 'maglia' })], { qtd: [199.301], loja: 'MAGLIA' }); await rodar(); s = await estado();
   check('Maglia: sem aviso', !s.confirms.some(t => /Confira na nota/.test(t)), JSON.stringify(s.confirms));
+  await preparar([PROV({ loja_slug: 'maglia' })], { loja: 'MAGLIA', hist: [HIST({ q: 160, loja: 'maglia', em: '2026-12-16T15:00:00Z' })] }); await rodar(); s = await estado();
+  check('Maglia: sem a pergunta', !s.modal && s.recs.length === 1, JSON.stringify(s));
   await preparar([PROV()], { qtd: [199.301] });
   await page.evaluate(() => { window.__g = window.gnEntregaPeso; window.gnEntregaPeso = undefined; }); await rodar(); s = await estado();
   await page.evaluate(() => { window.gnEntregaPeso = window.__g; });
