@@ -13214,7 +13214,7 @@ function render() {
             const unitPrev=qtdPrev>0?valPrev/qtdPrev:0;
             if(prov._statusFinal){
               const cor=prov._syncPendente?'#D97706':(prov._statusFinal==='RECEBIDO_OK'?'#16A34A':'#D97706');
-              const rotulo=(prov._encerrado?'🏁 Restante finalizado sem chegar':prov._parcialResto!=null?`📦 Parcial — ${prov._parcialResto} ${und} seguem pendentes`:(prov._statusFinal==='RECEBIDO_OK'?'✅ Confirmado':'⚠️ Divergência registrada'))+(prov._syncPendente?' · ⏳ sincronizando…':'');
+              const rotulo=(prov._mesmaMerc?`🟰 Mesma entrega de ${prov._mesmaMerc}, não somou`:prov._encerrado?'🏁 Restante finalizado sem chegar':prov._parcialResto!=null?`📦 Parcial — ${prov._parcialResto} ${und} seguem pendentes`:(prov._statusFinal==='RECEBIDO_OK'?'✅ Confirmado':'⚠️ Divergência registrada'))+(prov._syncPendente?' · ⏳ sincronizando…':'');
               return `<div style="padding:12px 14px;border-bottom:1px solid rgba(0,0,0,.05);opacity:.6">
                 <div style="display:flex;justify-content:space-between;align-items:center">
                   <div style="flex:1;min-width:0">
@@ -15768,13 +15768,24 @@ function confirmarEntrega(id){
   // responder chama confirmarEntrega() de novo.
   const chegada=_epChegada(id, prov, novaData||prov.data_entrega);
   if(chegada===undefined) return;
-  const chegouEm=chegada.chegouEm;
   // Peso que não bate com o valor, ou nota que já foi confirmada neste item: só avisa (ver
   // _epPesoAviso). Depois da pergunta da chegada, que chama esta função de novo — senão o
   // aviso sairia duas vezes. Preço já conferido acima não pergunta de novo.
   const avisoPeso=_epPesoAviso(prov, qtdRec, valRec, nota, {parcial:!!parcial, semPreco:!!absurdo});
-  if(avisoPeso && !confirm(avisoPeso.msg)) return;
+  const seguir=obsRep=>{
+    if(avisoPeso && avisoPeso.msg && !confirm(avisoPeso.msg)) return;
+    _epConfirmarConcluir(prov, {qtdRec,valRec,qtdPrev,diff,status,validado_por,nota,parcial,obsQtd,obsPreco,novaData,chegada,
+      obsPeso:_epObsJuntar(avisoPeso&&avisoPeso.obs, obsRep)});
+  };
+  // Nota que já foi confirmada neste item: pergunta se é a mesma mercadoria (27/12/2026).
+  if(avisoPeso && avisoPeso.rep){ _epRepetidaPerguntar(prov, qtdRec, nota, avisoPeso.rep, seguir); return; }
+  seguir(null);
+}
 
+// Última parte do Confirmar: o "tem certeza" e a gravação.
+function _epConfirmarConcluir(prov, d){
+  const {qtdRec,valRec,qtdPrev,diff,status,validado_por,nota,parcial,obsQtd,obsPreco,obsPeso,novaData,chegada}=d;
+  const chegouEm=chegada.chegouEm;
   // Confirmação em 2 etapas — o campo QTD já vem pré-preenchido com a quantidade
   // prevista, então um toque sem querer no botão já confirmava o recebimento inteiro na
   // hora, sem chance de desfazer (já aconteceu: item de outro fornecedor confirmado à
@@ -15797,7 +15808,7 @@ function confirmarEntrega(id){
   if (!confirm(`Confirmar recebimento de "${produtoNome}"?\n\nQtd recebida: ${qtdRec} ${und}\nValor: R$ ${valRec.toLocaleString('pt-BR', _RS2)}\n${linhaNota}${linhaEntregou}${linhaRessalva}${linhaChegada}` + linhaParcial + (status==='DIVERGENCIA' ? `\n\n⚠️ Diferente do previsto (${qtdPrev} ${und}) — vai registrar como divergência.` : ''))) return;
 
   // 1) Grava na hora no aparelho e 2) trava o item na tela (ver _epEnfileirar).
-  _epEnfileirar(prov, {qtdRec,valRec,diff,status,validado_por,nota,parcial,und,obsQtd,obsPreco,obsPeso:avisoPeso?avisoPeso.obs:null,novaData,chegouEm});
+  _epEnfileirar(prov, {qtdRec,valRec,diff,status,validado_por,nota,parcial,und,obsQtd,obsPreco,obsPeso,novaData,chegouEm});
   showToast(parcial?`📦 Parcial confirmado — ${parcial.restoQtd} ${und} seguem pendentes. Sincronizando…`:(status==='RECEBIDO_OK'?'✅ Confirmado! Sincronizando…':'⚠️ Divergência registrada! Sincronizando…'));
   render();
 
@@ -15823,7 +15834,7 @@ function _epEnfileirar(prov, o){
     parcial:o.parcial||null, novaData:o.novaData||null, chegouEm:o.chegouEm||null,
     ts:Date.now(),prov});
   _epFilaSalvar();
-  if(!nota.semNota) _epConfirmadasAqui.push({id, loja:prov.loja_slug, cat:prov.catalogo_id, nf:nota.numero, qtd:o.qtdRec, ts:Date.now()});
+  if(!nota.semNota) _epConfirmadasAqui.push({id, loja:prov.loja_slug, cat:prov.catalogo_id, nf:nota.numero, qtd:o.qtdRec, prev:o.parcial?o.qtdRec:parseFloat(prov.qtd_prevista)||0, ts:Date.now()});
   // 2) Trava o item na tela como confirmado (mas sinalizando "sincronizando") — usuário
   // não precisa esperar a rede pra seguir conferindo o resto do pedido.
   _epConfirmadosSessao[id]={...prov,_statusFinal:o.status,_qtdRec:o.qtdRec,_valRec:o.valRec,_syncPendente:true,_parcialResto:o.parcial?o.parcial.restoQtd:null};
@@ -16118,16 +16129,17 @@ function _epRecebidosAntes() {
   (_epFilaPendente[loja] || []).forEach(x => {
     if (!x || !x.prov || vistos.has(x.id)) return;
     vistos.add(x.id);
-    out.push({ id: x.id, loja: x.prov.loja_slug, cat: x.prov.catalogo_id, nf: x.notaNumero, qtd: x.qtdRec, ts: x.ts || 0 });
+    out.push({ id: x.id, loja: x.prov.loja_slug, cat: x.prov.catalogo_id, nf: x.notaNumero, qtd: x.qtdRec, prev: x.parcial ? x.qtdRec : parseFloat(x.prov.qtd_prevista) || 0, ts: x.ts || 0 });
   });
   (provisoesHistorico || []).forEach(p => {
     const r = p && _epRec(p);
     if (!r || vistos.has(p.id)) return;
-    out.push({ id: p.id, loja: p.loja_slug, cat: p.catalogo_id, nf: r.nota_numero, qtd: parseFloat(r.qtd_recebida) || 0, ts: Date.parse(r.validado_em) || 0 });
+    out.push({ id: p.id, loja: p.loja_slug, cat: p.catalogo_id, nf: r.nota_numero, qtd: parseFloat(r.qtd_recebida) || 0, prev: parseFloat(p.qtd_prevista) || 0, ts: Date.parse(r.validado_em) || 0 });
   });
   return out;
 }
-// null = nada a dizer; senão { msg, obs, curto }.
+// null = nada a dizer; senão { msg, obs, curto, rep }. rep (nota repetida) não entra em msg: quem
+// confirma pergunta antes se é a mesma mercadoria (_epRepetidaPerguntar).
 function _epPesoAviso(prov, qtdRec, valRec, nota, o) {
   const G = window.gnEntregaPeso;
   if (!G || !prov || !(qtdRec > 0)) return null;
@@ -16139,7 +16151,7 @@ function _epPesoAviso(prov, qtdRec, valRec, nota, o) {
     const nome = (prov.gn_catalogo && prov.gn_catalogo.produto) || 'este item';
     const quem = String((usuarioAtual && usuarioAtual.nome) || '').toUpperCase();
     const qp = parseFloat(prov.qtd_prevista) || 0, vp = parseFloat(prov.valor_previsto) || 0;
-    const partes = [], obs = [], curtos = [];
+    const partes = [], obs = [], curtos = []; let rep = null;
     if (carne && !o.semPreco) {
       const r = _epPrecoRef[prov.catalogo_id];
       const pv = G.pesoValor(qtdRec, valRec, [r && Number(r[1]) >= EP_PRECO_MIN_COMPRAS ? r[0] : 0, qp > 0 ? vp / qp : 0]);
@@ -16157,20 +16169,71 @@ function _epPesoAviso(prov, qtdRec, valRec, nota, o) {
       curtos.push('quantidade parece em unidades, não em ' + und);
     }
     if (nota && !nota.semNota && !o.parcial) {
-      const rep = G.repetida({ id: prov.id, loja: prov.loja_slug, cat: prov.catalogo_id, nf: nota.numero, qtd: qtdRec, prev: qp, ts: Date.now(), resto: !!prov.parcial_origem, carne }, _epRecebidosAntes());
+      rep = G.repetida({ id: prov.id, loja: prov.loja_slug, cat: prov.catalogo_id, nf: nota.numero, qtd: qtdRec, prev: qp, ts: Date.now(), resto: !!prov.parcial_origem, carne }, _epRecebidosAntes());
       if (rep) {
-        const dia = _epDataBR(new Date(rep.ts - 3 * 3600000).toISOString().slice(0, 10));
-        partes.push(`Esta nota já foi confirmada neste item.\nNota ${nota.numero}: ${_epPrecoBR(rep.qtd)} ${und} confirmados em ${dia}. Agora seriam mais ${_epPrecoBR(qtdRec)} ${und}.\n• Se é a mesma mercadoria, ela entraria em dobro no estoque: ponha 0 na quantidade e no valor.\n• Se a nota cobre os dois pedidos, ponha aqui só o que ainda não foi confirmado.\n• Se é outra entrega, corrija o número da nota.`);
-        obs.push(`NOTA REPETIDA CONFERIDA POR ${quem}: já tinha ${_epPrecoBR(rep.qtd)} ${und} em ${dia}`);
+        rep = Object.assign({ carne, und, dia: _epDataBR(new Date(rep.ts - 3 * 3600000).toISOString().slice(0, 10)) }, rep);
         curtos.push('nota já confirmada neste item');
       }
     }
-    if (!partes.length) return null;
-    return { msg: `⚠️ Confira na nota: "${nome}"\n\n${partes.join('\n\n')}\n\nCancelar volta pra corrigir. Se está tudo certo, OK confirma assim mesmo.`, obs: obs.join(' · '), curto: curtos.join(' e ') };
+    if (!partes.length && !rep) return null;
+    return { rep, msg: !partes.length ? null : `⚠️ Confira na nota: "${nome}"\n\n${partes.join('\n\n')}\n\nCancelar volta pra corrigir. Se está tudo certo, OK confirma assim mesmo.`, obs: obs.join(' · '), curto: curtos.join(' e ') };
   } catch (e) {
     if (typeof window.gnLogError === 'function') window.gnLogError('lojas:pesoAviso', e);
     return null;   // aviso nunca impede a loja de receber
   }
+}
+// ── "É a mesma carne?" (27/12/2026, pedido do dono) ─────────────────────────
+// O aviso de nota repetida era um OK/Cancelar: OK somava de novo. Caxias 27/12: 180 kg da nota de
+// 23/12 entraram em dobro com o aviso na tela. São Gonçalo 24/12: a nota cobria mesmo os dois
+// pedidos (100 + 41,7 kg). Só a loja sabe qual é; aqui ela escolhe, e nada vem marcado.
+//   mesma  → fecha o pedido com 0 (não soma) e a observação diz em que dia já entrou. Não é "NÃO
+//            CHEGOU": o começo da observação é outro, e a conta do fornecedor não muda.
+//   soma   → segue o Confirmar de sempre, com a marca NOTA REPETIDA CONFERIDA POR…
+//   outra  → troca o número da nota e volta pro Confirmar.
+function _epRepetidaPerguntar(prov, qtdRec, nota, rep, seguir) {
+  const antiga = document.getElementById('modalNotaRepetida'); if (antiga) antiga.remove();
+  const produto = (prov.gn_catalogo && prov.gn_catalogo.produto) || 'este item';
+  const q = v => _epPrecoBR(v) + ' ' + rep.und, coisa = rep.carne ? 'carne' : 'mercadoria';
+  const quem = (usuarioAtual && usuarioAtual.nome) || loja;
+  // Já tinha entrado bem mais que o pedido daquele dia: a sobra costuma ser este pedido.
+  const sobra = rep.prev > 0 ? rep.qtd - rep.prev : 0;
+  const dica = sobra >= qtdRec / 2 ? '<div class="nrep-dica" style="background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.25);border-radius:10px;padding:9px 11px;font-size:11.5px;color:var(--txt-amber);font-weight:700;margin-bottom:12px;line-height:1.4">Em ' + rep.dia + ' o pedido era de ' + escapeHtml(q(rep.prev)) + ' e entraram ' + escapeHtml(q(rep.qtd)) + '. O que passou pode ser este pedido.</div>' : '';
+  // Barril grava as validades antes de chegar aqui: fechar com 0 deixaria barril sem recebimento.
+  const barril = !!BARRIS_VALIDADE_CONFIG[prov.catalogo_id];
+  const btn = (acao, rotulo, sub) => '<button data-acao="' + acao + '" style="width:100%;text-align:left;background:var(--fill-sutil);border:1px solid rgba(0,0,0,.1);border-radius:11px;padding:12px;color:var(--t1);font-weight:800;font-size:13.5px;margin-bottom:8px">' + rotulo + '<div style="font-weight:600;font-size:11.5px;color:var(--t3);margin-top:3px;line-height:1.4">' + sub + '</div></button>';
+  const modal = document.createElement('div');
+  modal.id = 'modalNotaRepetida';
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:9999;display:flex;align-items:flex-end;justify-content:center';
+  modal.innerHTML =
+    '<div style="background:var(--s2);border-radius:20px 20px 0 0;width:100%;max-width:480px;max-height:90vh;overflow-y:auto;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px))">'
+    + '<div style="width:36px;height:4px;background:rgba(0,0,0,.2);border-radius:2px;margin:0 auto 14px"></div>'
+    + '<div style="font-size:15px;font-weight:800;color:var(--t1);text-align:center">⚠️ É a mesma ' + coisa + '?</div>'
+    + '<div style="font-size:12px;color:var(--t2);text-align:center;margin:6px 0 12px;line-height:1.45"><b>' + escapeHtml(produto) + '</b><br>A nota ' + escapeHtml(String(nota.numero)) + ' já teve <b>' + escapeHtml(q(rep.qtd)) + '</b> confirmados em ' + rep.dia + '.<br>Agora entrariam mais <b>' + escapeHtml(q(qtdRec)) + '</b>.</div>'
+    + dica
+    + (barril ? '' : btn('mesma', '🟰 Sim, é a mesma ' + coisa, 'Já entrou em ' + rep.dia + '. Fecha este pedido sem somar de novo.'))
+    + btn('soma', '➕ Não, chegaram mais ' + escapeHtml(q(qtdRec)), 'A nota cobre os dois pedidos. Soma no estoque.')
+    + btn('outra', '✏️ É outra entrega, com outra nota', 'Corrigir o número da nota antes de confirmar.')
+    + '<button data-acao="cancelar" style="width:100%;background:none;border:none;color:var(--t3);font-weight:700;font-size:12.5px;padding:9px">Cancelar</button>'
+    + '</div>';
+  modal.addEventListener('click', e => {
+    if (e.target === modal) { modal.remove(); return; }
+    const b = e.target.closest('button[data-acao]'); if (!b || !modal.isConnected) return;
+    modal.remove();
+    const acao = b.dataset.acao;
+    if (acao === 'mesma') _epFecharMesmaMercadoria(prov, nota, rep, quem);
+    else if (acao === 'soma') seguir('NOTA REPETIDA CONFERIDA POR ' + String(quem).toUpperCase() + ': já tinha ' + q(rep.qtd) + ' em ' + rep.dia);
+    else if (acao === 'outra') { _epLotePendente = null; abrirModalNotaEntrega(prov.id); }
+  });
+  document.body.appendChild(modal);
+}
+function _epFecharMesmaMercadoria(prov, nota, rep, quem) {
+  const qtdPrev = parseFloat(prov.qtd_prevista) || 0;
+  _epEnfileirar(prov, { qtdRec: 0, valRec: 0, diff: -qtdPrev, status: 'DIVERGENCIA', validado_por: quem, nota, parcial: null, und: rep.und, novaData: null, chegouEm: null,
+    obsPeso: 'MESMA MERCADORIA: já entrou em ' + rep.dia + ' (' + _epPrecoBR(rep.qtd) + ' ' + rep.und + ') — informado por ' + quem });
+  _epConfirmadosSessao[prov.id]._mesmaMerc = rep.dia;
+  showToast('🟰 Fechado sem somar: já tinha entrado em ' + rep.dia + '. Sincronizando…');
+  render();
+  _epProcessarFila();
 }
 function _epObsJuntar() {
   const partes = Array.prototype.slice.call(arguments).filter(Boolean);

@@ -1257,6 +1257,10 @@ quase metade da falta do estoque do Rio era peso ou quantidade digitados errado 
   outros itens só com a mesma quantidade, porque há loja que repete número inventado. Uma nota com dois
   pedidos, cada um com o seu peso, é normal. No "Chegou tudo certo" o suspeito fica pra confirmar sozinho.
   Sem o arquivo, a Entrega confirma como antes. Maglia fora.
+  **Nota repetida pergunta "é a mesma carne?"** (27/12/2026, `_epRepetidaPerguntar`): com OK/Cancelar a Caxias somou
+  180 kg em dobro. **Mesma** fecha o pedido com 0 (`MESMA MERCADORIA: já entrou em…`, que não é "NÃO CHEGOU" e não
+  conta contra o fornecedor); **chegaram mais** segue e grava `NOTA REPETIDA CONFERIDA POR…`; **outra nota** corrige o
+  número. Nada vem marcado; barril não tem a opção de fechar com 0 (as validades já foram gravadas).
   **Unidades no lugar de caixas** (25/12/2026, `unidadePorCaixa`): conferido 3×+ o pedido e múltiplo exato de
   `gn_catalogo.und_por_caixa` (4+). Stella: pedido 1 CX, conferido 24. Desde 01/09, 2 casos, os dois erro.
 - **Painel › Estoque › 🧾 Entrega × Nota**, só leitura e sem tabela nova: soma por número de nota o que foi
