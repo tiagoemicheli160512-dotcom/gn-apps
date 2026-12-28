@@ -7,7 +7,8 @@
        um chamado), com "Parte 1 de 3" em cima e embaixo: dá para ver se chegou inteira;
      • utensílio igual da mesma loja soma numa linha só, com a quantidade de cada setor e motivo.
    Cabendo tudo (o comum de uma loja só), vai numa mensagem, direto, como antes.
-   montar() é pura: recebe os chamados e devolve as mensagens. Só leitura; o PDF não muda.
+   montar() é pura: recebe os chamados e devolve as mensagens. Só leitura. As regras (ordem, soma da peça
+   igual, loja por loja) valem também para o PDF, gn-manutencao-pdf.js, que as pega em gnManutWpp.regras.
    Teste: tests/e2e/e2e_manut_wpp.js. */
 (function () {
   'use strict';
@@ -30,11 +31,14 @@
   function marcas(m) { return (andando(m) ? '🔄 ' : '') + (m.prioridade === 'Urgente' ? '🚨 ' : ''); }
 
   // Um conserto = um bloco. Urgente primeiro; no resto, a ordem da lista.
-  function linhasConserto(itens) {
+  function urgentePrimeiro(itens) {
     var ord = itens.map(function (m, i) { return { m: m, i: i }; });
     ord.sort(function (a, b) { return (b.m.prioridade === 'Urgente') - (a.m.prioridade === 'Urgente') || a.i - b.i; });
-    return ord.map(function (x) {
-      var m = x.m, d = limpo(m.descricao), o = limpo(m.observacao);
+    return ord.map(function (x) { return x.m; });
+  }
+  function linhasConserto(itens) {
+    return urgentePrimeiro(itens).map(function (m) {
+      var d = limpo(m.descricao), o = limpo(m.observacao);
       return '• ' + marcas(m) + '*' + semMarca(m.tipo || 'Estrutura') + '*' + (m.setor ? ' · ' + limpo(m.setor) : '') +
         '\n' + (d || '⚠️ a loja não descreveu o problema') + (o ? '\n📝 ' + o : '');
     });
@@ -46,23 +50,29 @@
     return ks.length === 1 && o[ks[0]] === total ? ks[0] : ks.map(function (k) { return k + ' ' + num(o[k]); }).join(', ');
   }
   // Louça: mesma peça, mesma situação e mesmo andamento somam. Setor e motivo, com quantas de cada, entre parênteses.
-  function linhasLouca(itens) {
+  // → { juntos: [{ m, d, q (peças), n (lançamentos), setor, motivo }], soltos: [lançamento sem peça ou sem quantidade] }
+  function juntarLouca(itens) {
     var g = {}, chaves = [], soltos = [];
     itens.forEach(function (m) {
       var q = parseFloat(m.qtd) || 0, d = limpo(m.descricao);
       if (!d || q <= 0) { soltos.push(m); return; }
       var k = [d.toLowerCase(), m.situacao || '', m.status || '', m.prioridade === 'Urgente' ? 'u' : '', limpo(m.observacao)].join('|');
-      if (!g[k]) { g[k] = { m: m, d: d, q: 0, setor: {}, motivo: {} }; chaves.push(k); }
+      if (!g[k]) { g[k] = { m: m, d: d, q: 0, n: 0, setor: {}, motivo: {} }; chaves.push(k); }
       var set = limpo(m.setor), mot = limpo(_motivoUtensilio(m)).toLowerCase().replace(/^quebrou (na|no) /, '$1 ');
-      g[k].q += q;
+      g[k].q += q; g[k].n++;
       if (set) g[k].setor[set] = (g[k].setor[set] || 0) + q;
       if (mot) g[k].motivo[mot] = (g[k].motivo[mot] || 0) + q;
     });
-    var linhas = chaves.map(function (k) {
-      var x = g[k], det = [conta(x.setor, x.q), conta(x.motivo, x.q)].filter(Boolean).join(' · '), ob = limpo(x.m.observacao);
+    return { soltos: soltos, juntos: chaves.map(function (k) {
+      var x = g[k]; return { m: x.m, d: x.d, q: x.q, n: x.n, setor: conta(x.setor, x.q), motivo: conta(x.motivo, x.q) };
+    }) };
+  }
+  function linhasLouca(itens) {
+    var j = juntarLouca(itens), linhas = j.juntos.map(function (x) {
+      var det = [x.setor, x.motivo].filter(Boolean).join(' · '), ob = limpo(x.m.observacao);
       return '• ' + marcas(x.m) + num(x.q) + ' × ' + x.d + (x.m.situacao ? ', ' + limpo(x.m.situacao).toLowerCase() : '') + (det ? ' (' + det + ')' : '') + (ob ? '\n📝 ' + ob : '');
     });
-    soltos.forEach(function (m) {
+    j.soltos.forEach(function (m) {
       var q = parseFloat(m.qtd) || 0, d = limpo(m.descricao), o = limpo(m.observacao);
       linhas.push('• ' + marcas(m) + '⚠️ ' + (d || (q > 0 ? num(q) + ' un' : 'Lançamento')) + (m.setor ? ' (' + limpo(m.setor) + ')' : '') +
         ': a loja não informou ' + [d ? '' : 'a peça', q > 0 ? '' : 'a quantidade'].filter(Boolean).join(' nem ') + (o ? '\n📝 ' + o : ''));
@@ -201,5 +211,6 @@
   }
   function compartilhar(base, o) { var l = montar(base, o); if (l.length === 1) return enviar(l[0].texto); abrir(l); }
 
-  window.gnManutWpp = { montar: montar, compartilhar: compartilhar, LETRAS: LETRAS, ENDERECO: ENDERECO };
+  window.gnManutWpp = { montar: montar, compartilhar: compartilhar, LETRAS: LETRAS, ENDERECO: ENDERECO,
+    regras: { LOUCA: LOUCA, limpo: limpo, n: n, num: num, aberto: aberto, andando: andando, porLoja: porLoja, urgentePrimeiro: urgentePrimeiro, juntarLouca: juntarLouca } };
 })();
