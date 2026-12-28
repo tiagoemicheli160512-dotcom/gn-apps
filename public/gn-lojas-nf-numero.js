@@ -135,7 +135,7 @@
     } else if (lotes.length && !confirm('⚠️ A NF ' + novo + ' já está lançada nesta loja:\n\n' + _textoLancamentosNF(lotes) +
         '\n\nOK = estes itens são da mesma nota · Cancelar = voltar e conferir o número')) return;
     pedirSenhaMestre(function (u) { aplicar(ids, novo, de, u); },
-      rep ? { soMestre: true, texto: 'Estes itens já estão lançados nessa nota. Só o mestre libera.' } : { texto: 'Para mudar o número da nota para ' + novo });
+      rep ? { soMestre: true, texto: 'Estes itens já estão lançados nessa nota. Só o mestre libera.' } : { texto: 'Número novo: ' + novo + '. Use o seu nome e a sua senha de gerente ou sub-gerente.' });
   }
 
   function aplicar(ids, novo, de, u) {

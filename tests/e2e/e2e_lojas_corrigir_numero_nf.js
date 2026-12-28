@@ -123,7 +123,7 @@ const PESSOAS = { Renata: { nome: 'Renata', cargo: 'gerente', loja: 'CAXIAS', pe
     check(n + ' não salva e não pede senha', re.test(await erro()) && !(await visivel(p, '#masterLockModal')), await erro());
   }
   await p.fill('#nfnNumero', '480'); await p.click('#nfnSalvar');
-  check('número válido pede nome e senha', await visivel(p, '#masterLockModal'));
+  check('número válido pede nome e senha, e diz que vale a de gerente ou sub', await visivel(p, '#masterLockModal') && /Número novo: 480\. .*gerente ou sub-gerente/.test(await p.evaluate(() => document.getElementById('masterLockTexto').textContent)));
   check('até aqui nada mudou', J(await estado(p)) === J(antes));
   await senha(p, 'Renata', 'errada'); await p.waitForTimeout(200);
   check('senha errada não muda nada', J(await estado(p)) === J(antes) && await visivel(p, '#masterLockModal'));
