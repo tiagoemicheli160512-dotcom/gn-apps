@@ -73,7 +73,10 @@ const AGENDA_DOIS = [
       if (cenario.agendaFalha === 'corte') return r.abort('connectionrefused');
       if (cenario.agendaFalha) return r.fulfill({ status: 500, contentType: 'application/json',
         body: '{"message":"rede"}' });
-      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cenario.agenda) });
+      // A pergunta de um dia so (o card de hoje) recebe so aquele dia, como no banco.
+      const dia = (/[?&]data=eq\.([\d-]+)/.exec(u) || [])[1];
+      return r.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify(cenario.agenda.filter(x => !dia || x.data === dia)) });
     }
     if (/\/checklist_diario/.test(u))
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cenario.diario) });
