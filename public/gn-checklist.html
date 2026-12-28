@@ -13485,6 +13485,53 @@ let _sim5x2 = null;   // {perfil, funcs, folgas, cenario, nome, carregando, erro
 let _sim5x2EscalaAll = null;
 
 function _sim5x2El(){ return document.getElementById('sim5x2-corpo'); }
+// A pessoa da Escala como o simulador a guarda. `tipo` diz quem é horista ou jovem aprendiz
+// (gnForaDo5x2): esses não entram no 5x2, e `foraDias` são os dias em que a Escala diz que não trabalham.
+function _sim5x2Func(f){
+  return { id:f.id, nome:(f.nome||'').trim(), setor:f.setor||'—', turno:f.turno||'', sexo:f.sexo||'', tipo:f.tipo||'',
+    horario:f.horario||'', horario_dias:f.horario_dias||null, foraDias:window.gnSim5x2DiasFora(f.dias) };
+}
+const _sim5x2ForaRotulo = f => /aprendiz/i.test(f.tipo||'') ? 'jovem aprendiz' : 'horista';
+// ── HORISTA E JOVEM APRENDIZ FORA DO 5x2 (28/12/2026) ──────────────────────
+// Pedreira: o Efetivar não abria porque o horista tem 3 ou 4 dias fora. Agora eles aparecem à
+// parte, só pra leitura: os dias de cada semana são os da Escala daquela semana, contam na
+// cobertura do dia, e o Efetivar não toca na linha deles. O tipo vem sempre da Escala: o cenário
+// salvo antes disto não tem o campo.
+function _sim5x2SincTipos(){
+  const ativos = _escalaFuncsAtivos((comissoesWD||{}).funcs||[]);
+  window.gnSim5x2Casar(ativos, (_sim5x2 && _sim5x2.funcs)||[]).par.forEach((p, k) => {
+    p.tipo = ativos[k].tipo||''; p.foraDias = window.gnSim5x2DiasFora(ativos[k].dias);
+  });
+}
+function _sim5x2SincFora(){
+  _sim5x2SincTipos();
+  const funcs = _sim5x2.funcs||[], fora = funcs.map((_, i) => i).filter(i => window.gnForaDo5x2(funcs[i]));
+  if(!fora.length) return;
+  const ini = _sim5x2SemIni(), norm = s => String(s||'').trim().toLowerCase();
+  const all = Object.assign({}, _sim5x2EscalaAll||{});
+  if(comissoesWeekIdx!=null && comissoesWD) all[String(comissoesWeekIdx)] = comissoesWD;   // o que está na tela é o mais novo
+  (_sim5x2.semanas||[_sim5x2.folgas]).forEach((s, k) => {
+    let fs = [];
+    try { if(ini!=null) fs = _escalaFuncsAtivos((getComissoesWD(all, ini+k)||{}).funcs||[]); } catch(e){ console.error('sim5x2 fora:', e); }
+    fora.forEach(i => {
+      const e = fs.filter(f => norm(f.nome)===norm(funcs[i].nome));
+      s[i] = e.length===1 ? window.gnSim5x2DiasFora(e[0].dias) : (funcs[i].foraDias||[]).slice();
+    });
+  });
+}
+function _sim5x2ForaHtml(){
+  const esc = escHtml, funcs = _sim5x2.funcs||[], fol = _sim5x2.folgas||{};
+  const fora = funcs.map((f, i) => ({f, i})).filter(x => x.f && x.f.nome && window.gnForaDo5x2(x.f));
+  if(!fora.length) return '';
+  return `<div id="sim5x2-fora" style="margin-top:12px;background:var(--fill-sutil);border:1px solid rgba(0,0,0,.08);border-radius:10px;padding:8px 10px">
+    <div style="font-size:11.5px;font-weight:800;color:var(--t1)">Fora do 5x2: horista e jovem aprendiz (${fora.length})</div>
+    <div style="font-size:10.5px;color:var(--t2);line-height:1.45;margin:2px 0 4px">Trabalham menos dias, então não precisam ter 2 folgas. Os dias abaixo vêm da Escala desta semana e o Efetivar não mexe neles. Pra mudar, use <b>Dados › Equipe</b>.</div>
+    ${fora.map(({f, i}) => `<div data-sim5x2-fora="${i}" style="display:flex;align-items:center;gap:6px;padding:4px 0;border-top:1px solid rgba(0,0,0,.05)">
+      <div style="flex:1;min-width:0;font-size:11.5px;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.nome)} <span style="display:block;font-size:10px;color:var(--t2)">${_sim5x2ForaRotulo(f)}</span></div>
+      <div style="display:flex;gap:2px;flex-shrink:0">${window.GN_SIM5X2_DIAS_ABREV.map((dn, d) => { const off = (fol[i]||[]).includes(d);
+        return `<span title="${esc(window.GN_SIM5X2_DIAS[d])}: ${off?'não trabalha':'trabalha'}" style="width:25px;height:22px;line-height:22px;text-align:center;border-radius:6px;font-size:8.5px;font-weight:800;background:${off?'transparent':'rgba(6,182,212,.16)'};color:${off?'var(--t3)':'var(--t1)'};${off?'text-decoration:line-through':''}">${dn}</span>`; }).join('')}</div>
+    </div>`).join('')}</div>`;
+}
 
 async function abrirSim5x2(){
   const el = _sim5x2El(); if(!el) return;
@@ -13496,11 +13543,9 @@ async function abrirSim5x2(){
     // `horario` e `horario_dias` vêm junto por causa da impressão dia a dia, que mostra o
     // horário de cada um. Entram no cenário salvo como o resto da equipe: reabrir meses
     // depois tem que mostrar o horário daquela época, não o de hoje.
-    const funcs = _escalaFuncsAtivos((comissoesWD||{}).funcs||[]).map(f=>({
-      // `id` é a identidade da vaga na Escala: é por ela que a efetivação acha a pessoa
-      // (nome pode ter sido corrigido entre a simulação e o dia de validar).
-      id:f.id, nome:(f.nome||'').trim(), setor:f.setor||'—', turno:f.turno||'', sexo:f.sexo||'',
-      horario:f.horario||'', horario_dias:f.horario_dias||null }));
+    // `id` é a identidade da vaga na Escala: é por ela que a efetivação acha a pessoa
+    // (nome pode ter sido corrigido entre a simulação e o dia de validar).
+    const funcs = _escalaFuncsAtivos((comissoesWD||{}).funcs||[]).map(_sim5x2Func);
     if(!funcs.length){
       el.innerHTML = '<div style="text-align:center;padding:30px;color:var(--t2);font-size:12px">Nenhum funcionário cadastrado nesta semana — a simulação precisa da equipe pra rodar.</div>';
       return;
@@ -13573,6 +13618,7 @@ function _sim5x2Brl(n){ return n==null?'—':'R$ '+Math.round(n).toLocaleString(
 
 function renderSim5x2(){
   const el = _sim5x2El(); if(!el || !_sim5x2) return;
+  _sim5x2SincFora();
   const {funcs, folgas, perfil} = _sim5x2;
   const av = window.gnSim5x2Avaliar(funcs, folgas, perfil);
   const rs = window.gnSim5x2Resumo(funcs, folgas, perfil);
@@ -13687,7 +13733,7 @@ function renderSim5x2(){
 
   // ── Quem folga quando ──
   const porSetor = {};
-  funcs.forEach((f,i)=>{ (porSetor[f.setor] = porSetor[f.setor] || []).push({f,i}); });
+  funcs.forEach((f,i)=>{ if(!window.gnForaDo5x2(f)) (porSetor[f.setor] = porSetor[f.setor] || []).push({f,i}); });
   const sg = _sim5x2Seguidos();
   const LIMS = window.GN_SIM5X2_MAX_SEGUIDOS;
   const oSem = sg.o + (_sim5x2.semAtiva||0)*7;   // posição da segunda desta aba na sequência
@@ -13735,7 +13781,7 @@ function renderSim5x2(){
         })()}`).join('')}
     </div>`).join('');
 
-  const foraDoPadrao = funcs.filter((f,i)=>(folgas[i]||[]).length!==2).length;
+  const foraDoPadrao = funcs.filter((f,i)=>!window.gnForaDo5x2(f) && (folgas[i]||[]).length!==2).length;
 
   el.innerHTML = cabeca + _sim5x2MesHtml() + domBloco + tabela
     + `<div style="font-size:11px;font-weight:800;color:var(--t2);letter-spacing:.4px;text-transform:uppercase;margin:12px 0 5px">Alertas</div>${alertas}`
@@ -13753,6 +13799,7 @@ function renderSim5x2(){
        </div>` : '')
     + (_sim5x2.avisoSeguidos ? `<div id="sim5x2-seguidos-aviso" style="font-size:11px;color:var(--t1);background:${_sim5x2.avisoSeguidos.ok?'rgba(22,163,74,.08)':'rgba(245,158,11,.1)'};border-left:3px solid ${_sim5x2.avisoSeguidos.ok?'#16a34a':'#b45309'};border-radius:8px;padding:6px 10px;margin:4px 0 6px">${esc(_sim5x2.avisoSeguidos.txt)}${(_sim5x2.avisoSeguidos.cob||[]).map(m=>`<div class="sim5x2-cob" style="margin-top:3px;color:#b45309">⚠️ ${esc(m)}</div>`).join('')}</div>` : '')
     + pessoas
+    + _sim5x2ForaHtml()
     + _sim5x2HorariosHtml()
     + _sim5x2EfetivarHtml()
     + _sim5x2CenariosHtml();
@@ -13768,7 +13815,7 @@ function _sim5x2SetHoras(v){
   renderSim5x2();
 }
 function _sim5x2Toggle(i, d){
-  if(!_sim5x2) return;
+  if(!_sim5x2 || window.gnForaDo5x2((_sim5x2.funcs||[])[i])) return;
   const f = (_sim5x2.folgas[i] || []).slice();
   const at = f.indexOf(d);
   if(at>=0) f.splice(at,1); else f.push(d);
@@ -13983,7 +14030,7 @@ function _sim5x2Divergencias(){
   const sim = (_sim5x2 && _sim5x2.funcs) || [];
   const casa = (a, b) => (a.id!=null && b.id!=null) ? String(a.id)===String(b.id) : norm(a.nome)===norm(b.nome);
   return {
-    foraDaSimulacao: escala.filter(e => !sim.some(s => casa(s, e) || norm(s.nome)===norm(e.nome))).map(e => e.nome.trim()),
+    foraDaSimulacao: escala.filter(e => !window.gnForaDo5x2(e) && !sim.some(s => casa(s, e) || norm(s.nome)===norm(e.nome))).map(e => e.nome.trim()),
     saiuDaEscala:   sim.filter(s => s.nome && !escala.some(e => casa(s, e) || norm(s.nome)===norm(e.nome))).map(s => s.nome),
   };
 }
@@ -13992,8 +14039,7 @@ function _sim5x2TrazerFaltantes(){
   const norm = s => String(s||'').trim().toLowerCase();
   const fora = new Set(_sim5x2Divergencias().foraDaSimulacao.map(norm));
   _escalaFuncsAtivos((comissoesWD||{}).funcs||[]).filter(f => fora.has(norm(f.nome))).forEach(f => {
-    const novo = { id:f.id, nome:(f.nome||'').trim(), setor:f.setor||'—', turno:f.turno||'', sexo:f.sexo||'',
-                   horario:f.horario||'', horario_dias:f.horario_dias||null };
+    const novo = _sim5x2Func(f);
     const i = _sim5x2.funcs.push(novo) - 1;
     (_sim5x2.semanas||[_sim5x2.folgas]).forEach(s => { s[i] = []; });
     _sim5x2.horarios = _sim5x2.horarios || {};
@@ -14044,7 +14090,7 @@ function _sim5x2Seguidos(){
     if(!f || !f.nome) return;
     const r = window.gnSim5x2DiasSeguidos(seq, i, o);
     const cont = window.gnSim5x2ContagemDias(seq, i);
-    const x = { max:r.max, ini:r.ini, fim:r.fim, cont, ruim: r.max > LIM };
+    const x = { max:r.max, ini:r.ini, fim:r.fim, cont, ruim: r.max > LIM && !window.gnForaDo5x2(f) };
     if(x.ruim){
       x.deAntes = antes && r.ini < 7;
       // Encosta na continuação automática (atravessa a virada do plano ou fica toda nela).
@@ -14183,7 +14229,7 @@ function _sim5x2HorariosHtml(){
   const META = window.GN_SIM5X2_META_SEMANAL;
   const inp = (val, onch, ph) => `<input type="time" value="${esc(val||'')}" placeholder="${esc(ph||'')}" onchange="${onch}"
       style="width:86px;padding:3px 4px;border-radius:6px;border:1px solid rgba(0,0,0,.14);background:var(--fill-sutil);color:var(--t1);font-size:11px;font-family:inherit">`;
-  const ordem = funcs.map((f,i)=>({f,i})).filter(x=>x.f && x.f.nome)
+  const ordem = funcs.map((f,i)=>({f,i})).filter(x=>x.f && x.f.nome && !window.gnForaDo5x2(x.f))
     .sort((a,b)=>_sim5x2SetorOrdem(a.f.setor)-_sim5x2SetorOrdem(b.f.setor)
       || String(a.f.setor||'').localeCompare(String(b.f.setor||''),'pt-BR')
       || a.f.nome.localeCompare(b.f.nome,'pt-BR',{sensitivity:'base'}));
@@ -14358,12 +14404,12 @@ function _sim5x2EfetivarHtml(){
     <div id="sim5x2-efet-msg" style="font-size:11px;min-height:14px;margin-bottom:8px;line-height:1.45">${_sim5x2.efetMsg||''}</div>`;
 }
 
-// O plano que vai pra Escala: uma linha por pessoa da simulação.
+// O plano que vai pra Escala: uma linha por pessoa do 5x2 (horista e jovem aprendiz não vão).
 function _sim5x2Plano(k){
   const fol = (_sim5x2.semanas || [_sim5x2.folgas])[k||0] || {};
   return (_sim5x2.funcs||[]).map((f,i)=>({
     id: f.id, nome: f.nome, folgas: (fol[i]||[]).slice(),
-    horario: JSON.parse(JSON.stringify(_sim5x2Hor(i))) })).filter(p=>p.nome);
+    horario: JSON.parse(JSON.stringify(_sim5x2Hor(i))) })).filter((p,i)=>p.nome && !window.gnForaDo5x2(_sim5x2.funcs[i]));
 }
 
 function _sim5x2AbrirValidacao(){
@@ -14373,7 +14419,8 @@ function _sim5x2AbrirValidacao(){
   const idx = _sim5x2.semEfetivar;
   if(idx==null || !COMISSOES_CAL[idx]){ showToast('⚠️ Escolha a semana em que a escala começa.','error'); return; }
   const esc = escHtml;
-  const n = (_sim5x2.funcs||[]).filter(f=>f.nome).length;
+  const nFora = (_sim5x2.funcs||[]).filter(f=>f.nome && window.gnForaDo5x2(f)).length;
+  const n = (_sim5x2.funcs||[]).filter(f=>f.nome).length - nFora;
   const old = document.getElementById('sim5x2-valida'); if(old) old.remove();
   const ov = document.createElement('div');
   ov.id = 'sim5x2-valida';
@@ -14383,7 +14430,7 @@ function _sim5x2AbrirValidacao(){
     <div style="font-size:11.5px;line-height:1.5;color:var(--t1);margin-bottom:10px">
       <b>${n} pessoas</b> passam a seguir esta escala na Escala de Funcionários:
       <b>${_sim5x2.nSemanas} semana${_sim5x2.nSemanas===1?'':'s'}</b>, de ${esc(_sim5x2SemanaRotulo(idx).split(' a ')[0])} a ${esc(_sim5x2SemanaRotulo(idx+_sim5x2.nSemanas-1).split(' a ')[1]||'')}.
-      Folgas e horários delas são trocados por estes. Depois do mês, <b>o revezamento dos domingos continua sozinho</b> (mulheres domingo sim, domingo não; homens um a cada 4 semanas) até o próximo planejamento.</div>
+      Folgas e horários delas são trocados por estes.${nFora ? ` <b>${nFora} ${nFora===1?'horista ou aprendiz fica como está':'horistas e aprendizes ficam como estão'}</b> na Escala.` : ''} Depois do mês, <b>o revezamento dos domingos continua sozinho</b> (mulheres domingo sim, domingo não; homens um a cada 4 semanas) até o próximo planejamento.</div>
     ${pts.atencao.length ? `<label style="display:flex;gap:6px;align-items:flex-start;font-size:11px;line-height:1.4;margin-bottom:10px;color:#b45309;text-transform:none;letter-spacing:0;font-weight:600">
       <input type="checkbox" id="sim5x2-ciente" style="margin-top:2px"> Li os ${pts.atencao.length} ponto${pts.atencao.length===1?'':'s'} de atenção e valido mesmo assim.</label>` : ''}
     <input id="sim5x2-val-nome" placeholder="Nome (gerente ou mestre)" autocomplete="off"
@@ -14770,6 +14817,7 @@ async function _sim5x2Carregar(id){
     // A equipe salva é a que vale pro cenário: sem ela, folgas por índice apontariam pra
     // outras pessoas se alguém entrou ou saiu da loja desde então.
     if(Array.isArray(d.funcs) && d.funcs.length) _sim5x2.funcs = d.funcs;
+    _sim5x2SincTipos();
     // Cenário de antes do planejamento mensal tem uma semana só: vira um mês dela repetida.
     _sim5x2.semAtiva = 0;
     const semC = Array.isArray(d.semanas) && d.semanas.length ? d.semanas : [d.folgas || {}];
@@ -14922,7 +14970,7 @@ function imprimirSemanaSim5x2(){
       return `<tr>
         <th class="pessoa">${esc(f.nome)}${f.turno ? ` <span class="turno">${esc(f.turno)}</span>` : ''}</th>
         ${window.GN_SIM5X2_DIAS.map((_, d) => celula(f, i, d)).join('')}
-        <td class="tot${nFolgas !== 2 ? ' alerta' : ''}">${pp ? f1h(pp.semana) + 'h' : '—'}${nFolgas !== 2 ? ` · ${nFolgas}/2` : ''}</td>
+        <td class="tot${nFolgas !== 2 && !window.gnForaDo5x2(f) ? ' alerta' : ''}">${window.gnForaDo5x2(f) ? _sim5x2ForaRotulo(f).replace('jovem ','') : pp ? f1h(pp.semana) + 'h' : '—'}${nFolgas !== 2 && !window.gnForaDo5x2(f) ? ` · ${nFolgas}/2` : ''}</td>
       </tr>`;
     }).join('')}`).join('');
 
@@ -15064,7 +15112,7 @@ function imprimirMesSim5x2(){
       const d = dm.find(x => x.i === i);
       const domTxt = !d || d.ok === null ? '—' : d.ok ? `${d.domingos}` : `<b class="alerta">${d.domingos} ⚠</b>`;
       return `<tr><th class="pessoa">${esc(f.nome)} <span class="sx">${esc(String(f.sexo||'').toUpperCase())}</span></th>
-        <td class="hor">${h.entrada && h.saida ? esc(h.entrada)+'–'+esc(h.saida) : '<b class="alerta">sem</b>'}</td>${cel}<td class="dtot">${domTxt}</td></tr>`;
+        <td class="hor">${h.entrada && h.saida ? esc(h.entrada)+'–'+esc(h.saida) : window.gnForaDo5x2(f) ? '—' : '<b class="alerta">sem</b>'}</td>${cel}<td class="dtot">${domTxt}</td></tr>`;
     }).join('')).join('');
   const cabSem = semanas.map((_, k) => `<th colspan="7" class="sem">Semana ${k+1}</th>`).join('');
   const cabDia = dias.map(x => `<th class="${x.d === DOM ? 'dom ' : ''}${x.d === 0 ? 'seg' : ''}">${esc(window.GN_SIM5X2_DIAS_ABREV[x.d].slice(0,1))}<br>${x.dt ? p2(x.dt.d) : ''}</th>`).join('');
@@ -15185,15 +15233,15 @@ function imprimirEscalaSim5x2(){
           <td>${porSetorPessoa[k].sort((a2,b2)=>String(a2.f.nome).localeCompare(String(b2.f.nome),'pt-BR')).map(({f,i}) => {
             const ds = (folgas[i]||[]).slice().sort((a3,b3)=>a3-b3).map(d => window.GN_SIM5X2_DIAS_ABREV[d]).join(' e ');
             const pp = hr.porPessoa.find(y => y.i === i);
-            const faltando = (folgas[i]||[]).length !== 2;
+            const foraDo = window.gnForaDo5x2(f), faltando = !foraDo && (folgas[i]||[]).length !== 2;
             // Na conferência o que cabe é a BASE do contrato — o dia a dia está nos blocos
             // acima. Dizer "base" evita ler esta linha como o horário de todo dia.
             const hg = String(f.horario || '').trim();
             return `<div class="pessoa${faltando ? ' alerta' : ''}">${esc(f.nome)}${
               f.turno ? ` <span class="hora">${esc(f.turno)}</span>` : ''}${
               hg ? ` <span class="hora">base ${esc(hg)}</span>` : ''} — folga ${ds || '<b>sem folga</b>'}${
-              (folgas[i]||[]).length !== 2 ? ` <b>(${(folgas[i]||[]).length}/2)</b>` : ''}${
-              pp ? ` · ${f1h(pp.semana)}h` : ''}</div>`;
+              faltando ? ` <b>(${(folgas[i]||[]).length}/2)</b>` : ''}${
+              foraDo ? ` · ${_sim5x2ForaRotulo(f)}` : pp ? ` · ${f1h(pp.semana)}h` : ''}</div>`;
           }).join('')}</td>
         </tr>`).join('')}</table>
     </section>`;
@@ -20632,7 +20680,7 @@ async function _salvarInlineHardEscala(diaIdx) {
     return { nome: f.nome || '', antes: (f.dias || [])[diaIdx] || 'PRESENTE',
       outras: (f.dias || []).map((st, d) => st === 'FOLGA' && d !== diaIdx ? HORARIO_DIAS_NOMES[d] : null).filter(Boolean) };
   });
-  const demais = registro.filter(r => r.outras.length >= 2);
+  const demais = registro.filter((r, k) => r.outras.length >= 2 && !window.gnForaDo5x2(((comissoesWD && comissoesWD.funcs) || [])[folgas[k]]));
   if (demais.length && !confirm('Com ' + HORARIO_DIAS_NOMES[diaIdx] + ', fica com mais de 2 folgas na semana:\n\n'
     + demais.map(r => '• ' + r.nome + ' (já tem ' + r.outras.join(', ') + ')').join('\n')
     + '\n\nSe a folga foi trocada, depois corrija em Dados › Equipe o dia em que a pessoa trabalha no lugar.\n\nMarcar a folga assim mesmo?')) return;

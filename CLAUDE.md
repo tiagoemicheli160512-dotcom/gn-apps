@@ -599,12 +599,21 @@ de **21/12/2026** (`DUAS_FOLGAS_DESDE`, `gn-escala-acesso.js`) gerente e sub (co
 travam em todos os apps se **qualquer pessoa** da escala da semana da loja tem menos de 2 FOLGA
 (`_equipeSemDuasFolgas`; motivo continua `sem_folga`, com `equipe: [{nome, folgas}]` — porta,
 "Corrigir a escala agora" e "folga primeiro" do Check-list seguem iguais). Banco de horas não é
-folga. Fora da conta: tipo HORISTA, dia HORISTA/férias/afastamento/atestado/suspensão/"não
+folga. Fora da conta: horista e jovem aprendiz (`gnForaDo5x2`, abaixo), dia HORISTA/JOVEM APRENDIZ/férias/afastamento/atestado/suspensão/"não
 trabalhado", férias da aba Dados dentro da semana, encerramento, arquivado, escala incompleta.
 Semana atual sem escala salva: vale a mais nova das últimas 6 (Itaquera parou de salvar na 47/48).
 Antes de 21/12 vale a regra antiga (a própria escala, 1 folga). Maglia, GERAL e inativa fora.
 Em 18/12 travariam Itaquera (31/31), Nova Iguaçu (23/23) e Pedreira (5). Teste:
 `e2e_escala_duas_folgas.js`. Índice: 21/12/2026 é a semana **50** (âncora 05/01/2026).
+
+**Horista e jovem aprendiz não entram no 5x2** (28/12/2026, pedido do dono; a Pedreira não conseguia efetivar porque o
+horista tinha 3 folgas). Regra única: `gnForaDo5x2(f)` no `gn-lojas-config.js` (tipo HORISTA ou JOVEM APRENDIZ, ou setor
+"Horista"). Vale na trava das 2 folgas, na conferência de domingo, na pergunta do "Folgou" e no Simulador 5x2. No
+simulador eles aparecem à parte (`#sim5x2-fora`), só pra leitura: os dias de cada semana vêm da Escala daquela semana
+(`_sim5x2SincFora`, a cada desenho; cenário antigo sem `tipo` pega o tipo da Escala), contam na cobertura do dia, não gastam
+cota de folga, e o **Efetivar não toca na linha deles** (dias, horário e `rev5x2` ficam). Mudar os dias deles é em Dados ›
+Equipe. Regra nova de folga tem que perguntar `gnForaDo5x2`. O ☀️ Domingos do Painel segue mostrando o aprendiz que trabalhou
+domingo, de propósito. Teste: `e2e_sim5x2_fora.js`.
 
 **A folga se marca na aba Dados** (18/12/2026): o seletor do dia fica no cartão de cada funcionário
 em Check-list › 📊 Dados › 👥 Equipe; a aba Escala **só mostra**. O "Marcar a folga / Corrigir a
