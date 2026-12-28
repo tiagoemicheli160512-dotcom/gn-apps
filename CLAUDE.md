@@ -550,6 +550,17 @@ em todo `_renderVisitasSupContent` sem perder a rolagem. Dia livre de hoje em di
 lojas abertas; folga/férias/viagem logo abaixo; ‹ › andam dentro do mês. Teste:
 `e2e_visitas_dia_folha.js`.
 
+**🚫 Loja fechada nas Visitas** (28/12/2026, pedido do dono: 25/12 e 01/01 "parecia que foi folga ou
+simplesmente não teve visita"): sai de `gn_lojas_fechadas` por `_visFechadaEm(iso, loja)` /
+`_visFechadasDoDia(iso)` (`gn-home.html`), **nunca** como valor novo em `gn_chk_visitas.loja` (os filtros
+excluem folga/férias/viagem pelo nome; o que escapar vira loja visitada). Plano em dia fechado sem visita
+presencial (`_visPlanoFechado`) não é perdido nem entra no % de planos cumpridos: Calendário, dia, Agora,
+Semanas, Relatório, WhatsApp, PDF, Atenção (14 dias), Visitas do Dia e cartão da Home da loja. Visita real no
+dia fechado conta como sempre; os "dias sem visita" não mudaram. Marcar continua só do mestre, com senha: o botão do dia
+abre `abrirLojaFechada(data)`. As Visitas leem a tabela inteira (`_visFechadasCarregar`), porque a cópia dos apps
+só vai 60 dias pra trás. Conta nova sobre plano de visita tem que usar `_visPlanoFechado`. Teste:
+`e2e_visitas_loja_fechada.js`.
+
 ## Notas do Google na Home e no Painel (desde 22/12/2026)
 
 Pedido do dono: ele recebe todo dia no WhatsApp um resumo das notas do Google (escrito por uma IA) e
