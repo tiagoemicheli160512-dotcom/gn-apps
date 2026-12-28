@@ -1738,6 +1738,24 @@ window.GN_SIM5X2_DIAS = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sáb
 // entre folgar na segunda e folgar na sexta — e não há hover pra desempatar.
 window.GN_SIM5X2_DIAS_ABREV = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 window.GN_SIM5X2_FOLGAS = 2;          // 5x2: cinco dias de trabalho, dois de folga
+
+// ── QUEM NÃO ENTRA NO 5x2: HORISTA E JOVEM APRENDIZ (28/12/2026) ───────────────────────
+// Dono: "eles não podem entrar na escala 5x2". O aprendiz não trabalha sábado e domingo e tem o
+// dia do curso (3 dias fora); o horista normalmente trabalha 3 dias. Pedreira: o simulador dizia
+// "3 folgas na semana, o 5x2 pede exatamente 2" e não deixava efetivar.
+// Regra única: trava das 2 folgas (gn-escala-acesso.js), conferência de domingo
+// (gn-folgas-domingo.js, pela mesma função) e Simulador 5x2. Vale o TIPO do cadastro e também o
+// setor "Horista", porque o cadastro tem os dois campos e cada loja usa um.
+window.gnForaDo5x2 = function (f) {
+  const n = s => String(s || '').trim().toUpperCase();
+  return !!f && (n(f.tipo) === 'HORISTA' || n(f.tipo) === 'JOVEM APRENDIZ' || n(f.setor) === 'HORISTA');
+};
+// Os dias em que a pessoa não trabalha pela Escala (folga, "não trabalhado", férias…). Falta e
+// atestado são daquele dia, não da escala dela: contam como dia de trabalho.
+window.gnSim5x2DiasFora = function (dias) {
+  const TRAB = [...window.GN_SIM5X2_PRESENCA, 'FALTA', 'ATESTADO', 'JUSTIFICATIVA', 'SUSPENSÃO'];
+  return [0, 1, 2, 3, 4, 5, 6].filter(d => !TRAB.includes(((dias || [])[d]) || 'PRESENTE'));
+};
 // Quanto a simulação pode passar do patamar histórico do dia antes de virar alerta. 15% é
 // a folga que absorve variação normal de movimento; acima disso o dia está pedindo mais de
 // cada pessoa do que a loja já conseguiu entregar naquele dia da semana.
@@ -1803,7 +1821,8 @@ window.gnSim5x2Perfil = function (vendas, semanas) {
 window.gnSim5x2Sugerir = function (funcs, perfil) {
   const pessoas = (funcs || []).filter(f => f && f.nome);
   if (!pessoas.length) return {};
-  const N = pessoas.length;
+  // Horista e aprendiz não gastam a cota de folgas: os dias deles vêm da Escala.
+  const N = pessoas.filter(f => !window.gnForaDo5x2(f)).length;
   const totalFolgas = N * window.GN_SIM5X2_FOLGAS;
 
   // Peso do dia = quão dispensável ele é. Dia sem venda conhecida entra com peso médio,
@@ -1826,6 +1845,7 @@ window.gnSim5x2Sugerir = function (funcs, perfil) {
                   || String(a.f.nome || '').localeCompare(String(b2.f.nome || ''), 'pt-BR'));
 
   ordem.forEach(({ f, i }) => {
+    if (window.gnForaDo5x2(f)) { folgas[i] = (f.foraDias || []).slice(); return; }
     const setor = String(f.setor || '—');
     porSetorDia[setor] = porSetorDia[setor] || Array(7).fill(0);
     const escolhidos = [];
@@ -1970,7 +1990,7 @@ window.GN_SIM5X2_DOM_IDX           = 6;         // domingo é o índice 6 (segun
 // quem a simulação mandou folgar nesse dia. O que interessa pra operação é o que AINDA
 // vai faltar — é esse o número que vira extra.
 window.gnSim5x2Domingo = function (funcs, folgas) {
-  const pessoas = (funcs || []).map((f, i) => ({ f, i })).filter(x => x.f && x.f.nome);
+  const pessoas = (funcs || []).map((f, i) => ({ f, i })).filter(x => x.f && x.f.nome && !window.gnForaDo5x2(x.f));
   const sexo = x => String(x.f.sexo || '').toUpperCase();
   const mulheres = pessoas.filter(x => sexo(x) === 'F');
   const homens   = pessoas.filter(x => sexo(x) === 'M');
@@ -2186,6 +2206,7 @@ window.gnSim5x2Pontos = function (funcs, folgas, horarios, opts) {
 
   (funcs || []).forEach((f, i) => {
     if (!f || !f.nome) return;
+    if (window.gnForaDo5x2(f)) return;   // dias e horário dele são os da Escala; o plano não mexe
     const nome = f.nome;
     const fol = ((folgas || {})[i] || []);
     const hor = (horarios || {})[i] || null;
@@ -2253,7 +2274,7 @@ window.gnSim5x2Pontos = function (funcs, folgas, horarios, opts) {
     atencao.push({ tipo: 'domingo', msg: `Domingo: ${partes.join(' e ')} não folgam domingo nesta escala. Ela se repete toda semana — a folga de domingo de cada um tem que ser trocada na Escala, semana a semana.` });
   }
   // Sem o sexo a conta do domingo não sai — e o aviso acima se cala justamente onde mais falta.
-  const semSexo = (funcs || []).filter(f => f && f.nome && !['F', 'M'].includes(String(f.sexo || '').toUpperCase())).length;
+  const semSexo = (funcs || []).filter(f => f && f.nome && !window.gnForaDo5x2(f) && !['F', 'M'].includes(String(f.sexo || '').toUpperCase())).length;
   if (semSexo) atencao.push({ tipo: 'sem_sexo', msg: `${semSexo} pessoa${semSexo === 1 ? '' : 's'} sem sexo informado — sem isso não dá pra conferir a folga de domingo de direito. Preencha na aba Escala, no cadastro do funcionário.` });
   (opts.foraDaSimulacao || []).forEach(nome => graves.push({ tipo: 'fora', msg: `${nome} está na Escala e não está na simulação — sem isso ficaria no horário antigo.` }));
   (opts.saiuDaEscala || []).forEach(nome => atencao.push({ tipo: 'saiu', msg: `${nome} está na simulação mas não está mais na Escala — vai ser ignorado.` }));
@@ -2275,7 +2296,7 @@ window.gnSim5x2DomingoMes = function (funcs, semanas) {
   const DOM = window.GN_SIM5X2_DOM_IDX;
   const out = [];
   (funcs || []).forEach((f, i) => {
-    if (!f || !f.nome) return;
+    if (!f || !f.nome || window.gnForaDo5x2(f)) return;
     const sx = String(f.sexo || '').toUpperCase();
     const folgaDom = (semanas || []).map(s => ((s || {})[i] || []).includes(DOM));
     const n = folgaDom.filter(Boolean).length;
@@ -2464,6 +2485,7 @@ window.gnSim5x2EspalharSetor = function (funcs, semanas, desdeK, base, perfil) {
         let feito = false;
         for (const i of is) {
           if (feito) break;
+          if (window.gnForaDo5x2(funcs[i])) continue;
           const fol = semanas[k][i] || [];
           for (const para of fracos) {
             if (fol.includes(para)) continue;
@@ -2502,7 +2524,7 @@ window.gnSim5x2RevezarDomingos = function (funcs, base, nSemanas, perfil) {
   (funcs || []).forEach((f, i) => {
     if (!f || !f.nome) return;
     const b = ((base || {})[i] || []).slice();
-    const sx = String(f.sexo || '').toUpperCase();
+    const sx = window.gnForaDo5x2(f) ? '' : String(f.sexo || '').toUpperCase();   // horista/aprendiz: fica como está
     let folgaNaSemana;
     if (sx === 'F') {
       // Turma 0/1 vira "a semana 0 ou a 1"; a ocupação do setor é medida nessas semanas.
@@ -2548,7 +2570,7 @@ window.gnSim5x2SeguirSem1 = function (funcs, base, nSemanas, perfil) {
   const setorDe = i => { const f = funcs[i]; const s = String((f && f.setor) || '').trim(); return s && s !== '—' ? s : '#' + i; };
   const ocupSetor = {}, ocupM = {};
   (funcs || []).forEach((f, i) => {
-    if (!f || !f.nome || String(f.sexo || '').toUpperCase() !== 'F') return;
+    if (!f || !f.nome || window.gnForaDo5x2(f) || String(f.sexo || '').toUpperCase() !== 'F') return;
     const domNa1 = (((base || {})[i]) || []).includes(DOM);
     for (let k = 1; k < N; k++) if ((k % 2 === 0) === domNa1) { const c = setorDe(i) + '|' + k; ocupSetor[c] = (ocupSetor[c] || 0) + 1; }
   });
@@ -2556,7 +2578,7 @@ window.gnSim5x2SeguirSem1 = function (funcs, base, nSemanas, perfil) {
     const b = ((base || {})[i] || []).slice().sort((x, y) => x - y);
     semanas[0][i] = b.slice();
     if (!f || !f.nome) { for (let k = 1; k < N; k++) semanas[k][i] = b.slice(); return; }
-    const sx = String(f.sexo || '').toUpperCase();
+    const sx = window.gnForaDo5x2(f) ? '' : String(f.sexo || '').toUpperCase();
     const domNa1 = b.includes(DOM);
     let folgaNaSemana;
     if (sx === 'F') folgaNaSemana = k => (k % 2 === 0) === domNa1;
@@ -2585,7 +2607,7 @@ window.gnSim5x2SeguirSem1 = function (funcs, base, nSemanas, perfil) {
 // salvo antes de existir o "acompanhar": o que bate segue acompanhando, o resto fica.
 window.gnSim5x2Editadas = function (funcs, semanas, perfil) {
   const sem = semanas || [], seg = window.gnSim5x2SeguirSem1(funcs, sem[0], sem.length, perfil);
-  const chave = o => JSON.stringify(Object.keys(o || {}).filter(i => (o[i] || []).length || (funcs || [])[i])
+  const chave = o => JSON.stringify(Object.keys(o || {}).filter(i => ((o[i] || []).length || (funcs || [])[i]) && !window.gnForaDo5x2((funcs || [])[i]))
     .sort((a, b) => a - b).map(i => [i, (o[i] || []).slice().sort((x, y) => x - y)]));
   const out = [];
   for (let k = 1; k < sem.length; k++) if (chave(sem[k]) !== chave(seg[k])) out.push(k);
@@ -2709,9 +2731,14 @@ window.gnSim5x2AplicarSemana = function (wd, plano) {
   const PRES = new Set(window.GN_SIM5X2_PRESENCA);
   const novo = Object.assign({}, wd, { funcs: (wd && wd.funcs || []).slice() });
   const aplicados = [], mantidos = [], semPlano = [];
-  const { par, usados } = window.gnSim5x2Casar(novo.funcs, plano, f => f.nome && String(f.nome).trim() && !f.arquivado);
+  // Horista e aprendiz não vão no plano e a linha deles não é tocada. Ficam fora do casamento também,
+  // pra ninguém do plano cair neles pelo id da vaga (o id não é estável entre semanas).
+  const nomeDe = x => String((x && x.nome) || '').trim().toLowerCase();
+  const nomesPlano = new Set((plano || []).map(nomeDe));
+  const fora = f => window.gnForaDo5x2(f) && !nomesPlano.has(nomeDe(f));
+  const { par, usados } = window.gnSim5x2Casar(novo.funcs, plano, f => f.nome && String(f.nome).trim() && !f.arquivado && !fora(f));
   novo.funcs.forEach((f, k) => {
-    if (!f || !f.nome || !String(f.nome).trim() || f.arquivado) return;
+    if (!f || !f.nome || !String(f.nome).trim() || f.arquivado || fora(f)) return;
     const p = par.get(k);
     if (!p) { semPlano.push(f.nome); return; }
     const dias = (f.dias || []).slice(); while (dias.length < 7) dias.push('PRESENTE');
@@ -2838,7 +2865,7 @@ window.gnSim5x2HorarioSetor = function (funcs, horarios, setor, entrada, saida) 
   const mudou = [];
   let ajustesLimpos = 0;
   (funcs || []).forEach((f, i) => {
-    if (!f || !f.nome || String(f.setor || '—') !== String(setor || '—')) return;
+    if (!f || !f.nome || window.gnForaDo5x2(f) || String(f.setor || '—') !== String(setor || '—')) return;
     const h = horarios[i] || { entrada: '', saida: '', dias: {} };
     ajustesLimpos += Object.keys(h.dias || {}).length;
     horarios[i] = { entrada, saida, dias: {} };

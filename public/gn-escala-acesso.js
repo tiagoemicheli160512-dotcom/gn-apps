@@ -70,14 +70,20 @@
   // LOJA INTEIRA — se alguém da semana tem menos de 2 FOLGA, gerente e sub ficam travados até
   // corrigir no Check-list › Escala (vale com ou sem vínculo). Começa na semana de 21/12/2026;
   // antes disso vale a regra antiga (só a própria escala, 1 folga). Fica fora da conta quem
-  // não tem como ter as 2 folgas na semana: horista, quem tem dia de férias, afastamento,
+  // não tem como ter as 2 folgas na semana: horista e jovem aprendiz (gnForaDo5x2), quem tem dia de férias, afastamento,
   // atestado, suspensão ou "não trabalhado" (entrou/saiu no meio da semana), período de
   // férias da aba Dados dentro da semana, encerramento, desligado e escala incompleta. Só
   // FOLGA conta como folga (banco de horas não, pelo mesmo motivo da regra de 1 folga).
   var DUAS_FOLGAS_DESDE = '2026-12-21';
   var DUAS_FOLGAS_SEMANAS = 6;   // herança: a semana mais nova com escala, até 6 pra trás
   var DUAS_FOLGAS_FORA_DA_CONTA = ['FÉRIAS', 'FERIAS', 'AFASTAMENTO', 'ATESTADO', 'SUSPENSÃO', 'SUSPENSAO',
-                                   'NÃO TRABALHADO', 'NAO TRABALHADO', 'HORISTA'];
+                                   'NÃO TRABALHADO', 'NAO TRABALHADO', 'HORISTA', 'JOVEM APRENDIZ'];
+  // Horista e jovem aprendiz trabalham menos dias por contrato (28/12/2026): a regra é uma só,
+  // gnForaDo5x2 no gn-lojas-config.js; sem ele, o tipo do cadastro.
+  function _foraDo5x2(f) {
+    if (typeof window.gnForaDo5x2 === 'function') return window.gnForaDo5x2(f);
+    return ['HORISTA', 'JOVEM APRENDIZ'].indexOf(_norm(f.tipo)) >= 0;
+  }
   function _segundaISO(dt) {
     var d = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() - ((dt.getDay() + 6) % 7), 12);
     return _hojeISO(d);
@@ -97,7 +103,7 @@
     semana.funcs.forEach(function (f) {
       if (!f || !f.nome || !String(f.nome).trim() || f.arquivado) return;
       if (f.encerramento_solicitado || f.encerramento_data) return;
-      if (_norm(f.tipo) === 'HORISTA') return;
+      if (_foraDo5x2(f)) return;
       var dias = Array.isArray(f.dias) ? f.dias : null;
       if (!dias || dias.length !== 7) return;
       var st = dias.map(function (x) { return _norm(x || 'PRESENTE'); });
@@ -548,7 +554,7 @@
                '<ul style="margin:8px 0 8px 18px;padding:0">' + lista + resto + '</ul>' +
                (res.herdada ? 'A semana atual ainda não foi salva, então vale a última escala salva. ' : '') +
                'O acesso ao app fica fechado pra gerente e sub até corrigir no Check-list, aba <b>Dados › 👥 Equipe</b>: ' +
-               'abra o cartão de cada um e troque um dia pra <b>FG</b>. Horista, férias, afastamento, atestado e ' +
+               'abra o cartão de cada um e troque um dia pra <b>FG</b>. Horista, jovem aprendiz, férias, afastamento, atestado e ' +
                '"não trabalhado" ficam fora da conta. Corrigiu? Toque em verificar de novo.'
       };
     }
