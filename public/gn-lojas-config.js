@@ -1277,6 +1277,8 @@ window.gnMesclar3 = function (base, meu, deles, vazioIgual) {
 // dezembro só 38 de 233 caixas tinham todas). Vale pra caixa com data a partir daqui — depois
 // do Natal, pra não mudar o fechamento no movimento da véspera. Maglia fora (não foi citada).
 window.GN_CONF_BANDEIRA_DESDE = '2026-12-26';
+// Preço do cover por pessoa (Caixa e Check-list).
+window.GN_COVER_VALOR = 7;
 window.gnConfBandeiraExigida = function (loja, data) {
   if (!data || String(data).slice(0, 10) < window.GN_CONF_BANDEIRA_DESDE) return false;
   return String(loja || '').trim().toUpperCase() !== 'MAGLIA';

@@ -29,23 +29,24 @@ const DIARIO = [
   { data_operacao: '2026-10-10', banda: { nome: 'Trio Remelexo',  valor: 800, consumo: 150, qtd_couvert: 0 } },
   { data_operacao: '2026-10-11', banda: { nome: 'Trio Peneirado', valor: 800, consumo: 150, qtd_couvert: 163 } },
 ];
+// Desde 28/12/2026 nome, cache e couvert vem da agenda (a copia do dia ficava em 0): ela sempre tem as tres colunas.
 const AGENDA = [
-  { data: '2026-10-10', banda_nao_veio: true  },
-  { data: '2026-10-11', banda_nao_veio: false },
+  { data: '2026-10-10', banda_nao_veio: true,  artista: 'Trio Remelexo',  cache: 800, couver_qtd: 0 },
+  { data: '2026-10-11', banda_nao_veio: false, artista: 'Trio Peneirado', cache: 800, couver_qtd: 163 },
 ];
 // A troca de banda: marca igual, couvert na mao.
 const DIARIO_TROCA = [
   { data_operacao: '2026-10-10', banda: { nome: 'Trio SP Baiao', valor: 800, consumo: 150, qtd_couvert: 48 } },
 ];
-const AGENDA_TROCA = [{ data: '2026-10-10', banda_nao_veio: true }];
+const AGENDA_TROCA = [{ data: '2026-10-10', banda_nao_veio: true, artista: 'Trio SP Baiao', cache: 800, couver_qtd: 48 }];
 // Dia com DOIS trios em que so um faltou. Sao 28 dias com mais de uma apresentacao na
 // base: se bastasse uma falta pra zerar o dia, o cache de quem tocou sumia junto.
 const DIARIO_DOIS = [
   { data_operacao: '2026-10-10', banda: { nome: 'Trio A + Trio B', valor: 1300, consumo: 150, qtd_couvert: 0 } },
 ];
 const AGENDA_DOIS = [
-  { data: '2026-10-10', banda_nao_veio: true  },
-  { data: '2026-10-10', banda_nao_veio: false },
+  { data: '2026-10-10', banda_nao_veio: true,  artista: 'Trio A', cache: 650, couver_qtd: 0 },
+  { data: '2026-10-10', banda_nao_veio: false, artista: 'Trio B', cache: 650, couver_qtd: 0 },
 ];
 
 (async () => {
@@ -72,7 +73,10 @@ const AGENDA_DOIS = [
       if (cenario.agendaFalha === 'corte') return r.abort('connectionrefused');
       if (cenario.agendaFalha) return r.fulfill({ status: 500, contentType: 'application/json',
         body: '{"message":"rede"}' });
-      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cenario.agenda) });
+      // A pergunta de um dia so (o card de hoje) recebe so aquele dia, como no banco.
+      const dia = (/[?&]data=eq\.([\d-]+)/.exec(u) || [])[1];
+      return r.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify(cenario.agenda.filter(x => !dia || x.data === dia)) });
     }
     if (/\/checklist_diario/.test(u))
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cenario.diario) });

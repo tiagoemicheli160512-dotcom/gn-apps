@@ -390,6 +390,19 @@ RH › Financeiro com "Todas" recebia 1.000 de ~2.250 comprovantes da semana: 50
 - Check-list: foto sem texto no item é "📷 Com foto"; "Problema anotado" só com texto (`_probBtnRotulo`).
 Teste: `e2e_rh_mais_de_mil.js`.
 
+## Caixa — cover da banda (desde 28/12/2026)
+
+Pedido do dono: o caixa já não fechava sem o cover, mas mandava lançar no Check-list, onde o cargo caixa não entra. Agora
+responde na aba Fechar (`gn-caixa-cover.js`, `#secCover`), em dia com banda na agenda. "Tocou" = só a quantidade (× `GN_COVER_VALOR`);
+"Não veio", ou desfazer um "não veio", = senha de gerente ou sub (mexe no cachê).
+- **É o mesmo registro** (`gn_trios_agenda`), não há cópia. Um número por dia, na primeira banda que tocou, as outras em 0.
+  `couver_lancado_por` = quem lançou. O que falta sai de `trioPendencias` (pura), a mesma do fechamento.
+- Só mostra salvo com a linha devolvida pelo banco; sem fila. Relê antes de gravar. É só registro, não soma no caixa. Maglia fora.
+- Quantidade fora do normal (`foraDoNormal`: 90 dias da loja, mesmo dia da semana) **só pergunta**.
+- Check-list › Banda lê nome, cachê e cover da agenda (`_bandaTabComAgenda`); `checklist_diario.banda` só vale para o consumo.
+  Antes a tabela mostrava 0 quando ninguém reabria o dia (17 dias de loja de outubro a dezembro).
+Teste: `e2e_caixa_cover.js`.
+
 ## Caixa — valor do sistema por bandeira é obrigatório (caixas a partir de 26/12/2026)
 
 Pedido do dono (23/12), pra sempre dar pra confrontar com o sistema: bandeira com lançamento no app e
