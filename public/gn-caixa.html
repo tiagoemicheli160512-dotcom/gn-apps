@@ -1158,6 +1158,8 @@ select option { background: var(--graf2); color: var(--txt); }
           oninput="atualizarRepiqueLocal(this)" onblur="salvarRepique(this)">
       </div>
     </div>
+    <!-- Cover da banda: só em dia com banda na agenda (gn-caixa-cover.js). -->
+    <div class="secao" id="secCover" style="display:none"><h3>Cover da banda <small style="color:var(--err);font-weight:700">· obrigatório</small></h3><div id="coverBox"></div></div>
     <!-- Buffet de feijoada (só sexta e sábado) e rodízio (todo dia) — o conteúdo é
          montado por renderBuffet(), que monta os campos conforme o dia e a loja. -->
     <div class="secao" id="secBuffet" style="display:none">
@@ -2150,7 +2152,7 @@ function irPara(p) {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.p === p));
   document.querySelectorAll('.pane').forEach(pn => pn.classList.add('hidden'));
   $('pane-' + p).classList.remove('hidden');
-  if (p === 'fechar') { renderFechar(); carregarBannerConferencia(); }
+  if (p === 'fechar') { renderFechar(); carregarBannerConferencia(); if (window.gnCaixaCover) gnCaixaCover.abriu(); }
   if (p === 'hist') carregarHistorico();
   if (p === 'guia') renderGuia();
   window.scrollTo(0, 0);
@@ -2577,6 +2579,7 @@ async function salvarBuffet() {
 
 function renderFechar() {
   renderConfBandeiras();
+  if (window.gnCaixaCover) gnCaixaCover.desenhar();
   const rInp = $('repiqueInput');
   if (rInp && document.activeElement !== rInp) {
     rInp.value = repiqueVal() > 0 ? String(repiqueVal()).replace('.', ',') : '';
@@ -2711,7 +2714,8 @@ function renderPreFechamento() {
     const temDelivery = !deliveryPendente();
     const confExigida = !!(window.gnConfBandeiraExigida && window.gnConfBandeiraExigida(S.loja, S.fech.data));
     const confFalta = confBandeirasFaltando().length;
-    const allOk = temValor && temRepique && temSistema && temFotoSistema && temFotos && temBuffet && temJust && temCancel && temTransf && temNota10 && temDelivery && !confFalta && isFechado;
+    const cover = window.gnCaixaCover ? gnCaixaCover.estado() : null;
+    const allOk = (!cover || cover.ok) && temValor && temRepique && temSistema && temFotoSistema && temFotos && temBuffet && temJust && temCancel && temTransf && temNota10 && temDelivery && !confFalta && isFechado;
     const semFotoCount = S.saidas.filter(s => !s.foto || s.foto.trim() === '').length;
     preChk.innerHTML = `<div style="background:var(--graf3);border:1px solid ${allOk?'var(--ok)':'var(--linha)'};border-radius:8px;padding:10px 14px;margin-bottom:12px">
       <div style="font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">Pré-fechamento</div>
@@ -2746,6 +2750,7 @@ function renderPreFechamento() {
           : buffetFeijoadaObrigatoria() ? 'Feijoada' : 'Rodízio';
         return ck(temBuffet, temBuffet ? `${nome} lançados` : `${nome} (${faltaBuffet.length} sem quantidade)`);
       })() : ''}
+      ${cover ? ck(cover.ok, cover.txt) : ''}
       ${ck(isFechado, 'Caixa fechado')}
     </div>`;
   } else if (preChk) {
@@ -3098,6 +3103,16 @@ function _trioFimMin(r) {
   const ini = hm(r.horario_inicio);
   return ini === null ? 0 : ini + 240;
 }
+// Pura: o que falta das apresentações que já terminaram. Usada no fechamento e na tela (gn-caixa-cover.js).
+function trioPendencias(rows, data, agora) {
+  const d = agora || new Date();
+  const hoje = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const agoraMin = d.getHours() * 60 + d.getMinutes();
+  const terminadas = data < hoje ? rows : (data > hoje ? [] : rows.filter(r => _trioFimMin(r) <= agoraMin));
+  const lancado = rows.some(r => !r.banda_nao_veio && (r.couver_lancado_em || (parseFloat(r.couver_valor) || 0) > 0));
+  return { passado: data < hoje, semPresenca: terminadas.filter(r => !r.presenca_confirmada && !r.banda_nao_veio),
+    faltaCover: terminadas.some(r => !r.banda_nao_veio) && !lancado };
+}
 async function trioPendenteNoFechamento(agora) {
   try {
     const data = S.fech && S.fech.data;
@@ -3108,19 +3123,12 @@ async function trioPendenteNoFechamento(agora) {
     const rows = await sb(`gn_trios_agenda?loja=eq.${encodeURIComponent(slug)}&data=eq.${data}` +
       `&select=artista,horario_inicio,horario_fim,presenca_confirmada,banda_nao_veio,couver_lancado_em,couver_valor&order=horario_inicio.asc`);
     if (!Array.isArray(rows) || !rows.length) return [];
-    const d = agora || new Date();
-    const hoje = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    const agoraMin = d.getHours() * 60 + d.getMinutes();
-    const terminadas = data < hoje ? rows : (data > hoje ? [] : rows.filter(r => _trioFimMin(r) <= agoraMin));
-    if (!terminadas.length) return [];
+    const p = trioPendencias(rows, data, agora), dm = data.slice(8, 10) + '/' + data.slice(5, 7);
     const out = [];
-    const semPresenca = terminadas.filter(r => !r.presenca_confirmada && !r.banda_nao_veio);
-    if (semPresenca.length)
-      out.push(`• Trio: confirme se ${semPresenca.length === 1 ? 'a apresentação' : 'as apresentações'} ${data < hoje ? 'de ' + data.slice(8, 10) + '/' + data.slice(5, 7) : 'de hoje'} aconteceu ou se a banda não veio (${semPresenca.map(r => (r.artista || 'trio') + (r.horario_inicio ? ' ' + String(r.horario_inicio).slice(0, 5) : '')).join(', ')}) — Check-list › Banda`);
-    const houveShow = terminadas.some(r => !r.banda_nao_veio);
-    const lancado = rows.some(r => !r.banda_nao_veio && (r.couver_lancado_em || (parseFloat(r.couver_valor) || 0) > 0));
-    if (houveShow && !lancado)
-      out.push(`• Trio: lance a quantidade de couvert arrecadada ${data < hoje ? 'em ' + data.slice(8, 10) + '/' + data.slice(5, 7) : 'no dia'} (informe 0 se ninguém pagou) — Check-list › Banda${data < hoje ? ' (com a data ' + data.slice(8, 10) + '/' + data.slice(5, 7) + ')' : ''}`);
+    if (p.semPresenca.length)
+      out.push(`• Trio: confirme se ${p.semPresenca.length === 1 ? 'a apresentação' : 'as apresentações'} ${p.passado ? 'de ' + dm : 'de hoje'} aconteceu ou se a banda não veio (${p.semPresenca.map(r => (r.artista || 'trio') + (r.horario_inicio ? ' ' + String(r.horario_inicio).slice(0, 5) : '')).join(', ')}) — Cover da banda, nesta aba`);
+    if (p.faltaCover)
+      out.push(`• Trio: lance a quantidade de couvert arrecadada ${p.passado ? 'em ' + dm : 'no dia'} (informe 0 se ninguém pagou) — Cover da banda, nesta aba`);
     return out;
   } catch (e) {
     if (window.gnLogError) window.gnLogError('caixa:trioPendente', e);
@@ -3176,6 +3184,7 @@ async function fecharCaixa() {
     erros.push(`• ${lbl}: quantidade não informada (informe 0 se não vendeu)`));
   // Trio do dia: presença (veio / não veio) e couvert lançado — ver trioPendenteNoFechamento.
   const trioErros = await trioPendenteNoFechamento();
+  if (!trioErros.length && window.gnCaixaCover && gnCaixaCover.naoSalvo()) trioErros.push('• Cover da banda: a quantidade foi digitada mas não foi salva. Toque em "Salvar cover"');
   trioErros.forEach(t => erros.push(t));
   const saidasSemJust = S.saidas.filter(_semJustificativa);
   if (saidasSemJust.length > 0) {
@@ -3199,14 +3208,14 @@ async function fecharCaixa() {
     el.style.color = 'var(--err)';
     el.style.whiteSpace = 'pre-line';
     el.textContent = 'Preencha os campos obrigatórios antes de fechar:\n' + erros.join('\n');
-    if (trioErros.length) {
-      const a = document.createElement('a');
-      // Com a data do CAIXA: fechando de manhã o caixa da noite anterior, sem ela o
-      // Check-list abria a Banda de hoje (Nova América, 29/11/2026).
-      a.href = 'gn-checklist.html?tab=banda' + (S.fech && S.fech.data ? '&data=' + encodeURIComponent(S.fech.data) : '');
-      const dm = S.fech && S.fech.data ? String(S.fech.data).slice(8, 10) + '/' + String(S.fech.data).slice(5, 7) : '';
-      a.textContent = '🎵 Abrir Check-list › Banda' + (dm ? ' de ' + dm : '');
-      a.setAttribute('style', 'display:block;margin-top:8px;text-align:center;background:#7c3aed;color:#fff;border-radius:10px;padding:9px;font-weight:800;text-decoration:none;white-space:normal');
+    if (trioErros.length && window.gnCaixaCover) {
+      // Responde aqui mesmo (28/12/2026): o cargo caixa não entra no Check-list, e era isso que segurava o fechamento.
+      const a = document.createElement('button');
+      a.type = 'button'; a.id = 'btnIrCover';
+      a.onclick = () => gnCaixaCover.ir();
+      a.textContent = '🎵 Responder o cover da banda';
+      a.setAttribute('style', 'display:block;width:100%;min-height:46px;margin-top:8px;text-align:center;background:#7c3aed;color:#fff;border:0;border-radius:23px;padding:9px;font:inherit;font-weight:800;cursor:pointer;white-space:normal');
+      gnCaixaCover.carregar();
       el.appendChild(a);
     }
     return;
@@ -3645,6 +3654,7 @@ const GUIA_SECOES = [
       ['Valor Encontrado em Caixa','O que foi contado fisicamente na gaveta (manual).'],
       ['Total Real do Sistema','O valor que o PDV da loja registrou (manual).'],
       ['Foto do Caixa do Sistema','Print/foto do fechamento do sistema — obrigatória.'],
+      ['Cover da banda','Só em dia com banda. Tocou: digite a quantidade vendida (0 se ninguém pagou), o valor sai calculado e já vai pra Bandas. Não veio: motivo e senha de gerente ou sub.'],
     ]) + '<div class="guia-sub">O que é calculado sozinho</div>' + _guiaPlain([
       'Venda do Dia = soma de tudo lançado em Recebido.',
       'Venda Salão = Venda do Dia − Repique − (iFood + Online).',
@@ -5907,6 +5917,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').then(function(reg) { reg.update(); }).catch(function() {});
 }
 </script>
+<script src="gn-caixa-cover.js"></script>
 <script src="gn-caixa-menu.js"></script>
 <!-- A informação abre por cima, com voltar (pedido do Tiago em 26/12/2026). -->
 <script src="gn-folha.js"></script>

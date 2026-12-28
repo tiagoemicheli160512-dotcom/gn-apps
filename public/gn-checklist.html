@@ -3720,7 +3720,7 @@ const CADASTRO_ITENS = [
 // Partículas de nome não contam como sobrenome — "Ana de" não pode passar por nome completo.
 const CADASTRO_NOME_PARTICULAS = ['de','da','do','das','dos','e','di','del','della','van','von','y','la','le'];
 const BANDA_CONSUMO_FRANQUIA = 150.00; // renderAll() -> renderBandaDia() -> _calcBanda() já lê no boot
-const BANDA_COUVERT_VALOR = 7.00;      // idem
+const BANDA_COUVERT_VALOR = window.GN_COVER_VALOR || 7.00; // idem
 const CARGOS_VISITAS = ['supervisor','mestre']; // só esses cargos dão entrada/saída na aba Visitas
 // Cargos que podem desbloquear as abas de supervisão (Salão/Cozinha/Auditoria de Padrão) neste app.
 // Local ao check-list: inclui 'mestre' além do CARGOS_SUPERVISAO compartilhado (gn-lojas-config.js),
@@ -21437,6 +21437,7 @@ function _preencherBandaDiaFromAgenda(){
   if(!registros.length){
     if(nomeEl){ nomeEl.readOnly=false; nomeEl.style.cssText=editableStyle; }
     if(valorEl){ valorEl.readOnly=false; valorEl.style.cssText=editableStyle; }
+    if(couvertEl){ couvertEl.readOnly=false; couvertEl.style.cssText=editableStyle; }
     if(avisoEl) avisoEl.style.display='none';
     return;
   }
@@ -21462,8 +21463,12 @@ function _preencherBandaDiaFromAgenda(){
     consumoEl.value = BANDA_CONSUMO_FRANQUIA;
     state.banda.consumo = BANDA_CONSUMO_FRANQUIA;
   }
-  if(couvertEl && !parseFloat(couvertEl.value) && couvertQtdTotal){
-    couvertEl.value = couvertQtdTotal;
+  // O cover é o da agenda (lançado aqui ou no Caixa), sempre: a cópia do dia ficava em 0, ou com o número de antes da
+  // correção (17 dias de loja entre out e dez/2026). Lança no card acima; aqui só mostra.
+  if(couvertEl){
+    couvertEl.value = couvertQtdTotal || '';
+    couvertEl.readOnly = true;
+    couvertEl.style.cssText = readonlyStyle;
     state.banda.qtd_couvert = couvertQtdTotal;
   }
   if(avisoEl) avisoEl.style.display='block';
@@ -21657,12 +21662,13 @@ async function _salvarCouvertBandaHoje(){
   if(btn){ btn.disabled=true; btn.textContent='Salvando...'; }
   try{
     const [principal, ...resto] = registros;
+    const quem = (usuarioLogado && usuarioLogado.nome) || LOJA;
     const agora = new Date().toISOString();
     const {error} = await sb.from('gn_trios_agenda')
-      .update({ couver_qtd: qtd, couver_valor: valor, couver_lancado_em: agora }).eq('id', principal.id);
+      .update({ couver_qtd: qtd, couver_valor: valor, couver_lancado_em: agora, couver_lancado_por: quem }).eq('id', principal.id);
     if(error) throw error;
     for(const r of resto){
-      await sb.from('gn_trios_agenda').update({ couver_qtd: 0, couver_valor: 0, couver_lancado_em: agora }).eq('id', r.id);
+      await sb.from('gn_trios_agenda').update({ couver_qtd: 0, couver_valor: 0, couver_lancado_em: agora, couver_lancado_por: quem }).eq('id', r.id);
     }
     _triosHojeRecords = [
       {...principal, couver_qtd:qtd, couver_valor:valor, couver_lancado_em:agora},
@@ -21857,6 +21863,22 @@ function _bandaCalc(r){
            res: rec - liq, semShow };
 }
 
+// Nome, cachê e cover vêm da agenda; do Check-list do dia fica só o consumo. Dia com banda que o Check-list não
+// guardou também entra (até hoje). Sem agenda (falha de rede), vale o que o Check-list tem.
+function _bandaTabComAgenda(rows, agenda, hoje){
+  const ag = {};
+  (agenda || []).forEach(x => { const d = String(x.data).slice(0, 10); (ag[d] = ag[d] || []).push(x); });
+  const por = {};
+  rows.forEach(r => { por[r.data_operacao] = r; });
+  Object.keys(ag).filter(d => d <= hoje).forEach(d => {
+    const l = ag[d], soma = c => l.reduce((s, x) => s + (parseFloat(x[c]) || 0), 0);
+    const b = (por[d] && por[d].banda) || {};
+    por[d] = { ...(por[d] || {}), data_operacao: d, banda: { ...b, nome: l.map(x => x.artista).filter(Boolean).join(' + ') || b.nome || 'Banda',
+      valor: soma('cache'), qtd_couvert: soma('couver_qtd') } };
+  });
+  return Object.values(por).sort((a, b) => a.data_operacao.localeCompare(b.data_operacao));
+}
+
 async function carregarBandaTab(forcar){
   _carregarBandaHoje();
   if(_bandaTabRows && !forcar){ renderBandaTab(); return; }
@@ -21884,7 +21906,7 @@ async function carregarBandaTab(forcar){
       // (500 e conexão cortada), o cliente resolve com {error} nos dois e nunca rejeita,
       // então hoje ele não é alcançado — fica porque uma rejeição aqui derrubaria o
       // Promise.all e, com ele, a aba inteira.
-      slug ? sb.from('gn_trios_agenda').select('data,banda_nao_veio')
+      slug ? sb.from('gn_trios_agenda').select('data,banda_nao_veio,artista,cache,couver_qtd')
                .eq('loja', slug).gte('data', ini).lte('data', fim)
                .then(r => r.error ? null : (r.data || []), () => null)
             : Promise.resolve(null),
@@ -21907,8 +21929,8 @@ async function carregarBandaTab(forcar){
       const idx = _bandaTabRows.findIndex(r=>r.data_operacao===hoje);
       if(idx>=0) _bandaTabRows[idx] = {..._bandaTabRows[idx], banda: state.banda};
       else _bandaTabRows.push({data_operacao: hoje, banda: state.banda});
-      _bandaTabRows.sort((a,b)=>a.data_operacao.localeCompare(b.data_operacao));
     }
+    _bandaTabRows = _bandaTabComAgenda(_bandaTabRows, agenda, hojeLocal());
   }catch(e){
     document.getElementById('banda-tab-conteudo').innerHTML=
       '<div style="text-align:center;padding:30px;color:var(--t1);font-size:12px;">Falha ao carregar</div>';

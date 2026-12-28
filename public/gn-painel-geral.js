@@ -159,6 +159,9 @@
     // 3 faltas seguidas em andamento (gn-painel-faltas.js).
     try { var fs = window.gnPainelFaltas && window.gnPainelFaltas.aviso(); if (fs) out.push(fs); }
     catch (e) { window.gnLogError && window.gnLogError('dash:faltasSeguidas', e); }
+    // Fim de semana sem banda na agenda (gn-painel-bandas.js).
+    try { var bd = window.gnPainelBandas && window.gnPainelBandas.aviso(); if (bd) out.push(bd); }
+    catch (e) { window.gnLogError && window.gnLogError('dash:agendaBandas', e); }
     var vf = typeof _vendaFaltaDados !== 'undefined' ? _vendaFaltaDados : null;
     if (vf && vf.casos && vf.casos.length) out.push({ g: 1, i: '⚠️', t: 'Venda faltando no Check-list em ' + vf.casos.length + ' dia' + (vf.casos.length > 1 ? 's' : ''),
       d: 'O caixa fechou e a venda do Check-list ficou zerada ou baixa. O faturamento da rede fica menor do que foi.', ir: { topo: '⚠️' } });
@@ -376,6 +379,7 @@
     if (ir.loja) { try { selecionarLojaMestre(ir.loja); } catch (e) {} return; }
     if (ir.recados) { try { window.gnPainelRecados.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:recados', e); } return; }
     if (ir.faltas) { try { window.gnPainelFaltas.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:faltasSeguidas', e); } return; }
+    if (ir.bandas) { try { window.gnPainelBandas.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:agendaBandas', e); } return; }
     if (ir.cancel) { try { window.gnPainelCancel.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:cancelAlto', e); } return; }
     if (ir.chip) { try { _openChipDetail(ir.chip); } catch (e) {} return; }
     gravar(CHAVE_MODO, 'abas');

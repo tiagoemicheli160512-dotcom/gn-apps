@@ -390,6 +390,23 @@ RH › Financeiro com "Todas" recebia 1.000 de ~2.250 comprovantes da semana: 50
 - Check-list: foto sem texto no item é "📷 Com foto"; "Problema anotado" só com texto (`_probBtnRotulo`).
 Teste: `e2e_rh_mais_de_mil.js`.
 
+## Caixa — cover da banda (desde 28/12/2026)
+
+Pedido do dono: o caixa já não fechava sem o cover, mas mandava lançar no Check-list, onde o cargo caixa não entra. Agora
+responde na aba Fechar (`gn-caixa-cover.js`, `#secCover`), em dia com banda na agenda. "Tocou" = só a quantidade (× `GN_COVER_VALOR`);
+"Não veio", ou desfazer um "não veio", = senha de gerente ou sub (mexe no cachê).
+- **É o mesmo registro** (`gn_trios_agenda`), não há cópia. Um número por dia, na primeira banda que tocou, as outras em 0.
+  `couver_lancado_por` = quem lançou. O que falta sai de `trioPendencias` (pura), a mesma do fechamento.
+- Só mostra salvo com a linha devolvida pelo banco; sem fila. Relê antes de gravar. É só registro, não soma no caixa. Maglia fora.
+- Quantidade fora do normal (`foraDoNormal`: 90 dias da loja, mesmo dia da semana) **só pergunta**.
+- Check-list › Banda lê nome, cachê e cover da agenda (`_bandaTabComAgenda`); `checklist_diario.banda` só vale para o consumo.
+  Antes a tabela mostrava 0 quando ninguém reabria o dia (17 dias de loja de outubro a dezembro).
+Teste: `e2e_caixa_cover.js`.
+
+**Agenda vazia não cobra cover**: `gn-painel-bandas.js` (28/12/2026) avisa no Painel › Hoje, de quinta a domingo, as lojas sem banda
+cadastrada no dia em que costumam ter (4+ das últimas 8 semanas). Só lê; "Não vai ter" é por aparelho e por semana. A agenda é
+importada uma vez por mês no Pedidos › Trios / Bandas. Teste: `e2e_painel_bandas.js`.
+
 ## Caixa — valor do sistema por bandeira é obrigatório (caixas a partir de 26/12/2026)
 
 Pedido do dono (23/12), pra sempre dar pra confrontar com o sistema: bandeira com lançamento no app e
@@ -1934,6 +1951,10 @@ Teste: `e2e_aval_varredura.js`.
   Abertura = `criado_em` do item; sem ele, a 1ª vez do texto depois da última vez que foi resolvido. A **quantidade** continua
   a mesma regra da Home (`_manutItensAtuais` / `gnManutPendentes`).
 - Relatório, WhatsApp e PDF: **todos os abertos**, de qualquer data; o período vale para os resolvidos, pelo dia da resolução (`_res`).
+- **WhatsApp** (28/12/2026): `gn-manutencao-wpp.js`. Mensagem de 13 mil letras chegava cortada. Manutenção e Utensílios são assuntos
+  separados, loja por loja; o que passa de 3.500 letras (ou 7.500 no endereço) vira partes numeradas numa folha com um "Mandar" cada.
+  Cabendo tudo (uma loja), vai direto. Peça igual da loja soma. Campo novo do chamado: pôr em `linhasConserto`/`linhasLouca`. O PDF
+  continua em `_buildTextoManutencao`. Teste: `e2e_manut_wpp.js`.
 - Conserto e louça sempre separados (`_separadoTxt`). Loja inativa fora do total; escolhendo a loja, aparece.
 - `S.usuario.loja` é a chave do Check-list (`_comLojaChk`): o login traz "BANGU" e gerente via o app vazio. O banco grava visita
   de gerente como "BANGU": consulta de visita usa `_lojaIn`.
