@@ -132,8 +132,10 @@ function _gnEscFuncsHerdados(allData, idx) {
 function _gnEscNomesRemovidos(funcsBrutos, funcsAnt) {
   const out = new Set();
   (funcsBrutos || []).forEach((f, i) => {
-    if (!f || (f.nome && f.nome.trim())) return;
-    if (f._removidoNome) { out.add(_gnEscNormNome(f._removidoNome)); return; }
+    if (!f) return;
+    // Vaga reaproveitada por outra pessoa: a marca de quem saiu continua valendo (igual ao Check-list).
+    if (f._removidoNome && _gnEscNormNome(f._removidoNome) !== _gnEscNormNome(f.nome)) { out.add(_gnEscNormNome(f._removidoNome)); return; }
+    if (f.nome && f.nome.trim()) return;
     if (!f._removidoEm) return;
     const ant = (funcsAnt || [])[i];
     if (ant && ant.nome && ant.nome.trim()) out.add(_gnEscNormNome(ant.nome));
