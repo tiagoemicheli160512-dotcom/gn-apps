@@ -155,6 +155,9 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   **recebida** a partir de `NOTAS_RECEBIDAS_DESDE` (= 21/12; `gnNfSemana.notaCobravel`, nos dois
   lugares: `gn-nf-acesso.js` e `_calcularNotasFiscaisPendentes` do Lojas). As de antes (270 em 10
   lojas, com "1234", CNPJ e dígito trocado no meio) continuam só no aviso e no Painel › Atenção.
+  **Número repetido** (28/12/2026, pedido do dono): para o recebido a partir de 04/01/2027 o prazo conta das entregas novas, não da
+  primeira vez que o número apareceu ("1212" toda semana ficava com data de novembro e nunca travava), e a liberação do mestre vale só
+  para o que chegou até o dia dela. Só no banco; antes de 04/01, tudo igual. Teste: `tests/sql/nf_numero_repetido_teste.sql`.
 - **Valor diferente** (só aviso, nunca trava): `gn_nf_notas_faltando(..., p_incluir_valor
   true)` devolve também `situacao='valor'` — nota lançada (número único no campo) cujo total
   fica fora de 70–130% e a mais de R$ 50 tanto da soma quanto do maior valor da Entrega (a
