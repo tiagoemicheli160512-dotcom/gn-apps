@@ -1298,6 +1298,22 @@ quase metade da falta do estoque do Rio era peso ou quantidade digitados errado 
   Norte 10/12 davam erro falso. Peso estranho aparece mesmo antes de a nota ser lançada.
 Testes: `e2e_entrega_peso_aviso.js`, `e2e_entrega_nota_painel.js`.
 
+## Foto da nota e número já usado (Lojas › Entrega, desde 28/12/2026)
+
+Pedido do dono depois das divergências de carne (Nova Iguaçu 23/12: a nota tinha 110 kg e a Entrega 100, com o número de uma
+nota de novembro). Tudo em `public/gn-nota-foto.js`, dentro da tela "Nota fiscal da entrega"; sem o arquivo, a Entrega é a de sempre.
+- **Número já usado: só aviso.** Mesmo número em outro dia (2 a 120 dias antes; número de até 4 dígitos, só no mesmo fornecedor).
+  O segundo toque em Salvar segue, e a observação ganha `NÚMERO DE NOTA JÁ USADO EM…, CONFERIDO`. Em 2+ dias é quase sempre inventado
+  ("1234"): a frase ensina a marcar nota manual. De 23/11 a 28/12, 66 de 1.158 notas repetiram.
+- **Foto obrigatória a partir de 11/01/2027** (`REGRA.desde`), uma por nota, só quando há carne esperando daquele fornecedor. Para
+  todos os itens: `REGRA.tudoDesde`, só com o ok do dono (a ideia é duas semanas depois). O mestre já vê. Trocou o número = foto nova.
+- **Nunca prende**: "Não consigo tirar a foto" pede o motivo (`SEM FOTO DA NOTA: …`); sem internet a entrega confirma e a foto espera no
+  IndexedDB `gn_nota_foto` (nunca no localStorage: encheria o espaço das filas). Precisa do crachá para subir.
+- **Foto fechada** (CNPJ e preço): armazenamento `gn-notas`, tabela `gn_notas_fotos`. Só abre com o crachá de mestre, supervisor,
+  administrador ou compras no cabeçalho `x-gn-cracha`, e **sempre com `?v=` sorteado**: a rede guarda cópia por endereço sem olhar o crachá.
+- Painel › Estoque › 🧾 Entrega × Nota mostra a foto no que não bate e a lista de quem confirmou sem foto. O app não lê o peso da foto.
+Testes: `e2e_nota_foto.js` e `tests/sql/nota_foto_teste.sql`.
+
 ## Entrega sem confirmar — trava em todos os apps (desde 14/12/2026)
 
 A trava de Entrega (item AGUARDANDO passou da **sexta da semana seguinte** à data prevista,

@@ -109,22 +109,24 @@ async function abrir(browser, arq, pronto) {
     tok.join('|') === '2956666|12803|3687953+1241005|788958+788959||1234', tok);
 
   // ── Entrega: número que não é nota ──────────────────────────────────────────────────
-  const entrega = await page.evaluate(() => {
+  const entrega = await page.evaluate(async () => {
     loja = 'NORTE SHOPPING'; showToast = () => {};
-    const tentar = (num) => {
+    const tentar = async (num) => {
       abrirModalNotaEntrega('', 'HUMBERTO');
       document.getElementById('notaEntregaNumero').value = num;
       document.getElementById('notaEntregaValor').value = '264';
       _salvarNotaEntrega();
+      // O número é conferido antes de gravar (nota já usada, gn-nota-foto.js).
+      for (let i = 0; i < 40 && (document.getElementById('modalNotaEntrega') || {dataset:{}}).dataset.esperando; i++) await new Promise(r => setTimeout(r, 50));
       const modal = document.getElementById('modalNotaEntrega');
       const r = { aberto: !!modal, erro: modal ? document.getElementById('notaEntregaErro').textContent : '', salvo: _epNotaGet('HUMBERTO') };
       if (modal) modal.remove();
       return r;
     };
     delete (_epNotaPorForn[loja] || {}).HUMBERTO;
-    const placeholder = tentar('000001');
-    const curto = tentar('12');
-    const certo = tentar('0025120');
+    const placeholder = await tentar('000001');
+    const curto = await tentar('12');
+    const certo = await tentar('0025120');
     return { placeholder, curto, certo };
   });
   check('"000001" é recusado e manda marcar "Chegou sem nota"', entrega.placeholder.aberto && !entrega.placeholder.salvo && /não é número de nota/.test(entrega.placeholder.erro) && /Chegou sem nota/.test(entrega.placeholder.erro), entrega.placeholder);
