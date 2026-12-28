@@ -24,11 +24,19 @@ declare d jsonb; n int; h record; f uuid; p uuid; r uuid; c uuid;
 begin
   -- a diferença
   if _gn_hist_dif('{"a":1,"b":{"c":2}}', '{"b":{"c":3},"a":1}') <> '[{"p":"b › c","a":2,"d":3}]' then raise exception 'objeto'; end if;
-  if _gn_hist_dif('{"e":[{"id":1,"q":1},{"id":2,"q":5}]}', '{"e":[{"id":2,"q":6},{"id":1,"q":1},{"id":3,"q":9}]}') @> '[{"p":"e › #2 › q","a":5,"d":6},{"p":"e › #3","a":null,"d":{"id":3,"q":9}}]' is not true then raise exception 'lista com id'; end if;
+  if _gn_hist_dif('{"e":[{"id":1,"q":1},{"id":2,"q":5}]}', '{"e":[{"id":2,"q":6},{"id":1,"q":1},{"id":3,"q":9}]}') @> '[{"p":"e ›  #2 › q","a":5,"d":6},{"p":"e ›  #3","a":null,"d":{"id":3,"q":9}}]' is not true then raise exception 'lista com id'; end if;
   if jsonb_array_length(_gn_hist_dif('[{"id":1},{"id":2}]', '[{"id":2},{"id":1}]')) <> 0 then raise exception 'ordem não é mudança'; end if;
   if _gn_hist_dif('["a","b","b"]', '["b","a"]') <> '[{"p":"","a":"b","d":null}]' then raise exception 'lista simples'; end if;
+  if _gn_hist_dif('{"dias":["P","F","P"]}', '{"dias":["P","P","P"]}') <> '[{"p":"dias › 2º","a":"F","d":"P"}]' then raise exception 'dia da semana'; end if;
   if jsonb_array_length(_gn_hist_dif('[{"id":1,"q":1},{"id":1,"q":2}]', '[{"id":1,"q":1}]')) <> 1 then raise exception 'id repetido'; end if;
   if _gn_hist_dif('{"a":null}', '{}') <> '[{"p":"a","a":null,"d":null}]' then raise exception 'nulo'; end if;
+
+  if _gn_hist_dif('[{"id":1,"insumo":"Coca","nf":"77","qtd":5}]', '[{"id":1,"insumo":"Coca","nf":"77","qtd":6}]')->0->>'p' <> ' › Coca · nota 77 #1 › qtd' then raise exception 'nome do item'; end if;
+  -- o que pode ser perda
+  for h in select * from (values ('x', '5', '0', true), ('x', '5', '5.5', false), ('x', '100', '40', true), ('x', '100', '60', false), ('x', '"ana"', '""', true), ('x', '"ana"', '"bia"', false), ('x', 'true', 'null', false),
+      ('x', '0', 'null', false), ('x', '"0.000"', '0', false), ('x', '{"q":1}', 'null', true), ('x › _contado', '5', '0', false), ('all_data › estIniAll › PAIO', '100', '10', false), ('all_data › estIniAll › PAIO', '100', '0', true), ('x', '"12"', '"3"', true)) v(p, a, b, e) loop
+    if _gn_hist_perda('t', jsonb_build_array(jsonb_build_object('p', h.p, 'a', h.a::jsonb, 'd', h.b::jsonb))) <> h.e then raise exception 'perda: %', h; end if;
+  end loop;
 
   -- linha grande: só o pedaço que mudou, com quem
   insert into gn_lojas values ('BANGU', '{"entradasAll":{"BANGU|2026-12-28":[{"id":10,"nf":"123","qtd":5},{"id":11,"nf":"124","qtd":2}]},"minAll":{"x":1}}', '[]', now(), 'Ana', 1);
@@ -60,6 +68,9 @@ begin
   exception when insufficient_privilege then null; end;
   select count(*) into n from gn_historico_listar('00000000-0000-0000-0000-00000000000a', now() - interval '1 day', now() + interval '1 day', array['BANGU', 'bangu'], null, 'coca');
   if n <> 1 then raise exception 'busca pelo produto: %', n; end if;
+
+  select count(*) into n from gn_historico_listar('00000000-0000-0000-0000-00000000000a', now() - interval '1 day', now() + interval '1 day', p_so_perda => true);
+  if n <> 3 then raise exception 'só perda: %', n; end if;
 
   -- NUNCA impede a gravação
   alter table gn_historico rename to gn_historico_x;

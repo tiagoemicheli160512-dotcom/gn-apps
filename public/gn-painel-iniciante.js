@@ -57,7 +57,7 @@
     bi: 'O resumo do mês: venda, DRE, cancelamentos e ocorrências.', comp27: 'A venda de 2027 contra a de 2026.', metas: 'A meta do mês de cada loja.',
     domingos: 'Quem ficou sem a folga de domingo, e o motivo.', ocorr: 'Faltas, atestados e advertências.', ferias: 'Férias da gerência e da equipe.',
     xadrez: 'Simula a troca de gerentes entre lojas.', banco: 'O banco de horas do mês.', extra: 'Os extras que as lojas pagaram.',
-    nota: 'A nota de disciplina de cada loja.', google: 'As avaliações do Google.', efeito: 'O que melhorou depois das travas.', trios: 'Cachê, couvert e saldo das bandas.',
+    nota: 'A nota de disciplina de cada loja.', google: 'As avaliações do Google.', historico: 'O que mudou ou foi apagado nas lojas.', efeito: 'O que melhorou depois das travas.', trios: 'Cachê, couvert e saldo das bandas.',
     acomp: 'Carnes e bebidas do dia nas lojas.', barris: 'Os barris de chopp e a validade.', vendidos: 'Os itens vendidos por loja.', avarias: 'O que quebrou ou estragou.',
     utensent: 'Contagem e quebra de utensílios.', emprest: 'Mercadoria que foi de uma loja para outra.', vinculos: 'Liga o item da nota ao item do estoque.',
     dre: 'O resultado de cada loja.', fichas: 'A ficha técnica dos pratos.', cmvteo: 'O custo esperado pelo que foi vendido.', custo: 'O custo de hoje de cada prato.', estoque: 'O estoque das lojas.'

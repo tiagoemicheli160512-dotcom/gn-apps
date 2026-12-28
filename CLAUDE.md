@@ -352,6 +352,18 @@ quem recebe (Maglia vem desmarcada), datas, imagem 1080×1920 para o WhatsApp, q
 - Tabelas `gn_cartoes` / `gn_cartoes_vistos` fechadas; só pelas funções `gn_cartao_*` / `gn_cartoes_*`.
 Teste: `e2e_cartao_especial.js`.
 
+## 🕓 Histórico de lançamentos (desde 29/12/2026)
+
+Pedido do dono: "não correr o risco de ficar apagando informação, pra o cara não achar que colocou e depois sumiu". O **banco** anota
+sozinho o que mudou ou foi apagado em 16 tabelas (`gn_historico`, 90 dias): o que era, o que virou, quando e o aparelho. Tela: Painel ›
+Operação › 🕓 Histórico (`gn-historico.js`), só mestre, só leitura (`rpc gn_historico_listar`, com crachá).
+- Trigger `gn_historico` (`_gn_hist_trg`). **Nunca impede a gravação**: erro nela vira aviso. Ligar/desligar tudo: `select _gn_hist_ligar(true|false)`.
+  Tabela nova com lançamento de loja: pôr o nome na lista dessa função e ligar de novo, e em `ASSUNTO` na tela.
+- Linha nova não é anotada (ela é a prova). Nas linhas grandes só vai o pedaço que mudou, com o caminho. Foto nunca entra.
+- "Pode ser perda" (`_gn_hist_perda`) = apagado, vazio, zero ou metade para menos. É para conferir, não é acusação: correção também aparece.
+- `quem` só vem de quem grava `updated_by`; nos outros há o código do aparelho (o endereço não é guardado).
+Testes: `e2e_historico.js` e `tests/sql/historico_teste.sql`.
+
 ## Internet lenta: nada dobra, nada some (Caixa e Pedidos, desde 23/12/2026)
 
 Nova Iguaçu, 04/11: 7 comprovantes em dobro (R$ 3.987,28; removidos, backup 112) — a internet caiu
