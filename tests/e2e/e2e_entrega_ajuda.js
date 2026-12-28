@@ -157,11 +157,13 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (!c
 
   // 2e. Sem nota: pede a nota uma vez e, ao salvar, segue pro lote (não pro item).
   await montar(PROVS, { nota: false });
+  // O Salvar confere antes se o número já foi usado (gn-nota-foto.js): espera a resposta.
+  const salvarNota = async () => { await page.evaluate(() => _salvarNotaEntrega()); await page.waitForFunction(() => !((document.getElementById('modalNotaEntrega') || { dataset: {} }).dataset.esperando)); };
   await page.evaluate(s => document.querySelector(s).click(), '.ep-lote-btn');
   const temModal = !!(await page.$('#modalNotaEntrega'));
   await page.evaluate(([s, v]) => { document.querySelector(s).value = v; }, ['#notaEntregaNumero', '777123']);
   await page.evaluate(([s, v]) => { document.querySelector(s).value = v; }, ['#notaEntregaValor', '300']);
-  await page.evaluate(() => _salvarNotaEntrega());
+  await salvarNota();
   await esperarFila();
   s = await estado();
   check('sem nota: abre o modal da nota', temModal);
@@ -173,7 +175,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (!c
   await page.evaluate(() => { const m = document.getElementById('modalNotaEntrega'); if (m) m.remove(); iniciarConfirmacaoEntrega('a'); });
   await page.evaluate(([s, v]) => { document.querySelector(s).value = v; }, ['#notaEntregaNumero', '888123']);
   await page.evaluate(([s, v]) => { document.querySelector(s).value = v; }, ['#notaEntregaValor', '100']);
-  await page.evaluate(() => _salvarNotaEntrega());
+  await salvarNota();
   await esperarFila();
   s = await estado();
   check('depois de desistir do lote, o Confirmar do item confirma só ele', s.rpc.length === 1 && s.rpc[0].p_prov === 'a' && /Confirmar recebimento de "Item a"/.test(s.confirm[0] || ''), s);
