@@ -269,6 +269,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <script src="gn-nf-acesso.js"></script>
 <script src="gn-entrega-acesso.js"></script>
 <script src="gn-entrega-peso.js"></script>
+<script src="gn-nota-foto.js"></script>
 <script src="gn-contagem-teto.js"></script>
 <script src="gn-contagem-hora.js"></script>
 <script src="gn-contagem-lista.js"></script>
@@ -1048,6 +1049,8 @@ function _epObsRecebimento(nota) {
   if (nota && nota.semNota && nota.docNumero) partes.push('DOC: ' + nota.docNumero);
   if (nota && nota.semNota && nota.habitoConfirmado) partes.push(EP_NOTA_HABITO_OBS);
   if (nota && nota.entregou) partes.push('ENTREGUE POR: ' + nota.entregou);
+  if (nota && nota.usadaEm) partes.push('NÚMERO DE NOTA JÁ USADO EM ' + nota.usadaEm + ', CONFERIDO');
+  if (nota && nota.foto && nota.foto.motivo) partes.push('SEM FOTO DA NOTA: ' + nota.foto.motivo);
   return partes.length ? partes.join(' · ') : null;
 }
 
@@ -13179,6 +13182,7 @@ function render() {
           <datalist id="ep-forn-datalist">${opts}</datalist>
         </div>`;
       })()}
+      <div id="nf-fila">${window.gnNotaFoto?gnNotaFoto.avisoHtml():''}</div>
       ${(()=>{
         const idsConfirmadosSessao=Object.keys(_epConfirmadosSessao);
         if(provisoesEntrega.length===0 && idsConfirmadosSessao.length===0) return `<div class="card" style="padding:16px;text-align:center;color:var(--t2);font-size:12px">✅ Nenhuma entrega pendente de confirmação</div>`;
@@ -15431,9 +15435,18 @@ function iniciarConfirmacaoEntrega(id) {
   _epLotePendente = null;   // confirmação de um item só: a nota que vier é pra ele
   const prov = provisoesEntrega.find(function(p){ return p.id === id; });
   if (!prov) return;
-  if (!_epNotaGet(_epForn(prov))) { abrirModalNotaEntrega(id); return; }
+  if (_epNotaPedir(_epForn(prov))) { abrirModalNotaEntrega(id); return; }
   _epSeguirAposNota(id);
 }
+
+// Falta a nota, ou falta a foto dela (gn-nota-foto.js; a carne pode ter entrado na lista depois).
+function _epNotaPedir(forn) {
+  const n = _epNotaGet(forn);
+  if (!n) return true;
+  try { return !!window.gnNotaFoto && gnNotaFoto.falta(LOJA_SLUG[loja], n, _epItensDoForn(forn), _epNotaHoje(), usuarioAtual && usuarioAtual.cargo); }
+  catch (e) { return false; }   // nunca impede a loja de receber
+}
+function _epItensDoForn(forn) { return provisoesEntrega.filter(p => _epForn(p) === forn && !_epConfirmadosSessao[p.id]); }
 
 function _epSeguirAposNota(id) {
   const prov = provisoesEntrega.find(function(p){ return p.id === id; });
@@ -15464,7 +15477,7 @@ function abrirModalNotaEntrega(id, fornecedor) {
   if (id && !prov) return;
   const forn = (prov ? _epForn(prov) : fornecedor) || 'SEM FORNECEDOR';
   const atual = _epNotaGet(forn);
-  const itensDoForn = provisoesEntrega.filter(function(p){ return _epForn(p) === forn && !_epConfirmadosSessao[p.id]; });
+  const itensDoForn = _epItensDoForn(forn);
   const totalPrev = itensDoForn.reduce(function(s, p){ return s + (parseFloat(p.valor_previsto) || 0); }, 0);
 
   const existing = document.getElementById('modalNotaEntrega');
@@ -15545,7 +15558,10 @@ function abrirModalNotaEntrega(id, fornecedor) {
     + '</div></div>';
   modal.addEventListener('click', function(e) { if (e.target === modal) modal.remove(); });
   document.body.appendChild(modal);
-  setTimeout(function(){ const i = document.getElementById('notaEntregaNumero'); if (i) i.focus(); }, 80);
+  try { if (window.gnNotaFoto) gnNotaFoto.montar(modal, { slug: LOJA_SLUG[loja], forn, atual, itens: itensDoForn, hoje: _epNotaHoje(), cargo: usuarioAtual && usuarioAtual.cargo }); }
+  catch (e) { if (window.gnLogError) window.gnLogError('lojas:notaFoto', e); }
+  // Com a foto no começo da tela, o teclado aberto a esconderia.
+  if (!document.getElementById('nf-caixa')) setTimeout(function(){ const i = document.getElementById('notaEntregaNumero'); if (i) i.focus(); }, 80);
 }
 
 // Esconde os campos da nota quando a loja declara que não tem nota — deixá-los à vista,
@@ -15605,7 +15621,20 @@ function _salvarNotaEntrega() {
   }
   if (!valorTxt || !isFinite(valor) || valor <= 0) { if (err) err.textContent = '⚠️ Informe o valor total da nota (maior que zero).'; return; }
 
-  _epNotaSet(forn, numero, valor, { semNota: false, motivo: '', entregou: entregou || '' });
+  let extra = {};
+  if (window.gnNotaFoto) {
+    const f = gnNotaFoto.conferir(modal, numero);
+    if (f.esperar) {
+      if (modal.dataset.esperando) return;
+      modal.dataset.esperando = '1'; if (err) err.textContent = 'Conferindo o número…';
+      f.esperar.then(function () { delete modal.dataset.esperando; if (err) err.textContent = ''; if (modal.isConnected) _salvarNotaEntrega(); });
+      return;
+    }
+    if (f.erro) { if (err) { err.textContent = f.erro; err.scrollIntoView({ block: 'nearest' }); } return; }
+    extra = f.extra;
+  }
+  _epNotaSet(forn, numero, valor, Object.assign({ semNota: false, motivo: '', entregou: entregou || '' }, extra));
+  if (window.gnNotaFoto && extra.foto) gnNotaFoto.gravar(numero, valor, extra.foto);
   modal.remove();
   if (id) { _epSeguirAposNota(id); return; }
   showToast('🧾 Nota ' + numero + ' salva para ' + forn + '.');
@@ -15896,7 +15925,7 @@ function confirmarFornecedorTudo(forn, data, chegadaResp){
   const {vai,fica}=_epLoteSeparar(itens, nota);
   const listaFica=fica.map(x=>'• '+((x.p.gn_catalogo&&x.p.gn_catalogo.produto)||'item')+' — '+x.motivo).join('\n');
   if(!vai.length){ alert('Nenhum item dessa entrega dá pra confirmar junto:\n\n'+listaFica+'\n\nConfirme cada um no botão dele.'); return; }
-  if(!nota){ _epLotePendente={forn,data}; abrirModalNotaEntrega(vai[0].p.id); return; }
+  if(_epNotaPedir(forn)){ _epLotePendente={forn,data}; abrirModalNotaEntrega(vai[0].p.id); return; }
   // Entrega de semana passada confirmada depois da segunda: uma pergunta só, vale pra todos.
   const novaDataDe=p=>p.parcial_origem?_epNotaHoje():null;
   const segHoje=_carnesChkSemanaIni(_epNotaHoje());
