@@ -2083,3 +2083,14 @@ Pedido do dono: treinar alguém novo sem a pessoa se perder nas 35 abas; prévia
 - Venda e caixa olham o último dia aberto (`gnUltimoDiaAberto`). Período trocado pela pessoa apaga a indicação.
 - **Aba nova em `DASH_GRUPOS`** entra sozinha em "Ver tudo", mas precisa de uma frase em `FRASES` (a suíte cobra).
 Teste: `e2e_painel_iniciante.js`.
+
+## Pedidos: só grava quando o número muda (desde 28/12/2026)
+
+O `onblur` do campo de quantidade gravava mesmo sem ninguém digitar: andar pela lista regravava item por item (~20 mil gravações
+em 28/12 num pedido de 1.441 linhas; o banco reiniciou no meio, causa não provada). `_pedJaGravado` (`gn-pedidos.html`) compara
+com o que está na tela **e** com `it.noBanco` (o que o banco confirmou, na leitura ou na resposta do envio).
+- Item na fila ou com envio no ar nunca é pulado. "Novo Pedido" zera a tela e o banco sem mexer em `noBanco`: por isso as duas
+  comparações. Caminho novo que troque `S.pedidoItens[...]` tem que levar `noBanco` junto.
+- Zero em item sem linha não cria linha. Preço do catálogo que mudou ainda grava, uma vez.
+- Passar pela tela velha não desfaz mais o número lançado em outro aparelho.
+Teste: `e2e_pedido_so_grava_se_mudou.js`.
