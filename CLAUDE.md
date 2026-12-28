@@ -589,6 +589,18 @@ Quem mostra horário usa o do **dia**; quando aquele dia não foi preenchido e s
 base, a tela tem que dizer que é base (ver `_sim5x2HorarioDoDia` em `gn-checklist.html`).
 Mostrar a base como se fosse o dia é o erro que o banco de horas torna provável.
 
+## "Já trabalhou nesta loja?" ao cadastrar (Check-list › Equipe, desde 28/12/2026)
+
+João Lucas (Boulevard) foi excluído e cadastrado de novo: virou novo no RH e perdeu admissão e férias. Agora nome parecido com o de quem saiu da
+escala (26 semanas) abre uma pergunta. **Só pergunta, nunca trava**; Esc, voltar, sem internet ou sem o arquivo = cadastro novo, como sempre. Maglia fora.
+- Comparação e janela em `public/gn-chk-antigo.js` (`procurar`, `parecido`, puras); gravação em `_antigoVerificar` / `_antigoDevolver`. O nome mais curto
+  tem que caber inteiro no outro; só o primeiro nome vale se a exclusão tem até 60 dias. Contrato encerrado (`arquivado`) não pergunta.
+- "É a mesma pessoa" devolve o cadastro (`_comissoesHerdarFunc`), tira a marca de excluído desta semana e das futuras e não abre admissão no RH;
+  setor, turno e horário já escritos agora ficam. Auditoria `CADASTRO_DEVOLVIDO`.
+- **A marca `_removidoNome` vale mesmo com outra pessoa na vaga** (Check-list, Home e presença, mudar nos três): o "+ Adicionar" reaproveita a vaga de
+  quem saiu, e o excluído voltava sozinho para a escala.
+Teste: `e2e_chk_antigo.js`.
+
 ## Horário do estoque: seg–sex 08h–17h24 (desde 18/12/2026)
 
 Decisão do dono: o estoquista folga **sábado e domingo** (não entra no app) e de segunda a sexta
@@ -605,12 +617,21 @@ de **21/12/2026** (`DUAS_FOLGAS_DESDE`, `gn-escala-acesso.js`) gerente e sub (co
 travam em todos os apps se **qualquer pessoa** da escala da semana da loja tem menos de 2 FOLGA
 (`_equipeSemDuasFolgas`; motivo continua `sem_folga`, com `equipe: [{nome, folgas}]` — porta,
 "Corrigir a escala agora" e "folga primeiro" do Check-list seguem iguais). Banco de horas não é
-folga. Fora da conta: tipo HORISTA, dia HORISTA/férias/afastamento/atestado/suspensão/"não
+folga. Fora da conta: horista e jovem aprendiz (`gnForaDo5x2`, abaixo), dia HORISTA/JOVEM APRENDIZ/férias/afastamento/atestado/suspensão/"não
 trabalhado", férias da aba Dados dentro da semana, encerramento, arquivado, escala incompleta.
 Semana atual sem escala salva: vale a mais nova das últimas 6 (Itaquera parou de salvar na 47/48).
 Antes de 21/12 vale a regra antiga (a própria escala, 1 folga). Maglia, GERAL e inativa fora.
 Em 18/12 travariam Itaquera (31/31), Nova Iguaçu (23/23) e Pedreira (5). Teste:
 `e2e_escala_duas_folgas.js`. Índice: 21/12/2026 é a semana **50** (âncora 05/01/2026).
+
+**Horista e jovem aprendiz não entram no 5x2** (28/12/2026, pedido do dono; a Pedreira não conseguia efetivar porque o
+horista tinha 3 folgas). Regra única: `gnForaDo5x2(f)` no `gn-lojas-config.js` (tipo HORISTA ou JOVEM APRENDIZ, ou setor
+"Horista"). Vale na trava das 2 folgas, na conferência de domingo, na pergunta do "Folgou" e no Simulador 5x2. No
+simulador eles aparecem à parte (`#sim5x2-fora`), só pra leitura: os dias de cada semana vêm da Escala daquela semana
+(`_sim5x2SincFora`, a cada desenho; cenário antigo sem `tipo` pega o tipo da Escala), contam na cobertura do dia, não gastam
+cota de folga, e o **Efetivar não toca na linha deles** (dias, horário e `rev5x2` ficam). Mudar os dias deles é em Dados ›
+Equipe. Regra nova de folga tem que perguntar `gnForaDo5x2`. O ☀️ Domingos do Painel segue mostrando o aprendiz que trabalhou
+domingo, de propósito. Teste: `e2e_sim5x2_fora.js`.
 
 **A folga se marca na aba Dados** (18/12/2026): o seletor do dia fica no cartão de cada funcionário
 em Check-list › 📊 Dados › 👥 Equipe; a aba Escala **só mostra**. O "Marcar a folga / Corrigir a
@@ -1304,6 +1325,22 @@ quase metade da falta do estoque do Rio era peso ou quantidade digitados errado 
   Norte 10/12 davam erro falso. Peso estranho aparece mesmo antes de a nota ser lançada.
 Testes: `e2e_entrega_peso_aviso.js`, `e2e_entrega_nota_painel.js`.
 
+## Foto da nota e número já usado (Lojas › Entrega, desde 28/12/2026)
+
+Pedido do dono depois das divergências de carne (Nova Iguaçu 23/12: a nota tinha 110 kg e a Entrega 100, com o número de uma
+nota de novembro). Tudo em `public/gn-nota-foto.js`, dentro da tela "Nota fiscal da entrega"; sem o arquivo, a Entrega é a de sempre.
+- **Número já usado: só aviso.** Mesmo número em outro dia (2 a 120 dias antes; número de até 4 dígitos, só no mesmo fornecedor).
+  O segundo toque em Salvar segue, e a observação ganha `NÚMERO DE NOTA JÁ USADO EM…, CONFERIDO`. Em 2+ dias é quase sempre inventado
+  ("1234"): a frase ensina a marcar nota manual. De 23/11 a 28/12, 66 de 1.158 notas repetiram.
+- **Foto obrigatória a partir de 11/01/2027** (`REGRA.desde`), uma por nota, só quando há carne esperando daquele fornecedor. Para
+  todos os itens: `REGRA.tudoDesde`, só com o ok do dono (a ideia é duas semanas depois). O mestre já vê. Trocou o número = foto nova.
+- **Nunca prende**: "Não consigo tirar a foto" pede o motivo (`SEM FOTO DA NOTA: …`); sem internet a entrega confirma e a foto espera no
+  IndexedDB `gn_nota_foto` (nunca no localStorage: encheria o espaço das filas). Precisa do crachá para subir.
+- **Foto fechada** (CNPJ e preço): armazenamento `gn-notas`, tabela `gn_notas_fotos`. Só abre com o crachá de mestre, supervisor,
+  administrador ou compras no cabeçalho `x-gn-cracha`, e **sempre com `?v=` sorteado**: a rede guarda cópia por endereço sem olhar o crachá.
+- Painel › Estoque › 🧾 Entrega × Nota mostra a foto no que não bate e a lista de quem confirmou sem foto. O app não lê o peso da foto.
+Testes: `e2e_nota_foto.js` e `tests/sql/nota_foto_teste.sql`.
+
 ## Entrega sem confirmar — trava em todos os apps (desde 14/12/2026)
 
 A trava de Entrega (item AGUARDANDO passou da **sexta da semana seguinte** à data prevista,
@@ -1925,6 +1962,9 @@ Teste: `e2e_painel_varredura.js`.
 - **Semana que não chegou não conta**: a Escala tem 2027 planejado. Dossiê e admissões param na semana vigente; `getWDComFallback` usa a
   mais nova até ela. Nunca pegar "a última chave" do `all_data`.
 - Escala de várias lojas se lê por semana: `_rhEscalaSemanas([idx], campo)`, com o número **entre aspas** (sem elas o banco devolve vazio).
+- **Admissão repetida** (28/12/2026): a loja completa o nome e é a mesma admissão — `_admRenomeada` atualiza a linha de `gn_admissoes` (nome antigo no
+  cadastro + mesmo primeiro nome ou mesma data de início; linha descartada não conta). Teste: `e2e_rh_admissao_repetida.js`. Funcionário antigo excluído
+  e recriado vira "admissão nova" (João Lucas, Boulevard): devolver a data de início certa ao cadastro **e** tirar as marcas `_removidoNome` das semanas futuras.
 - `_rhLojasComMovimento`: inativa e Maglia só entram em lista de cobrança com movimento no período.
 Teste: `e2e_rh_varredura.js`.
 
@@ -1953,8 +1993,11 @@ Teste: `e2e_aval_varredura.js`.
 - Relatório, WhatsApp e PDF: **todos os abertos**, de qualquer data; o período vale para os resolvidos, pelo dia da resolução (`_res`).
 - **WhatsApp** (28/12/2026): `gn-manutencao-wpp.js`. Mensagem de 13 mil letras chegava cortada. Manutenção e Utensílios são assuntos
   separados, loja por loja; o que passa de 3.500 letras (ou 7.500 no endereço) vira partes numeradas numa folha com um "Mandar" cada.
-  Cabendo tudo (uma loja), vai direto. Peça igual da loja soma. Campo novo do chamado: pôr em `linhasConserto`/`linhasLouca`. O PDF
-  continua em `_buildTextoManutencao`. Teste: `e2e_manut_wpp.js`.
+  Cabendo tudo (uma loja), vai direto. Peça igual da loja soma. Campo novo do chamado: pôr em `linhasConserto`/`linhasLouca` (e no
+  PDF). Teste: `e2e_manut_wpp.js`.
+- **PDF** (28/12/2026): `gn-manutencao-pdf.js`. Um arquivo: quantos por loja, Parte 1 Manutenção, Parte 2 Utensílios (página nova com
+  todas as lojas). Uma tabela por loja, com o nome no `thead` (repete na página seguinte); linha não quebra. Ordem e soma da peça
+  igual vêm de `gnManutWpp.regras`: mudar lá muda nos dois. Teste: `e2e_manut_pdf.js`.
 - Conserto e louça sempre separados (`_separadoTxt`). Loja inativa fora do total; escolhendo a loja, aparece.
 - `S.usuario.loja` é a chave do Check-list (`_comLojaChk`): o login traz "BANGU" e gerente via o app vazio. O banco grava visita
   de gerente como "BANGU": consulta de visita usa `_lojaIn`.

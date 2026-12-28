@@ -35,7 +35,7 @@
 //    só SUGERE a troca, e dá pra confirmar sem mexer; nunca um dia sem
 //    ninguém da gerência (gerente + sub são um grupo só).
 //  · Quem já está certo não é mexido. Domingo marcado pelo revezamento efetivado (rev5x2) vale.
-//  · Fora da conta: os mesmos de _equipeSemDuasFolgas (horista, férias, afastamento, NT…).
+//  · Fora da conta: os mesmos de _equipeSemDuasFolgas (horista, jovem aprendiz, férias, afastamento, NT…).
 //
 // ── TROCA DE DOMINGO AUTORIZADA (27/12/2026) ──
 // Pedido do dono: uma funcionária precisou trocar o domingo com outra por problema pessoal e a tela

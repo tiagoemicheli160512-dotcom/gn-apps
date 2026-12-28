@@ -2684,6 +2684,15 @@ function _admStatus(a) {
   return { key:'aguardando', label:'Aguardando documentação', cor:'#94a3b8' };
 }
 
+// A loja cadastra "Heleni" e depois completa para "HELENI SANTOS": é a mesma admissão, não outra (28/12/2026). Exige o nome
+// antigo no cadastro E o mesmo primeiro nome ou a mesma data de início: nome trocado por cima de outra pessoa é gente nova.
+function _admRenomeada(linhas, loja, f) {
+  const prim = n => _admNormNome(String(n || '').trim().split(/[\s\-]+/)[0]);
+  const antes = new Set((f._nomesAnteriores || []).map(_admNormNome));
+  return linhas.find(a => a.loja === loja && !a.descartado_em && antes.has(a.nome_norm)
+    && (prim(a.nome) === prim(f.nome) || (a.inicio_contrato && a.inicio_contrato === f.inicio_contrato))) || null;
+}
+
 async function carregarAdmissoes() {
   const { data, error } = await db.from('gn_admissoes')
     .select('*').order('inicio_contrato', { ascending: false, nullsFirst: false });
@@ -2695,7 +2704,7 @@ async function carregarAdmissoes() {
     const agora = mestraWeekIdx(getMondayOfWeek());
     const com = await _rhEscalaSemanas([0, 1, 2, 3, 4, 5].map(n => agora - n));
     const existentes = new Set(linhas.map(a => a.loja + '|' + a.nome_norm));
-    const novas = [];
+    const novas = [], ajustes = [];
     (com || []).forEach(row => {
       // Só a semana vigente (ou a mais nova antes dela): quem saiu da loja não volta a aparecer por aqui. Não a última
       // salva: loja que planejou 2027 inteiro tem a semana 102, e o recém-admitido não está lá.
@@ -2705,16 +2714,27 @@ async function carregarAdmissoes() {
         const quando = f.cadastro_em || f.inicio_contrato || '';
         if (quando < ADMISSAO_DESDE) return;
         const norm = _admNormNome(nome);
-        if (existentes.has(row.loja + '|' + norm)) return;
+        if (existentes.has(row.loja + '|' + norm)) {
+          // A data de início costuma ser preenchida depois do nome.
+          const a = f.inicio_contrato && linhas.find(x => x.loja === row.loja && x.nome_norm === norm && !x.inicio_contrato && !x.registro_em && !x.descartado_em);
+          if (a) ajustes.push([a.id, { inicio_contrato: f.inicio_contrato, setor: f.setor || a.setor || null }]);
+          return;
+        }
         existentes.add(row.loja + '|' + norm);
+        const velha = _admRenomeada(linhas, row.loja, f);
+        if (velha) {
+          ajustes.push([velha.id, { nome, nome_norm: norm, setor: f.setor || velha.setor || null, inicio_contrato: f.inicio_contrato || velha.inicio_contrato || null }]);
+          return;
+        }
         novas.push({ loja: row.loja, nome, nome_norm: norm, setor: f.setor || null,
           tipo: f.tipo || null, cadastro_em: f.cadastro_em || null,
           inicio_contrato: f.inicio_contrato || null, origem: 'checklist' });
       });
     });
-    if (novas.length) {
+    for (const [id, patch] of ajustes) await db.from('gn_admissoes').update({ ...patch, atualizado_em: new Date().toISOString() }).eq('id', id);
+    if (novas.length || ajustes.length) {
       // ignoreDuplicates: duas telas de RH abertas ao mesmo tempo não podem virar erro.
-      await db.from('gn_admissoes').upsert(novas, { onConflict: 'loja,nome_norm', ignoreDuplicates: true });
+      if (novas.length) await db.from('gn_admissoes').upsert(novas, { onConflict: 'loja,nome_norm', ignoreDuplicates: true });
       const { data: recarregado } = await db.from('gn_admissoes')
         .select('*').order('inicio_contrato', { ascending: false, nullsFirst: false });
       if (recarregado) linhas = recarregado;
