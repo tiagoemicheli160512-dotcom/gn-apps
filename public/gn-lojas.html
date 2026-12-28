@@ -159,6 +159,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 .ep-grupo-nome{font-size:12px;font-weight:800;letter-spacing:.6px}
 .ep-grupo-chevron{transition:transform .2s;font-size:13px;color:var(--t3)}
 .ep-grupo.aberto .ep-grupo-chevron{transform:rotate(180deg)}
+.ep-nota-folha{display:none}
 .ep-grupo-body{display:none;background:var(--fill-sutil)}
 .ep-grupo.aberto .ep-grupo-body{display:block}
 /* Seções labels */
@@ -270,14 +271,21 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <script src="gn-entrega-peso.js"></script>
 <script src="gn-contagem-teto.js"></script>
 <script src="gn-contagem-hora.js"></script>
+<script src="gn-contagem-lista.js"></script>
 <script src="gn-venda-hist.js"></script>
 <script src="gn-aval-acesso.js"></script>
 <script src="gn-deploy-update.js"></script>
+<!-- A informação abre por cima, com voltar (pedido do Tiago em 26/12/2026). -->
+<script src="gn-folha.js" defer></script>
+<script src="gn-lojas-folha.js" defer></script>
 <script src="gn-versao-nova.js"></script>
 <script src="gn-lojas-seed.js"></script>
 <script src="gn-comissoes-calendario.js"></script>
 <script src="gn-presenca.js"></script>
 <script src="gn-lojas-menu.js"></script>
+<script src="gn-alerta-video.js"></script>
+<script src="gn-alerta-lojas.js"></script>
+<script src="gn-letras.js"></script>
 </head>
 <body>
 
@@ -1724,6 +1732,8 @@ async function _sbPushLojaAgora(lojaAlvo) {
     // Supabase e o Financeiro nunca via a pendência.
     avariasAll: { [lojaAlvo]: (avariasAll[lojaAlvo] = _mergeAvariasPorId(avariasAll[lojaAlvo], (baseAllData.avariasAll||{})[lojaAlvo], _pendingDelIds.avariasAll)) },
   };
+  // Quem é de uma loja só não tem o resto da outra atualizado aqui: fica o que está na nuvem.
+  if (_sbLojaLeve() && lojaAlvo !== loja) ['vendasAll', 'contAll', 'entradasAll', 'pedidoAll', 'pedidoConfs', 'minAll'].forEach(c => delete payload[c]);
   const mergedAllData = { ...baseAllData, ...payload };
   if (await _patchSeAtual(lojaAlvo, rev, { all_data: mergedAllData, updated_at: new Date().toISOString(), updated_by: loja + "→" + lojaAlvo })) break;
   await _sbEsperaConflito(tent);
@@ -1740,14 +1750,34 @@ let _sbRevVisto = {};          // linha -> rev já aplicado por inteiro neste ap
 let _sbPuxadaNoAr = 0;         // início da puxada automática em andamento
 let _sbSalvouNaPuxada = 0;
 const SB_SALVAR_SEM_NOVIDADE_MS = 120000;
+// Abertura leve (26/12/2026): quem é de uma loja só não troca de loja, mas baixava o histórico de todas (≈16 MB).
+// Pra ele vem a linha da loja inteira e, das outras, só transferências, avarias, configurações e o estoque recente
+// (gn_lojas_leve). Mestre, compras e supervisão trocam de loja e veem o ranking: continuam com tudo.
+let _sbLeveDe = null;          // loja de quem foi a leitura leve em uso (null = este aparelho leu tudo)
+const _sbLojaLeve = () => (lojaForcada && lojaForcada === loja && LOJAS.includes(loja)) ? loja : null;
+async function _sbLerLeve(minha, quais) {
+  const rows = await sbRequest("rpc/gn_lojas_leve", { method: "POST",
+    body: JSON.stringify({ p_loja: minha, p_desde: wkKey(addDays(getMonday(new Date()), -7)), p_lojas: quais || null }) });
+  if (!Array.isArray(rows) || (!quais && !rows.some(r => r.loja === minha))) throw new Error("leitura leve sem a loja");
+  return rows;
+}
 async function _sbLinhasPraPuxar(silent) {
-  const completa = () => sbRequest("gn_lojas?select=loja,all_data,updated_at,rev", { method: "GET" });
+  const minha = _sbLojaLeve();
+  // Entrou outra pessoa sem recarregar a página: o que foi visto de leve não serve pra ela.
+  if (_sbLeveDe && _sbLeveDe !== minha) { _sbRevVisto = {}; _sbLeveDe = null; }
+  const completa = async () => {
+    if (minha) try { const r = await _sbLerLeve(minha); _sbLeveDe = minha; return r; } catch (e) { gnLogError('lojas:leve', e); }
+    const r = await sbRequest("gn_lojas?select=loja,all_data,updated_at,rev", { method: "GET" });
+    _sbLeveDe = null;
+    return r;
+  };
   if (!silent || !Object.keys(_sbRevVisto).length) return completa();
   const revs = await sbRequest("gn_lojas?select=loja,rev", { method: "GET" });
   if (!Array.isArray(revs) || revs.some(x => x.rev == null)) return completa();
   const mudou = revs.filter(x => _sbRevVisto[x.loja] !== x.rev).map(x => x.loja);
   if (!mudou.length) return [];
   if (mudou.length > 20) return completa();
+  if (minha) try { return await _sbLerLeve(minha, mudou); } catch (e) { gnLogError('lojas:leve', e); }
   const lista = mudou.map(l => '"' + String(l).replace(/["\\]/g, '\\$&') + '"').join(',');
   // Mais nova por último: nas configurações repetidas em cada linha, vale a última gravada.
   return sbRequest("gn_lojas?select=loja,all_data,updated_at,rev&loja=in.(" + encodeURIComponent(lista) + ")&order=updated_at", { method: "GET" });
@@ -1786,9 +1816,7 @@ async function sbPull(silent) {
             d.insumosCustom.forEach(n => { if (!insumosCustom.includes(n)) insumosCustom.push(n); });
           }
           if (Array.isArray(d.alertasWpp)) alertasWpp = d.alertasWpp;
-          if (d.nfMapeamentos    && typeof d.nfMapeamentos    === 'object') Object.assign(nfMapeamentos,    d.nfMapeamentos);
-          if (d.nfMapeamentosRemovidos && typeof d.nfMapeamentosRemovidos === 'object') Object.assign(nfMapeamentosRemovidos, d.nfMapeamentosRemovidos);
-          Object.keys(nfMapeamentosRemovidos).forEach(k => { if (nfMapeamentos[k] === nfMapeamentosRemovidos[k]) delete nfMapeamentos[k]; });
+          _mcAplicarVinculos(d);
           if (d.fichasMapeamentos && typeof d.fichasMapeamentos === 'object') Object.assign(fichasMapeamentos, d.fichasMapeamentos);
           return;
         }
@@ -1890,7 +1918,7 @@ function _reaplicarVinculosEntradas() {
   Object.keys(entradasAll).forEach(k => {
     if (!k.startsWith(loja + '|')) return;
     (entradasAll[k]||[]).forEach(e => {
-      if (!e.nfDesc) return;
+      if (!e.nfDesc || e.itemDaLoja) return;
       const alvo = nfMapeamentos[e.nfDesc];
       if (!alvo) return;
       const alvoUp = alvo.trim().toUpperCase();
@@ -2032,6 +2060,7 @@ function addDays(d, n) {
 }
 // 'AAAA-MM-DD' puro o navegador lê como meia-noite em Londres: no Brasil virava o dia anterior (barris,
 // validade do barril e vencimento de boleto, 25/12/2026). Meio-dia daqui não muda de dia.
+const _RS2 = { minimumFractionDigits: 2, maximumFractionDigits: 2 };   // R$ 1.234,56
 function fmt(d) {
   if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) d += 'T12:00:00';
   return new Date(d).toLocaleDateString("pt-BR");
@@ -2448,7 +2477,7 @@ async function _calcularNotasFiscaisPendentesSemana(opts) {
   // A NF conta pela DATA DA NOTA: lançada hoje com data da semana passada, vale pra semana
   // passada (cargo de loja só vê a semana atual, então era o único jeito de destravar).
   // Mesma conta do aviso do Painel › Atenção (rpc gn_nf_semana). Decisões do dono:
-  // começa pela semana de 23/11 (primeira cobrança na segunda 30/11) e é só leve.
+  // começa pela semana de 21/12 (primeira cobrança na segunda 28/12) e é só leve.
   // Medido em 16/11: Norte Shopping, Nova Iguaçu, Boulevard e Caxias receberam R$ 106 mil
   // e lançaram R$ 0. Falha de rede não trava (como as outras).
   if (!usuarioAtual) return [];
@@ -2548,7 +2577,7 @@ function _nfSemanaDetalheHtml(p) {
   }
   return h;
 }
-const NF_TRAVA_SEMANA_DESDE = '2026-11-23';  // primeira semana cobrada (cobra a partir de 30/11)
+const NF_TRAVA_SEMANA_DESDE = '2026-12-21';  // primeira semana cobrada, igual ao DESDE do gn-nf-acesso.js (era 23/11)
 const NF_TRAVA_MINIMO = 0.5;                  // NF abaixo da metade do recebido trava
 
 /* ── NOTA POR NOTA: recebida na Entrega e não lançada nas Entradas (07/12/2026) ───────────
@@ -2726,7 +2755,10 @@ function _entregaPrazoSexta(p) {
   const dtRef = p && (p.data_entrega_fim || p.data_entrega);
   if (!dtRef) return null;
   const seg = getMonday(new Date(dtRef + 'T12:00:00'));
-  return wkKey(addDays(seg, 11));
+  const sexta = wkKey(addDays(seg, 11));
+  // Loja fechada nessa sexta (Natal, Ano Novo): vale o próximo dia aberto (igual ao gn-entrega-acesso.js).
+  try { if (window.gnLojaFechada && gnLojaFechada(sexta, loja)) return gnProximoDiaAberto(sexta, loja) || sexta; } catch (e) {}
+  return sexta;
 }
 function _entregaPrazoVencido(p, hojeISO) {
   const dtRef = p && (p.data_entrega_fim || p.data_entrega);
@@ -2746,7 +2778,10 @@ async function _calcularEntregasVencidas() {
       '&select=id,fornecedor,data_entrega,data_entrega_fim,exclusao_solicitada_em', { method: 'GET' });
   } catch (e) { return []; }
   const hoje = wkKey(new Date());
-  return (rows || []).filter(p => _entregaPrazoVencido(p, hoje));
+  const venc = (rows || []).filter(p => _entregaPrazoVencido(p, hoje));
+  if (!venc.length || !window.gnLojasFechadasPronto) return venc;
+  await gnLojasFechadasPronto();   // só quem travaria espera a leitura dos dias fechados
+  return venc.filter(p => _entregaPrazoVencido(p, hoje));
 }
 function addDaysISO(iso, n) { return wkKey(addDays(new Date(iso + 'T12:00:00'), n)); }
 async function _atualizarTravaEntregas() {
@@ -3838,7 +3873,7 @@ function _urgFaltamContar() {
   const urg = _urgItensLoja();
   const set = new Set(urg.map(String));
   return getProdutosPedidoOrdenados().filter(function(prod) {
-    return _urgEhUrgente(prod, set) && !_pedidoPreenchido(p[prod.item] || {});
+    return _urgEhUrgente(prod, set) && !_pedidoPreenchido(p[prod.item] || {}) && !_pedidoZeroDito(p[prod.item]);
   }).length;
 }
 
@@ -3870,7 +3905,7 @@ function _urgGruposLoja() {
     const g = _urgGrupoDe(prod);
     const o = mapa.get(g) || { grupo: g, total: 0, faltam: 0 };
     o.total++;
-    if (!_pedidoPreenchido(p[prod.item] || {})) o.faltam++;
+    if (!_pedidoPreenchido(p[prod.item] || {}) && !_pedidoZeroDito(p[prod.item])) o.faltam++;
     mapa.set(g, o);
   });
   return Array.from(mapa.values()).sort(function (a, b) {
@@ -3966,26 +4001,39 @@ function salvarTodosMinimos() {
   showToast('✅ Mínimos salvos!');
 }
 
+// Mudar ou apagar vínculo que já existe vale pra rede inteira: só mestre e compras (25/12/2026). A loja
+// continua criando o do item novo (sem isso a nota por XML não entra) e corrigindo a própria nota.
+function _podeMudarVinculo(u) {
+  const c = String(((u || usuarioAtual) || {}).cargo || '').toLowerCase();
+  return c === 'mestre' || c === 'compras';
+}
+// Grava só as linhas mexidas: o vínculo que chegou de uma loja com a tela aberta não se perde. O apagado
+// fica marcado (nfMapeamentosRemovidos), senão outro aparelho, com a cópia em memória, trazia de volta.
 function salvarVinculos() {
+  if (!_podeMudarVinculo()) { showToast('🚫 Só mestre e compras mudam vínculos.'); return; }
   const validos = new Set(getTodosInsumos());
-  const newMap = {};
-  const invalidos = [];
+  const invalidos = [], apagar = [], gravar = [];
   document.querySelectorAll('.vinc-row').forEach(row => {
     const keyEl = row.querySelector('.vinc-key-input');
     const valEl = row.querySelector('.vinc-val-input');
     if (!keyEl || !valEl) return;
-    const newKey = keyEl.value.trim().toUpperCase();
-    const val = valEl.value.trim().toUpperCase();
-    if (!newKey || !val) return;
-    if (validos.has(val)) newMap[newKey] = val;
-    else invalidos.push(newKey + ' → "' + val + '"');
+    const deK = keyEl.dataset.vincOriginalKey, deV = valEl.dataset.vincOriginalVal;
+    // campo não tocado fica como estava, inclusive com minúscula (a nota procura o nome exato)
+    const k = keyEl.value === deK ? deK : keyEl.value.trim().toUpperCase();
+    const v = valEl.value === deV ? deV : valEl.value.trim().toUpperCase();
+    if (k === deK && v === deV) return;
+    if (k && v && v !== deV && !validos.has(v)) { invalidos.push(k + ' → "' + v + '"'); return; }
+    if (!k || !v || k !== deK) apagar.push([deK, deV]);
+    if (k && v) gravar.push([k, v]);
   });
-  nfMapeamentos = newMap;
-  sbPushMasterConfig();
+  apagar.forEach(([k, v]) => { if (nfMapeamentos[k] === v) delete nfMapeamentos[k]; nfMapeamentosRemovidos[k] = v; });
+  gravar.forEach(([k, v]) => _criarVinculoNF(k, v, 'correcao'));
+  const n = new Set(apagar.concat(gravar).map(x => x[0])).size;
+  if (n) sbPushMasterConfig();
   if (invalidos.length) {
     showToast('⚠️ ' + invalidos.length + ' vínculo(s) não salvos — insumo não existe na lista: ' + invalidos.slice(0, 3).join(', ') + (invalidos.length > 3 ? '…' : ''));
   } else {
-    showToast('✅ Vínculos salvos — aplicados em todas as lojas!');
+    showToast(n ? '✅ Vínculos salvos — aplicados em todas as lojas!' : 'Nada mudou.');
   }
   render();
 }
@@ -4256,12 +4304,31 @@ function abrirImportXMLNF() {
 // Painel (gn_nf_vinculos_log). origem: nota | lote_nota | sugestao | revisao | xml_manual |
 // correcao. Devolve true se o vínculo mudou.
 let _vincLogFila = [], _vincLogTimer = null;
+// Já existe vínculo pra OUTRO item e quem mexe (ou quem deu a senha) não é mestre nem compras. Vínculo pra
+// item que não existe mais no cadastro não trava: ninguém o enxerga e toda nota cairia fora do Estoque.
+function _vinculoTravado(desc, insumo, autor) {
+  const atual = nfMapeamentos[desc];
+  if (!atual || atual === insumo || _podeMudarVinculo() || _podeMudarVinculo(autor || {})) return false;
+  return !getProdutosPedidoOrdenados().length || _insumosCadastrados().includes(atual.trim().toUpperCase());
+}
+// Corrige o nome no lançamento. Vínculo travado = vale só neste lançamento (itemDaLoja: a puxada não
+// pode devolver o nome do vínculo por cima).
+function _corrigirItemEVinculo(e, novoNome, origem, autor) {
+  e.insumo = novoNome;
+  if (!e.nfDesc) return false;
+  if (_vinculoTravado(e.nfDesc, novoNome, autor)) { e.itemDaLoja = true; return false; }
+  delete e.itemDaLoja;
+  return _criarVinculoNF(e.nfDesc, novoNome, origem, { nf: e.nf, fornecedor: e.fornecedor, autor });
+}
+const _MSG_VINC_LOJA = ' — só nesta nota. O vínculo de todas as lojas não mudou; se estiver errado, avise o Compras';
 function _criarVinculoNF(desc, insumo, origem, extra) {
   if (!desc || !insumo || nfMapeamentos[desc] === insumo) return false;
+  const autor = extra && extra.autor;
+  if (_vinculoTravado(desc, insumo, autor)) return false;
   nfMapeamentos[desc] = insumo;
   // Refazer de propósito um vínculo que o Compras tinha desfeito tira a marca.
   if (nfMapeamentosRemovidos[desc] === insumo) delete nfMapeamentosRemovidos[desc];
-  _vincLogFila.push(Object.assign({ descricao: desc, insumo, origem, loja, por: (usuarioAtual && usuarioAtual.nome) || loja }, extra || {}));
+  _vincLogFila.push(Object.assign({ descricao: desc, insumo, origem, loja, por: (autor && autor.nome) || (usuarioAtual && usuarioAtual.nome) || loja }, extra || {}, { autor: undefined }));
   clearTimeout(_vincLogTimer);
   _vincLogTimer = setTimeout(_enviarLogVinculos, 800);
   return true;
@@ -4341,14 +4408,24 @@ function _itensCatalogoLoja() {
 }
 // Itens do catálogo recebidos (aba Entrega) com estes números de nota, nesta loja.
 // { digitosDaNota: [{ cid, qtd }] } — complemento: sem rede, sai vazio e fica só o nome.
+// O banco corta em 1.000 linhas por pedido, sem avisar (ver _dbTudo no RH). `path` já tem order com desempate por id.
+async function _sbRequestTudo(path) {
+  let tudo = [];
+  for (let de = 0; de < 30000; de += 1000) {
+    const l = await sbRequest(path + '&limit=1000&offset=' + de, { method: 'GET' });
+    tudo = tudo.concat(l || []);
+    if (!l || l.length < 1000) break;
+  }
+  return tudo;
+}
 async function _recebidosPorNota(numeros) {
   const dig = [...new Set((numeros || []).map(n => String(n || '').replace(/\D/g, '')).filter(Boolean))];
   if (!dig.length) return {};
   try {
     const slug = LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_');
     const desde = wkKey(addDays(new Date(), -60));
-    const rows = await sbRequest('gn_provisoes?loja_slug=eq.' + encodeURIComponent(slug) + '&data_entrega=gte.' + desde
-      + '&select=catalogo_id,gn_recebimentos!inner(nota_numero,qtd_recebida)', { method: 'GET' });
+    const rows = await _sbRequestTudo('gn_provisoes?loja_slug=eq.' + encodeURIComponent(slug) + '&data_entrega=gte.' + desde
+      + '&select=catalogo_id,gn_recebimentos!inner(nota_numero,qtd_recebida)&order=id');
     const out = {};
     (rows || []).forEach(p => (Array.isArray(p.gn_recebimentos) ? p.gn_recebimentos : [p.gn_recebimentos]).forEach(r => {
       const d = String((r && r.nota_numero) || '').replace(/\D/g, '');
@@ -4458,11 +4535,18 @@ function _nfPesoAtualizar(idx) {
     : '<span style="color:#34d399">✅ ' + rk(total / peso) + (doXml && !inp.dataset.editado ? ' · peso lido do XML, confira' : '') + '</span>';
 }
 
+// Barril na nota da Ambev já vem em LITROS (500 L a R$ 10,27): multiplicar por 50 de novo punha 25.000 no estoque. A do
+// chopp de vinho vem em barris (R$ 437 cada): essa multiplica. Quem decide é o preço, a unidade escrita varia.
+const NF_BARRIL_LITRO_MAX = 50;
+function _nfFatorItem(insumo, it) {
+  const f = getFator(insumo);
+  return f > 1 && /BARRIL/i.test(insumo) && it && it.vUnCom > 0 && it.vUnCom < NF_BARRIL_LITRO_MAX ? 1 : f;
+}
 function abrirModalMatchNF(itens, nfNum, fornecedor, dataNF, vencBoletoArr) {
   const linhas = itens.map((it, idx) => {
     const mapeado = nfMapeamentos[it.xProd] || '';
     const insumo = mapeado || it.xProd.trim().toUpperCase();
-    const fator = getFator(insumo);
+    const fator = _nfFatorItem(insumo, it);
     return { it, idx, mapeado, fator };
   });
   const vencsIni = (Array.isArray(vencBoletoArr) && vencBoletoArr.length) ? vencBoletoArr : [''];
@@ -4654,7 +4738,7 @@ function confirmarMatchNF(autorizado) {
     // insumo (o mesmo usado no lançamento manual) pra entrar no estoque na quantidade
     // real, não na quantidade comercial da nota
     insumo = _nomeCanonicoInsumo(insumo, k);
-    const fator = getFator(insumo);
+    const fator = _nfFatorItem(insumo, it);
     const peso = pesos[idx] || 0;
     const qtdTotal = peso || it.qCom * fator;
     const custoUnitReal = peso ? it.qCom * it.vUnCom / peso : fator > 1 ? it.vUnCom / fator : it.vUnCom;
@@ -4992,6 +5076,8 @@ function atualizarPreviewQtd(el) {
   const qtd = parseFloat((linha.querySelector('.ent-qtd')||{value:'0'}).value) || 0;
   const fatorLinha = unidade === 'CX' ? (parseFloat((linha.querySelector('.ent-fator')||{value:'0'}).value) || 0) : 1;
   const tot = unidade === 'CX' ? qtd * fatorLinha : qtd;
+  const totEl = linha.querySelector('.ent-total-linha'), preco = parseFloat((linha.querySelector('.ent-custo')||{value:'0'}).value) || 0;
+  if (totEl) totEl.textContent = qtd > 0 && preco > 0 ? 'Este item: R$ ' + (qtd * preco).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' — confira com a nota' : '';
   const hint = linha.querySelector('.ent-fator-hint');
   if (!hint || !ins) { if (hint) hint.textContent = ''; return; }
   if (!_insumosCadastrados().includes(ins)) {
@@ -7113,17 +7199,36 @@ function adicionarInsumoCustom(nome) {
 
 /* Envia configuração master (fichas/insumos custom) para o Supabase
    numa linha especial "MASTER_CONFIG" que todas as lojas leem no pull */
+// Relê a linha e junta só o que mudou aqui (25/12/2026). Antes ia a cópia inteira da memória: um celular
+// parado há horas devolvia vínculo que o Compras tinha corrigido, e campo de fora desta lista
+// (fatoresConversao) sumia da linha.
 async function sbPushMasterConfig() {
   try {
-    const payload = { fichasCustom, fichasRemoved, insumosCustom, alertasWpp, nfMapeamentos, fichasMapeamentos, nfMapeamentosRemovidos };
-    await sbRequest("gn_lojas?loja=eq.MASTER_CONFIG", {
-      method: "PATCH",
-      headers: { "Prefer": "return=minimal" },
-      body: JSON.stringify({ all_data: payload, updated_at: new Date().toISOString(), updated_by: "MASTER" })
-    });
+    const foto = JSON.parse(JSON.stringify({ fichasCustom, fichasRemoved, insumosCustom, alertasWpp, nfMapeamentos, fichasMapeamentos, nfMapeamentosRemovidos }));
+    const base = _mcBase || {}; let junto = null;
+    await window.gnAllDataMudar({ url: SB_URL, key: SB_KEY, loja: 'MASTER_CONFIG',
+      extra: { updated_at: new Date().toISOString(), updated_by: 'MASTER' },
+      mudar: nuvem => {
+        junto = Object.assign({}, nuvem);
+        Object.keys(foto).forEach(c => { const v = window.gnMesclar3(base[c], foto[c], nuvem[c]); if (v !== undefined) junto[c] = v; });
+        return junto;
+      } });
+    if (junto) _mcAplicarVinculos(junto, foto);
   } catch(e) {
     showToast("⚠️ Erro ao enviar fichas: " + e.message);
   }
+}
+// O que a nuvem tem agora, com o que foi mexido aqui desde `ref` (a última leitura ou o envio) por cima.
+// Vínculo apagado em outro aparelho sai daqui também. Primeira leitura: vale a nuvem.
+let _mcBase = null;
+function _mcAplicarVinculos(d, ref) {
+  d = JSON.parse(JSON.stringify(d));   // cópia: a memória nunca aponta pro objeto enviado
+  const antes = ref || _mcBase, ob = x => (x && typeof x === 'object' && !Array.isArray(x)) ? x : {};
+  const junta = (campo, meu) => antes ? ob(window.gnMesclar3(ob(antes[campo]), meu, ob(d[campo]))) : Object.assign({}, meu, ob(d[campo]));
+  nfMapeamentos = junta('nfMapeamentos', nfMapeamentos);
+  nfMapeamentosRemovidos = junta('nfMapeamentosRemovidos', nfMapeamentosRemovidos);
+  Object.keys(nfMapeamentosRemovidos).forEach(k => { if (nfMapeamentos[k] === nfMapeamentosRemovidos[k]) delete nfMapeamentos[k]; });
+  _mcBase = JSON.parse(JSON.stringify(d));
 }
 
 // ═══════════ GESTÃO DE INSUMOS ════════════════════════════════════════════════
@@ -7246,10 +7351,11 @@ const GUIA_SECOES = [
       + _guiaCallout('danger','🔐','Insumo desconhecido sem vínculo cadastrado pede uma senha master pra liberar — evita cadastro solto sem revisão.')
   },
   { id:'vinculos', num:'09', titulo:'Vínculos', roles:['gestao','master'],
-    resumo:'Editor do De-Para entre os itens da nota fiscal (NF-e) e os insumos do cadastro — o que faz o app reconhecer sozinho a próxima nota do mesmo fornecedor.',
-    corpo: _guiaCallout('warn','🚫','Só libera (sem "Acesso restrito") pra gerente, sub-gerente, supervisor, administrador, compras ou mestre.')
+    resumo:'De-Para entre os itens da nota fiscal (NF-e) e os insumos do cadastro — o que faz o app reconhecer sozinho a próxima nota do mesmo fornecedor.',
+    corpo: _guiaCallout('warn','🔒','<b>Só mestre e compras</b> mudam ou apagam um vínculo, porque ele vale pra todas as lojas. Gerente, sub-gerente, supervisor e administrador consultam; os outros cargos veem "Acesso restrito".')
       + _guiaPlain([
         'Cada linha liga um nome de produto como vem na nota a um insumo do cadastro interno.',
+        'Item novo ganha vínculo sozinho quando a loja lança a nota. Se ele já existe e está errado, a loja corrige só a própria nota, na aba Entradas, e avisa o Compras.',
         'Editar aqui corrige o vínculo pra sempre — a próxima nota do mesmo fornecedor com aquele nome já entra sozinha.',
       ])
   },
@@ -7319,9 +7425,9 @@ const GUIA_SECOES = [
 ];
 function buildGuiaTab() {
   const secoesHtml = GUIA_SECOES.map(s => `
-    <details class="guia-acc" id="guia-${s.id}">
+    <details class="guia-acc" id="guia-${s.id}" data-rf="guia" data-k="${s.id}">
       <summary><span class="guia-num">${s.num}</span> ${s.titulo}</summary>
-      <div class="guia-acc-body">
+      <div class="guia-acc-body rf-det">
         <div class="guia-badges">${s.roles.map(_guiaBadge).join('')}</div>
         <p class="guia-purpose">${s.resumo}</p>
         ${s.corpo}
@@ -8053,7 +8159,7 @@ function getTotalUn(itemId, prodNome) {
 
 function qtdPreenchidos() {
   const p = getPedido();
-  return Object.values(p).filter(v => parseFloat(v.cx) > 0 || parseFloat(v.und) > 0 || parseFloat(v.atual) > 0 || parseFloat(v.pedido) > 0).length;
+  return Object.values(p).filter(v => parseFloat(v.cx) > 0 || parseFloat(v.und) > 0 || parseFloat(v.atual) > 0 || parseFloat(v.pedido) > 0 || _pedidoZeroDito(v)).length;
 }
 
 // Busca, por catalogo_id, o "atual" da contagem mais recente ANTES da semana informada
@@ -8068,11 +8174,10 @@ async function _buscarEstAntPorCatalogo(monISO) {
   try {
     await _carregarCatalogo();
     const lojaSlug = LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_');
-    const rows = await sbRequest(
+    const rows = await _sbRequestTudo(
       'gn_contagens_pedido?loja_slug=eq.' + encodeURIComponent(lojaSlug) +
       '&data_contagem=lt.' + monISO +
-      '&select=catalogo_id,atual,data_contagem&order=data_contagem.desc',
-      { method: 'GET' }
+      '&select=catalogo_id,atual,data_contagem&order=data_contagem.desc,id.desc'
     );
     const porCatalogo = {};
     (rows || []).forEach(r => {
@@ -8100,9 +8205,8 @@ async function _buscarContagensRecentes() {
   try {
     await _carregarCatalogo();
     const lojaSlug = LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_');
-    const rows = await sbRequest(
-      'gn_contagens_pedido?loja_slug=eq.' + encodeURIComponent(lojaSlug) + '&select=catalogo_id,atual,data_contagem&order=data_contagem.desc',
-      { method: 'GET' }
+    const rows = await _sbRequestTudo(
+      'gn_contagens_pedido?loja_slug=eq.' + encodeURIComponent(lojaSlug) + '&select=catalogo_id,atual,data_contagem&order=data_contagem.desc,id.desc'
     );
     const porCatalogo = {};
     (rows || []).forEach(r => {
@@ -9322,10 +9426,14 @@ function _pedidoPreenchido(entry) {
   return parseFloat(entry.cx) > 0 || parseFloat(entry.und) > 0 || parseFloat(entry.atual) > 0;
 }
 
+// Botão "Zero" da contagem em lista (gn-contagem-lista.js): a pessoa disse que acabou, então o
+// item não é cobrado como esquecido. Número digitado depois vale mais que o zero.
+function _pedidoZeroDito(entry) { return !!(entry && entry._zero) && !_pedidoPreenchido(entry); }
+
 function _scrollProximoVazio() {
   const pedido = getPedido();
   const prods = getProdutosPedidoOrdenados();
-  const vazio = prods.find(p => !_pedidoPreenchido(pedido[p.item] || {}));
+  const vazio = prods.find(p => !_pedidoPreenchido(pedido[p.item] || {}) && !_pedidoZeroDito(pedido[p.item]));
   if (!vazio) { showToast('Todos preenchidos!', 'success', 2000); return; }
   const el = document.querySelector('[data-pid="' + vazio.item + '"]');
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -9347,7 +9455,7 @@ function _itensZeradosLoja() {
   const resultado = [];
   prods.forEach(function(prod) {
     const entry = pedido[prod.item] || {};
-    if (_pedidoPreenchido(entry)) return;
+    if (_pedidoPreenchido(entry) || _pedidoZeroDito(entry)) return;
     const destLS = mapeamentoPedido[String(prod.item)] || prod.produto.trim().toUpperCase();
     const estVig = (estIniAll[k] || {})[destLS];
     const entryAnt = (pedidoAll[kAnterior] || {})[prod.item];
@@ -9741,9 +9849,10 @@ function addLinhaEntrada() {
       <div>
         <label class="ent-custo-label" style="font-size:9px;color:var(--t3);font-weight:700;text-transform:uppercase">Custo por UN R$</label>
         <input class="inp-full ent-custo" type="number" step="0.01" min="0" placeholder="0.00"
-          style="font-size:12px;padding:5px 8px"/>
+          style="font-size:12px;padding:5px 8px" oninput="atualizarPreviewQtd(this)" onchange="atualizarPreviewQtd(this)"/>
       </div>
     </div>
+    <div class="ent-total-linha" style="font-size:13px;font-weight:800;color:var(--t1);margin-bottom:6px;min-height:16px"></div>
     <div>
       <label style="font-size:9px;color:var(--txt-blue);font-weight:700;text-transform:uppercase;display:block;margin-bottom:3px">⇄ Nome no Fornecedor (De-Para opcional)</label>
       <input class="inp-full ent-cod-forn" type="text" placeholder="Ex: COCA COLA 350ML FORNECEDOR X"
@@ -9773,7 +9882,7 @@ function setUnidadeEntrada(btn, unidade) {
   if (unidade === 'CX') {
     fatorWrap.style.display = '';
     qtdLabel.textContent = 'Quantidade (caixas) *';
-    custoLabel.textContent = 'Custo por UN dentro da CX R$';
+    custoLabel.textContent = 'Preço da CAIXA (como está na nota) R$';
     const insumo = (linha.querySelector('.ent-insumo')||{}).value || '';
     const fatorEl = linha.querySelector('.ent-fator');
     if (fatorEl && !fatorEl.value) {
@@ -9804,7 +9913,10 @@ function salvarNota() {
     const unidade  = (linha.querySelector('.ent-unidade')||{value:'UN'}).value || 'UN';
     const qtd      = parseFloat((linha.querySelector('.ent-qtd')||{}).value) || 0;
     const fatorLin = unidade === 'CX' ? (parseFloat((linha.querySelector('.ent-fator')||{}).value) || 0) : 1;
-    const custo    = parseFloat((linha.querySelector('.ent-custo')||{}).value) || 0;
+    // Em CX a loja digita o preço da caixa, como está na nota; aqui vira o da unidade. Até 25/12/2026 o campo pedia o
+    // preço "por UN dentro da CX", todo mundo punha o da caixa e o total saía multiplicado (12 ovos = R$ 24 mil).
+    const custoDig = parseFloat((linha.querySelector('.ent-custo')||{}).value) || 0;
+    const custo    = unidade === 'CX' && fatorLin > 0 ? custoDig / fatorLin : custoDig;
     const codForn  = ((linha.querySelector('.ent-cod-forn')||{}).value || '').trim().toUpperCase();
     if (!insumo.trim() || qtd === 0) return; // linha vazia
     if (qtd < 0 || custo < 0) { temNegativo = true; return; }
@@ -10076,6 +10188,7 @@ async function confirmarLogin() {
     carregarPermissaoLoja();
     carregarPermissaoAbas();
     carregarPermissaoSemana();
+    if (_sbLeveDe && _sbLeveDe !== _sbLojaLeve()) sbPull(false);   // a página tinha lido só a loja de quem estava antes
     _iniciarVigiaHorario();
     render();
     _carneObrigVerificar();
@@ -10340,10 +10453,9 @@ async function _carregarContagemPedidoSaldo() {
     // TODO item apareceria sem contagem.
     if (!PRODUTOS_PEDIDO.length) await _sincronizarProdutosPedidoComCatalogo();
     const lojaSlug = LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_');
-    const rows = await sbRequest(
+    const rows = await _sbRequestTudo(
       'gn_contagens_pedido?loja_slug=eq.' + encodeURIComponent(lojaSlug) +
-      '&select=catalogo_id,atual,data_contagem&order=data_contagem.desc',
-      { method: 'GET' }
+      '&select=catalogo_id,atual,data_contagem&order=data_contagem.desc,id.desc'
     );
     // catalogo_id -> nome do insumo, a partir dos produtos que a loja tem no Pedido.
     const nomePorCatalogo = {};
@@ -11742,7 +11854,7 @@ function render() {
                 value="${saldo||""}" placeholder="0"
                 style="${baixo?"background:rgba(239,68,68,.2);border-color:var(--txt-red);color:var(--txt-red)":""}cursor:not-allowed;opacity:.8"
                 readonly onclick="showToast('⚠️ Estoque preenchido automaticamente pelo Pedido e Entradas.')"/>
-              <button onclick="abrirModalFator('${nome.replace(/'/g,"\'")}',false)" title="Fator de conversão"
+              <button class="let-fixa" onclick="abrirModalFator('${nome.replace(/'/g,"\'")}',false)" title="Fator de conversão"
                 style="width:24px;height:24px;border-radius:8px;border:none;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer;background:${getFator(nome)>1?'rgba(245,158,11,.35)':'var(--fill-sutil2)'};color:${getFator(nome)>1?'#B45309':'var(--t2)'}"
               >${getFator(nome)>1?('×'+getFator(nome)):'⚖'}</button>
               <button onclick="gerarRelatorioInsumoWpp('${nome.replace(/'/g,"\'")}',false)" style="width:24px;height:24px;border-radius:8px;background:rgba(22,163,74,.3);border:none;color:var(--txt-green);font-size:11px;display:flex;align-items:center;justify-content:center;flex-shrink:0" title="Relatório WPP">📲</button>
@@ -12261,21 +12373,21 @@ function render() {
     } else {
       const mapeamentos = Object.entries(nfMapeamentos).sort((a, b) => a[0].localeCompare(b[0]));
       const todos = getTodosInsumos().sort((a, b) => a.localeCompare(b));
-      const listId = 'vinc-insumos-list';
+      const listId = 'vinc-insumos-list', podeVinc = _podeMudarVinculo(), soLer = podeVinc ? '' : 'readonly tabindex="-1"';
       c.innerHTML = `
       <datalist id="${listId}">${todos.map(n => `<option value="${n}">`).join('')}</datalist>
       <div class="section">
         <div class="sec-row" style="margin-bottom:6px">
           <div>
             <div class="sec-label">🔗 Vínculos NF → Insumo</div>
-            <div style="font-size:11px;color:var(--t2)">${mapeamentos.length} descrições mapeadas · aplica em todas as lojas ao salvar</div>
+            <div style="font-size:11px;color:var(--t2)">${mapeamentos.length} descrições mapeadas · valem para todas as lojas</div>
           </div>
-          <button onclick="salvarVinculos()" style="background:linear-gradient(135deg,#10b981,#059669);border:none;border-radius:10px;padding:8px 14px;color:#fff;font-size:12px;font-weight:800;cursor:pointer;flex-shrink:0">✅ Salvar</button>
+          ${podeVinc ? `<button onclick="salvarVinculos()" style="background:linear-gradient(135deg,#10b981,#059669);border:none;border-radius:10px;padding:8px 14px;color:#fff;font-size:12px;font-weight:800;cursor:pointer;flex-shrink:0">✅ Salvar</button>` : '<span style="font-size:11px;font-weight:800;color:var(--t2);flex-shrink:0">🔒 Só consulta</span>'}
         </div>
         <div style="font-size:11px;color:var(--t3);margin-bottom:12px;line-height:1.5">
           Cada linha mostra como um produto do XML da NF-e é vinculado ao insumo correspondente no app.
-          Corrija vínculos errados aqui e clique <strong style="color:var(--t2)">Salvar</strong> — aplicará em <strong style="color:var(--t2)">todas as lojas</strong> de uma vez.
-          Deixar o campo em branco remove o vínculo.
+          ${podeVinc ? `Corrija vínculos errados aqui e clique <strong style="color:var(--t2)">Salvar</strong> — aplicará em <strong style="color:var(--t2)">todas as lojas</strong> de uma vez.
+          Deixar o campo em branco remove o vínculo.` : 'Só mestre e compras mudam vínculos. Achou um errado? Avise o Compras. Na nota da sua loja você continua corrigindo pela aba Entradas.'}
         </div>
         <div class="search-bar" style="margin-bottom:8px">
           <div class="search-wrap">
@@ -12291,8 +12403,8 @@ function render() {
             : mapeamentos.map(([desc, insumo]) => `
               <div class="row-item vinc-row" data-q="${(desc + ' ' + insumo).toLowerCase()}" style="flex-wrap:wrap;gap:6px;align-items:flex-start;padding:10px 12px">
                 <div style="flex:1;min-width:160px;display:flex;flex-direction:column;gap:3px">
-                  <div style="font-size:10px;color:var(--t3);font-weight:600;text-transform:uppercase;letter-spacing:.5px">NF-e <span style="font-size:9px;color:var(--t2);text-transform:none;font-weight:400">(editável)</span></div>
-                  <input class="vinc-key-input" data-vinc-original-key="${desc.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"
+                  <div style="font-size:10px;color:var(--t3);font-weight:600;text-transform:uppercase;letter-spacing:.5px">NF-e ${podeVinc ? '<span style="font-size:9px;color:var(--t2);text-transform:none;font-weight:400">(editável)</span>' : ''}</div>
+                  <input class="vinc-key-input" ${soLer} data-vinc-original-key="${desc.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"
                     value="${desc.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"
                     placeholder="Nome na NF-e…"
                     autocomplete="off" autocorrect="off" spellcheck="false"
@@ -12301,7 +12413,7 @@ function render() {
                 </div>
                 <div style="display:flex;flex-direction:column;gap:3px;min-width:160px;flex:1">
                   <div style="font-size:10px;color:var(--t3);font-weight:600;text-transform:uppercase;letter-spacing:.5px">Insumo no app</div>
-                  <input list="${listId}" class="vinc-val-input"
+                  <input ${podeVinc ? `list="${listId}"` : soLer} class="vinc-val-input" data-vinc-original-val="${insumo.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"
                     value="${insumo.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"
                     placeholder="Buscar ou digitar insumo…"
                     autocomplete="off" autocorrect="off" spellcheck="false"
@@ -12632,9 +12744,9 @@ function render() {
     // Filtro: vazios / preenchidos / urgencia
     const _pfiltro = _urgTrava ? 'urgencia' : (window._pedidoFiltro || '');
     if (_pfiltro === 'vazios') {
-      prodsFiltrados = prodsFiltrados.filter(p => !_pedidoPreenchido(pedido[p.item] || {}));
+      prodsFiltrados = prodsFiltrados.filter(p => !_pedidoPreenchido(pedido[p.item] || {}) && !_pedidoZeroDito(pedido[p.item]));
     } else if (_pfiltro === 'preenchidos') {
-      prodsFiltrados = prodsFiltrados.filter(p => _pedidoPreenchido(pedido[p.item] || {}));
+      prodsFiltrados = prodsFiltrados.filter(p => _pedidoPreenchido(pedido[p.item] || {}) || _pedidoZeroDito(pedido[p.item]));
     } else if (_pfiltro === 'urgencia') {
       const _urgSet = new Set(_urgItensLoja().map(String));
       prodsFiltrados = prodsFiltrados.filter(p => _urgEhUrgente(p, _urgSet));
@@ -12693,6 +12805,8 @@ function render() {
 
       ${_faixaEnvioSemanaHtml(_urgTrava)}
 
+      ${window.gnContagemLista ? gnContagemLista.botao() : ''}
+
       ${_urgTrava ? `
       <div style="background:rgba(180,83,9,.1);border:1px solid rgba(180,83,9,.35);border-left:3px solid #B45309;border-radius:10px;padding:10px 12px;margin-top:8px;font-size:11.5px;color:var(--txt-amber);line-height:1.45">
         ⚡ <b>Conte primeiro a urgência.</b> A lista está mostrando só os ${_urgQtd} itens
@@ -12747,7 +12861,7 @@ function render() {
             </button>`).join('')}
         </div>`}
         ${_urgTrava ? '' : `
-        <div style="display:flex;gap:6px;overflow-x:auto;padding-top:8px;scrollbar-width:none">
+        <div class="let-fixa" style="display:flex;gap:6px;overflow-x:auto;padding-top:8px;scrollbar-width:none">
           <button onclick="window._pedidoGrupo='__TODOS__';render();"
             style="flex-shrink:0;padding:6px 12px;border-radius:20px;font-size:11px;font-weight:700;border:none;cursor:pointer;
               ${'__TODOS__'===grupoAtivo?'background:#D97706;color:#1e293b':'background:var(--fill-sutil2);color:var(--t1)'}">
@@ -13042,11 +13156,12 @@ function render() {
     }
 
   } else if (tab === "entrega") {
+    const digitado = _epDigitado();   // confirmar um item redesenha todos: o que já foi digitado nos outros fica
     c.innerHTML=`
     <div class="section">
       <div style="display:flex;align-items:center;justify-content:space-between">
         <div class="sec-label" style="margin-bottom:0">📦 Entregas — ${lojaDisp(loja)}</div>
-        <div style="display:flex;gap:6px">
+        <div class="let-fixa" style="display:flex;gap:6px;flex-shrink:0;white-space:nowrap">
           <button onclick="gerarWppEntregas()" style="background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.3);border-radius:8px;padding:5px 10px;color:var(--txt-green);font-size:11px;font-weight:700">📲 WhatsApp</button>
           <button onclick="carregarEntregas(false)" style="background:var(--fill-sutil2);border:1px solid rgba(0,0,0,.12);border-radius:8px;padding:5px 10px;color:var(--t2);font-size:11px">↻ Atualizar</button>
         </div>
@@ -13099,14 +13214,14 @@ function render() {
             const unitPrev=qtdPrev>0?valPrev/qtdPrev:0;
             if(prov._statusFinal){
               const cor=prov._syncPendente?'#D97706':(prov._statusFinal==='RECEBIDO_OK'?'#16A34A':'#D97706');
-              const rotulo=(prov._encerrado?'🏁 Restante finalizado sem chegar':prov._parcialResto!=null?`📦 Parcial — ${prov._parcialResto} ${und} seguem pendentes`:(prov._statusFinal==='RECEBIDO_OK'?'✅ Confirmado':'⚠️ Divergência registrada'))+(prov._syncPendente?' · ⏳ sincronizando…':'');
+              const rotulo=(prov._mesmaMerc?`🟰 Mesma entrega de ${prov._mesmaMerc}, não somou`:prov._encerrado?'🏁 Restante finalizado sem chegar':prov._parcialResto!=null?`📦 Parcial — ${prov._parcialResto} ${und} seguem pendentes`:(prov._statusFinal==='RECEBIDO_OK'?'✅ Confirmado':'⚠️ Divergência registrada'))+(prov._syncPendente?' · ⏳ sincronizando…':'');
               return `<div style="padding:12px 14px;border-bottom:1px solid rgba(0,0,0,.05);opacity:.6">
                 <div style="display:flex;justify-content:space-between;align-items:center">
                   <div style="flex:1;min-width:0">
                     <div style="font-size:12px;font-weight:600;color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:line-through">${produto}</div>
                     <div style="font-size:10px;color:${cor};margin-top:2px;font-weight:700">${rotulo} — ${prov._qtdRec} ${und}</div>
                   </div>
-                  <div style="font-size:12px;font-weight:700;color:${cor};flex-shrink:0;margin-left:8px">R$ ${(prov._valRec||0).toFixed(2).replace('.',',')}</div>
+                  <div style="font-size:12px;font-weight:700;color:${cor};flex-shrink:0;margin-left:8px">R$ ${(prov._valRec||0).toLocaleString('pt-BR', _RS2)}</div>
                 </div>
               </div>`;
             }
@@ -13120,7 +13235,7 @@ function render() {
                     <div style="font-size:10px;color:var(--txt-purple);margin-top:3px;font-weight:700">🗑️ Exclusão solicitada em ${fmtDT(prov.exclusao_solicitada_em)} por ${prov.exclusao_solicitada_por||'—'} — aguardando confirmação do setor de Pedidos</div>
                   </div>
                   <div style="text-align:right;flex-shrink:0;margin-left:8px">
-                    <div style="font-size:13px;font-weight:800;color:var(--txt-purple)">R$ ${valPrev.toFixed(2).replace('.',',')}</div>
+                    <div style="font-size:13px;font-weight:800;color:var(--txt-purple)">R$ ${valPrev.toLocaleString('pt-BR', _RS2)}</div>
                     <div style="font-size:11px;color:var(--t3)">${qtdPrev} ${und}</div>
                   </div>
                 </div>
@@ -13139,9 +13254,9 @@ function render() {
                   ${_epRessalvaForn(prov)?`<div class="ep-ressalva" style="font-size:10px;color:var(--txt-purple);margin-top:3px;font-weight:800">🔁 ${escapeHtml(_epRessalvaForn(prov))}</div>`:''}
                 </div>
                 <div style="text-align:right;flex-shrink:0;margin-left:8px">
-                  <div style="font-size:13px;font-weight:800;color:${atrasadaParaExclusao?'#DC2626':'#B45309'}">R$ ${valPrev.toFixed(2).replace('.',',')}</div>
+                  <div style="font-size:13px;font-weight:800;color:${atrasadaParaExclusao?'#DC2626':'#B45309'}">R$ ${valPrev.toLocaleString('pt-BR', _RS2)}</div>
                   <div style="font-size:11px;color:var(--t3)">${qtdPrev} ${und}</div>
-                  ${unitPrev>0?`<div style="font-size:10px;color:var(--txt-purple)">R$ ${unitPrev.toFixed(2).replace('.',',')}/${und}</div>`:''}
+                  ${unitPrev>0?`<div style="font-size:10px;color:var(--txt-purple)">R$ ${unitPrev.toLocaleString('pt-BR', _RS2)}/${und}</div>`:''}
                 </div>
               </div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
@@ -13166,7 +13281,7 @@ function render() {
               ${prov.parcial_origem?`<button onclick="encerrarRestanteEntrega('${prov.id}')" style="width:100%;background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.35);border-radius:13px;padding:9px;color:var(--txt-amber);font-weight:800;font-size:12px;margin-top:8px">🏁 Finalizar — o restante não vai chegar</button>`:''}
               ${_epGrupoSubst(prov.fornecedor, prov)?`<button onclick="abrirTrocaFornecedorEntrega('${prov.id}')" style="width:100%;background:none;border:1px dashed rgba(124,58,237,.4);border-radius:11px;padding:8px;color:var(--txt-purple);font-weight:700;font-size:11px;margin-top:8px">🔁 ${prov.fornecedor_entregue?'Trocar de novo o fornecedor':'Veio por outro fornecedor?'}</button>`:''}
               ${atrasadaParaExclusao?`<button class="ep-nao-chegou" onclick="naoChegouEntrega('${prov.id}')" style="width:100%;background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.35);border-radius:13px;padding:9px;color:var(--txt-red);font-weight:800;font-size:12px;margin-top:8px">❌ Não chegou</button>`:''}
-              ${_entregaPrazoVencido(prov)?`<div class="ep-prazo-vencido" style="font-size:10px;color:var(--txt-red);font-weight:800;margin-top:6px;text-align:center">⛔ Prazo de confirmação vencido (sexta ${_entregaPrazoSexta(prov).slice(8,10)}/${_entregaPrazoSexta(prov).slice(5,7)}) — o app fica travado até confirmar</div>`:''}
+              ${_entregaPrazoVencido(prov)?`<div class="ep-prazo-vencido" style="font-size:10px;color:var(--txt-red);font-weight:800;margin-top:6px;text-align:center">⛔ Prazo de confirmação vencido (${_entregaPrazoSexta(prov).slice(8,10)}/${_entregaPrazoSexta(prov).slice(5,7)}) — o app fica travado até confirmar</div>`:''}
             </div>`;
           }).join('');
           const finalizado=pendentesNoGrupo===0;
@@ -13192,20 +13307,21 @@ function render() {
           const notaHtml=!notaForn ? ''
             : notaForn.semNota
               ? _notaChip(`⚠️ SEM NOTA · ${escapeHtml(notaForn.motivo||'motivo não informado')}${notaForn.docNumero ? ' · doc ' + escapeHtml(notaForn.docNumero) : ''}${_entregouTxt}`,'#B45309','rgba(217,119,6,.10)')
-              : _notaChip(`🧾 Nota ${escapeHtml(notaForn.numero)} · R$ ${(parseFloat(notaForn.valor)||0).toFixed(2).replace('.',',')}${_entregouTxt}`,'#047857','rgba(5,150,105,.08)');
-          return `<div class="ep-grupo${_epGruposAbertos.has(gid)?' aberto':''}" id="${gid}">
-            <div class="ep-grupo-header" onclick="toggleEpGrupo('${gid}')" style="border-left:3px solid ${finalizado?'#16A34A':'#D97706'};flex-direction:column;align-items:stretch;gap:5px">
+              : _notaChip(`🧾 Nota ${escapeHtml(notaForn.numero)} · R$ ${(parseFloat(notaForn.valor)||0).toLocaleString('pt-BR', _RS2)}${_entregouTxt}`,'#047857','rgba(5,150,105,.08)');
+          return `<div class="ep-grupo${_epGruposAbertos.has(gid)?' aberto':''}" id="${gid}" data-rf="forn" data-k="${gid}">
+            <div class="ep-grupo-header rf-cab" onclick="toggleEpGrupo('${gid}')" style="border-left:3px solid ${finalizado?'#16A34A':'#D97706'};flex-direction:column;align-items:stretch;gap:5px">
               <div style="display:flex;align-items:center;justify-content:space-between">
                 <span class="ep-grupo-nome" style="color:${finalizado?'#16A34A':'#B45309'}">${forn}${finalizado?' ✓':''}</span>
                 <div style="display:flex;align-items:center;gap:8px">
-                  <span style="font-size:12px;font-weight:700;color:${finalizado?'#16A34A':'#B45309'}">R$ ${totalForn.toFixed(2).replace('.',',')}</span>
+                  <span style="font-size:12px;font-weight:700;color:${finalizado?'#16A34A':'#B45309'}">R$ ${totalForn.toLocaleString('pt-BR', _RS2)}</span>
                   <span class="ep-grupo-chevron">▼</span>
                 </div>
               </div>
-              ${badgesHtml?`<div style="display:flex;gap:5px;flex-wrap:wrap">${badgesHtml}</div>`:''}
+              ${badgesHtml?`<div class="ep-badges" style="display:flex;gap:5px;flex-wrap:wrap">${badgesHtml}</div>`:''}
               ${notaHtml}
             </div>
-            <div class="ep-grupo-body">${_epLoteBotaoHtml(forn, itens)}${itensHtml}</div>
+            ${notaHtml?`<div class="ep-nota-folha">${notaHtml}</div>`:''}
+            <div class="ep-grupo-body rf-det">${_epLoteBotaoHtml(forn, itens)}${itensHtml}</div>
           </div>`;
         }).join('');
         // Limpa os fornecedores já 100% confirmados — só depois de já ter montado o HTML
@@ -13277,7 +13393,7 @@ function render() {
                     <div style="font-size:10px;color:var(--t3);margin-top:1px">👤 ${validadoPor||'—'}${recTs?' · '+recTs:''}</div>
                   </div>
                   <div style="text-align:right;flex-shrink:0;margin-left:8px">
-                    <div style="font-size:13px;font-weight:800;color:${corItem}">R$ ${valRec.toFixed(2).replace('.',',')}</div>
+                    <div style="font-size:13px;font-weight:800;color:${corItem}">R$ ${valRec.toLocaleString('pt-BR', _RS2)}</div>
                     <div style="font-size:11px;color:var(--t3)">${qtdRec} ${und}</div>
                   </div>
                 </div>
@@ -13285,18 +13401,18 @@ function render() {
             }).join('');
             return cabecalhoPedido+itensDoGrupo;
           }).join('');
-          return `<div class="ep-grupo${_epGruposAbertos.has(gid)?' aberto':''}" id="${gid}" style="border-color:${cor}33">
-            <div class="ep-grupo-header" onclick="toggleEpGrupo('${gid}')" style="border-left:3px solid ${cor};flex-direction:column;align-items:stretch;gap:5px">
+          return `<div class="ep-grupo${_epGruposAbertos.has(gid)?' aberto':''}" id="${gid}" data-rf="hist" data-k="${gid}" style="border-color:${cor}33">
+            <div class="ep-grupo-header rf-cab" onclick="toggleEpGrupo('${gid}')" style="border-left:3px solid ${cor};flex-direction:column;align-items:stretch;gap:5px">
               <div style="display:flex;align-items:center;justify-content:space-between">
                 <span class="ep-grupo-nome" style="color:${cor}">${forn}</span>
                 <div style="display:flex;align-items:center;gap:8px">
-                  <span style="font-size:12px;font-weight:700;color:${cor}">R$ ${totalForn.toFixed(2).replace('.',',')}</span>
+                  <span style="font-size:12px;font-weight:700;color:${cor}">R$ ${totalForn.toLocaleString('pt-BR', _RS2)}</span>
                   <span class="ep-grupo-chevron">▼</span>
                 </div>
               </div>
-              ${badgesHtml?`<div style="display:flex;gap:5px;flex-wrap:wrap">${badgesHtml}</div>`:''}
+              ${badgesHtml?`<div class="ep-badges" style="display:flex;gap:5px;flex-wrap:wrap">${badgesHtml}</div>`:''}
             </div>
-            <div class="ep-grupo-body">${itensHtml}</div>
+            <div class="ep-grupo-body rf-det">${itensHtml}</div>
           </div>`;
         }).join('');
         return `${filtroHtml}<div style="margin-top:14px;margin-bottom:6px;font-size:11px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.05em">📋 Recebimentos Confirmados${_epHistJanelaDias!==14?' — '+_epHistJanelaLabel():''}</div>${gruposHtml}`;
@@ -13407,6 +13523,7 @@ function render() {
       })()}
     </div>`;
 
+    _epDevolverDigitado(digitado);
   } else if (tab === "notas") {
     const grupos = _epAgruparNotas(notasEntrega);
     const totalNotas = grupos.reduce((s,g) => s + (g.notaValor != null ? g.notaValor : g.totalItens), 0);
@@ -13435,7 +13552,7 @@ function render() {
         </div>
         <div style="text-align:right">
           <div style="font-size:10px;color:var(--t3);font-weight:700;text-transform:uppercase">Valor total</div>
-          <div style="font-size:19px;font-weight:900;color:#047857">R$ ${totalNotas.toFixed(2).replace('.',',')}</div>
+          <div style="font-size:19px;font-weight:900;color:#047857">R$ ${totalNotas.toLocaleString('pt-BR', _RS2)}</div>
         </div>
       </div>
 
@@ -13452,25 +13569,25 @@ function render() {
             // diferença em vez de escolher um dos dois números por conta própria.
             const divergeValor = g.notaValor != null && Math.abs(g.notaValor - g.totalItens) >= 0.01;
             const cor = g.numero ? '#047857' : '#B45309';
-            return `<div class="card" style="margin-top:10px;overflow:hidden;border-left:3px solid ${cor}">
-              <div onclick="toggleNotaEntrega('${gid}')" style="padding:12px 14px;cursor:pointer">
+            return `<div class="card" data-rf="nota" data-k="${gid}" style="margin-top:10px;overflow:hidden;border-left:3px solid ${cor}">
+              <div class="rf-cab" onclick="toggleNotaEntrega('${gid}')" style="padding:12px 14px;cursor:pointer">
                 <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
                   <div style="flex:1;min-width:0">
-                    <div style="font-size:13px;font-weight:900;color:${cor}">${g.numero ? '🧾 Nota ' + escapeHtml(g.numero) : (/^SEM NOTA/.test(g.obs||'') ? '⚠️ Chegou sem nota' : '⚠️ Sem nota registrada')}</div>
-                    <div style="font-size:11px;color:var(--t2);font-weight:700;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(g.fornecedor)}</div>
+                    <div class="nt-num" style="font-size:13px;font-weight:900;color:${cor}">${g.numero ? '🧾 Nota ' + escapeHtml(g.numero) : (/^SEM NOTA/.test(g.obs||'') ? '⚠️ Chegou sem nota' : '⚠️ Sem nota registrada')}</div>
+                    <div class="nt-forn" style="font-size:11px;color:var(--t2);font-weight:700;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(g.fornecedor)}</div>
                     ${g.obs ? `<div style="font-size:10.5px;color:var(--txt-amber);font-weight:700;margin-top:3px;line-height:1.35">${escapeHtml(g.obs)}</div>` : ''}
                     <div style="font-size:10px;color:var(--t3);margin-top:3px">📅 ${fmtDT(g.quando)}</div>
                     <div style="font-size:10px;color:var(--t3);margin-top:1px">👤 Confirmado por ${escapeHtml(g.validadoPor || '—')}</div>
                   </div>
                   <div style="text-align:right;flex-shrink:0">
-                    <div style="font-size:14px;font-weight:900;color:${cor}">R$ ${valor.toFixed(2).replace('.',',')}</div>
+                    <div class="nt-val" style="font-size:14px;font-weight:900;color:${cor}">R$ ${valor.toLocaleString('pt-BR', _RS2)}</div>
                     <div style="font-size:10px;color:var(--t3)">${g.itens.length} ${g.itens.length===1?'item':'itens'}</div>
-                    <div style="font-size:10px;color:var(--t4);margin-top:2px">${aberto?'▲':'▼'}</div>
+                    <div style="font-size:10px;color:var(--t4);margin-top:2px"><span class="nt-seta" style="display:inline-block">${aberto?'▲':'▼'}</span></div>
                   </div>
                 </div>
-                ${divergeValor ? `<div style="font-size:10px;color:var(--txt-amber);font-weight:700;margin-top:6px">⚠️ Itens confirmados somam R$ ${g.totalItens.toFixed(2).replace('.',',')} — diferença de R$ ${Math.abs(g.notaValor-g.totalItens).toFixed(2).replace('.',',')} pro valor da nota</div>` : ''}
+                ${divergeValor ? `<div style="font-size:10px;color:var(--txt-amber);font-weight:700;margin-top:6px">⚠️ Itens confirmados somam R$ ${g.totalItens.toLocaleString('pt-BR', _RS2)} — diferença de R$ ${Math.abs(g.notaValor-g.totalItens).toLocaleString('pt-BR', _RS2)} pro valor da nota</div>` : ''}
               </div>
-              ${aberto ? `<div style="border-top:1px solid rgba(0,0,0,.06)">${g.itens.map(prov => {
+              ${aberto ? `<div class="rf-det" style="border-top:1px solid rgba(0,0,0,.06)">${g.itens.map(prov => {
                 const rec = _epRec(prov);
                 const produto = prov.gn_catalogo?.produto || '—';
                 const und = prov.gn_catalogo?.und || '';
@@ -13488,7 +13605,7 @@ function render() {
                     ${_epRessalvaForn(prov) ? `<div class="ep-ressalva" style="font-size:10px;color:var(--txt-purple);font-weight:700">🔁 ${escapeHtml(_epRessalvaForn(prov))}</div>` : ''}
                   </div>
                   <div style="text-align:right;flex-shrink:0">
-                    <div style="font-size:12px;font-weight:800;color:${corItem}">R$ ${valRec.toFixed(2).replace('.',',')}</div>
+                    <div style="font-size:12px;font-weight:800;color:${corItem}">R$ ${valRec.toLocaleString('pt-BR', _RS2)}</div>
                     <div style="font-size:10px;color:var(--t3)">${qtdRec} ${und}</div>
                   </div>
                 </div>`;
@@ -14701,6 +14818,15 @@ aplicarDefaults();
 (function(){try{var s=JSON.parse(localStorage.getItem('gn_session_v1')||'null');if(!s||Date.now()-s.ts>43200000)return;if(!(s.permissoes&&(s.permissoes.lojas||s.permissoes.master)))return;var nav=JSON.parse(localStorage.getItem('gn_nav_loja')||'null');var last=JSON.parse(localStorage.getItem('gn_last_loja')||'null');var lojaEf=(nav&&Date.now()-nav.ts<60000)?nav.loja:(last&&Date.now()-last.ts<43200000)?last.loja:s.loja;sessionStorage.setItem('gn_usuario',JSON.stringify({id:s.id||s.nome,nome:s.nome,cargo:s.cargo,loja:lojaEf,validado:true}));sessionStorage.setItem('gn_loja_sessao',lojaEf);}catch(e){}})();
 
 /* ── ENTREGAS (lê gn_provisoes via slug da loja) ──────── */
+// O que a pessoa mexeu na Entrega e ainda não confirmou (quantidade, valor, parcial). Sem isto, confirmar
+// um item, ou a lista recarregar, devolvia os outros ao previsto do pedido sem avisar (26/12/2026).
+function _epDigitado() {
+  return [...document.querySelectorAll('[id^="ep_qtd_"],[id^="ep_val_"],[id^="ep_parc_"]')]
+    .filter(x => x.type === 'checkbox' ? x.checked : x.value !== x.defaultValue).map(x => [x.id, x.type === 'checkbox' ? true : x.value]);
+}
+function _epDevolverDigitado(l) {
+  l.forEach(([id, v]) => { const x = document.getElementById(id); if (!x) return; if (v === true) x.checked = true; else x.value = v; });
+}
 function toggleEpGrupo(id) {
   const el = document.getElementById(id);
   if (!el) return;
@@ -14734,6 +14860,10 @@ function pularParaFornecedorEntrega(valorDigitado) {
   const gid = 'ep_pend_'+forn.replace(/[^a-z0-9]/gi,'_');
   const el = document.getElementById(gid);
   if (!el) return;
+  if (window.gnLojasFolha && gnLojasFolha.ligado() && !el.classList.contains('aberto')) {   // celular: abre por cima
+    const j = document.getElementById('ep-forn-jump'); if (j) { j.value = ''; j.blur(); }
+    toggleEpGrupo(gid); return;
+  }
   if (!el.classList.contains('aberto')) { el.classList.add('aberto'); _epGruposAbertos.add(gid); }
   el.scrollIntoView({behavior:'smooth', block:'start'});
   el.style.transition = 'box-shadow .3s';
@@ -14782,7 +14912,8 @@ async function carregarEntregas(silent) {
     const dot=document.getElementById('dot-entrega');
     const _devPend=(devolucoesAll[loja]||[]).filter(d=>d.status!=='finalizado'&&d.status!=='cancelado').length;
     if(dot) dot.classList.toggle('hidden',provisoesEntrega.length===0&&_devPend===0);
-    if(!silent||tab==='entrega') render();
+    // A tela inicial mostra as entregas atrasadas: sem redesenhar aqui, o quadro só aparecia se a puxada terminasse depois.
+    if(!silent) render(); else if(tab==='entrega'||tab==='home') _renderNoFundo();   // com alguém digitando, espera sair do campo
     _verificarAutoAlertaEntregas();
     // A lista acabou de vir do banco: a trava do prazo se refaz por ela (confirmou o último
     // atrasado → o app libera na hora, sem esperar recarregar).
@@ -15363,7 +15494,7 @@ function abrirModalNotaEntrega(id, fornecedor) {
     + '<input id="notaEntregaValor" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"'
     + ' value="' + (atual && atual.valor != null ? atual.valor : '') + '"'
     + ' style="width:100%;background:var(--s2);border:1px solid #E1E4E9;border-radius:8px;color:var(--t2);padding:9px;font-size:14px;box-sizing:border-box"/>'
-    + (totalPrev > 0 ? '<div style="font-size:10px;color:var(--t3);margin-top:5px">Previsto pra este fornecedor: R$ ' + totalPrev.toFixed(2).replace('.', ',') + '</div>' : '')
+    + (totalPrev > 0 ? '<div style="font-size:10px;color:var(--t3);margin-top:5px">Previsto pra este fornecedor: R$ ' + totalPrev.toLocaleString('pt-BR', _RS2) + '</div>' : '')
     + '</div>'
     // ── Chegou sem nota ────────────────────────────────────────────────────────────────
     // Antes, mercadoria sem nota simplesmente não podia ser recebida: a exigência era
@@ -15637,13 +15768,24 @@ function confirmarEntrega(id){
   // responder chama confirmarEntrega() de novo.
   const chegada=_epChegada(id, prov, novaData||prov.data_entrega);
   if(chegada===undefined) return;
-  const chegouEm=chegada.chegouEm;
   // Peso que não bate com o valor, ou nota que já foi confirmada neste item: só avisa (ver
   // _epPesoAviso). Depois da pergunta da chegada, que chama esta função de novo — senão o
   // aviso sairia duas vezes. Preço já conferido acima não pergunta de novo.
   const avisoPeso=_epPesoAviso(prov, qtdRec, valRec, nota, {parcial:!!parcial, semPreco:!!absurdo});
-  if(avisoPeso && !confirm(avisoPeso.msg)) return;
+  const seguir=obsRep=>{
+    if(avisoPeso && avisoPeso.msg && !confirm(avisoPeso.msg)) return;
+    _epConfirmarConcluir(prov, {qtdRec,valRec,qtdPrev,diff,status,validado_por,nota,parcial,obsQtd,obsPreco,novaData,chegada,
+      obsPeso:_epObsJuntar(avisoPeso&&avisoPeso.obs, obsRep)});
+  };
+  // Nota que já foi confirmada neste item: pergunta se é a mesma mercadoria (27/12/2026).
+  if(avisoPeso && avisoPeso.rep){ _epRepetidaPerguntar(prov, qtdRec, nota, avisoPeso.rep, seguir); return; }
+  seguir(null);
+}
 
+// Última parte do Confirmar: o "tem certeza" e a gravação.
+function _epConfirmarConcluir(prov, d){
+  const {qtdRec,valRec,qtdPrev,diff,status,validado_por,nota,parcial,obsQtd,obsPreco,obsPeso,novaData,chegada}=d;
+  const chegouEm=chegada.chegouEm;
   // Confirmação em 2 etapas — o campo QTD já vem pré-preenchido com a quantidade
   // prevista, então um toque sem querer no botão já confirmava o recebimento inteiro na
   // hora, sem chance de desfazer (já aconteceu: item de outro fornecedor confirmado à
@@ -15654,7 +15796,7 @@ function confirmarEntrega(id){
   // ver isso escrito antes de confirmar, senão a declaração passa sem ninguém reparar.
   const linhaNota = nota.semNota
     ? `SEM NOTA — ${nota.motivo || 'motivo não informado'}${nota.docNumero ? ' (doc ' + nota.docNumero + ')' : ''}`
-    : `Nota: ${nota.numero} (R$ ${(parseFloat(nota.valor)||0).toFixed(2).replace('.',',')})`;
+    : `Nota: ${nota.numero} (R$ ${(parseFloat(nota.valor)||0).toLocaleString('pt-BR', _RS2)})`;
   const linhaEntregou = nota.entregou ? `\nEntregue por: ${nota.entregou}` : '';
   const linhaParcial = parcial
     ? `\n\n📦 ENTREGA PARCIAL: chegaram ${qtdRec} de ${qtdPrev} ${und}.\nO restante (${parcial.restoQtd} ${und}) fica pendente aqui na Entrega esperando chegar.`
@@ -15663,10 +15805,10 @@ function confirmarEntrega(id){
   const linhaChegada = chegada.perguntou
     ? (chegouEm ? `\n📅 Chegou antes da contagem — entra no estoque da semana de ${_epDataBR(_carnesChkSemanaIni(chegouEm))}.` : '\n📅 Chegou depois da contagem — entra no estoque desta semana.')
     : '';
-  if (!confirm(`Confirmar recebimento de "${produtoNome}"?\n\nQtd recebida: ${qtdRec} ${und}\nValor: R$ ${valRec.toFixed(2).replace('.',',')}\n${linhaNota}${linhaEntregou}${linhaRessalva}${linhaChegada}` + linhaParcial + (status==='DIVERGENCIA' ? `\n\n⚠️ Diferente do previsto (${qtdPrev} ${und}) — vai registrar como divergência.` : ''))) return;
+  if (!confirm(`Confirmar recebimento de "${produtoNome}"?\n\nQtd recebida: ${qtdRec} ${und}\nValor: R$ ${valRec.toLocaleString('pt-BR', _RS2)}\n${linhaNota}${linhaEntregou}${linhaRessalva}${linhaChegada}` + linhaParcial + (status==='DIVERGENCIA' ? `\n\n⚠️ Diferente do previsto (${qtdPrev} ${und}) — vai registrar como divergência.` : ''))) return;
 
   // 1) Grava na hora no aparelho e 2) trava o item na tela (ver _epEnfileirar).
-  _epEnfileirar(prov, {qtdRec,valRec,diff,status,validado_por,nota,parcial,und,obsQtd,obsPreco,obsPeso:avisoPeso?avisoPeso.obs:null,novaData,chegouEm});
+  _epEnfileirar(prov, {qtdRec,valRec,diff,status,validado_por,nota,parcial,und,obsQtd,obsPreco,obsPeso,novaData,chegouEm});
   showToast(parcial?`📦 Parcial confirmado — ${parcial.restoQtd} ${und} seguem pendentes. Sincronizando…`:(status==='RECEBIDO_OK'?'✅ Confirmado! Sincronizando…':'⚠️ Divergência registrada! Sincronizando…'));
   render();
 
@@ -15692,7 +15834,7 @@ function _epEnfileirar(prov, o){
     parcial:o.parcial||null, novaData:o.novaData||null, chegouEm:o.chegouEm||null,
     ts:Date.now(),prov});
   _epFilaSalvar();
-  if(!nota.semNota) _epConfirmadasAqui.push({id, loja:prov.loja_slug, cat:prov.catalogo_id, nf:nota.numero, qtd:o.qtdRec, ts:Date.now()});
+  if(!nota.semNota) _epConfirmadasAqui.push({id, loja:prov.loja_slug, cat:prov.catalogo_id, nf:nota.numero, qtd:o.qtdRec, prev:o.parcial?o.qtdRec:parseFloat(prov.qtd_prevista)||0, ts:Date.now()});
   // 2) Trava o item na tela como confirmado (mas sinalizando "sincronizando") — usuário
   // não precisa esperar a rede pra seguir conferindo o resto do pedido.
   _epConfirmadosSessao[id]={...prov,_statusFinal:o.status,_qtdRec:o.qtdRec,_valRec:o.valRec,_syncPendente:true,_parcialResto:o.parcial?o.parcial.restoQtd:null};
@@ -15743,7 +15885,7 @@ function _epLoteBotaoHtml(forn, itens){
     const v=porData[d].reduce((s,p)=>s+(parseFloat(p.valor_previsto)||0),0);
     return `<div class="ep-lote" style="padding:10px 14px;border-bottom:1px solid rgba(0,0,0,.06);background:rgba(5,150,105,.05)">
       <button class="ep-lote-btn" data-forn="${escapeHtml(forn)}" data-data="${d}" onclick="confirmarFornecedorTudo('${fq}','${d}')" style="width:100%;background:#fff;border:1.5px solid #059669;border-radius:13px;padding:10px;color:#047857;font-weight:800;font-size:13px">✅ Chegou tudo certo — ${n} itens da entrega de ${_epDataBR(d)}</button>
-      <div style="font-size:10px;color:var(--t3);margin-top:5px;line-height:1.4;text-align:center">Confirma todos com a quantidade e o valor que estão nos campos (R$ ${v.toFixed(2).replace('.',',')}). Algum veio diferente? Acerte o campo dele antes ou confirme ele sozinho.</div>
+      <div style="font-size:10px;color:var(--t3);margin-top:5px;line-height:1.4;text-align:center">Confirma todos com a quantidade e o valor que estão nos campos (R$ ${v.toLocaleString('pt-BR', _RS2)}). Algum veio diferente? Acerte o campo dele antes ou confirme ele sozinho.</div>
     </div>`;
   }).join('');
 }
@@ -15767,9 +15909,9 @@ function confirmarFornecedorTudo(forn, data, chegadaResp){
   const div=vai.filter(x=>Math.abs(x.qtdRec-(parseFloat(x.p.qtd_prevista)||0))>=0.01).length;
   const linhaNota = nota.semNota
     ? `SEM NOTA — ${nota.motivo || 'motivo não informado'}${nota.docNumero ? ' (doc ' + nota.docNumero + ')' : ''}`
-    : `Nota: ${nota.numero} (R$ ${(parseFloat(nota.valor)||0).toFixed(2).replace('.',',')})`;
+    : `Nota: ${nota.numero} (R$ ${(parseFloat(nota.valor)||0).toLocaleString('pt-BR', _RS2)})`;
   const linhaChegada = precisa && chegadaResp ? (chegadaResp.chegouEm ? '\n📅 Chegou antes da contagem de segunda.' : '\n📅 Chegou depois da contagem de segunda.') : '';
-  if(!confirm(`Confirmar que chegou TUDO de ${forn} (entrega de ${_epDataBR(data)})?\n\n${vai.length} ite${vai.length>1?'ns':'m'} · R$ ${total.toFixed(2).replace('.',',')}\n${linhaNota}${linhaChegada}`
+  if(!confirm(`Confirmar que chegou TUDO de ${forn} (entrega de ${_epDataBR(data)})?\n\n${vai.length} ite${vai.length>1?'ns':'m'} · R$ ${total.toLocaleString('pt-BR', _RS2)}\n${linhaNota}${linhaChegada}`
       + (div ? `\n\n⚠️ ${div} com quantidade diferente do pedido — ${div>1?'vão':'vai'} como divergência.` : '')
       + (fica.length ? `\n\nFicam pra confirmar um a um:\n${listaFica}` : '')
       + '\n\nSe algum item veio diferente, cancele e acerte o campo dele (ou confirme ele sozinho) primeiro.')) return;
@@ -15987,16 +16129,17 @@ function _epRecebidosAntes() {
   (_epFilaPendente[loja] || []).forEach(x => {
     if (!x || !x.prov || vistos.has(x.id)) return;
     vistos.add(x.id);
-    out.push({ id: x.id, loja: x.prov.loja_slug, cat: x.prov.catalogo_id, nf: x.notaNumero, qtd: x.qtdRec, ts: x.ts || 0 });
+    out.push({ id: x.id, loja: x.prov.loja_slug, cat: x.prov.catalogo_id, nf: x.notaNumero, qtd: x.qtdRec, prev: x.parcial ? x.qtdRec : parseFloat(x.prov.qtd_prevista) || 0, ts: x.ts || 0 });
   });
   (provisoesHistorico || []).forEach(p => {
     const r = p && _epRec(p);
     if (!r || vistos.has(p.id)) return;
-    out.push({ id: p.id, loja: p.loja_slug, cat: p.catalogo_id, nf: r.nota_numero, qtd: parseFloat(r.qtd_recebida) || 0, ts: Date.parse(r.validado_em) || 0 });
+    out.push({ id: p.id, loja: p.loja_slug, cat: p.catalogo_id, nf: r.nota_numero, qtd: parseFloat(r.qtd_recebida) || 0, prev: parseFloat(p.qtd_prevista) || 0, ts: Date.parse(r.validado_em) || 0 });
   });
   return out;
 }
-// null = nada a dizer; senão { msg, obs, curto }.
+// null = nada a dizer; senão { msg, obs, curto, rep }. rep (nota repetida) não entra em msg: quem
+// confirma pergunta antes se é a mesma mercadoria (_epRepetidaPerguntar).
 function _epPesoAviso(prov, qtdRec, valRec, nota, o) {
   const G = window.gnEntregaPeso;
   if (!G || !prov || !(qtdRec > 0)) return null;
@@ -16008,7 +16151,7 @@ function _epPesoAviso(prov, qtdRec, valRec, nota, o) {
     const nome = (prov.gn_catalogo && prov.gn_catalogo.produto) || 'este item';
     const quem = String((usuarioAtual && usuarioAtual.nome) || '').toUpperCase();
     const qp = parseFloat(prov.qtd_prevista) || 0, vp = parseFloat(prov.valor_previsto) || 0;
-    const partes = [], obs = [], curtos = [];
+    const partes = [], obs = [], curtos = []; let rep = null;
     if (carne && !o.semPreco) {
       const r = _epPrecoRef[prov.catalogo_id];
       const pv = G.pesoValor(qtdRec, valRec, [r && Number(r[1]) >= EP_PRECO_MIN_COMPRAS ? r[0] : 0, qp > 0 ? vp / qp : 0]);
@@ -16026,20 +16169,71 @@ function _epPesoAviso(prov, qtdRec, valRec, nota, o) {
       curtos.push('quantidade parece em unidades, não em ' + und);
     }
     if (nota && !nota.semNota && !o.parcial) {
-      const rep = G.repetida({ id: prov.id, loja: prov.loja_slug, cat: prov.catalogo_id, nf: nota.numero, qtd: qtdRec, prev: qp, ts: Date.now(), resto: !!prov.parcial_origem, carne }, _epRecebidosAntes());
+      rep = G.repetida({ id: prov.id, loja: prov.loja_slug, cat: prov.catalogo_id, nf: nota.numero, qtd: qtdRec, prev: qp, ts: Date.now(), resto: !!prov.parcial_origem, carne }, _epRecebidosAntes());
       if (rep) {
-        const dia = _epDataBR(new Date(rep.ts - 3 * 3600000).toISOString().slice(0, 10));
-        partes.push(`Esta nota já foi confirmada neste item.\nNota ${nota.numero}: ${_epPrecoBR(rep.qtd)} ${und} confirmados em ${dia}. Agora seriam mais ${_epPrecoBR(qtdRec)} ${und}.\n• Se é a mesma mercadoria, ela entraria em dobro no estoque: ponha 0 na quantidade e no valor.\n• Se a nota cobre os dois pedidos, ponha aqui só o que ainda não foi confirmado.\n• Se é outra entrega, corrija o número da nota.`);
-        obs.push(`NOTA REPETIDA CONFERIDA POR ${quem}: já tinha ${_epPrecoBR(rep.qtd)} ${und} em ${dia}`);
+        rep = Object.assign({ carne, und, dia: _epDataBR(new Date(rep.ts - 3 * 3600000).toISOString().slice(0, 10)) }, rep);
         curtos.push('nota já confirmada neste item');
       }
     }
-    if (!partes.length) return null;
-    return { msg: `⚠️ Confira na nota: "${nome}"\n\n${partes.join('\n\n')}\n\nCancelar volta pra corrigir. Se está tudo certo, OK confirma assim mesmo.`, obs: obs.join(' · '), curto: curtos.join(' e ') };
+    if (!partes.length && !rep) return null;
+    return { rep, msg: !partes.length ? null : `⚠️ Confira na nota: "${nome}"\n\n${partes.join('\n\n')}\n\nCancelar volta pra corrigir. Se está tudo certo, OK confirma assim mesmo.`, obs: obs.join(' · '), curto: curtos.join(' e ') };
   } catch (e) {
     if (typeof window.gnLogError === 'function') window.gnLogError('lojas:pesoAviso', e);
     return null;   // aviso nunca impede a loja de receber
   }
+}
+// ── "É a mesma carne?" (27/12/2026, pedido do dono) ─────────────────────────
+// O aviso de nota repetida era um OK/Cancelar: OK somava de novo. Caxias 27/12: 180 kg da nota de
+// 23/12 entraram em dobro com o aviso na tela. São Gonçalo 24/12: a nota cobria mesmo os dois
+// pedidos (100 + 41,7 kg). Só a loja sabe qual é; aqui ela escolhe, e nada vem marcado.
+//   mesma  → fecha o pedido com 0 (não soma) e a observação diz em que dia já entrou. Não é "NÃO
+//            CHEGOU": o começo da observação é outro, e a conta do fornecedor não muda.
+//   soma   → segue o Confirmar de sempre, com a marca NOTA REPETIDA CONFERIDA POR…
+//   outra  → troca o número da nota e volta pro Confirmar.
+function _epRepetidaPerguntar(prov, qtdRec, nota, rep, seguir) {
+  const antiga = document.getElementById('modalNotaRepetida'); if (antiga) antiga.remove();
+  const produto = (prov.gn_catalogo && prov.gn_catalogo.produto) || 'este item';
+  const q = v => _epPrecoBR(v) + ' ' + rep.und, coisa = rep.carne ? 'carne' : 'mercadoria';
+  const quem = (usuarioAtual && usuarioAtual.nome) || loja;
+  // Já tinha entrado bem mais que o pedido daquele dia: a sobra costuma ser este pedido.
+  const sobra = rep.prev > 0 ? rep.qtd - rep.prev : 0;
+  const dica = sobra >= qtdRec / 2 ? '<div class="nrep-dica" style="background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.25);border-radius:10px;padding:9px 11px;font-size:11.5px;color:var(--txt-amber);font-weight:700;margin-bottom:12px;line-height:1.4">Em ' + rep.dia + ' o pedido era de ' + escapeHtml(q(rep.prev)) + ' e entraram ' + escapeHtml(q(rep.qtd)) + '. O que passou pode ser este pedido.</div>' : '';
+  // Barril grava as validades antes de chegar aqui: fechar com 0 deixaria barril sem recebimento.
+  const barril = !!BARRIS_VALIDADE_CONFIG[prov.catalogo_id];
+  const btn = (acao, rotulo, sub) => '<button data-acao="' + acao + '" style="width:100%;text-align:left;background:var(--fill-sutil);border:1px solid rgba(0,0,0,.1);border-radius:11px;padding:12px;color:var(--t1);font-weight:800;font-size:13.5px;margin-bottom:8px">' + rotulo + '<div style="font-weight:600;font-size:11.5px;color:var(--t3);margin-top:3px;line-height:1.4">' + sub + '</div></button>';
+  const modal = document.createElement('div');
+  modal.id = 'modalNotaRepetida';
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:9999;display:flex;align-items:flex-end;justify-content:center';
+  modal.innerHTML =
+    '<div style="background:var(--s2);border-radius:20px 20px 0 0;width:100%;max-width:480px;max-height:90vh;overflow-y:auto;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px))">'
+    + '<div style="width:36px;height:4px;background:rgba(0,0,0,.2);border-radius:2px;margin:0 auto 14px"></div>'
+    + '<div style="font-size:15px;font-weight:800;color:var(--t1);text-align:center">⚠️ É a mesma ' + coisa + '?</div>'
+    + '<div style="font-size:12px;color:var(--t2);text-align:center;margin:6px 0 12px;line-height:1.45"><b>' + escapeHtml(produto) + '</b><br>A nota ' + escapeHtml(String(nota.numero)) + ' já teve <b>' + escapeHtml(q(rep.qtd)) + '</b> confirmados em ' + rep.dia + '.<br>Agora entrariam mais <b>' + escapeHtml(q(qtdRec)) + '</b>.</div>'
+    + dica
+    + (barril ? '' : btn('mesma', '🟰 Sim, é a mesma ' + coisa, 'Já entrou em ' + rep.dia + '. Fecha este pedido sem somar de novo.'))
+    + btn('soma', '➕ Não, chegaram mais ' + escapeHtml(q(qtdRec)), 'A nota cobre os dois pedidos. Soma no estoque.')
+    + btn('outra', '✏️ É outra entrega, com outra nota', 'Corrigir o número da nota antes de confirmar.')
+    + '<button data-acao="cancelar" style="width:100%;background:none;border:none;color:var(--t3);font-weight:700;font-size:12.5px;padding:9px">Cancelar</button>'
+    + '</div>';
+  modal.addEventListener('click', e => {
+    if (e.target === modal) { modal.remove(); return; }
+    const b = e.target.closest('button[data-acao]'); if (!b || !modal.isConnected) return;
+    modal.remove();
+    const acao = b.dataset.acao;
+    if (acao === 'mesma') _epFecharMesmaMercadoria(prov, nota, rep, quem);
+    else if (acao === 'soma') seguir('NOTA REPETIDA CONFERIDA POR ' + String(quem).toUpperCase() + ': já tinha ' + q(rep.qtd) + ' em ' + rep.dia);
+    else if (acao === 'outra') { _epLotePendente = null; abrirModalNotaEntrega(prov.id); }
+  });
+  document.body.appendChild(modal);
+}
+function _epFecharMesmaMercadoria(prov, nota, rep, quem) {
+  const qtdPrev = parseFloat(prov.qtd_prevista) || 0;
+  _epEnfileirar(prov, { qtdRec: 0, valRec: 0, diff: -qtdPrev, status: 'DIVERGENCIA', validado_por: quem, nota, parcial: null, und: rep.und, novaData: null, chegouEm: null,
+    obsPeso: 'MESMA MERCADORIA: já entrou em ' + rep.dia + ' (' + _epPrecoBR(rep.qtd) + ' ' + rep.und + ') — informado por ' + quem });
+  _epConfirmadosSessao[prov.id]._mesmaMerc = rep.dia;
+  showToast('🟰 Fechado sem somar: já tinha entrado em ' + rep.dia + '. Sincronizando…');
+  render();
+  _epProcessarFila();
 }
 function _epObsJuntar() {
   const partes = Array.prototype.slice.call(arguments).filter(Boolean);
@@ -16566,12 +16760,14 @@ async function confirmarSenhaMestre() {
 }
 
 let _correcaoId = null;
+let _correcaoAutor = null; // quem digitou a senha
 let _correcaoNome = null; // usado pela correção em lote (painel "não aparece no Estoque")
 
 function pedirCorrecaoEntrada(id) {
   _correcaoId = id;
   _correcaoNome = null;
-  pedirSenhaMestre(function(){
+  pedirSenhaMestre(function(u){
+    _correcaoAutor = u || null;
     const k = _kDaEntrada(_correcaoId);
     const ent = (entradasAll[k]||[]).find(e => e.id === _correcaoId);
     if (!ent) return;
@@ -16596,7 +16792,8 @@ function pedirCorrecaoEntrada(id) {
 function pedirCorrecaoEntradaPorNome(nomeErrado) {
   _correcaoId = null;
   _correcaoNome = nomeErrado;
-  pedirSenhaMestre(function(){
+  pedirSenhaMestre(function(u){
+    _correcaoAutor = u || null;
     document.getElementById('correcaoAtual').textContent = nomeErrado;
     document.getElementById('correcaoErro').textContent = '';
     const sel = document.getElementById('correcaoSelect');
@@ -16621,25 +16818,24 @@ function confirmarCorrecao() {
     _correcaoNome = null;
     if (novoNome === nomeErrado) { fecharCorrecaoModal(); return; }
     fecharCorrecaoModal();
-    _corrigirEntradasPorNome(nomeErrado, novoNome);
+    _corrigirEntradasPorNome(nomeErrado, novoNome, false, 'correcao', _correcaoAutor);
     return;
   }
   _confirmarCorrecaoUnica(_kDaEntrada(_correcaoId), novoNome);
 }
 // Troca o nome de todas as entradas da semana que estão com `nomeErrado` e grava o vínculo
 // da descrição da nota (vale pras próximas notas, em todas as lojas).
-function _corrigirEntradasPorNome(nomeErrado, novoNome, silencioso, origem) {
+function _corrigirEntradasPorNome(nomeErrado, novoNome, silencioso, origem, autor) {
   const k = lojaKey();
   {
     const afetadas = (entradasAll[k]||[]).filter(e => e.insumo === nomeErrado);
     let totalQtd = 0, vinculoNovo = false;
     afetadas.forEach(e => {
-      e.insumo = novoNome;
       totalQtd += (e.qtd||0);
       // Mesmo vínculo global gravado na correção de item único — sem isso, a mesma
       // descrição de NF-e volta a cair como "não reconhecido" nas outras lojas (e nesta
       // também, na próxima nota), exigindo corrigir de novo toda semana em cada loja.
-      if (e.nfDesc && _criarVinculoNF(e.nfDesc, novoNome, origem || 'correcao', { nf: e.nf, fornecedor: e.fornecedor })) vinculoNovo = true;
+      if (_corrigirItemEVinculo(e, novoNome, origem || 'correcao', autor)) vinculoNovo = true;
     });
     if (estIniAll[k]) {
       if (estIniAll[k][nomeErrado] !== undefined) estIniAll[k][nomeErrado] = Math.max(0, (estIniAll[k][nomeErrado]||0) - totalQtd);
@@ -16647,7 +16843,7 @@ function _corrigirEntradasPorNome(nomeErrado, novoNome, silencioso, origem) {
     }
     if (vinculoNovo) sbPushMasterConfig();
     autoSave(); render();
-    if (!silencioso) showToast('✅ ' + afetadas.length + ' lançamento(s) corrigido(s) para "' + novoNome + '"' + (vinculoNovo ? ' — vínculo salvo pras próximas notas em todas as lojas' : ''));
+    if (!silencioso) showToast('✅ ' + afetadas.length + ' lançamento(s) corrigido(s) para "' + novoNome + '"' + (vinculoNovo ? ' — vínculo salvo pras próximas notas em todas as lojas' : afetadas.some(e => e.itemDaLoja) ? _MSG_VINC_LOJA : ''));
     return afetadas.length;
   }
 }
@@ -16660,13 +16856,12 @@ function _confirmarCorrecaoUnica(k, novoNome) {
       estIniAll[k][ent.insumo] = Math.max(0, (estIniAll[k][ent.insumo]||0) - (ent.qtd||0));
     estIniAll[k][novoNome] = (estIniAll[k][novoNome]||0) + (ent.qtd||0);
   }
-  ent.insumo = novoNome;
-  const vinculoNovo = !!(ent.nfDesc && _criarVinculoNF(ent.nfDesc, novoNome, 'correcao', { nf: ent.nf, fornecedor: ent.fornecedor }));
+  const vinculoNovo = _corrigirItemEVinculo(ent, novoNome, 'correcao', _correcaoAutor);
   _correcaoId = null;
   fecharCorrecaoModal();
   if (vinculoNovo) sbPushMasterConfig();
   autoSave(); render();
-  showToast('✅ Item corrigido para "' + novoNome + '"' + (vinculoNovo ? ' — vínculo salvo pras próximas notas' : ''));
+  showToast('✅ Item corrigido para "' + novoNome + '"' + (vinculoNovo ? ' — vínculo salvo pras próximas notas' : ent.itemDaLoja ? _MSG_VINC_LOJA : ''));
 }
 
 function fecharCorrecaoModal() {

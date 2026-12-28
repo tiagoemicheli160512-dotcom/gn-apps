@@ -37,6 +37,20 @@
 //  · Quem já está certo não é mexido. Domingo marcado pelo revezamento efetivado (rev5x2) vale.
 //  · Fora da conta: os mesmos de _equipeSemDuasFolgas (horista, férias, afastamento, NT…).
 //
+// ── TROCA DE DOMINGO AUTORIZADA (27/12/2026) ──
+// Pedido do dono: uma funcionária precisou trocar o domingo com outra por problema pessoal e a tela
+// barrava ("cai no problema de ela passar dos 15 dias"). "Outra pessoa do setor folga neste domingo"
+// só aceita quem também está na fila; quem folgou no domingo passado não está. Agora supervisor ou
+// mestre autoriza com senha e motivo (plano.exc). Fica em folgas_conf[idx].excecoes e na auditoria
+// TROCA_DOMINGO_AUTORIZADA. Só o domingo é liberado: 2 folgas, 6 dias seguidos e gerência continuam.
+// Quem trabalhou com autorização folga no domingo seguinte sem falta, e não dá pra autorizar de novo.
+// "Daqui para frente" troca a turma do revezamento (rev5x2.ini - 1) nesta semana e nas já criadas.
+//
+// ── TIROU O DOMINGO SEM SENHA: PEDE O MOTIVO, NÃO TRAVA (27/12/2026) ──
+// Ok do dono. Tirar a folga do domingo pela Equipe ou por "Mudar os dias" passava sem deixar rastro. Quando a
+// pessoa fica acima do limite (mulher 2 domingos seguidos, homem 4), o app avisa e pergunta o motivo. Nunca
+// impede: sem resposta fica "Não informado". Auditoria DOMINGO_SEM_FOLGA (Histórico › Auditoria).
+//
 // Falha aberto: sem sessão, sem rede, qualquer dúvida → passa.
 (function () {
   'use strict';
@@ -114,7 +128,7 @@
       if (!(s && Array.isArray(s.funcs) && s.funcs.some(function (f) { return f && f.nome; }))) s = q === 1 && al.idx > 0 ? getWD(allData, al.idx - 1) : null;
       return s ? s.funcs : null;
     });
-    var pessoas = [];
+    var pessoas = [], excAnt = (((allData.folgas_conf || {})[String(al.idx - 1)] || {}).excecoes) || [];
     (wd.funcs || []).forEach(function (f, k) {
       if (!f || !f.nome || !String(f.nome).trim() || f.arquivado || f.encerramento_solicitado || f.encerramento_data) return;
       var dias = (f.dias || []).slice(); while (dias.length < 7) dias.push('PRESENTE');
@@ -135,12 +149,18 @@
         livres: [0, 1, 2, 3, 4, 5, 6].filter(function (d) { return d >= al.passados && (dias[d] === 'FOLGA' || PRESENCA.indexOf(dias[d]) >= 0); }),
         descansa: [0, 1, 2, 3, 4, 5, 6].filter(function (d) { return dias[d] !== 'FOLGA' && DESCANSO.indexOf(dias[d]) >= 0; }),
         ant: ant, chega: _chega(ant), domSeguidos: trab,
-        folgouUltimo: !!(ant[0] && ant[0][DOM] === 'FOLGA')
+        folgouUltimo: !!(ant[0] && ant[0][DOM] === 'FOLGA'),
+        // Trabalhou o último domingo com autorização: neste folga sem falta. `alterna` = domingo sim, domingo não.
+        excAnt: trab > 0 && excAnt.some(function (x) { return _mesmaPessoa({ nome: x.nome }, f); }), alterna: _alterna(f)
       });
     });
     return pessoas;
   }
 
+  function _alterna(f) {
+    var s = f && f.rev5x2 && f.rev5x2.seq; if (!Array.isArray(s) || s.length < 2) return false;
+    return s.every(function (x, i) { return i === 0 || ((x || []).indexOf(DOM) >= 0) !== ((s[i - 1] || []).indexOf(DOM) >= 0); });
+  }
   function _grupo(p) { return p.gerencia ? 'Gerência' : (p.setor || '#' + p.k); }
   // Todas as escolhas possíveis de folgas da pessoa (o dia que já passou fica como foi).
   function _candidatas(p, exigeDom, semDom, evita) {
@@ -167,11 +187,14 @@
     var fica = conta.filter(function (p) { return temDom(p) && volta.indexOf(p) < 0; });
     fica.forEach(poeDom); todos.filter(function (p) { return p.estoque && temDom(p); }).forEach(poeDom);
     var obrig = [], adiadas = [];
+    // Compensação da troca autorizada na semana passada: não espera vaga nem segunda turma.
+    var comp = conta.filter(function (p) { return p.excAnt && !temDom(p) && _candidatas(p, true).length > 0; });
+    comp.forEach(function (p) { obrig.push(p.k); poeDom(p); });
     [['F', 1, 2], ['M', 3, 4]].forEach(function (r) {
       var doSexo = conta.filter(function (p) { return p.sexo === r[0]; });
-      var devem = doSexo.filter(function (p) { return p.domSeguidos >= r[1] && !temDom(p) && _candidatas(p, true).length > 0; });
+      var devem = doSexo.filter(function (p) { return p.domSeguidos >= r[1] && comp.indexOf(p) < 0 && !temDom(p) && _candidatas(p, true).length > 0; });
       // Mulher: metade de cada vez, contando só quem deve. Homem: um quarto da equipe por domingo.
-      var vagas = Math.ceil(doSexo.length / r[2]) - fica.filter(function (p) { return p.sexo === r[0] && (r[0] === 'M' || p.domSeguidos >= 1); }).length;
+      var vagas = Math.ceil(doSexo.length / r[2]) - fica.filter(function (p) { return p.sexo === r[0] && (r[0] === 'M' || p.domSeguidos >= 1); }).length - comp.filter(function (p) { return p.sexo === r[0]; }).length;
       while (devem.length) {
         devem.sort(function (a, b) {
           return b.domSeguidos - a.domSeguidos || (domG[_grupo(a)] || 0) / grupos[_grupo(a)].length - (domG[_grupo(b)] || 0) / grupos[_grupo(b)].length || (a.nome < b.nome ? -1 : 1);
@@ -180,9 +203,75 @@
         if (vagas > 0 && cabeNoSetor(p)) { obrig.push(p.k); poeDom(p); vagas--; } else adiadas.push(p.k);
       }
     });
-    var plano = { obrig: obrig, adiadas: adiadas, volta: volta.map(function (p) { return p.k; }), itens: {} };
+    var plano = { obrig: obrig, adiadas: adiadas, volta: volta.map(function (p) { return p.k; }), exc: {}, itens: {} };
     _resolver(pessoas, plano);
     return plano;
+  }
+
+  // ── A troca autorizada (pura) ──
+  // Quem pode trabalhar este domingo com autorização: quem deve folgar nele, ou já está com ele marcado.
+  function podeAutorizar(p, plano) {
+    return !p.fora && !p.estoque && !!p.sexo && !p.excAnt && p.domSeguidos > 0 && !plano.exc[p.k] && p.livres.indexOf(DOM) >= 0 && !_ehLugar(plano, p.k) &&
+      (plano.obrig.indexOf(p.k) >= 0 || p.base.indexOf(DOM) >= 0) && _candidatas(p, false, true).length > 0;
+  }
+  function _ehLugar(plano, k) { return Object.keys(plano.exc).some(function (q) { return plano.exc[q].lugar === k; }); }
+  // Quem pode folgar no lugar: mesmo setor, sem o domingo marcado neste plano.
+  function podemCobrir(pessoas, plano, k) {
+    var p = pessoas.filter(function (x) { return x.k === k; })[0]; if (!p) return [];
+    return pessoas.filter(function (x) {
+      return x !== p && !x.fora && !x.estoque && _grupo(x) === _grupo(p) && plano.obrig.indexOf(x.k) < 0 && !plano.exc[x.k] &&
+        (x.base.indexOf(DOM) < 0 || plano.volta.indexOf(x.k) >= 0) && _candidatas(x, true).length > 0;
+    });
+  }
+  // exc = {motivo, detalhe, por, cargo, em, lugar (k ou null), sempre}
+  function autorizar(pessoas, plano, k, exc) {
+    var tira = function (l, x) { return l.filter(function (y) { return y !== x; }); }, e = Object.assign({}, exc);
+    e.era = plano.obrig.indexOf(k) >= 0; plano.obrig = tira(plano.obrig, k);
+    if (e.lugar !== null && e.lugar !== undefined) {
+      e.lugarEra = plano.adiadas.indexOf(e.lugar) >= 0 ? 'adiadas' : plano.volta.indexOf(e.lugar) >= 0 ? 'volta' : '';
+      plano.adiadas = tira(plano.adiadas, e.lugar); plano.volta = tira(plano.volta, e.lugar); plano.obrig = plano.obrig.concat(e.lugar);
+    } else e.lugar = null;
+    plano.exc[k] = e;
+    return _resolver(pessoas, plano);
+  }
+  function desautorizar(pessoas, plano, k) {
+    var e = plano.exc[k]; if (!e) return plano;
+    delete plano.exc[k];
+    if (e.lugar !== null) { plano.obrig = plano.obrig.filter(function (y) { return y !== e.lugar; }); if (e.lugarEra) plano[e.lugarEra] = plano[e.lugarEra].concat(e.lugar); }
+    if (e.era) plano.obrig = plano.obrig.concat(k);
+    return _resolver(pessoas, plano);
+  }
+  // "Daqui para frente": acerta o revezamento da pessoa nas semanas de `idx` em diante, pra que o domingo da
+  // semana seguinte seja `folga` (quem trabalhou agora) ou trabalho (quem folgou no lugar). Já é assim (a troca
+  // foi feita à mão antes): não anda. A folga de semana futura só muda se ainda é a do revezamento; a mexida à
+  // mão fica. Altera `ad`; devolve quantas semanas mudou.
+  function trocarTurma(ad, idx, nome, folga) {
+    var n = 0;
+    Object.keys(ad).filter(function (c) { return /^\d+$/.test(c) && Number(c) >= idx && ad[c] && Array.isArray(ad[c].funcs); }).forEach(function (c) {
+      var i = Number(c), fs = ad[c].funcs, achou = fs.filter(function (f) { return f && f.nome && !f.arquivado && _mesmaPessoa({ nome: nome }, f); });
+      if (achou.length !== 1 || !_alterna(achou[0]) || i < achou[0].rev5x2.ini) return;
+      var f = achou[0], rv = f.rev5x2, prox = rv.seq[window.gnSim5x2CicloSemana(rv.seq, idx + 1 - rv.ini)] || [];
+      if ((prox.indexOf(DOM) >= 0) === folga) return;
+      var novo = Object.assign({}, f, { rev5x2: Object.assign({}, f.rev5x2, { ini: f.rev5x2.ini - 1 }) });
+      if (i > idx && _igual(_folgasDe(f.dias || []), _folgasDe(window.gnSim5x2HerdarRevezamento(f, i).dias))) novo = window.gnSim5x2HerdarRevezamento(novo, i);
+      ad[c] = Object.assign({}, ad[c], { funcs: fs.map(function (x) { return x === f ? novo : x; }) }); n++;
+    });
+    return n;
+  }
+
+  // ── Domingo tirado sem autorização (puras) ──
+  function acimaDoLimite(sexo, seguidos) { return sexo === 'F' ? seguidos >= 2 : sexo === 'M' ? seguidos >= 4 : false; }
+  // Quantos domingos seguidos a pessoa trabalha se trabalhar o da semana `idx` (este incluído).
+  function domingosSeguidos(allData, idx, f) {
+    for (var n = 1; n <= 4; n++) {
+      var a = (((allData || {})[String(idx - n)] || {}).funcs || []).filter(function (g) { return g && g.nome && !g.arquivado && _mesmaPessoa(g, f); });
+      if (a.length !== 1 || !Array.isArray(a[0].dias) || a[0].dias.length !== 7 || DESCANSO.indexOf(a[0].dias[DOM]) >= 0) return n;
+    }
+    return n;
+  }
+  // A pessoa estava com a folga no domingo, a gerência tirou na tela e ela passa do limite.
+  function tirouDomingo(p, f, plano) {
+    return !p.fora && !p.estoque && !plano.exc[p.k] && p.base.indexOf(DOM) >= 0 && f.indexOf(DOM) < 0 && acimaDoLimite(p.sexo, p.domSeguidos + 1);
   }
 
   // Escolhe as folgas de cada um a partir de quem deve o domingo. Quem já está certo não muda.
@@ -204,13 +293,14 @@
     };
     var pend = [];
     todos.forEach(function (p) {
-      var m = [], deve = plano.obrig.indexOf(p.k) >= 0, vol = plano.volta.indexOf(p.k) >= 0;
-      if (deve && p.base.indexOf(DOM) < 0) m.push('domingo');
+      var m = [], deve = plano.obrig.indexOf(p.k) >= 0, vol = plano.volta.indexOf(p.k) >= 0, sai = !!plano.exc[p.k];
+      if (deve && p.base.indexOf(DOM) < 0) m.push(_ehLugar(plano, p.k) ? 'lugar' : 'domingo');
+      if (sai && p.base.indexOf(DOM) >= 0) m.push('autorizada');
       if (p.base.length < FOLGAS && p.livres.length) m.push('duas');
       if (p.base.length > FOLGAS) m.push('mais');
       if (vol) m.push('volta');
       if (maiorSequencia(p, p.base) > MAX_SEGUIDOS) m.push('seguidos');
-      if (!m.length) { prop[p.k] = p.base; conta(p, p.base, 1); } else pend.push([p, m, deve, vol]);
+      if (!m.length) { prop[p.k] = p.base; conta(p, p.base, 1); } else pend.push([p, m, deve, vol || sai]);
     });
     pend.forEach(function (x) {
       var p = x[0], f = melhor(p, _candidatas(p, x[2], x[3]));
@@ -226,7 +316,7 @@
       for (var i = 0; i < opc.length; i++) {
         var q = opc[i]; conta(q, prop[q.k], -1);
         var tem = prop[q.k].indexOf(DOM) >= 0 && d !== DOM;
-        var nova = melhor(q, _candidatas(q, tem, !tem, [d]).filter(function (f) {
+        var nova = melhor(q, _candidatas(q, tem, !tem || !!plano.exc[q.k], [d]).filter(function (f) {
           return maiorSequencia(q, f) <= MAX_SEGUIDOS && f.every(function (e) { return !ger.every(function (g) { return g === q || prop[g.k].indexOf(e) >= 0; }); });
         }));
         if (nova) { prop[q.k] = nova; porque[q.k] = (porque[q.k] || []).concat('gerencia'); conta(q, nova, 1); break; }
@@ -260,6 +350,7 @@
     if (f.length < Math.min(FOLGAS, fixas + p.livres.length)) return f.length ? 'Falta marcar 1 folga' : 'Falta marcar as 2 folgas';
     var it = plano.itens[p.k];
     if (plano.obrig.indexOf(p.k) >= 0 && f.indexOf(DOM) < 0) return 'Falta passar uma folga para o domingo';
+    if (plano.exc[p.k] && f.indexOf(DOM) >= 0) return 'A troca foi autorizada: tire a folga do domingo ou cancele a troca';
     if (f.length > FOLGAS && !(_igual(f, p.base) && (decidiu || !it))) return 'Tem mais de 2 folgas';
     var seq = maiorSequencia(p, f);
     if (seq > MAX_SEGUIDOS && !(_igual(f, p.base) && !(it && it.motivos.indexOf('seguidos') >= 0))) return 'Ficaria ' + seq + ' dias seguidos sem folga';
@@ -274,7 +365,7 @@
   }
   // Passa a vez do domingo pra outra pessoa do mesmo setor que também está na fila.
   function podemAssumir(pessoas, plano, k) {
-    var p = pessoas.filter(function (x) { return x.k === k; })[0]; if (!p || plano.obrig.indexOf(k) < 0) return [];
+    var p = pessoas.filter(function (x) { return x.k === k; })[0]; if (!p || p.excAnt || _ehLugar(plano, k) || plano.obrig.indexOf(k) < 0) return [];
     return pessoas.filter(function (x) { return plano.adiadas.indexOf(x.k) >= 0 && _grupo(x) === _grupo(p) && x.sexo === p.sexo; });
   }
   function passarVez(pessoas, plano, de, para) {
@@ -394,7 +485,7 @@
     '.gnfd-bt:disabled{background:#E4DAD2;color:#6B625B!important;cursor:not-allowed}.gnfd-ds{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:10px}.gnfd-ds button{border:1px solid #E0CFC2;background:#FFF7F1;border-radius:10px;min-height:52px;padding:2px 0;font-size:13px;font-weight:700;line-height:1.2}.gnfd-ds button.on{background:#D94E06;color:#fff;border-color:#D94E06}.gnfd-ds button:disabled{opacity:.45}.gnfd-ds small{display:block;font-size:11.5px;font-weight:500}' +
     '.gnfd-sx{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.gnfd-sx button{min-height:46px;border-radius:12px;border:1.5px solid #D94E06;background:#fff;font-size:15px;font-weight:700}.gnfd-sx button.on{background:#D94E06;color:#fff}' +
     '.gnfd-pe{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #EAD9CC;padding:8px 14px calc(10px + env(safe-area-inset-bottom,0px))}.gnfd-pe>div{max-width:492px;margin:0 auto}.gnfd-pe .lk{display:flex;flex-wrap:wrap;justify-content:center;gap:0 14px}.gnfd-lk{border:0;background:none;font-size:14px;text-decoration:underline;min-height:40px;color:#5E5751!important;padding:4px}' +
-    '.gnfd-av{background:#FDE8E6;color:#A61B14;border-radius:14px;margin:12px 12px 0;padding:11px 13px;font-size:14.5px;font-weight:700}.gnfd-av.am{background:#FFF0D6;color:#7A4300}.gnfd input{width:100%;min-height:48px;border:1px solid #CDB9AA;border-radius:12px;background:#fff;padding:10px 12px;font-size:16px;margin-top:8px!important}.gnfd ul{margin:4px 0 0 18px;padding:0;font-size:15px}.gnfd li{margin:3px 0}';
+    '.gnfd-av{background:#FDE8E6;color:#A61B14;border-radius:14px;margin:12px 12px 0;padding:11px 13px;font-size:14.5px;font-weight:700}.gnfd-av.am{background:#FFF0D6;color:#7A4300}.gnfd input{width:100%;min-height:48px;border:1px solid #CDB9AA;border-radius:12px;background:#fff;padding:10px 12px;font-size:16px;margin-top:8px!important}.gnfd-au{border-top:1px solid #EAD9CC;margin-top:12px;padding-top:10px}.gnfd-au h4{font-size:15px;font-weight:800;margin:14px 0 0}.gnfd-au .gnfd-b2[aria-pressed="true"]{background:#FFF0E6;border:2px solid #D94E06}.gnfd-au label{display:block;font-size:14px;font-weight:700;margin-top:12px}.gnfd-lei{background:#FFF0D6;color:#7A4300;border-radius:12px;padding:10px 12px;font-size:14px;margin-top:10px}.gnfd ul{margin:4px 0 0 18px;padding:0;font-size:15px}.gnfd li{margin:3px 0}';
   var _el = null, _tela = null, _t = null;   // _t: estado da tela completa (Check-list)
 
   function _abrirEl(tipo) {
@@ -436,7 +527,7 @@
       // Loja sem ninguém na Escala: não há o que confirmar, e os outros apps não podem ficar presos.
       if (!pessoas.length) { _lsPor(LIB_KEY, { dia: r.alvo.hoje, loja: r.loja.comKey, por: 'sem escala' }); _ult = { bloqueado: false }; fechar(); return; }
       _abrirEl('conf');
-      _t = { sess: sess, r: r, al: r.alvo, pessoas: pessoas, folgas: {}, decid: {}, plano: null, aberta: null, todos: false, passo: 'lista', msg: '', vez: null };
+      _t = { sess: sess, r: r, al: r.alvo, pessoas: pessoas, folgas: {}, decid: {}, plano: null, aberta: null, todos: false, passo: 'lista', msg: '', vez: null, aut: null };
       _reiniciar(); _rascunhoLer(); _desenhar();
     });
   }
@@ -447,7 +538,7 @@
     }).catch(function (e) { _log('folgas:carregar', e); return null; });
   }
   function _reiniciar() {
-    _t.folgas = {}; _t.decid = {}; _t.pessoas.forEach(function (p) { _t.folgas[p.k] = p.base.slice(); p.sexoFalta = !p.sexo && !p.fora && !p.estoque; });
+    _t.folgas = {}; _t.decid = {}; _t.aut = null; _t.motivos = {}; _t.pessoas.forEach(function (p) { _t.folgas[p.k] = p.base.slice(); p.sexoFalta = !p.sexo && !p.fora && !p.estoque; });
     _t.plano = null; _planejar();
   }
   function _faltaSexo() { return _t.pessoas.filter(function (p) { return p.sexoFalta && !p.sexo; }); }
@@ -456,20 +547,26 @@
   function _assina() { return _t.r.loja.comKey + '|' + _t.al.idx + '|' + _t.al.passados + '|' + _t.pessoas.map(function (p) { return p.nome + ':' + p.dias.map(function (x) { return x[0] + x[1]; }).join(''); }).join(';'); }
   function _rascunhoGravar() {
     var sx = {}; _t.pessoas.forEach(function (p) { if (p.sexoFalta && p.sexo) sx[p.k] = p.sexo; });
-    _lsPor(RASC_KEY, { a: _assina(), sx: sx, f: _t.folgas, d: _t.decid, o: _t.plano && _t.plano.obrig, ad: _t.plano && _t.plano.adiadas });
+    _lsPor(RASC_KEY, { a: _assina(), sx: sx, f: _t.folgas, d: _t.decid, m: _t.motivos, o: _t.plano && _t.plano.obrig, ad: _t.plano && _t.plano.adiadas, vo: _t.plano && _t.plano.volta, ex: _t.plano && _t.plano.exc });
   }
   function _rascunhoLer() {
     var g = _ls(RASC_KEY); if (!g || g.a !== _assina()) return;
     try {
       _t.pessoas.forEach(function (p) { if (g.sx[p.k]) p.sexo = g.sx[p.k]; });
       _planejar();
-      if (_t.plano && g.o && g.ad) { _t.plano.obrig = g.o; _t.plano.adiadas = g.ad; _resolver(_t.pessoas, _t.plano); }
-      _t.pessoas.forEach(function (p) { if (Array.isArray(g.f[p.k])) _t.folgas[p.k] = g.f[p.k]; }); _t.decid = g.d || {};
+      if (_t.plano && g.o && g.ad) { _t.plano.obrig = g.o; _t.plano.adiadas = g.ad; if (g.vo) _t.plano.volta = g.vo; _t.plano.exc = g.ex || {}; _resolver(_t.pessoas, _t.plano); }
+      _t.pessoas.forEach(function (p) { if (Array.isArray(g.f[p.k])) _t.folgas[p.k] = g.f[p.k]; }); _t.decid = g.d || {}; _t.motivos = g.m || {};
     } catch (e) { _reiniciar(); }
   }
 
   var MOTIVO = {
+    lugar: function (p) {
+      var k = Object.keys(_t.plano.exc).filter(function (q) { return _t.plano.exc[q].lugar === p.k; })[0];
+      return 'Folga no domingo no lugar de ' + _pessoa(Number(k)).nome + ' (troca autorizada).';
+    },
+    autorizada: function (p) { return 'Troca autorizada por ' + _t.plano.exc[p.k].por + ': trabalha neste domingo.'; },
     domingo: function (p) {
+      if (p.excAnt) return 'Trabalhou no domingo ' + _dm(_mais(_t.al.seg, -1)) + ' por troca autorizada. Neste domingo folga sem falta.';
       var ult = _dm(_mais(_t.al.seg, -1));
       return p.sexo === 'F' ? 'Trabalha no domingo ' + ult + ' e não pode trabalhar dois domingos seguidos.' : 'Está há ' + p.domSeguidos + ' domingos sem folgar. É a vez de folgar no domingo.';
     },
@@ -480,6 +577,70 @@
     seis: function () { return 'Fica 6 dias seguidos sem folga. É permitido, mas o recomendado é até 5.'; },
     gerencia: function () { return 'Sem esta troca, um dia ficaria sem ninguém da gerência.'; }
   };
+  function _pessoa(k) { return _t.pessoas.filter(function (x) { return x.k === k; })[0]; }
+  var MOTIVOS_TROCA = ['Problema pessoal', 'Compromisso de família', 'As duas pessoas não podem folgar juntas', 'Cobrir falta ou férias de colega', 'Outro motivo'];
+  // Domingos seguidos que a pessoa fica trabalhando se a troca for autorizada (a escala só guarda 4 pra trás).
+  function _domFicam(p) { return p.domSeguidos + 1; }
+  function _htmlAutorizar(p) {
+    var a = _t.aut, al = _t.al, op = function (campo, v, txt) { return '<button class="gnfd-b2" data-op="' + campo + '" data-v="' + _esc(v) + '" aria-pressed="' + (String(a[campo]) === String(v)) + '">' + _esc(txt) + '</button>'; };
+    var cob = podemCobrir(_t.pessoas, _t.plano, p.k), dom = _dm(_mais(al.seg, DOM));
+    return '<div class="gnfd-au"><div class="q">Trocar o domingo ' + dom + ' com autorização</div>' +
+      '<div class="gnfd-lei"><b>' + _esc(p.nome) + ' vai ficar ' + _domFicam(p) + ' domingos seguidos trabalhando.</b> ' + (p.sexo === 'F' ? 'A lei prevê folga no domingo a cada 15 dias para mulher (CLT, art. 386). A senha libera o app, não a lei: esse domingo pode ter que ser pago em dobro. Fale com o RH.' : 'A regra da casa é um domingo de folga a cada 4.') + ' No domingo ' + _dm(_mais(al.seg, 13)) + ' a folga é obrigatória.</div>' +
+      '<h4>Quem folga no domingo no lugar?</h4>' + cob.map(function (x) { return op('lugar', x.k, x.nome); }).join('') + op('lugar', 'n', 'Ninguém, só trabalha neste domingo') +
+      '<h4>Qual o motivo?</h4>' + MOTIVOS_TROCA.map(function (m) { return op('motivo', m, m); }).join('') +
+      '<label for="gnfd-atxt">Explique em poucas palavras' + (a.motivo === 'Outro motivo' ? '' : ' (opcional)') + '</label><input id="gnfd-atxt" maxlength="140" autocomplete="off">' +
+      (p.alterna && p.sexo === 'F' ? '<h4>Vale até quando?</h4>' + op('sempre', '0', 'Só neste domingo, depois volta como era') + op('sempre', '1', 'Daqui para frente, troca de turma') : '') +
+      '<h4>Quem autoriza</h4><label for="gnfd-anome">Supervisor ou mestre</label><input id="gnfd-anome" autocomplete="off"><label for="gnfd-asenha">Senha</label><input id="gnfd-asenha" type="password" autocomplete="off">' +
+      '<div id="gnfd-aerro" class="gnfd-e" role="alert"></div><button class="gnfd-bt" data-a="autok" data-k="' + p.k + '">Autorizar a troca</button><button class="gnfd-b2" data-a="autsai">Voltar sem trocar</button></div>';
+  }
+  function _autorizar(b, k) {
+    var t = _t, a = t.aut, p = _pessoa(k), v = function (id) { var i = document.getElementById(id); return i ? i.value.trim() : ''; };
+    var falha = function (m) { var e = document.getElementById('gnfd-aerro'); if (e) e.textContent = m; b.disabled = false; b.textContent = 'Autorizar a troca'; };
+    var txt = v('gnfd-atxt'), nome = v('gnfd-anome'), senha = (document.getElementById('gnfd-asenha') || {}).value;
+    if (a.lugar === null) return falha('Escolha quem folga no lugar.');
+    if (!a.motivo) return falha('Escolha o motivo.');
+    if (a.motivo === 'Outro motivo' && txt.length < 5) return falha('Explique o motivo.');
+    if (p.alterna && p.sexo === 'F' && a.sempre === null) return falha('Escolha se vale só neste domingo ou daqui para frente.');
+    if (!nome || !senha) return falha('Quem autoriza preenche nome e senha.');
+    document.getElementById('gnfd-aerro').textContent = ''; b.disabled = true; b.textContent = 'Conferindo…';
+    _login(nome, senha, 'folgas:trocar-domingo').then(function (rows) {
+      if (_t !== t || t.aut !== a) return;
+      var u = (rows || []).filter(function (x) { return CARGOS_LIBERAM.indexOf(String(x.cargo || '').toLowerCase()) >= 0; })[0];
+      if (!u) { var ps = document.getElementById('gnfd-asenha'); if (ps) ps.value = ''; return falha('Nome ou senha não conferem, ou não é supervisor nem mestre.'); }
+      var lugar = a.lugar === 'n' ? null : Number(a.lugar);
+      autorizar(t.pessoas, t.plano, k, { motivo: a.motivo, detalhe: txt, por: u.nome, cargo: String(u.cargo).toLowerCase(), em: new Date().toISOString(), lugar: lugar, sempre: a.sempre === '1' });
+      [k, lugar].forEach(function (x) { if (x === null) return; var q = _pessoa(x), it = t.plano.itens[x]; t.folgas[x] = (it ? it.folgas : q.base).slice(); t.decid[x] = false; });
+      t.aut = null; t.aberta = null; _rascunhoGravar(); _desenhar();
+    }).catch(function (e) { _log('folgas:autorizar', e); if (_t === t) falha('Não consegui autorizar agora. Nada mudou. Tente de novo.'); });
+  }
+  function _tirados(t) { return t.pessoas.filter(function (p) { return tirouDomingo(p, t.folgas[p.k], t.plano); }); }
+  function _htmlMotivo(p) {
+    return '<div class="gnfd-au"><div class="gnfd-lei"><b>' + _esc(p.nome) + ' vai ficar ' + (p.domSeguidos + 1) + ' domingos seguidos trabalhando.</b> ' + _avisoLei(p.sexo) + '</div><h4>Por que saiu a folga do domingo?</h4>' +
+      MOTIVOS_TROCA.map(function (m) { return '<button class="gnfd-b2" data-mot="' + _esc(m) + '" data-k="' + p.k + '" aria-pressed="' + (_t.motivos[p.k] === m) + '">' + _esc(m) + '</button>'; }).join('') + '</div>';
+  }
+  function _avisoLei(sexo) {
+    return sexo === 'F' ? 'A lei prevê folga no domingo a cada 15 dias para mulher (CLT, art. 386). Esse domingo pode ter que ser pago em dobro.' : 'A regra da casa é um domingo de folga a cada 4.';
+  }
+  // Pela Equipe (Check-list › Dados): a folga já saiu; aqui só se pergunta o motivo. resposta(motivo | null = voltar a folga).
+  function perguntarMotivo(o, resposta) {
+    var velho = document.getElementById('gn-domingo-motivo'); if (velho) velho._fim('Não informado');
+    var el = document.createElement('div'), feito = false; el.id = 'gn-domingo-motivo';
+    el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Motivo do domingo sem folga');
+    el.innerHTML = '<style>' + CSS.replace(/#gn-folgas-bloqueio/g, '#gn-domingo-motivo') + '#gn-domingo-motivo{background:rgba(20,16,14,.6);padding:16px 10px}#gn-domingo-motivo .cx{max-width:480px;margin:0 auto;background:#fff;border-radius:18px;padding:16px}#gn-domingo-motivo .cx h3{font-size:18px;font-weight:800;margin:0 0 4px;overflow-wrap:anywhere}#gn-domingo-motivo .cx h4{font-size:15px;font-weight:800;margin:14px 0 0}</style>' +
+      '<div class="cx"><h3>' + _esc(o.nome) + ' sem folga no domingo ' + _esc(o.dia) + '</h3><div class="gnfd-lei"><b>Vai ficar ' + o.seguidos + ' domingos seguidos trabalhando.</b> ' + _avisoLei(o.sexo) + '</div><h4>Qual o motivo?</h4>' +
+      MOTIVOS_TROCA.map(function (m) { return '<button class="gnfd-b2" data-mot="' + _esc(m) + '">' + _esc(m) + '</button>'; }).join('') +
+      '<button class="gnfd-bt" data-volta="1">Voltar a folga para o domingo</button><button class="gnfd-lk" style="display:block;margin:6px auto 0!important" data-mot="Não informado">Agora não</button></div>';
+    el._fim = function (m) { if (feito) return; feito = true; el.remove(); resposta(m); };
+    el.addEventListener('click', function (ev) { var b = ev.target.closest && ev.target.closest('button'); if (b) el._fim(b.hasAttribute('data-volta') ? null : b.getAttribute('data-mot')); });
+    document.body.appendChild(el);
+  }
+  // O que vai gravado: só a troca que de fato ficou (a pessoa trabalha o domingo).
+  function _excecoes(t) {
+    return Object.keys(t.plano.exc).filter(function (k) { return t.folgas[k].indexOf(DOM) < 0; }).map(function (k) {
+      var e = t.plano.exc[k], p = t.pessoas.filter(function (x) { return x.k === Number(k); })[0], l = t.pessoas.filter(function (x) { return x.k === e.lugar; })[0];
+      return { nome: p.nome, domingo: _mais(t.al.seg, DOM), seguidos: p.domSeguidos + 1, motivo: e.motivo, detalhe: e.detalhe || '', por: e.por, cargo: e.cargo, em: e.em, lugar: l ? l.nome : '', sempre: !!e.sempre };
+    });
+  }
   function _htmlTroca(p, f, al) {
     var tira = p.base.filter(function (d) { return f.indexOf(d) < 0; }), poe = f.filter(function (d) { return p.base.indexOf(d) < 0; });
     return '<div class="gnfd-tr">' + (tira.length ? '<span>Tirar a folga de</span><b class="de">' + _lista(al, tira) + '</b>' : '') +
@@ -511,18 +672,28 @@
     else if (mexeu && maiorSequencia(p, f) === MAX_SEGUIDOS) h += '<div class="gnfd-m">Fica 6 dias seguidos sem folga. É permitido, mas o recomendado é até 5.</div>';
     if (aberta) h += '<button class="gnfd-b2" data-a="abrir" data-k="' + p.k + '">Fechar os dias</button>';
     else if (!propoe) h += '<button class="gnfd-b2" data-a="abrir" data-k="' + p.k + '">Mudar os dias</button>' + (mexeu || _t.decid[p.k] ? '<button class="gnfd-b2" data-a="desfazer" data-k="' + p.k + '">Desfazer</button>' : '');
+    var x = _t.plano.exc[p.k];
+    if (x) h += '<div class="gnfd-lei"><b>Troca de domingo autorizada por ' + _esc(x.por) + '.</b> Motivo: ' + _esc(x.motivo + (x.detalhe ? ' (' + x.detalhe + ')' : '')) + '. ' + (x.lugar === null ? 'Ninguém folga no lugar.' : _esc(_pessoa(x.lugar).nome) + ' folga no lugar.') + (x.sempre ? ' Vale daqui para frente.' : '') + '</div><button class="gnfd-b2" data-a="autcancela" data-k="' + p.k + '">Cancelar a troca autorizada</button>';
+    else if (tirouDomingo(p, f, _t.plano) && !(_t.aut && _t.aut.k === p.k)) h += _htmlMotivo(p);
+    else if (_t.aut && _t.aut.k === p.k) h += _htmlAutorizar(p);
+    else if (podeAutorizar(p, _t.plano)) h += '<button class="gnfd-b2" data-a="aut" data-k="' + p.k + '">Precisa trabalhar neste domingo? Trocar com autorização</button>';
     return h + '</div>';
   }
 
+  function _htmlSemMotivo(t) {
+    var l = _tirados(t).filter(function (p) { return !t.motivos[p.k]; });
+    return l.length ? '<div class="gnfd-av am">Sem motivo do domingo: ' + l.map(function (p) { return _esc(p.nome); }).join(', ') + '. Dá para confirmar assim, mas fica registrado como não informado.</div>' : '';
+  }
   function _desenhar() {
     var t = _t, al = t.al, topo = _el.scrollTop, foco = document.activeElement && _el.contains(document.activeElement) ? document.activeElement.id : '';
-    var guarda = {}; ['gnfd-nome', 'gnfd-senha'].forEach(function (id) { var i = document.getElementById(id); if (i) guarda[id] = i.value; });
+    var guarda = {}; ['gnfd-nome', 'gnfd-senha', 'gnfd-atxt', 'gnfd-anome', 'gnfd-asenha'].forEach(function (id) { var i = document.getElementById(id); if (i) guarda[id] = i.value; });
     var cab = function (n, l, s) { return '<div class="gnfd-c"><div class="t">' + _esc(t.r.loja.display || t.sess.loja) + ' · folgas de ' + _semana(al) + '</div>' + (n === null ? '' : '<div class="n">' + n + '</div>') + '<div class="l">' + l + '</div><div class="s">' + s + '</div></div>'; };
     var h = '<style>' + CSS + '</style><div class="gnfd">', pe = '';
     var msg = t.msg ? '<div class="gnfd-av">' + _esc(t.msg) + '</div>' : '';
     var falta = _faltaSexo();
     if (t.passo === 'fim') {
       h += '<div class="gnfd-c" style="background:#15703A"><div class="l" style="font-size:25px">Folgas confirmadas</div><div class="s" style="font-size:16px">' + _esc(t.por) + ' confirmou as folgas de ' + _semana(al) + '. O app está liberado.</div></div>' +
+        (t.excs && t.excs.length ? '<h3>Trocas de domingo autorizadas</h3><div class="gnfd-p"><ul>' + t.excs.map(function (x) { return '<li><b>' + _esc(x.nome) + '</b> trabalha no domingo ' + _dm(x.domingo) + (x.lugar ? ' e <b>' + _esc(x.lugar) + '</b> folga no lugar' : '') + '. Autorizou: ' + _esc(x.por) + '.</li>'; }).join('') + '</ul></div>' : '') +
         (t.trocas.length ? '<h3>Avise a equipe</h3><div class="gnfd-p"><ul>' + t.trocas.map(function (x) { return '<li><b>' + _esc(x.nome) + '</b>: folga em ' + _lista(al, x.folgas) + '</li>'; }).join('') + '</ul></div>' : '');
       pe = '<button class="gnfd-bt" data-a="fechar">Entrar no app</button>';
     } else if (falta.length || !t.plano) {
@@ -532,7 +703,7 @@
           ['F', 'M'].map(function (x) { return '<button data-sx="' + p.k + ',' + x + '" class="' + (p.sexo === x ? 'on' : '') + '" aria-pressed="' + (p.sexo === x) + '">' + (x === 'F' ? 'Mulher' : 'Homem') + '</button>'; }).join('') + '</div></div>'; }).join('');
       pe = '<button class="gnfd-bt" disabled>Falta marcar ' + falta.length + '</button>' + _linksPe(al);
     } else if (t.passo === 'senha') {
-      h += cab(null, 'Confirmar as folgas de ' + _semana(al) + '?', 'Conferi as trocas e a folga da gerência. Fica gravado no meu nome.') + msg + '<div style="padding:14px"><label for="gnfd-nome">Gerente ou subgerente</label><input id="gnfd-nome" autocomplete="off" value="' + _esc(t.sess.nome || '') + '"><div style="height:10px"></div><label for="gnfd-senha">Senha</label><input id="gnfd-senha" type="password" autocomplete="off"><div id="gnfd-erro" class="gnfd-e" role="alert"></div></div>';
+      h += cab(null, 'Confirmar as folgas de ' + _semana(al) + '?', 'Conferi as trocas e a folga da gerência. Fica gravado no meu nome.') + msg + _htmlSemMotivo(t) + '<div style="padding:14px"><label for="gnfd-nome">Gerente ou subgerente</label><input id="gnfd-nome" autocomplete="off" value="' + _esc(t.sess.nome || '') + '"><div style="height:10px"></div><label for="gnfd-senha">Senha</label><input id="gnfd-senha" type="password" autocomplete="off"><div id="gnfd-erro" class="gnfd-e" role="alert"></div></div>';
       pe = '<button class="gnfd-bt" id="gnfd-ok" data-a="gravar">Confirmar folgas</button><div class="lk"><button class="gnfd-lk" data-a="voltar">Voltar e ajustar</button></div>';
     } else {
       var naConta = t.pessoas.filter(function (p) { return !p.fora; });
@@ -548,10 +719,12 @@
       semG.forEach(function (d) { h += '<div class="gnfd-av">' + _dia(al, d) + ' está sem ninguém da gerência. Mude a folga de uma pessoa da gerência.</div>'; });
       var ordem = function (a, b) { return (_grupo(a) === 'Gerência' ? 0 : 1) - (_grupo(b) === 'Gerência' ? 0 : 1) || (_grupo(a) < _grupo(b) ? -1 : _grupo(a) > _grupo(b) ? 1 : a.nome < b.nome ? -1 : 1); };
       if (obr.length) h += '<h3>Troca obrigatória</h3><p class="d">A folga destas pessoas está no dia errado.</p>' + obr.sort(ordem).map(_cartao).join('');
+      var auts = naConta.filter(function (p) { return t.plano.exc[p.k] && !t.plano.itens[p.k]; });
+      if (auts.length) h += '<h3>Troca de domingo autorizada</h3>' + auts.sort(ordem).map(_cartao).join('');
       if (opc.length) h += '<h3>Você decide</h3><p class="d">Pode trocar ou manter.</p>' + opc.sort(ordem).map(_cartao).join('');
       var sug = naConta.filter(ehSug);
       if (sug.length) h += '<h3>Melhor com até 5 dias seguidos</h3><p class="d">É sugestão: dá para confirmar sem mexer.</p>' + sug.sort(ordem).map(_cartao).join('');
-      var resto = naConta.filter(function (p) { return !t.plano.itens[p.k]; }), ger = resto.filter(function (p) { return p.gerencia; });
+      var resto = naConta.filter(function (p) { return !t.plano.itens[p.k] && !t.plano.exc[p.k]; }), ger = resto.filter(function (p) { return p.gerencia; });
       if (ger.length) h += '<h3>Folga da gerência</h3><p class="d">No dia da folga o app trava. Confira se é este o dia certo.</p>' + ger.map(_cartao).join('');
       var ad = t.pessoas.filter(function (p) { return t.plano.adiadas.indexOf(p.k) >= 0; });
       var espera = function (sx, tit, txt) {
@@ -592,6 +765,12 @@
     else if (a === 'abrir') _t.aberta = _t.aberta === k ? null : k;
     else if (a === 'vez') _t.vez = k;
     else if (a === 'assume') { var para = Number(b.getAttribute('data-p')); passarVez(_t.pessoas, _t.plano, k, para); [k, para].forEach(function (x) { _t.folgas[x] = _t.pessoas.filter(function (y) { return y.k === x; })[0].base.slice(); }); _t.vez = null; }
+    else if (b.hasAttribute('data-mot')) _t.motivos[k] = b.getAttribute('data-mot');
+    else if (b.hasAttribute('data-op')) { if (_t.aut) _t.aut[b.getAttribute('data-op')] = b.getAttribute('data-v'); }
+    else if (a === 'aut') { _t.aut = { k: k, lugar: null, motivo: '', sempre: null }; _t.aberta = null; }
+    else if (a === 'autsai') _t.aut = null;
+    else if (a === 'autok') { _autorizar(b, k); return; }
+    else if (a === 'autcancela') { var lg = _t.plano.exc[k].lugar; desautorizar(_t.pessoas, _t.plano, k); [k, lg].forEach(function (x) { if (x !== null) { _t.folgas[x] = _pessoa(x).base.slice(); _t.decid[x] = false; } }); }
     else if (a === 'todos') _t.todos = !_t.todos;
     else if (a === 'senha') { _t.passo = 'senha'; _t.msg = ''; _el.scrollTop = 0; }
     else if (a === 'voltar') _t.passo = 'lista';
@@ -634,9 +813,11 @@
       return _salvar(t, u).then(function (jaTinha) {
         _lsPor(OK_KEY, t.r.loja.comKey + '|' + t.al.idx); try { localStorage.removeItem(RASC_KEY); } catch (_) {}
         t.trocas = t.pessoas.filter(function (p) { return !_igual(p.base, t.folgas[p.k]); }).map(function (p) { return { nome: p.nome, de: p.base, folgas: t.folgas[p.k] }; });
-        t.por = u.nome; t.passo = 'fim'; _ult = { bloqueado: false };
-        if (jaTinha) { t.por = jaTinha.por; t.trocas = []; }
+        t.por = u.nome; t.passo = 'fim'; t.excs = _excecoes(t); _ult = { bloqueado: false };
+        if (jaTinha) { t.por = jaTinha.por; t.trocas = []; t.excs = []; }
         else {
+          t.excs.forEach(function (x) { _auditar(t.r.loja, x.por, 'TROCA_DOMINGO_AUTORIZADA', Object.assign({ semana: t.al.seg, confirmado_por: u.nome }, x)); });
+          _tirados(t).forEach(function (p) { _auditar(t.r.loja, u.nome, 'DOMINGO_SEM_FOLGA', { nome: p.nome, domingo: _mais(t.al.seg, DOM), seguidos: p.domSeguidos + 1, motivo: t.motivos[p.k] || 'Não informado', onde: 'conferência' }); });
           _auditar(t.r.loja, u.nome, 'CONFIRMAR_FOLGAS', { semana: t.al.seg, idx: t.al.idx, cargo: u.cargo, registrado_por: t.sess.nome, trocas: t.trocas });
           if (t.al.modo === 'trava' && window.gnTravasRegistro) window.gnTravasRegistro('folgas', t.sess.loja, ['folgas'], []);
         }
@@ -664,8 +845,12 @@
       var wd = aplicar(getComissoesWD(ad, t.al.idx), t.pessoas, t.folgas);
       wd._lastEdit = Date.now();
       ad[ch] = wd;
+      var excs = _excecoes(t);
+      excs.forEach(function (x) { if (x.sempre) { trocarTurma(ad, t.al.idx, x.nome, true); if (x.lugar) trocarTurma(ad, t.al.idx, x.lugar, false); } });
+      wd = ad[ch];
       var conf = Object.assign({}, ad.folgas_conf);
       conf[ch] = { em: new Date().toISOString(), por: u.nome, cargo: String(u.cargo || '').toLowerCase(), trocas: t.pessoas.filter(function (p) { return !_igual(p.base, t.folgas[p.k]); }).length };
+      if (excs.length) conf[ch].excecoes = excs;
       ad.folgas_conf = conf;
       if (await patchComissoesAllData(t.r.loja.comKey, ad, true) !== false) {
         try {
@@ -718,7 +903,7 @@
   }
 
   window.gnFolgas = { AVISO_SEMANA: AVISO_SEMANA, IDEAL_SEGUIDOS: IDEAL_SEGUIDOS, TRAVA_DESDE: TRAVA_DESDE, HORA_INICIO: HORA_INICIO, alvo: alvo, montar: montar, propor: propor, erro: erro,
-    aplicar: aplicar, maiorSequencia: maiorSequencia, diasSemGerencia: diasSemGerencia, podemAssumir: podemAssumir, passarVez: passarVez, verificar: verificar, mostrar: mostrar, fechar: fechar };
+    aplicar: aplicar, maiorSequencia: maiorSequencia, diasSemGerencia: diasSemGerencia, podemAssumir: podemAssumir, passarVez: passarVez, podeAutorizar: podeAutorizar, podemCobrir: podemCobrir, autorizar: autorizar, desautorizar: desautorizar, trocarTurma: trocarTurma, acimaDoLimite: acimaDoLimite, domingosSeguidos: domingosSeguidos, tirouDomingo: tirouDomingo, perguntarMotivo: perguntarMotivo, LOJAS_FORA: LOJAS_FORA, mesmaPessoa: _mesmaPessoa, verificar: verificar, mostrar: mostrar, fechar: fechar };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _iniciar);
   else _iniciar();

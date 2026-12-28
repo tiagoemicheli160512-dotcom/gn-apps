@@ -1,7 +1,7 @@
 // Avaliações › "Equipe primeiro" no celular (layout 2027, escolhido em 20/12/2026, gn-aval-equipe.js).
 // A tela inicial abre em "X de N em dia" + barra até os 50% + prazo, e uma chave Falta avaliar /
-// Em dia / Feitas. Cada pessoa que falta tem Avaliar (formulário de sempre já com o nome) ou
-// Continuar (rascunho dela). Feitas = lista de sempre. A conta é a do gn-aval-acesso.js (calcular).
+// Em dia / Fichas. Cada pessoa que falta tem Avaliar (formulário de sempre já com o nome) ou
+// Continuar (rascunho dela). A conta é a do gn-aval-acesso.js (calcular).
 //  - computador (≥ 768 px), gn_av_equipe = 'antigo', Maglia e falha da Escala ficam como antes.
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
@@ -88,25 +88,25 @@ const AVS = [AV('a1', 'Ana Souza - garçonete', '2026-12-01', true), AV('a2', 'D
   await p.evaluate(() => { const l = [...document.querySelectorAll('[data-av-pessoa]')].find(e => /Caio Ramos/.test(e.innerText)); [...l.querySelectorAll('button')].find(b => /Avaliar/.test(b.innerText)).click(); });
   await p.waitForTimeout(300);
   const form = await txt(p);
-  check('Avaliar abre o formulário com o nome', !(await p.evaluate(() => !!document.getElementById('av-equipe'))) && /Caio Ramos/.test(form) && /identifica/i.test(form), form.slice(0, 300));
+  check('Avaliar abre o formulário com o nome', !(await p.evaluate(() => !!document.getElementById('av-equipe'))) && /Caio Ramos/.test(form) && (await p.evaluate(() => (document.querySelector('#avt-form') || { dataset: {} }).dataset.q)) === '0', form.slice(0, 300));
   // Continuar abre o rascunho do Beto
   await p.evaluate(() => window._avIrPara && window._avIrPara('lista')); await p.waitForTimeout(300);
   await p.evaluate(() => { const l = [...document.querySelectorAll('[data-av-pessoa]')].find(e => /Beto Lima/.test(e.innerText)); [...l.querySelectorAll('button')].find(b => /Continuar/.test(b.innerText)).click(); });
   await p.waitForTimeout(300);
   const t2 = await txt(p);
-  check('Continuar abre o rascunho do Beto', /Beto Lima/.test(t2) && /identifica/i.test(t2) && !(await p.evaluate(() => !!document.getElementById('av-equipe'))), t2.slice(0, 300));
+  check('Continuar abre o rascunho do Beto', /Beto Lima/.test(t2) && !!(await p.evaluate(() => document.querySelector('#avt-form'))) && !(await p.evaluate(() => !!document.getElementById('av-equipe'))), t2.slice(0, 300));
   await p.evaluate(() => window._avIrPara && window._avIrPara('lista')); await p.waitForTimeout(300);
   // Em dia
   await toca(p, '[data-av-parte="dia"]');
   const dia = await txt(p);
   check('Em dia: Ana com Ver', /Ana Souza/.test(dia) && /Ver/.test(dia) && !/Caio Ramos/.test(dia), dia.slice(0, 400));
-  // Feitas = lista de sempre
+  // Fichas (26/12/2026): uma linha por pessoa no lugar de Feitas e Relatórios (e2e_aval_uma_pergunta.js)
   await toca(p, '[data-av-parte="feitas"]');
   const feitas = await txt(p);
-  check('Feitas: busca e cartões de sempre', await p.evaluate(() => !!document.getElementById('av-eq-feitas')) && (await p.evaluate(() => !!document.querySelector('input[placeholder*="Buscar colaborador"]'))) && /Editar/.test(feitas), feitas.slice(0, 400));
-  check('+ Nova avaliação e menu de baixo', await p.evaluate(() => !!document.getElementById('av-eq-nova')) && /Relatórios/.test(feitas));
+  check('Fichas: busca, uma linha por pessoa e o rascunho à parte', await p.evaluate(() => !!document.getElementById('av-eq-feitas') && !!document.getElementById('avt-busca') && document.querySelectorAll('[data-avt-pessoa]').length === 2) && /Beto Lima.*Continuar/.test(feitas), feitas.slice(0, 400));
+  check('+ Nova avaliação, e o relatório da loja dentro das fichas', await p.evaluate(() => !!document.getElementById('av-eq-nova') && !!document.getElementById('avt-rel-loja')) && !/Relatórios/.test(feitas));
   await toca(p, '#av-eq-nova');
-  check('+ Nova avaliação abre formulário vazio', /identifica/i.test(await txt(p)));
+  check('+ Nova avaliação abre formulário vazio', /Nova avaliação/.test(await txt(p)) && await p.evaluate(() => document.querySelector('#avt-form').dataset.q === '0' && document.getElementById('avt-comecar').disabled));
   await x.close();
 
   // ── Toda a equipe em dia ──

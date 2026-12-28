@@ -88,20 +88,20 @@ const CARGOS = ['gerente', 'sub_gerente'];
     /Bangu/.test(inicial.html) && /Nova América|NOVA AMERICA/.test(inicial.html) && /falta: Carol/.test(inicial.html));
 
   // ── 2. O cabeçalho diz o suficiente pra decidir se abre ───────────────────────────
-  check('o cabeçalho mantém a contagem de ativos', /2 ativos/.test(inicial.html));
+  check('o mesmo recado para 2 lojas conta como um só', /1 recado aberto/.test(inicial.html));
   check('e diz quantas lojas ainda não tiveram a gerência toda lendo',
-    /2 de 2 ainda sem a gerência toda/.test(inicial.html));
+    /falta leitura em 2 lojas/.test(inicial.html));
 
   leituras = [{ alerta_id: 1, usuario: 'Taynara' }, { alerta_id: 1, usuario: 'Carol' }];
   await carregar();
   const umaLida = await montar();
-  check('com uma loja completa, o resumo cai pra 1 de 2', /1 de 2 ainda sem a gerência toda/.test(umaLida.html));
+  check('com uma loja completa, o resumo cai pra 1 loja', /falta leitura em 1 loja ·/.test(umaLida.html));
 
   leituras = [{ alerta_id: 1, usuario: 'Taynara' }, { alerta_id: 1, usuario: 'Carol' }, { alerta_id: 2, usuario: 'Walter' }];
   await carregar();
   const todasLidas = await montar();
-  check('quando todas leram, o resumo avisa que vão encerrar sozinhos',
-    /A gerência de todas já leu/.test(todasLidas.html));
+  check('quando todas leram, o resumo diz que todos já leram',
+    /Todos já leram/.test(todasLidas.html));
 
   // ── 3. Abrir e o estado sobreviver ao re-render ───────────────────────────────────
   const depoisDeAbrir = await page.evaluate(() => {

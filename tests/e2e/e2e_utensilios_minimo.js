@@ -35,10 +35,10 @@ const saldo = n => Object.fromEntries(Array.from({ length: n }, (_, i) => ['peca
     const pedidos = [];
     await ctx.route('**/rest/v1/**', r => {
       const u = decodeURIComponent(r.request().url());
-      if (/gn_lojas\?loja=eq\./.test(u) && /select=all_data/.test(u)) {
+      if (/gn_lojas\?loja=eq\./.test(u) && /select=utensilios_saldo:all_data->utensilios_saldo/.test(u)) {
         pedidos.push(u);
         if (semRede) return r.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
-        return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ all_data: { utensilios_saldo: saldo(n) } }]) });
+        return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ utensilios_saldo: saldo(n) }]) });
       }
       return r.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
     });
@@ -56,7 +56,7 @@ const saldo = n => Object.fromEntries(Array.from({ length: n }, (_, i) => ['peca
   let r = await abrirApp({ n: 10 });
   check('Caixa, gerente de Bangu com 10 peças em 23/11: bloqueado', !!r.tela, r);
   check('a tela diz quantas tem, quantas faltam e o que fazer (📋 Contar)', /Hoje tem 10 — faltam 10/.test(r.tela || '') && /📋 Contar/.test(r.tela || '') && /Abrir Utensílios no Check-list/.test(r.tela || ''), r.tela);
-  check('busca a linha da loja pela chave do controle (BANGU)', r.pedidos.some(u => /gn_lojas\?loja=eq\.BANGU&select=all_data/.test(u)), r.pedidos);
+  check('busca a linha da loja pela chave do controle (BANGU)', r.pedidos.some(u => /gn_lojas\?loja=eq\.BANGU&select=utensilios_saldo:/.test(u)), r.pedidos);
   r = await abrirApp({ n: 10, cargo: 'sub_gerente' });
   check('sub-gerente também é bloqueado', !!r.tela);
   r = await abrirApp({ n: 20 });

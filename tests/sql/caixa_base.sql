@@ -28,7 +28,7 @@ create table gn_caixa_fechamento (id uuid primary key default gen_random_uuid(),
   venda_ifood numeric default 0, venda_online numeric default 0, total_sistema numeric, foto_sistema text, feijoada_inteira integer,
   feijoada_meia integer, rodizio_inteira integer, rodizio_meia integer, sem_cancelamento_por text, sem_cancelamento_em timestamptz,
   conferencia_loja jsonb, sem_transferencia_por text, sem_transferencia_em timestamptz, sem_nota10_por text, sem_nota10_em timestamptz,
-  sem_delivery_por text, sem_delivery_em timestamptz, unique (loja, data, turno),
+  sem_delivery_por text, sem_delivery_em timestamptz, fechado_por text, fechado_em timestamptz, unique (loja, data, turno),
   check (coalesce(feijoada_inteira,0) >= 0 and coalesce(feijoada_meia,0) >= 0 and coalesce(rodizio_inteira,0) >= 0 and coalesce(rodizio_meia,0) >= 0),
   check (status in ('ABERTO','FECHADO')), check (turno in ('DIA','NOITE')));
 create table gn_caixa_comprovante (id uuid primary key default gen_random_uuid(), fechamento_id uuid not null references gn_caixa_fechamento(id) on delete cascade,

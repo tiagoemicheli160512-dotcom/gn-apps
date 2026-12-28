@@ -144,7 +144,7 @@ function Banco(lista) {
     // ── 5. A mesma avaliação nos dois aparelhos ──
     caso('mesma avaliação', async () => {
       const cargo = 'Garçom/Garçonete';
-      const b = Banco([AV(1, 'Ana', { pontualidade: 3 })]);
+      const b = Banco([AV(1, 'Ana', { pontualidade: 3, cargo, criteriosSetor: Array(10).fill(3) })]); // completa, menos o uniforme: só fecha com tudo respondido
       const [A, B] = await Promise.all([aparelho(b, 'Gerente'), aparelho(b, 'Sub')]);
       await espera(300);
       await B.cartao('Ana', 'Editar'); await B.passo(13);            // o Sub abriu o rascunho antes

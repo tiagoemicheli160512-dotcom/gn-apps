@@ -154,10 +154,11 @@
     else if (m.status === 'Resolvido') pills = '<span class="utp-pill vd">confirmar</span>';
     else if (naoDescontada(m)) pills = '<span class="utp-pill am">não descontada</span>';
     var sub = [motivo(m), m.setor || '', quando(m)].filter(Boolean).join(' · ');
-    return '<button type="button" class="utp-lin' + (primeira ? ' primeira' : '') + '" data-utp-item="' + esc(m.id) + '" aria-expanded="' + ab + '">' +
+    // Incompleto é de preencher: fica aberto na lista. Os outros abrem por cima (gn-checklist-folha.js).
+    return (inc && !abertos[m.id] ? '<div>' : '<div data-rf="ut" data-k="' + esc(m.id) + '">') + '<button type="button" class="rf-cab utp-lin' + (primeira ? ' primeira' : '') + '" data-utp-item="' + esc(m.id) + '" aria-expanded="' + ab + '">' +
       '<span class="tx"><b>' + (q ? q + ' × ' : '') + esc(m.descricao || 'Peça sem nome') + '</b><small>' + esc(sub) + '</small></span>' + pills +
       '<span class="seta">' + (ab ? '▴' : '▾') + '</span></button>' +
-      (ab ? '<div class="utp-x">' + cartao(m) + '</div>' : '');
+      (ab ? '<div class="utp-x rf-det">' + cartao(m) + '</div>' : '') + '</div>';
   }
   function esperaHtml(lista) {
     var abertas = lista.filter(emAberto);
@@ -272,6 +273,11 @@
         var b = e.target.closest('button[data-utp-item]');
         if (!b) return;
         var id = b.getAttribute('data-utp-item');
+        var F = window.gnChecklistFolha;
+        if (F && F.ligado() && b.parentNode.hasAttribute('data-rf') && !abertos[id]) {
+          var a = document.activeElement; if (a && corpo.contains(a)) a.blur();   // grava o campo em que se estava
+          if (F.abrir('ut', id)) return;
+        }
         abertos[id] = !abertos[id];
         desenhar();
       });
@@ -301,9 +307,15 @@
     // sendo completado): redesenhar agora apagaria o que está sendo escrito. Mesma guarda da
     // lista de antes (carregarManutOficial → gnAdiarSeDigitando): refaz quando sair do campo.
     if (window.gnAdiarSeDigitando && window.gnAdiarSeDigitando(corpo, desenhar)) return;
+    // O cartão pode estar na folha que abre por cima: vale a mesma guarda.
+    if (window.gnAdiarSeDigitando && window.gnAdiarSeDigitando(document.querySelector('#ck-folha .gav'), desenhar)) return;
     corpo.innerHTML = parte === 'sal' ? saldoHtml(qb) : parte === 'qb' ? quebrasHtml(qb) : esperaHtml(lista);
+    window._utensPartesPronto();
   }
 
+  window._utensPartesPronto = function () {};     // a folha embrulha: pega o cartão a cada desenho
+  window._utensPartesDesenhar = desenhar;
+  window._utensPartesAbrir = function (id, sim) { if (sim) abertos[id] = true; else delete abertos[id]; };
   window._utensPartesAtualizar = depois;
   window._utensPartesParte = function (p) { if (p) { parte = p; depois(); } return document.querySelector('#tab-utensilios.utp-on') ? parte : 'antigo'; };
 

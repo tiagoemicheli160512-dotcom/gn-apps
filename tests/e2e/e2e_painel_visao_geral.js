@@ -150,6 +150,24 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   check('tocar na linha abre a venda dia a dia com os 7 dias da semana, sem sair da visão geral', e.barras === 7 && e.geralClasse, JSON.stringify({ barras: e.barras, g: e.geralClasse }));
   check('nada passa da largura do celular (390 px)', e.larg.doc <= e.larg.vp + 1 && e.larg.vg <= e.larg.vgCli + 1, JSON.stringify(e.larg));
 
+  // 25/12/2026: com a letra maior "Qua 23" quebrava em duas linhas e subia a barra; e as maiores ficavam iguais.
+  for (const w of [320, 360, 390]) {
+    await page.setViewportSize({ width: w, height: 900 });
+    const g = await page.evaluate(() => {
+      const antes = _dashFatDia, dias = (_dashPer === 'sem' ? _dashRangeOf(_dashOff()) : _weekRange(_dashSemanaOff())).dates;
+      _dashFatDia = {}; [203700, 167000, 156700, 47300].forEach((v, i) => { _dashFatDia[dias[i]] = v; }); renderDashboard();
+      const q = s => [...document.querySelectorAll('.vg-barras ' + s)].map(e => e.getBoundingClientRect());
+      const cx = document.querySelector('.vg-barras').getBoundingClientRect();
+      const o = { b: q('.b').map(x => [Math.round(x.bottom), x.height]), n: q('.n').map(x => [x.left, x.right, x.top]), cx: [cx.left, cx.right, cx.top], t: document.querySelector('.vg-barras').innerText };
+      _dashFatDia = antes; renderDashboard(); return o;
+    });
+    check(`gráfico da semana (${w} px): todas as barras na mesma linha de base`, new Set(g.b.map(x => x[0])).size === 1, JSON.stringify(g.b));
+    check(`gráfico da semana (${w} px): altura segue o valor`, [[1, 167 / 203.7], [2, 156.7 / 203.7], [3, 47.3 / 203.7]].every(([i, p]) => Math.abs(g.b[i][1] / g.b[0][1] - p) < .02), JSON.stringify(g.b));
+    check(`gráfico da semana (${w} px): números dentro do quadro e sem encostar`, g.n.every((x, i) => x[2] >= g.cx[2] - 1 && x[0] >= g.cx[0] - 1 && (!i || g.n[i - 1][1] <= x[0])), JSON.stringify(g.n));
+  }
+  await page.setViewportSize({ width: 390, height: 900 });
+  if (process.env.FOTO) { await page.evaluate(() => { const d = (_dashPer === 'sem' ? _dashRangeOf(_dashOff()) : _weekRange(_dashSemanaOff())).dates; _dashFatDia = {}; [203700, 167000, 156700, 47300].forEach((v, i) => { _dashFatDia[d[i]] = v; }); renderDashboard(); }); await page.locator('.vg-barras').screenshot({ path: process.env.FOTO }); }
+
   // Aba a aba
   await page.click('.vg-chave button:nth-child(2)'); await espera();
   e = await estado();

@@ -1124,6 +1124,8 @@
   .guia-legenda{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:12px;}
   .guia-legenda span{display:inline-flex;align-items:center;gap:6px;color:var(--t3);}
   .guia-dot{width:9px;height:9px;border-radius:3px;flex-shrink:0;display:inline-block;}
+  .cx-mes-dias{max-height:220px;overflow-y:auto;}
+  [data-rf="mes"]:not(.aberto)>.rf-det{display:none;}
   .guia-acc{background:var(--s2);border:1px solid var(--b1);border-radius:var(--r-lg);margin-bottom:8px;overflow:hidden;}
   .guia-acc summary{list-style:none;cursor:pointer;padding:13px 16px;display:flex;align-items:center;gap:10px;font-weight:700;font-size:14px;color:var(--t1);}
   .guia-acc summary::-webkit-details-marker{display:none;}
@@ -1155,6 +1157,7 @@
   .guia-callout.info{background:var(--gn-dim);}
   @media (max-width:480px){.guia-field{grid-template-columns:1fr;}}
 </style>
+<script src="gn-letras.js"></script>
 </head>
 <body>
 <!-- TELA DE LOGIN -->
@@ -1609,7 +1612,7 @@
   <!-- Histórico Comercial -->
   <div class="card p-4 mb-3">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-      <div style="font-size:12px;font-weight:700;">📊 Histórico Comercial da Semana</div>
+      <div style="font-size:12px;font-weight:700;">📊 Mais e menos vendidos da semana</div>
       <button class="btn-secondary" style="font-size:10px;padding:4px 9px;" onclick="loadHistoricoComercial()">🔄 Atualizar</button>
     </div>
     <div id="historico-comercial-container">
@@ -3083,12 +3086,31 @@ function getComissoesWD(allData, idx){
   if(!wd.brutos) wd.brutos=Array(7).fill(0);
   return wd;
 }
-async function fetchComissoesAllData(lojaKey){
+// A Escala inteira da loja (0,2 MB já comprimida) era baixada de novo a cada aba que se abria. Agora guarda a última
+// leitura e pergunta só o `rev`: não mudou = usa o que já veio (uma cópia nova pra cada chamada). Quem grava continua
+// protegido pelo `rev` em patchComissoesAllData. `direto` = sem perguntar (acabou de dar conflito, com certeza mudou).
+let _comissoesUltima = null;   // { loja, rev, texto }
+async function fetchComissoesAllData(lojaKey, direto){
+  const u = _comissoesUltima;
+  if(!direto && u && u.loja===lojaKey){
+    const r = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${lojaKey}&select=rev`,{headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const q = await r.json();
+    if(Array.isArray(q) && q.length===1 && q[0].rev === u.rev){
+      const ad = JSON.parse(u.texto);
+      _comissoesLido.set(ad, { rev: u.rev, texto: u.texto });
+      return ad;
+    }
+  }
   const res = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${lojaKey}&select=all_data,rev`,{headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}});
   if(!res.ok) throw new Error('HTTP '+res.status);
   const rows = await res.json();
   const ad = (rows.length && rows[0].all_data) ? rows[0].all_data : {};
-  if(rows.length && rows[0].rev != null) _comissoesLido.set(ad, { rev: rows[0].rev, texto: JSON.stringify(ad) });
+  if(rows.length && rows[0].rev != null){
+    const texto = JSON.stringify(ad);
+    _comissoesLido.set(ad, { rev: rows[0].rev, texto });
+    _comissoesUltima = { loja: lojaKey, rev: rows[0].rev, texto };
+  }
   return ad;
 }
 // De cada leitura: o `rev` da linha e o retrato dela (ver gnLinhaMudar em gn-lojas-config.js).
@@ -3115,7 +3137,7 @@ async function patchComissoesAllData(lojaKey, allData, umaVez){
     if(umaVez) return false;
     if(i>=7) throw new Error('outro aparelho está gravando a Escala ao mesmo tempo');
     await new Promise(z=>setTimeout(z, 60+Math.random()*240*(i+1)));
-    const fresco = await fetchComissoesAllData(lojaKey);
+    const fresco = await fetchComissoesAllData(lojaKey, true);
     const junto = window.gnMesclar3(JSON.parse(lido.texto), allData, fresco);
     Object.keys(allData).forEach(k=>{ if(!(k in junto)) delete allData[k]; });
     Object.assign(allData, junto);
@@ -4521,18 +4543,19 @@ async function renderResumoMensalCaixa(){
       </div>
     </div>
     ${rows.length===0?'<div style="text-align:center;padding:6px;color:var(--t2);font-size:10px;margin-top:6px;">Nenhum dado neste mês</div>':`
-      <div onclick="toggleCaixaMesExpandido()" style="text-align:center;margin-top:8px;padding-top:8px;border-top:1px solid #2a2a3a;cursor:pointer;color:var(--t1);font-size:10px;user-select:none;">
+      <div data-rf="mes" data-k="mes" class="${_caixaMesExpandido?'aberto':''}">
+      <div class="rf-cab" onclick="toggleCaixaMesExpandido()" style="text-align:center;margin-top:8px;padding-top:8px;border-top:1px solid #2a2a3a;cursor:pointer;color:var(--t1);font-size:10px;user-select:none;">
         ${_caixaMesExpandido ? '▾ Ocultar dias do mês' : '▸ Ver dias do mês'}
       </div>
-      ${_caixaMesExpandido ? `
+      <div class="rf-det">
         <div style="display:flex;justify-content:space-between;padding:6px 2px 2px;font-size:11px;color:var(--t3);text-transform:uppercase;">
           <div style="min-width:52px;">Dia</div>
           <div style="flex:1;text-align:right;">Entradas</div>
           <div style="flex:1;text-align:right;">Saídas</div>
           <div style="min-width:70px;text-align:right;">Saldo</div>
         </div>
-        <div style="max-height:220px;overflow-y:auto;">${diasHtml}</div>
-      ` : ''}
+        <div class="cx-mes-dias">${diasHtml}</div>
+      </div></div>
     `}
   `;
 }
@@ -4829,7 +4852,7 @@ function renderFichasTab(busca){
     const atu = f.atualizado_em ? '<div style="font-size:10px;color:var(--t2);margin-top:8px;">Atualizada em '+new Date(f.atualizado_em).toLocaleDateString('pt-BR')+(f.atualizado_por?' por '+_esc(f.atualizado_por):'')+'</div>' : '';
 
     return `
-    <details class="ficha-item" data-ficha="${f.num}" style="background:var(--s4);border:1px solid #2a2a2a;border-radius:12px;margin-bottom:8px;overflow:hidden;">
+    <details class="ficha-item" data-ficha="${f.num}" data-rf="ficha" data-k="${f.num}" style="background:var(--s4);border:1px solid #2a2a2a;border-radius:12px;margin-bottom:8px;overflow:hidden;">
       <summary style="display:flex;align-items:center;gap:8px;padding:11px 13px;cursor:pointer;list-style:none;-webkit-appearance:none;">
         <span style="width:8px;height:8px;border-radius:50%;background:${tp[1]};flex-shrink:0;"></span>
         <span style="font-size:10px;font-family:monospace;color:var(--t2);flex-shrink:0;min-width:28px;">${_esc(f.codigo)}</span>
@@ -4838,7 +4861,7 @@ function renderFichasTab(busca){
         <span style="font-size:10px;color:var(--t2);flex-shrink:0;">${insumos.length} item${insumos.length!==1?'s':''}</span>
         <span style="font-size:12px;color:var(--t2);flex-shrink:0;">▾</span>
       </summary>
-      <div style="padding:0 13px 12px 13px;border-top:1px solid #222;">
+      <div class="rf-det" style="padding:0 13px 12px 13px;border-top:1px solid #222;">
         <div style="font-size:11px;color:var(--t2);text-transform:uppercase;letter-spacing:0.5px;margin:8px 0 4px;">Insumos (por porção)</div>
         ${insumoHTML||'<div style="font-size:11px;color:var(--t2);">Sem insumos cadastrados</div>'}
         ${rend}${card}${obs}${atu}
@@ -5829,7 +5852,7 @@ function renderBancoHoras(){
         ${alertas.map(a=>{
           const vh = _bhValorHoraFunc(a.nome);
           const valorStr = vh>0 ? ' · <span style="font-size:11px;color:var(--t1);">'+_bhFmtR(_bhValorHoras(a.saldo,vh))+(a.saldo>0?' <span style="font-size:10px;">(+50%)</span>':'')+'</span>' : '';
-          return `<div style="display:flex;align-items:center;justify-content:space-between;padding:5px 0;border-bottom:1px solid rgba(0,0,0,0.05);">
+          return `<div class="let-fixa" style="display:flex;align-items:center;justify-content:space-between;padding:5px 0;border-bottom:1px solid rgba(0,0,0,0.05);">
             <span style="font-size:12px;color:var(--t1);font-weight:600;">${_esc(a.nome)}</span>
             <span style="font-size:12px;font-weight:800;font-family:'JetBrains Mono',monospace;color:${a.saldo>0?'#4ade80':'#f87171'};">${_bhFmtH(a.saldo)}${valorStr}</span>
           </div>`;
@@ -8878,7 +8901,7 @@ function _renderEscalaSemanal(){
         const ab=COMISSOES_STATUS_ABREV[st]||st.slice(0,2);
         const sc=ESCALA_STATUS_COLOR[st]||'#94a3b8';
         const hd=(f.horario_dias||[])[d];
-        const hdTag=ESCALA_PRESENTE_SET.has(st)&&hd?.entrada&&hd?.saida?`<div style="font-size:7px;color:var(--t1);margin-top:1px;white-space:nowrap;line-height:1.2">${hd.entrada}<br>${hd.saida}</div>`:'';
+        const hdTag=ESCALA_PRESENTE_SET.has(st)&&hd?.entrada&&hd?.saida?`<div class="esc-hora" style="font-size:11px;color:var(--t1);margin-top:1px;white-space:nowrap;line-height:1.2">${hd.entrada}<br>${hd.saida}</div>`:'';
         return `<td style="text-align:center;padding:4px 2px"><span style="font-size:10px;font-weight:700;color:${sc}">${ab}</span>${hdTag}</td>`;
       }).join('');
       return `<tr style="border-bottom:1px solid rgba(0,0,0,.04)">
@@ -8890,7 +8913,7 @@ function _renderEscalaSemanal(){
   }
 
   function _semanalTabela(lista){
-    return `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px">
+    return `<div class="let-fixa" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px">
       <thead><tr style="border-bottom:2px solid rgba(0,0,0,.1)">
         <th style="text-align:left;padding:6px 8px;font-size:10px;color:var(--t1)">Funcionário</th>${thDias}
       </tr></thead><tbody>${_semanalLinhas(lista)}</tbody></table></div>`;
@@ -9122,13 +9145,13 @@ async function _renderEscalaMensal(){
   const nomes = Object.keys(empMap).sort();
   if(!nomes.length){ container.innerHTML='<div style="text-align:center;padding:30px;color:var(--t1);font-size:12px;">Sem funcionários no mês.</div>'; return; }
 
-  const thDias = diasDoMes.map(d=>`<th style="font-size:10px;text-align:center;padding:3px 1px;color:var(--t1);min-width:26px;font-weight:600">${String(d.d).padStart(2,'0')}<br><span style="font-size:7px;color:var(--t2)">${d.nome.slice(0,1)}</span></th>`).join('');
+  const thDias = diasDoMes.map(d=>`<th style="font-size:10px;text-align:center;padding:3px 1px;color:var(--t1);min-width:26px;font-weight:600">${String(d.d).padStart(2,'0')}<br><span style="font-size:10px;color:var(--t2)">${d.nome.slice(0,1)}</span></th>`).join('');
 
   const rows = nomes.map(nome=>{
     const emp = empMap[nome];
     const tc  = ESCALA_TURNO_COLOR[emp.turno]||'#475569';
     const turnoAbrev = {MANHÃ:'Mnh',TARDE:'Trd',NOITE:'Not',MISTO:'Mix','':'—'}[emp.turno]||(emp.turno||'—').slice(0,3);
-    const setorBadge = emp.setor ? `<span style="font-size:7px;font-weight:700;color:var(--t1);background:rgba(245,217,138,.12);border-radius:3px;padding:1px 3px">${escHtml(emp.setor.slice(0,8))}</span>` : '';
+    const setorBadge = emp.setor ? `<span style="font-size:10px;font-weight:700;color:var(--t1);background:rgba(245,217,138,.12);border-radius:3px;padding:1px 3px">${escHtml(emp.setor.slice(0,8))}</span>` : '';
     const cells = diasDoMes.map(d=>{
       const st=emp.dias[`${d.m}-${d.d}`]||'';
       if(!st) return `<td style="text-align:center;padding:2px 1px"><span style="font-size:10px;color:#2d3748">—</span></td>`;
@@ -9143,7 +9166,7 @@ async function _renderEscalaMensal(){
     return `<tr style="border-bottom:1px solid rgba(0,0,0,.04)">
       <td style="padding:5px 8px;white-space:nowrap">
         <div style="font-size:10px;font-weight:600;color:var(--t1);max-width:110px;overflow:hidden;text-overflow:ellipsis">${escHtml(nome)}</div>
-        <div style="display:flex;gap:3px;flex-wrap:wrap;margin-top:2px">${setorBadge}<span style="font-size:10px;font-weight:700;color:${tc};background:${tc}20;border-radius:3px;padding:1px 4px">${turnoAbrev}</span>${emp.horario?`<span style="font-size:7px;color:var(--t2)">${escHtml(emp.horario)}</span>`:''}</div>
+        <div style="display:flex;gap:3px;flex-wrap:wrap;margin-top:2px">${setorBadge}<span style="font-size:10px;font-weight:700;color:${tc};background:${tc}20;border-radius:3px;padding:1px 4px">${turnoAbrev}</span>${emp.horario?`<span style="font-size:10px;color:var(--t2)">${escHtml(emp.horario)}</span>`:''}</div>
       </td>${cells}${hMesCell}</tr>`;
   }).join('');
 
@@ -9157,7 +9180,7 @@ async function _renderEscalaMensal(){
     return `<td style="text-align:center;padding:3px 1px"><span style="font-size:10px;font-weight:700;color:${cor}">${pct}%</span></td>`;
   }).join('');
 
-  container.innerHTML=`<div style="overflow-x:auto;-webkit-overflow-scrolling:touch;">
+  container.innerHTML=`<div class="let-fixa" style="overflow-x:auto;-webkit-overflow-scrolling:touch;">
     <table style="width:100%;border-collapse:collapse;font-size:10px">
       <thead>
         <tr style="border-bottom:2px solid rgba(0,0,0,.1)">
@@ -9211,6 +9234,7 @@ function updComissoesDia(i,d,sel){
   }
   // Entrar ou sair do meio turno muda a estrutura do dia (o coletor de turno aparece ou
   // some), então esse caso também exige redesenhar — não basta trocar o valor do select.
+  const tirouFolgaDom=d===6&&(comissoesWD.funcs[i]&&comissoesWD.funcs[i].dias||[])[6]==='FOLGA'&&['PRESENTE','MEIO TURNO'].includes(v);
   const eraMeioTurno=(comissoesWD.funcs[i]&&comissoesWD.funcs[i].dias[d])==='MEIO TURNO';
   const mudouMeioTurno=eraMeioTurno!==(v==='MEIO TURNO');
   const mutator=wd=>{ wd={...wd}; wd.funcs=[...wd.funcs]; const f={...wd.funcs[i]};
@@ -9223,6 +9247,32 @@ function updComissoesDia(i,d,sel){
   comissoesWD=mutator(comissoesWD);
   scheduleComissoesOp(mutator);
   if(diasFinal||mudouMeioTurno) renderComissoesFuncs();
+  if(tirouFolgaDom) _domingoPedirMotivo(i);
+}
+// Tirou a folga do domingo pela Equipe e a pessoa passa do limite de domingos seguidos: avisa e pergunta o
+// motivo (gn-folgas-domingo.js). A folga já está gravada; isto nunca impede nem espera. Sem rede, não pergunta.
+async function _domingoPedirMotivo(i){
+  try{
+    const G=window.gnFolgas, idx=comissoesWeekIdx, loja=comissoesLojaKey(), f=comissoesWD.funcs[i], dia=(COMISSOES_CAL[idx]||{days:[]}).days[6];
+    if(!G||!G.perguntarMotivo||!f||!f.nome||!f.sexo||!dia||G.LOJAS_FORA.includes(loja)) return;
+    if(/horista/i.test(f.tipo||'')||/estoque|estoquista/i.test(f.setor||'')) return;
+    const iso=`${dia.y}-${String(dia.m).padStart(2,'0')}-${String(dia.d).padStart(2,'0')}`;
+    if(new Date(iso+'T23:59:59')<new Date()) return;   // domingo que já passou é correção, não troca
+    const ad=await fetchComissoesAllData(loja);
+    if(!ad||(((ad.folgas_conf||{})[String(idx)]||{}).excecoes||[]).some(x=>x&&_comissoesNormNome(x.nome)===_comissoesNormNome(f.nome))) return;   // já autorizada com senha
+    const seguidos=G.domingosSeguidos(ad,idx,f), sexo=String(f.sexo).toUpperCase();
+    const ainda=()=>comissoesWeekIdx===idx&&comissoesLojaKey()===loja&&comissoesWD&&comissoesWD.funcs[i]&&comissoesWD.funcs[i].nome===f.nome&&['PRESENTE','MEIO TURNO'].includes(comissoesWD.funcs[i].dias[6]);
+    if(!G.acimaDoLimite(sexo,seguidos)||!ainda()) return;
+    const lojaChk=LOJA;
+    G.perguntarMotivo({nome:f.nome,sexo,seguidos,dia:iso.slice(8)+'/'+iso.slice(5,7)},motivo=>{
+      if(motivo===null){
+        if(ainda()){ updComissoesDia(i,6,{value:'FOLGA',setAttribute(){}}); renderComissoesFuncs(); }
+        else showToast('A escala mudou na tela. Confira a folga do domingo.','error');
+        return;
+      }
+      if(LOJA===lojaChk) _logAuditoriaChk('DOMINGO_SEM_FOLGA',{nome:f.nome,domingo:iso,seguidos,motivo,onde:'Equipe'});
+    });
+  }catch(e){ console.error('[GN:domingo-motivo]',e.message||e); }
 }
 
 // Dia ou noite no meio expediente: muda quanto aquele dia paga e, por tabela, o que sobra
@@ -10031,9 +10081,9 @@ function renderSetorItems(stateKey, setor){
           <label for="chk-${stateKey}_${setor}-${idx}" class="check-label">
             ${item} ${isSemanal?'<span class="semanal-tag">SEMANAL</span>':''}
           </label>
-          ${(()=>{ const _tp=!!((d.problema&&d.problema.trim())||d.fotoBase64);   // painel nasce aberto quando tem problema
-            return `<button class="btn-problema${_tp?' tem-prob btn-marcado':''}" id="probbtn-${stateKey}_${setor}-${idx}" style="--marca:#B45309" aria-pressed="${_tp?'true':'false'}" onclick="toggleProblem('${stateKey}','${setor}',${idx})">
-            ⚠️ ${_tp?'Problema anotado':'Problema'}
+          ${(()=>{ const _txt=!!(d.problema&&d.problema.trim()), _tp=_txt||!!d.fotoBase64;   // painel nasce aberto quando tem texto ou foto
+            return `<button class="btn-problema${_txt?' tem-prob':''}${_tp?' btn-marcado':''}" id="probbtn-${stateKey}_${setor}-${idx}" style="--marca:${_txt||!_tp?'#B45309':'#0F766E'}" aria-pressed="${_tp?'true':'false'}" onclick="toggleProblem('${stateKey}','${setor}',${idx})">
+            ${_probBtnRotulo(d)}
           </button>`; })()}
           <button class="btn-naoconf${d.naoConforme?' ativo':''}" id="nc-${stateKey}_${setor}-${idx}"
             onclick="toggleNaoConforme('${stateKey}','${setor}',${idx})">
@@ -10047,7 +10097,7 @@ function renderSetorItems(stateKey, setor){
             ${d.fotoBase64?`<div style="display:flex;align-items:flex-start;gap:8px;margin-top:4px;">
               <img src="${d.fotoBase64}" class="foto-thumb">
               <div>
-                <div style="font-size:11px;color:var(--t1);margin-bottom:4px;">📎 ${escHtml(d.fotoName||'salvo')}</div>
+                <div style="font-size:11px;color:var(--t1);margin-bottom:4px;overflow-wrap:anywhere;">📎 ${escHtml(d.fotoName||'salvo')}</div>
                 <button class="btn-danger" style="font-size:10px;padding:3px 8px;" onclick="deleteFotoChecklist('${stateKey}','${setor}',${idx})">🗑 Excluir foto</button>
               </div>
             </div>`:''}
@@ -10570,18 +10620,24 @@ function toggleProblem(stateKey, setor, idx){
   _probBtnSync(stateKey, setor, idx);
 }
 // Botão ⚠️ Problema: marcado enquanto o campo está aberto; "Problema anotado" (sinal âmbar)
-// quando o item já tem texto ou foto, mesmo fechado.
+// quando o item já tem texto, mesmo fechado.
+// Foto sozinha é comprovação do item feito, não problema (25/12/2026: 219 fotos da Nova América em 8 dias
+// apareciam como "Problema anotado"). Problema é o texto escrito.
+function _probBtnRotulo(d){
+  return d.problema&&d.problema.trim() ? '⚠️ Problema anotado' : d.fotoBase64 ? '📷 Com foto' : '⚠️ Problema';
+}
 function _probBtnSync(stateKey, setor, idx){
   const btn=document.getElementById(`probbtn-${stateKey}_${setor}-${idx}`);
   const pan=document.getElementById(`prob-${stateKey}_${setor}-${idx}`);
   if(!btn) return;
   const d=(state[stateKey]&&state[stateKey][setor]&&state[stateKey][setor][idx])||{};
-  const tem=!!((d.problema&&d.problema.trim())||d.fotoBase64);
+  const tem=!!(d.problema&&d.problema.trim());
   const aberto=!!(pan&&pan.classList.contains('open'));
   btn.classList.toggle('tem-prob', tem);
   btn.classList.toggle('btn-marcado', aberto);
   btn.setAttribute('aria-pressed', aberto?'true':'false');
-  btn.textContent='⚠️ '+(tem?'Problema anotado':'Problema');
+  btn.style.setProperty('--marca', !tem&&d.fotoBase64?'#0F766E':'#B45309');
+  btn.textContent=_probBtnRotulo(d);
 }
 function updateProblema(stateKey, setor, idx){
   if(!state[stateKey][setor]) state[stateKey][setor]={};
@@ -11252,9 +11308,9 @@ async function _carregarCarnesAutoLojas(force){
       contagensRows = data||[];
     }
 
-    const {data:lojaRows, error:eLoja} = await sb.from('gn_lojas').select('all_data').eq('loja', userKey).limit(1);
+    const {data:lojaRows, error:eLoja} = await sb.from('gn_lojas').select(gnCampos('entradasAll')).eq('loja', userKey).limit(1);
     if(eLoja) throw eLoja;
-    const entradasAllLojas = (lojaRows && lojaRows[0] && lojaRows[0].all_data && lojaRows[0].all_data.entradasAll) || {};
+    const entradasAllLojas = ((gnComAllData((lojaRows||[])[0]) || {}).all_data || {}).entradasAll || {};
     const entradasSemana = entradasAllLojas[userKey+'|'+semanaIni] || [];
 
     // Entregas confirmadas da semana (aba Entregas do app Lojas): é o que a loja conferiu e
@@ -11940,7 +11996,7 @@ function renderFaltas(){
           ${f.fotoBase64?`<div style="display:flex;align-items:flex-start;gap:8px;margin-top:4px;">
             <img src="${f.fotoBase64}" class="foto-thumb">
             <div>
-              <div style="font-size:11px;color:var(--t1);margin-bottom:4px;">📎 ${escHtml(f.fotoName||'salvo')}</div>
+              <div style="font-size:11px;color:var(--t1);margin-bottom:4px;overflow-wrap:anywhere;">📎 ${escHtml(f.fotoName||'salvo')}</div>
               <button class="btn-danger" style="font-size:10px;padding:3px 8px;" onclick="deleteFotoFalta(${f.id})">🗑 Excluir foto</button>
             </div>
           </div>`:''}
@@ -12415,7 +12471,7 @@ function _utensNomesSugeridos(){
 async function carregarManutOficial(){
   try{
     const ck=comissoesLojaKey();
-    const {data,error}=await sb.from('gn_lojas').select('all_data').eq('loja',ck).maybeSingle();
+    const {data:_lin,error}=await sb.from('gn_lojas').select(gnCampos('manut_oficial_items','utensilios_saldo')).eq('loja',ck).maybeSingle(), data=gnComAllData(_lin);
     state.manutOficial=(!error&&data&&Array.isArray(data.all_data?.manut_oficial_items))
       ? data.all_data.manut_oficial_items : [];
     // O saldo de utensílios vem da MESMA leitura — nenhuma consulta a mais.
@@ -12603,7 +12659,7 @@ function _manutCardHtml(m){
           ${m.fotoBase64?`<div style="display:flex;align-items:flex-start;gap:8px;margin-top:4px;">
             <img src="${m.fotoBase64}" class="foto-thumb">
             <div>
-              <div style="font-size:11px;color:var(--t1);margin-bottom:4px;">📎 ${escHtml(m.fotoName||'salvo')}</div>
+              <div style="font-size:11px;color:var(--t1);margin-bottom:4px;overflow-wrap:anywhere;">📎 ${escHtml(m.fotoName||'salvo')}</div>
               <button class="btn-danger" style="font-size:10px;padding:3px 8px;" onclick="deleteFotoManut(${m.id})">🗑 Excluir foto</button>
             </div>
           </div>`:''}</div>
@@ -15196,6 +15252,12 @@ function _aplicarColapsoAbas(colapsar, segurarConteudo){
   document.body.classList.add('tabs-collapsed');
   const depois = raiz.scrollHeight;
   document.body.style.paddingBottom = Math.max(0, antes - depois) + 'px';
+  // Sem a grade a página coube na tela: a altura medida é a da tela, não a do conteúdo, e a sobra ficava curta. Mede com
+  // folga (aí o conteúdo passa da tela) e tira o excesso.
+  if(raiz.scrollHeight < antes){
+    document.body.style.paddingBottom = antes + 'px';
+    document.body.style.paddingBottom = Math.max(0, antes - (raiz.scrollHeight - antes)) + 'px';
+  }
   if(conteudo){
     const subiu = topoAntes - conteudo.getBoundingClientRect().top;
     if(subiu > 0) window.scrollTo(0, Math.max(0, y - subiu));
@@ -15838,6 +15900,8 @@ const HISTORICO_AUDIT_ACOES = {
   EXCLUIR_FOTO_FUNC:        { icon: '🗑️', label: 'Excluiu foto de funcionário',      cor: '#f87171' },
   EXCLUIR_FUNCIONARIO:      { icon: '🗑️', label: 'Removeu funcionário da escala',    cor: '#f87171' },
   FOLGA_NO_BLOQUEIO:        { icon: '🌴', label: 'Marcou folga na tela de bloqueio', cor: '#22d3ee' },
+  DOMINGO_SEM_FOLGA:        { icon: '☀️', label: 'Tirou a folga do domingo',        cor: '#f59e0b' },
+  TROCA_DOMINGO_AUTORIZADA: { icon: '🔓', label: 'Autorizou troca de domingo',      cor: '#4ade80' },
   EFETIVAR_ESCALA_5X2:      { icon: '✅', label: 'Efetivou a escala 5x2',            cor: '#4ade80' },
 };
 
@@ -15852,6 +15916,8 @@ function _formatarDetalhesAuditoriaChk(acao, d){
   if(!d) return '';
   try{
     if(acao==='EFETIVAR_ESCALA_5X2')      return `a partir de ${d.semana_ini||''} — ${d.pessoas||0} pessoas, validada por ${d.validado_por||''}`;
+    if(acao==='DOMINGO_SEM_FOLGA')        return `${d.nome||''} — domingo ${fmtBR(d.domingo)}, ${d.seguidos} seguidos — ${d.motivo||''}`;
+    if(acao==='TROCA_DOMINGO_AUTORIZADA') return `${d.nome||''} trabalha no domingo ${fmtBR(d.domingo)}${d.lugar?', '+d.lugar+' folga no lugar':''} — ${d.motivo||''}${d.detalhe?' ('+d.detalhe+')':''}`;
     if(acao==='FOLGA_NO_BLOQUEIO')        return `${d.dia||''} — ${(d.pessoas||[]).map(p=>p.nome).join(', ')}`;
     if(acao==='EXCLUIR_MANUTENCAO')       return `${d.setor||''} — ${d.descricao||''}${d.motivo?' · motivo: '+d.motivo:''}`;
     if(acao==='CONFIRMAR_MANUTENCAO')     return `${d.setor||''} — ${d.descricao||''}`;
@@ -16165,7 +16231,7 @@ function renderSupervisao(){
             <div style="display:flex;align-items:center;gap:8px;margin-top:6px;">
               <img src="${setorData[item.key+'_foto']}" class="foto-thumb" style="width:52px;height:52px;">
               <div>
-                <div style="font-size:11px;color:var(--t1);margin-bottom:4px;">📎 Foto anexada</div>
+                <div style="font-size:11px;color:var(--t1);margin-bottom:4px;overflow-wrap:anywhere;">📎 Foto anexada</div>
                 <button class="btn-danger" style="font-size:10px;padding:3px 8px;"
                   onclick="deleteSupFoto('${setor.key}','${item.key}')">🗑 Remover</button>
               </div>
@@ -16352,7 +16418,7 @@ function renderSupervisaoCozinha(){
             <div style="display:flex;align-items:center;gap:8px;margin-top:6px;">
               <img src="${setorData[item.key+'_foto']}" class="foto-thumb" style="width:52px;height:52px;">
               <div>
-                <div style="font-size:11px;color:var(--t1);margin-bottom:4px;">📎 Foto anexada</div>
+                <div style="font-size:11px;color:var(--t1);margin-bottom:4px;overflow-wrap:anywhere;">📎 Foto anexada</div>
                 <button class="btn-danger" style="font-size:10px;padding:3px 8px;"
                   onclick="deleteCozFoto('${setor.key}','${item.key}')">🗑 Remover</button>
               </div>
@@ -19035,7 +19101,7 @@ async function _aberturaMontar(){
   // Já viu hoje? A leitura é por pessoa: o aparelho do balcão é o mesmo pra todo mundo.
   let jaViu = false;
   try{
-    const { data } = await sb.from('gn_lojas').select('all_data').eq('loja', ck).maybeSingle();
+    const data = gnComAllData((await sb.from('gn_lojas').select(gnCampos('abertura_leitura')).eq('loja', ck).maybeSingle()).data);
     const reg = ((data && data.all_data && data.all_data.abertura_leitura) || {})[hojeISO] || {};
     jaViu = !!reg[_aberturaPessoa()];
   }catch(e){
@@ -20003,8 +20069,9 @@ async function _checarUtensiliosMinimo() {
   if (!_temAcessoAbaChecklist('utensilios')) return null;
   let n;
   try {
-    const { data, error } = await sb.from('gn_lojas').select('all_data').eq('loja', comissoesLojaKey()).maybeSingle();
+    const { data: lin, error } = await sb.from('gn_lojas').select(gnCampos('utensilios_saldo')).eq('loja', comissoesLojaKey()).maybeSingle();
     if (error) throw error;
+    const data = gnComAllData(lin);
     const saldo = data && data.all_data && data.all_data.utensilios_saldo;
     n = (saldo && typeof saldo === 'object') ? Object.keys(saldo).length : 0;
   } catch (e) { return null; }
@@ -22421,8 +22488,9 @@ function removerDoc(id){
 
 function _diasDoc(iso){
   if(!iso) return null;
-  const hoje=new Date(); hoje.setHours(0,0,0,0);
-  return Math.round((new Date(iso+'T12:00:00')-hoje)/(86400000));
+  // Meio-dia contra meio-dia: com a meia-noite de hoje, meio dia a mais arredondava pra cima e
+  // o documento que vencia hoje aparecia com 1 dia de folga (até 26/12/2026).
+  return Math.round((new Date(iso+'T12:00:00')-new Date(hojeLocal()+'T12:00:00'))/86400000);
 }
 
 function _corBorda(dias){
@@ -22568,39 +22636,41 @@ async function loadHistoricoComercial(){
   if(!container) return;
   container.innerHTML='<div style="text-align:center;color:var(--t2);font-size:11px;padding:12px;">⏳ Carregando...</div>';
   try{
+    // Vendidos do dia (lançados e assinados pela gerência). Até 26/12/2026 lia checklist_diario.vendas, que ninguém
+    // preenche desde 11/08: dizia sempre "sem dados". `q` já inclui o delivery.
     const ref=new Date(); ref.setDate(ref.getDate()-7);
     const from7=ref.getFullYear()+'-'+String(ref.getMonth()+1).padStart(2,'0')+'-'+String(ref.getDate()).padStart(2,'0');
-    const {data,error}=await sb.from('checklist_diario').select('data_operacao,vendas').eq('loja',LOJA).gte('data_operacao',from7).order('data_operacao',{ascending:false});
+    const lojaVend=(window.gnLojaPorChave(LOJA)||{}).userKey||LOJA;
+    const {data,error}=await sb.from('gn_vendidos_diario').select('data,itens').eq('loja',lojaVend).gte('data',from7).lt('data',hojeLocal());
     if(error) throw error;
-    const agg={};
-    (data||[]).forEach(row=>{
-      if(!row.vendas) return;
-      Object.entries(row.vendas).forEach(([cod,qtd])=>{
-        agg[cod]=(agg[cod]||0)+(parseInt(qtd)||0);
-      });
-    });
-    const lookup={};
-    PRATOS_VENDA.forEach(p=>{ lookup[p.c]=p.n; });
-    const items=Object.entries(agg).filter(([,q])=>q>0).sort((a,b)=>b[1]-a[1]);
+    const agg={}, lookup={};
+    (data||[]).forEach(r=>Object.entries(r.itens||{}).forEach(([cod,it])=>{
+      const q=parseFloat(it&&it.q)||0;
+      if(q<=0||/EMBALAGEM/i.test(it.nome||cod)) return;
+      agg[cod]=(agg[cod]||0)+q; lookup[cod]=it.nome||cod;
+    }));
+    const items=Object.entries(agg).sort((a,b)=>b[1]-a[1]);
     if(!items.length){
-      container.innerHTML='<div style="text-align:center;color:var(--t2);font-size:11px;padding:12px;">Sem dados de vendas nos últimos 7 dias.</div>';
+      container.innerHTML='<div style="text-align:center;color:var(--t2);font-size:11px;padding:12px;">Nenhum dia com os Vendidos lançados nos últimos 7 dias. Lance em Check-list › Vendidos.</div>';
       return;
     }
+    const nDias=(data||[]).length;
     const top5=items.slice(0,5);
-    const bot5=items.filter(([,q])=>q>0).sort((a,b)=>a[1]-b[1]).slice(0,5);
+    const bot5=items.slice(5).sort((a,b)=>a[1]-b[1]).slice(0,5);   // quem já está nos mais vendidos não repete
     const row=([cod,qtd])=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid rgba(0,0,0,.05)">
-      <span style="font-size:11px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${lookup[cod]||cod}</span>
-      <span style="font-size:12px;font-weight:800;font-family:monospace;color:var(--t1);margin-left:8px">${qtd}</span>
+      <span style="font-size:11px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(lookup[cod]||cod)}</span>
+      <span style="font-size:12px;font-weight:800;font-family:monospace;color:var(--t1);margin-left:8px">${Math.round(qtd).toLocaleString('pt-BR')}</span>
     </div>`;
     container.innerHTML=`
+      <div style="font-size:10px;color:var(--t2);margin-bottom:8px">Dos Vendidos lançados: ${nDias} dia${nDias>1?'s':''} dos últimos 7.</div>
       <div style="margin-bottom:10px">
         <div style="font-size:10px;font-weight:700;color:var(--t1);margin-bottom:5px">🔼 Mais Vendidos (7 dias)</div>
         ${top5.map(row).join('')}
       </div>
-      <div>
+      ${bot5.length?`<div>
         <div style="font-size:10px;font-weight:700;color:var(--t1);margin-bottom:5px">🔽 Menos Vendidos (7 dias)</div>
         ${bot5.map(row).join('')}
-      </div>`;
+      </div>`:''}`;
   }catch(e){
     container.innerHTML='<div style="color:var(--t1);font-size:11px;padding:8px;">Erro ao carregar histórico.</div>';
   }
@@ -22677,6 +22747,9 @@ function _renderDatasEspeciaisReminder(elId, maxItems) {
 let _gestaoMes = null, _gestaoAno = null;
 let _gestaoView = 'mensal'; // 'diario' | 'semanal' | 'mensal'
 let _gestaoSemIni = null, _gestaoDataDia = null;
+// Venda de antes de a loja usar o app (gn_venda_historico): _gestaoHist['2026-01'] = mês, ['2026-02-17'] = data.
+// _gestaoFatEsp = venda da mesma data especial no ano anterior, quando ela caiu em outro mês.
+let _gestaoHist = {}, _gestaoFatEsp = {};
 let _gestaoFatAtual = {}, _gestaoFatAnt = {}, _gestaoCMV = {}, _gestaoFuncCount = {};
 let _gestaoWeekData = null, _gestaoDayRow = null, _gestaoDayCMV = 0;
 let _gestaoLoja = null;        // null = usa LOJA logado
@@ -22852,9 +22925,9 @@ const GUIA_SECOES = [
 ];
 function renderGuia() {
   const secoesHtml = GUIA_SECOES.map(s => `
-    <details class="guia-acc" id="guia-${s.id}">
+    <details class="guia-acc" id="guia-${s.id}" data-rf="guia" data-k="${s.id}">
       <summary><span class="guia-num">${s.num}</span> ${s.titulo}</summary>
-      <div class="guia-acc-body">
+      <div class="guia-acc-body rf-det">
         <div class="guia-badges">${s.roles.map(_guiaBadge).join('')}</div>
         <p class="guia-purpose">${s.resumo}</p>
         ${s.corpo}
@@ -22894,6 +22967,22 @@ async function renderGestao(opts) {
   if (silencioso && Math.abs(window.scrollY - rolagem) > 1) window.scrollTo(0, rolagem);
 }
 
+// Só as notas da própria loja: a linha de São Gonçalo guarda uma cópia antiga das notas da Caxias (chaves
+// "CAXIAS|…", até out/2026), que entrava no CMV dela.
+function _gestaoEntradasDaLoja(entradasAll) {
+  const minha = LOJA_MAP[LOJA]||LOJA;
+  return Object.keys(entradasAll||{}).filter(k=>k.split('|')[0]===minha).flatMap(k=>Array.isArray(entradasAll[k])?entradasAll[k]:[]);
+}
+// Mesma data especial no ano anterior, pelo NOME: Carnaval, Sexta-feira Santa, Corpus Christi, Mães e Pais
+// mudam de dia todo ano. Quem calcula é o gn-venda-hist.js (Páscoa); sem ele, vale a lista daqui.
+function _gestaoDataAnoAnt(f) {
+  const ant = Number(f.data.slice(0,4))-1;
+  let l = [];
+  try { l = window.gnVendaHist ? window.gnVendaHist.datasAno(ant, LOJA) : []; } catch(e) {}
+  const x = l.find(d=>(d.chave||d.nome)===f.nome) || _getDatasEspeciais(ant).find(d=>d.nome===f.nome);
+  return x ? x.data : `${ant}-${f.data.slice(5)}`;
+}
+
 async function _loadGestaoData() {
   const a = _gestaoAno, m = _gestaoMes;
   const pad = n => String(n).padStart(2,'0');
@@ -22901,21 +22990,28 @@ async function _loadGestaoData() {
   const to    = `${a}-${pad(m+1)}-${pad(new Date(a,m+1,0).getDate())}`;
   const fromA = `${a-1}-${pad(m+1)}-01`;
   const toA   = `${a-1}-${pad(m+1)}-${pad(new Date(a-1,m+1,0).getDate())}`;
-  _gestaoFatAtual = {}; _gestaoFatAnt = {}; _gestaoCMV = {}; _gestaoFuncCount = {};
+  _gestaoFatAtual = {}; _gestaoFatAnt = {}; _gestaoCMV = {}; _gestaoFuncCount = {}; _gestaoHist = {}; _gestaoFatEsp = {};
   if (!sb || !LOJA) return;
+  const vendaDe = r => (parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0);
+  // Sexta-feira Santa de 2027 é 26/03, a de 2026 foi 03/04: a data do ano anterior pode ser de outro mês.
+  const espFora = _getDatasEspeciais(a).filter(f=>f.data.startsWith(`${a}-${pad(m+1)}`)).map(f=>_gestaoDataAnoAnt(f)).filter(d=>d<fromA||d>toA);
   try {
-    const [r1, r2, lojaRow, comissoesDt] = await Promise.all([
+    const [r1, r2, lojaRow, comissoesDt, hist, esp] = await Promise.all([
       sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery').eq('loja',LOJA).gte('data_operacao',from).lte('data_operacao',to),
       sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery').eq('loja',LOJA).gte('data_operacao',fromA).lte('data_operacao',toA),
-      sb.from('gn_lojas').select('all_data').eq('loja',LOJA_MAP[LOJA]||LOJA).maybeSingle(),
-      fetchComissoesAllData(comissoesLojaKey()).catch(()=>({}))
+      sb.from('gn_lojas').select(gnCampos('entradasAll')).eq('loja',LOJA_MAP[LOJA]||LOJA).maybeSingle().then(r=>({...r,data:gnComAllData(r.data)})),
+      fetchComissoesAllData(comissoesLojaKey()).catch(()=>({})),
+      sb.from('gn_venda_historico').select('tipo,ref,valor,fechada').eq('loja',LOJA),
+      espFora.length ? sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery').eq('loja',LOJA).in('data_operacao',espFora) : {data:[]}
     ]);
     if (r1.error) return;
+    ((hist&&hist.data)||[]).forEach(r => { const v=parseFloat(r.valor)||0; if(!r.fechada && v>0) _gestaoHist[r.ref]=v; });
+    ((esp&&esp.data)||[]).forEach(r => { const v=vendaDe(r); if(v>0) _gestaoFatEsp[(r.data_operacao||'').slice(0,10)]=v; });
     (r1.data||[]).forEach(r => { const v=(parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0); const k=(r.data_operacao||'').slice(0,10); _gestaoFatAtual[k]=(_gestaoFatAtual[k]||0)+v; });
     (r2.data||[]).forEach(r => { const v=(parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0); const k=(r.data_operacao||'').slice(0,10); _gestaoFatAnt[k]=(_gestaoFatAnt[k]||0)+v; });
     // CMV de compras: custo das entradas de NF registradas no app Lojas, filtradas por data da nota
     const entradasAll = (lojaRow?.data?.all_data?.entradasAll) || {};
-    const entradasFlat = Object.values(entradasAll).flat();
+    const entradasFlat = _gestaoEntradasDaLoja(entradasAll);
     entradasFlat.forEach(e => {
       const dia = (e.dataNF||'').slice(0,10);
       if(dia >= from && dia <= to) {
@@ -22950,13 +23046,15 @@ function _renderGestaoContent(el) {
   const tipoIcon = {nacional:'🏛️', comercial:'🛍️', estadual:'🗺️', municipal:'🏙️'};
 
   let totAtual=0, totAnt=0, totCMV=0;
+  // Dia sem venda no Check-list: vale o que a loja lançou daquela data (vendas de 2026 pro comparativo).
+  const vendaDia = (mapa, iso) => mapa[iso] || _gestaoHist[iso] || 0;
   const dias = [];
   for (let d=1; d<=lastDay; d++) {
     const ds = `${a}-${pad(m+1)}-${pad(d)}`;
     const dsA= `${a-1}-${pad(m+1)}-${pad(d)}`;
     const fw = new Date(a,m,d).getDay();
-    const fat = _gestaoFatAtual[ds]||0;
-    const fatA= _gestaoFatAnt[dsA]||0;
+    const fat = vendaDia(_gestaoFatAtual, ds);
+    const fatA= vendaDia(_gestaoFatAnt, dsA);
     const cmv = _gestaoCMV[ds]||0;
     const func= _gestaoFuncCount[ds]||0;
     const feriado = datasEsp.find(f=>f.data===ds);
@@ -22964,34 +23062,43 @@ function _renderGestaoContent(el) {
     dias.push({d,ds,dsA,fw,fat,fatA,cmv,func,feriado,isFuture:ds>hojeStr,isHoje:ds===hojeStr});
   }
 
+  // Por funcionário e CMV usam os dias; o mês que a loja lançou inteiro vale mais que os dias soltos (mesma
+  // regra do Comparativo 2027 e do "Ano × ano passado").
+  const totDias = totAtual;
+  const mesInfAtual = _gestaoHist[`${a}-${pad(m+1)}`], mesInfAnt = _gestaoHist[`${a-1}-${pad(m+1)}`];
+  if (mesInfAtual) totAtual = mesInfAtual;
+  if (mesInfAnt) totAnt = mesInfAnt;
   const delta = totAtual - totAnt;
-  const deltaPct = totAnt>0 ? ((delta/totAnt)*100).toFixed(1) : null;
-  const cmvPct = totAtual>0 ? (totCMV/totAtual*100).toFixed(1) : null;
+  // Mês em andamento contra o mês cheio do ano anterior daria sempre "caiu 80%".
+  const emAndamento = isCurrentMonth && hojeStr < `${a}-${pad(m+1)}-${pad(lastDay)}`;
+  const deltaPct = totAnt>0 && totAtual>0 && !emAndamento ? ((delta/totAnt)*100).toFixed(1) : null;
+  const cmvPct = totDias>0 && !mesInfAtual ? (totCMV/totDias*100).toFixed(1) : null;
   const cmvColor = !cmvPct?'#888':parseFloat(cmvPct)>35?'#f87171':parseFloat(cmvPct)>28?'#fbbf24':'#4ade80';
   const maxFat = Math.max(...dias.map(d=>Math.max(d.fat,d.fatA,1)));
 
   let funcDias=0, funcSoma=0;
   dias.forEach(({fat,func}) => { if(fat>0 && func>0){ funcDias++; funcSoma+=func; } });
   const avgFunc = funcDias>0 ? funcSoma/funcDias : 0;
-  const fatPerFuncMes = avgFunc>0 ? totAtual/avgFunc : 0;
+  const fatPerFuncMes = avgFunc>0 ? totDias/avgFunc : 0;
   const _qdrClr = r => !r?'#666':r>=18000?'#4ade80':r>=15000?'#fbbf24':'#f87171';
   const _qdrLabel = r => !r?'—':r>=18000?'✓ Quadro OK':r>=15000?'⚠ Atenção':'✗ Quadro acima';
 
   // Summary cards
-  const sumHtml = `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px">
-    <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px;text-align:center">
+  const sumHtml = `<div class="let-fixa" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px">
+    <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px 4px;text-align:center">
       <div style="font-size:11px;color:var(--t1);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">${MESES[m]} ${a}</div>
-      <div style="font-size:16px;font-weight:700;color:var(--t1);font-family:Consolas,monospace">${_fmtBRL(totAtual)}</div>
+      <div style="font-size:clamp(12px,3.6vw,16px);font-weight:700;color:var(--t1);font-family:Consolas,monospace">${_fmtBRL(totAtual)}</div>
     </div>
-    <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px;text-align:center">
+    <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px 4px;text-align:center">
       <div style="font-size:11px;color:var(--t1);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">${MESES[m]} ${a-1}</div>
-      <div style="font-size:16px;font-weight:700;color:var(--t1);font-family:Consolas,monospace">${_fmtBRL(totAnt)}</div>
+      <div style="font-size:clamp(12px,3.6vw,16px);font-weight:700;color:var(--t1);font-family:Consolas,monospace">${_fmtBRL(totAnt)}</div>
     </div>
-    <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px;text-align:center">
+    <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px 4px;text-align:center">
       <div style="font-size:11px;color:var(--t1);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">Variação</div>
-      <div style="font-size:16px;font-weight:700;font-family:Consolas,monospace;color:${delta>=0?'#4ade80':'#f87171'}">${delta>=0?'+':''}${deltaPct!==null?deltaPct+'%':'—'}</div>
+      <div style="font-size:clamp(12px,3.6vw,16px);font-weight:700;font-family:Consolas,monospace;color:${deltaPct===null?'var(--t3)':delta>=0?'#4ade80':'#f87171'}">${deltaPct!==null?(delta>=0?'+':'')+deltaPct+'%':'—'}</div>
+      ${emAndamento&&totAnt>0?'<div style="font-size:10px;color:var(--t3)">mês em andamento</div>':''}
     </div>
-  </div>`;
+  </div>${mesInfAnt||mesInfAtual?`<div style="font-size:10px;color:var(--t3);margin:-6px 0 12px;text-align:center">${MESES[m]} de ${mesInfAnt?a-1:a}: total informado pela loja (antes do app ou com o mês incompleto no Check-list).</div>`:''}`;
 
   // CMV de compras (o que entrou de NF). O teórico (vendas × ficha técnica) mora no
   // Painel › CMV teórico × real, com as fichas oficiais (gn_fichas_tecnicas) — o daqui
@@ -23037,7 +23144,7 @@ function _renderGestaoContent(el) {
     const dltC = dlt===null?'#555':parseFloat(dlt)>=0?'#4ade80':'#f87171';
     const dColor = fw===0?'#f87171':fw===6?'#fbbf24':'#aaa';
     const bg = isHoje?'background:rgba(124,131,253,0.08);':'';
-    const ferBadge = feriado?`<span style="font-size:7px;background:rgba(251,191,36,0.2);color:var(--t1);border-radius:3px;padding:1px 3px;margin-left:3px">${feriado.nome}</span>`:'';
+    const ferBadge = feriado?`<span style="font-size:10px;background:rgba(251,191,36,0.2);color:var(--t1);border-radius:3px;padding:1px 3px;margin-left:3px">${feriado.nome}</span>`:'';
     const barA = fat>0?`<div style="height:2px;background:#7c83fd;border-radius:1px;width:${Math.min(100,fat/maxFat*100)}%;margin-top:2px"></div>`:'';
     const barAnt = fatA>0?`<div style="height:2px;background:var(--s4);border-radius:1px;width:${Math.min(100,fatA/maxFat*100)}%;margin-top:1px"></div>`:'';
     const cmvD = fat>0?(cmv/fat*100).toFixed(0):null;
@@ -23086,12 +23193,10 @@ function _renderGestaoContent(el) {
       ${datasDoMes.map(f=>{
         const fd=parseInt(f.data.split('-')[2]);
         const fw=new Date(a,m,fd).getDay();
-        let dsAAnt=`${a-1}-${f.data.slice(5)}`;
-        if(f.nome==='Dia das Mães') dsAAnt=_nthWeekday(a-1,5,0,2)||dsAAnt;
-        if(f.nome==='Dia dos Pais') dsAAnt=_nthWeekday(a-1,8,0,2)||dsAAnt;
-        const fatAtual=_gestaoFatAtual[f.data]||0;
-        const fatAntF=_gestaoFatAnt[dsAAnt]||0;
-        const dltF=fatAntF>0?((fatAtual-fatAntF)/fatAntF*100).toFixed(0):null;
+        const dsAAnt=_gestaoDataAnoAnt(f);
+        const fatAtual=vendaDia(_gestaoFatAtual, f.data);
+        const fatAntF=_gestaoHist[dsAAnt]||_gestaoFatAnt[dsAAnt]||_gestaoFatEsp[dsAAnt]||0;
+        const dltF=fatAntF>0&&fatAtual>0?((fatAtual-fatAntF)/fatAntF*100).toFixed(0):null;
         const isFut=f.data>hojeStr;
         return `<div style="background:var(--s2);border:1px solid ${isFut?'#505050':'#505050'};border-radius:8px;padding:10px 12px;margin-bottom:6px">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
@@ -23145,11 +23250,12 @@ async function _loadGestaoWeekData(){
     // A consulta de carnes saiu daqui junto com o comparativo que a aba Gestão mostrava —
     // esta visão é só de faturamento agora.
     const [r1, r2] = await Promise.all([
-      sb.from('checklist_diario').select('venda_salao,venda_delivery,repique').eq('loja',qLoja).gte('data_operacao',_gestaoSemIni).lte('data_operacao',semFim),
+      sb.from('checklist_diario').select('venda_salao,venda_delivery').eq('loja',qLoja).gte('data_operacao',_gestaoSemIni).lte('data_operacao',semFim),
       sb.from('checklist_diario').select('venda_salao,venda_delivery').eq('loja',qLoja).gte('data_operacao',prevIni).lte('data_operacao',prevFim)
     ]);
     let fat=0, fatAnt=0;
-    (r1.data||[]).forEach(r=>{ fat+=(parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0)+(parseFloat(r.repique)||0); });
+    // Repique não é venda, e só entrava na semana atual: a variação saía maior do que era (25/12/2026).
+    (r1.data||[]).forEach(r=>{ fat+=(parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0); });
     (r2.data||[]).forEach(r=>{ fatAnt+=(parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0); });
     _gestaoWeekData={fat,fatAnt,semFim};
   }catch(e){}
@@ -23180,7 +23286,7 @@ function _renderGestaoSemanal(el){
       <div style="font-size:10px;font-weight:700;color:var(--t1);text-transform:uppercase;letter-spacing:.5px">💰 Faturamento</div>
       <div style="font-size:11px;color:${fatSel?'#E8580A':'#555'};font-weight:700">${fatSel?'✓ no relatório':'○ excluído'}</div>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;opacity:${fatSel?1:.45}">
+    <div class="let-fixa" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;opacity:${fatSel?1:.45}">
       <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px;text-align:center">
         <div style="font-size:11px;color:var(--t1);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">Semana</div>
         <div style="font-size:15px;font-weight:700;color:var(--t1);font-family:Consolas,monospace">${_fmtBRL(d.fat)}</div>
@@ -23191,7 +23297,7 @@ function _renderGestaoSemanal(el){
       </div>
       <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px;text-align:center">
         <div style="font-size:11px;color:var(--t1);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">Variação</div>
-        <div style="font-size:15px;font-weight:700;font-family:Consolas,monospace;color:${delta>=0?'#4ade80':'#f87171'}">${delta>=0?'+':''}${deltaPct!==null?deltaPct+'%':'—'}</div>
+        <div style="font-size:15px;font-weight:700;font-family:Consolas,monospace;color:${deltaPct===null?'var(--t3)':delta>=0?'#4ade80':'#f87171'}">${deltaPct!==null?(delta>=0?'+':'')+deltaPct+'%':'—'}</div>
       </div>
     </div>
   </div>`;
@@ -23294,11 +23400,11 @@ async function _loadGestaoDayData(){
   try{
     const [{data}, lojaRow] = await Promise.all([
       sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery,repique,dinheiro_caixa,despesas,checklist_pct').eq('loja',LOJA).eq('data_operacao',_gestaoDataDia).maybeSingle(),
-      sb.from('gn_lojas').select('all_data').eq('loja',LOJA_MAP[LOJA]||LOJA).maybeSingle()
+      sb.from('gn_lojas').select(gnCampos('entradasAll')).eq('loja',LOJA_MAP[LOJA]||LOJA).maybeSingle().then(r=>({...r,data:gnComAllData(r.data)}))
     ]);
     _gestaoDayRow=data||null;
     const entradasAll=(lojaRow?.data?.all_data?.entradasAll)||{};
-    const entradasFlat=Object.values(entradasAll).flat();
+    const entradasFlat=_gestaoEntradasDaLoja(entradasAll);
     entradasFlat.forEach(e=>{
       if((e.dataNF||'').slice(0,10)===_gestaoDataDia){
         _gestaoDayCMV+=(parseFloat(e.qtd)||0)*(parseFloat(e.custoUnit)||0);
@@ -23366,6 +23472,9 @@ function _gestaoNavDia(delta){
 <script src="gn-checklist-menu.js"></script>
 <!-- Utensílios em três partes no celular (layout 2027, escolhido pelo Tiago em 20/12/2026). -->
 <script src="gn-utens-partes.js"></script>
+<!-- A informação abre por cima, com voltar (pedido do Tiago em 26/12/2026). -->
+<script src="gn-folha.js"></script>
+<script src="gn-checklist-folha.js"></script>
 <script>
 // Força atualização do SW em todas as entradas (inclusive acesso direto ao checklist)
 if ('serviceWorker' in navigator) {

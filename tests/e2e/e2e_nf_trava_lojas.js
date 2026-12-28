@@ -1,5 +1,5 @@
 // Trava de NF no app Lojas, religada com a regra recebido × lançado (26/11/2026).
-// Decisões do dono: começa pela semana de 23/11 (primeira cobrança na segunda 30/11) e é
+// Decisões do dono: começa pela semana de 21/12 (era 23/11; mudou em 26/12/2026), primeira cobrança na segunda 28/12, e é
 // LEVE — só Entradas (e Guia) até a NF lançada chegar à metade do recebido na semana
 // fechada. A NF conta pela data da nota (lançada esta semana com data da semana passada vale).
 const CAMINHOS = require('../_env');
@@ -51,24 +51,24 @@ const avaliar = (page, cfg) => page.evaluate(async (cfg) => {
 (async () => {
   const browser = await chromium.launch(CAMINHOS.CHROMIUM ? { executablePath: CAMINHOS.CHROMIUM } : {});
   const erros = [];
-  // Hoje (quinta 26/11): a semana fechada é 16/11, antes do início combinado → nunca trava.
-  let { ctx, page } = await abrir(browser, '2026-11-26T10:00:00');
+  // Quinta 24/12: a semana fechada é 14/12 antes do início combinado → nunca trava.
+  let { ctx, page } = await abrir(browser, '2026-12-24T10:00:00');
   const hoje = await avaliar(page, { rec: 37557.48 });
-  check('quinta 26/11 (semana fechada 16/11, antes do início 23/11): não trava ninguém', hoje.pend.length === 0 && hoje.foiPedido && hoje.rpc.length === 0, hoje);
+  check('quinta 24/12 (semana fechada 14/12, antes do início 21/12): não trava ninguém', hoje.pend.length === 0 && hoje.foiPedido && hoje.rpc.length === 0, hoje);
   erros.push(...page.__erros); await ctx.close();
 
-  // Segunda 30/11: semana fechada 23/11 → começa a valer.
-  ({ ctx, page } = await abrir(browser, '2026-11-30T10:00:00'));
+  // Segunda 28/12: semana fechada 21/12 → começa a valer.
+  ({ ctx, page } = await abrir(browser, '2026-12-28T10:00:00'));
   const t = await avaliar(page, { rec: 30000 });
-  check('30/11: recebeu R$ 30 mil na semana de 23/11 e não lançou NF → trava', t.pend.length === 1 && t.pend[0].semIni === '2026-11-23' && t.rpc[0].p_semana === '2026-11-23', t);
+  check('28/12: recebeu R$ 30 mil na semana de 21/12 e não lançou NF → trava', t.pend.length === 1 && t.pend[0].semIni === '2026-12-21' && t.rpc[0].p_semana === '2026-12-21', t);
   check('trava LEVE: barra o Pedido e deixa a aba Entradas', !t.foiPedido && t.foiEntradas, t);
   check('a tela diz recebido, lançado e o mínimo pra liberar, e pede a data da nota',
-    /Semana de 23\/11 a 29\/11/.test(t.texto) && /Recebido \(confirmado na Entrega\): R\$ 30\.000,00 · 119 itens/.test(t.texto) && /NF lançada: R\$ 0,00 — mínimo pra liberar: R\$ 15\.000,00/.test(t.texto) && /com a data da nota/.test(t.texto), t.texto);
-  const nfNaSemanaAtualComDataPassada = await avaliar(page, { rec: 30000, entradas: { '2026-11-30': [{ id: 'a', insumo: 'X', qtd: 100, custoUnit: 160, dataNF: '2026-11-27', nf: '1' }] } });
+    /Semana de 21\/12 a 27\/12/.test(t.texto) && /Recebido \(confirmado na Entrega\): R\$ 30\.000,00 · 119 itens/.test(t.texto) && /NF lançada: R\$ 0,00 — mínimo pra liberar: R\$ 15\.000,00/.test(t.texto) && /com a data da nota/.test(t.texto), t.texto);
+  const nfNaSemanaAtualComDataPassada = await avaliar(page, { rec: 30000, entradas: { '2026-12-28': [{ id: 'a', insumo: 'X', qtd: 100, custoUnit: 160, dataNF: '2026-12-25', nf: '1' }] } });
   check('NF lançada HOJE com data da nota da semana passada (R$ 16 mil) conta e destrava', nfNaSemanaAtualComDataPassada.pend.length === 0 && nfNaSemanaAtualComDataPassada.foiPedido, nfNaSemanaAtualComDataPassada.pend);
-  const nfDataDestaSemana = await avaliar(page, { rec: 30000, entradas: { '2026-11-30': [{ id: 'b', insumo: 'X', qtd: 100, custoUnit: 160, dataNF: '2026-11-30', nf: '2' }] } });
+  const nfDataDestaSemana = await avaliar(page, { rec: 30000, entradas: { '2026-12-28': [{ id: 'b', insumo: 'X', qtd: 100, custoUnit: 160, dataNF: '2026-12-28', nf: '2' }] } });
   check('NF com data desta semana NÃO conta pra semana passada', nfDataDestaSemana.pend.length === 1, nfDataDestaSemana.pend);
-  const abaixo = await avaliar(page, { rec: 30000, entradas: { '2026-11-23': [{ id: 'c', insumo: 'X', qtd: 10, custoUnit: 1400, dataNF: '2026-11-24' }] } });
+  const abaixo = await avaliar(page, { rec: 30000, entradas: { '2026-12-21': [{ id: 'c', insumo: 'X', qtd: 10, custoUnit: 1400, dataNF: '2026-12-22' }] } });
   check('NF abaixo da metade (R$ 14 mil de 30 mil) continua travando, mostrando o lançado', abaixo.pend.length === 1 && Math.round(abaixo.pend[0].lancado) === 14000, abaixo.pend);
   const servidor = await avaliar(page, { rec: 30000, nfServ: 20000 });
   check('NF já na nuvem (lançada em outro aparelho, R$ 20 mil) → não trava', servidor.pend.length === 0, servidor.pend);
@@ -84,7 +84,7 @@ const avaliar = (page, cfg) => page.evaluate(async (cfg) => {
     autoSave = () => {}; showToast = () => {};
     await _atualizarTravaNotaFiscal();
     const antes = _notaFiscalPendenciasAtivas.length;
-    addEntrada('TOMATE', '2026-11-28', '55', 'CEASA', 100, 6);   // R$ 600 com data da semana passada
+    addEntrada('TOMATE', '2026-12-26', '55', 'CEASA', 100, 6);   // R$ 600 com data da semana passada
     await new Promise(r => setTimeout(r, 200));
     return { antes, depois: _notaFiscalPendenciasAtivas.length, overlay: !!document.getElementById('nota-fiscal-trava-overlay') };
   });

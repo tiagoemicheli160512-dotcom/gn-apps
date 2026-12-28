@@ -44,7 +44,7 @@
   function lojaDeSlug(slug) { var i = window.gnLojaPorChave ? window.gnLojaPorChave(slug) : null; return i ? norm(i.userKey) : null; }
   function lojasRede() {
     return (window.GN_LOJAS || []).filter(function (l) { return LOJAS_FORA.indexOf(l.userKey) < 0 && !l.inativa; }) // loja inativa não é acompanhada
-      .map(function (l) { return { k: norm(l.userKey), slug: l.lojaSlug, nome: l.display || l.userKey }; });
+      .map(function (l) { return { k: norm(l.userKey), userKey: l.userKey, slug: l.lojaSlug, nome: l.display || l.userKey }; });
   }
   function get(url, ctx) { return window.gnFetchJson(SB_URL + '/rest/v1/' + url, H, 'acomp:' + ctx, null); }
   function r1(x) { return Math.round(x * 10) / 10; }
@@ -196,6 +196,8 @@
     var lojas = lojasRede();
     if (opts.lojas && opts.lojas.length) { var q = opts.lojas.map(norm); lojas = lojas.filter(function (l) { return q.indexOf(l.k) >= 0; }); }
     var ks = lojas.map(function (l) { return l.k; });
+    // Uma loja só (Home da loja): lê os vendidos dela, não os da rede inteira (25/12/2026).
+    var soUma = lojas.length === 1 ? '&loja=eq.' + encodeURIComponent(lojas[0].userKey) : '';
     var slugs = lojas.map(function (l) { return l.slug; }).filter(Boolean);
     // Chopp: as janelas são sempre a semana fechada (segunda passada → segunda) e o
     // acompanhamento (segunda → quinta) contadas a partir da segunda ATUAL.
@@ -203,7 +205,7 @@
     var dIni = isoMais(iniISO, -7), dIni21 = isoMais(iniISO, -21);
     return Promise.all([
       get('checklist_carnes?semana_inicio=gte.' + iniISO + '&semana_inicio=lte.' + fimISO + '&select=loja,semana_inicio,carnes,updated_at&order=updated_at.desc', 'carnes'),
-      get('gn_vendidos_diario?data=gte.' + (W1 < iniISO ? W1 : iniISO) + '&data=lte.' + isoMais(fimISO, 7) + '&select=loja,data,totais,itens', 'vendidos'),
+      get('gn_vendidos_diario?data=gte.' + (W1 < iniISO ? W1 : iniISO) + '&data=lte.' + isoMais(fimISO, 7) + soUma + '&select=loja,data,totais,itens', 'vendidos'),
       get('gn_caixa_fechamento?data=gte.' + iniISO + '&data=lte.' + fimISO + '&select=loja,data,rodizio_inteira,rodizio_meia', 'rodizio'),
       get('gn_vendidos_itens?select=id,grupo,nome,item_estoque,ativo,ordem&order=grupo.asc,ordem.asc,nome.asc', 'cadastro'),
       slugs.length ? get('gn_barris_semanal_contagem?loja_slug=in.(' + slugs.join(',') + ')&semana_inicio=in.(' + W1 + ',' + W + ',' + QUI + ')&tipo=in.(CLARO,VINHO)&select=loja_slug,semana_inicio,tipo,status,criado_em', 'choppCont') : Promise.resolve([]),

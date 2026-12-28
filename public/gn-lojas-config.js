@@ -563,6 +563,8 @@ window.GN_BUFFET_PRECOS = {
 window.GN_BUFFET_OBRIGATORIO = ['BOULEVARD', 'BANGU', 'SÃO GONÇALO', 'PEDREIRA', 'CAMPO GRANDE']; // userKey
 
 // A Maglia é operação independente e não trabalha com buffet/rodízio: nem vê o campo.
+// Alerta urgente nos apps Lojas e Caixa (gn-alerta-lojas.js): estoquista e caixa confirmam lá os mandados a partir daqui.
+window.GN_ALERTA_LOJAS_DESDE = '2026-12-25T03:00:00Z';
 window.GN_BUFFET_FORA = ['MAGLIA']; // userKey
 
 // RODÍZIO: lojas que SERVEM rodízio (07/11/2026, definido pelo dono). Nas demais o campo
@@ -820,9 +822,93 @@ window.gnLogError = function(context, err) {
 window.GN_SB_URL = 'https://ncxttwvpafajnilpjbol.supabase.co';
 window.GN_SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jeHR0d3ZwYWZham5pbHBqYm9sIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE4NDcyMDEsImV4cCI6MjA5NzQyMzIwMX0.MGDZNGY8GfSzBKAgdR7OhvOeR71i4fj9YseJRhoh5sE';
 
+// Pede só os pedaços do all_data que a tela usa (25/12/2026: o Pedidos e o Painel baixavam os 16 MB de todas
+// as lojas pra ler 88 KB). gnCampos monta o select; gnComAllData devolve a linha no formato de sempre
+// ({ loja, all_data: {…} }) e campo que a loja não tem continua ausente. Só pra MOSTRAR: quem grava o
+// all_data precisa da linha inteira (gnAllDataMudar).
+window.gnCampos = function(...campos) { return campos.map(c => c + ':all_data->' + c).join(','); };
+window.gnComAllData = function(dado) {
+  const um = r => {
+    if (!r || typeof r !== 'object' || r.all_data !== undefined) return r;
+    const out = { all_data: {} };
+    Object.keys(r).forEach(k => { if (k === 'loja') out.loja = r.loja; else if (r[k] !== null) out.all_data[k] = r[k]; });
+    return out;
+  };
+  return Array.isArray(dado) ? dado.map(um) : um(dado);
+};
+// Mesma leitura pedida por vários cartões na abertura = UM download (25/12/2026: a Página Inicial baixava
+// a escala da loja 6 vezes e a linha do Lojas 8 vezes, quase no mesmo instante). Só junta pedidos IGUAIS
+// que ainda estão no ar e começaram há menos de 5 s; terminou, o próximo lê o banco de novo. Não é cache.
+// Cada chamada recebe a própria Response, então ninguém mexe no objeto do outro. Só para leitura que
+// MOSTRA: quem lê para gravar (rev, gnLinhaMudar) continua com fetch direto.
+const _gnJunto = new Map();
+window.gnFetchJunto = function(url, opts) {
+  const h = (opts && opts.headers) || {}, k = url + '|' + JSON.stringify(h), ja = _gnJunto.get(k);
+  let p = ja && Date.now() - ja.t < 5000 ? ja.p : null;
+  if (!p) {
+    p = fetch(url, { headers: h }).then(async r => {
+      if (!r || typeof r.arrayBuffer !== 'function' || typeof Response !== 'function') return () => r;
+      const corpo = await r.arrayBuffer(), vazio = r.status === 204 || r.status === 304;
+      return () => new Response(vazio ? null : corpo, { status: r.status, statusText: r.statusText, headers: r.headers });
+    });
+    const eu = { p, t: Date.now() }, sai = () => { if (_gnJunto.get(k) === eu) _gnJunto.delete(k); };
+    _gnJunto.set(k, eu); p.then(sai, sai);
+  }
+  return p.then(copia => copia());
+};
+// Releitura barata de linha grande (26/12/2026). `gn_lojas` e `gn_comissoes` têm `rev`, que sobe a cada gravação:
+// na 1ª vez baixa a linha e guarda o texto na memória da página; nas seguintes pergunta só `loja,rev` e baixa de novo
+// apenas a loja cujo número mudou. O dado é sempre o do banco agora — não é cache por tempo. Cada chamada recebe a
+// própria cópia (JSON.parse), então quem mexe no objeto não atinge o outro. Linha sem `rev` na resposta = nada guardado.
+const _gnLinhas = new Map(), _gnLinhasIndo = new Map();
+window.gnLinhasLer = function(url, headers, junto, buscar) {
+  const ja = junto && _gnLinhasIndo.get(url);
+  if (ja && Date.now() - ja.t < 5000) return ja.p.then(f => f());
+  const p = _gnLinhasBuscar(url, headers, buscar || fetch);
+  if (junto) {
+    const eu = { p, t: Date.now() }, sai = () => { if (_gnLinhasIndo.get(url) === eu) _gnLinhasIndo.delete(url); };
+    _gnLinhasIndo.set(url, eu); p.then(sai, sai);
+  }
+  return p.then(f => f());
+};
+async function _gnLinhasBuscar(url, headers, buscar) {
+  const m = /([?&])select=([^&]*)/.exec(url), sel = m[2].split(',');
+  const pedir = async u => {
+    const r = await buscar(u, { headers });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' — ' + u);
+    return r.json();
+  };
+  const com = s => url.replace(m[0], m[1] + 'select=' + s);
+  const cheia = com([...sel, ...['loja', 'rev'].filter(c => !sel.includes(c))].join(','));
+  const limpa = txt => { const r = JSON.parse(txt); if (!sel.includes('rev')) delete r.rev; return r; };
+  const tem = _gnLinhas.get(url);
+  if (tem) {
+    const revs = await pedir(com('loja,rev'));
+    if (Array.isArray(revs) && revs.every(r => r && r.rev != null)) {
+      const mudou = revs.filter(r => !tem.has(r.loja) || tem.get(r.loja).rev !== r.rev).map(r => r.loja);
+      if (mudou.length <= revs.length / 2) {
+        const novas = mudou.length ? await pedir(cheia + '&loja=in.(' + mudou.map(l => encodeURIComponent('"' + l + '"')).join(',') + ')') : [];
+        const por = new Map(novas.map(r => [r.loja, { rev: r.rev, txt: JSON.stringify(r) }]));
+        const agora = new Map();
+        revs.forEach(r => { const x = por.get(r.loja) || (mudou.includes(r.loja) ? null : tem.get(r.loja)); if (x) agora.set(r.loja, x); });
+        if (agora.size === revs.length) { _gnLinhas.set(url, agora); return () => [...agora.values()].map(x => limpa(x.txt)); }
+      }
+    }
+  }
+  const rows = await pedir(cheia);
+  if (Array.isArray(rows) && rows.length && rows.every(r => r && r.loja && r.rev != null)) {
+    const novo = new Map(rows.map(r => [r.loja, { rev: r.rev, txt: JSON.stringify(r) }]));
+    if (novo.size === rows.length) { _gnLinhas.set(url, novo); return () => [...novo.values()].map(x => limpa(x.txt)); }
+  }
+  const txt = JSON.stringify(rows);
+  return () => JSON.parse(txt);
+}
+// fetchOpts.gnJunto: usa a leitura junta acima. fetchOpts.gnRev: linha de gn_lojas/gn_comissoes, só baixa se mudou.
 window.gnFetchJson = async function(url, headers, context, fallback, fetchOpts) {
   try {
-    const r = await fetch(url, Object.assign({ headers }, fetchOpts));
+    if (fetchOpts && fetchOpts.gnRev) return await window.gnLinhasLer(url, headers, fetchOpts.gnJunto, fetchOpts.gnBuscar);
+    const r = fetchOpts && fetchOpts.gnJunto ? await window.gnFetchJunto(url, { headers })
+      : await fetch(url, Object.assign({ headers }, fetchOpts));
     if (!r.ok) { window.gnLogError(context, 'HTTP ' + r.status + ' — ' + url); return fallback; }
     return await r.json();
   } catch (e) {
@@ -976,6 +1062,8 @@ function fmtBRLDia(v) {
 function parseBRL(v) {
   if (!v) return 0;
   v = String(v).trim().replace(/R\$\s*/g, '').trim();
+  // "1.500" é mil e quinhentos, não um real e cinquenta (25/12/2026). "1500.5" segue sendo centavos.
+  if (/^\d{1,3}(\.\d{3})+$/.test(v)) v = v.replace(/\./g, '');
   if (v.includes(',') && v.includes('.')) {
     if (v.lastIndexOf(',') > v.lastIndexOf('.')) v = v.replace(/\./g, '').replace(',', '.');
     else v = v.replace(/,/g, '');
@@ -3232,6 +3320,41 @@ window.gnRpcCracha = async function (fn, args, opts) {
 };
 
 
+// ── MUITAS SENHAS ERRADAS (25/12/2026) ──────────────────────────────────────────────────
+// 10 erros do mesmo nome em 15 minutos: o banco recusa (código GN429). Cada app diria "erro de
+// conexão"; aqui, num lugar só, a pessoa lê o motivo e quanto falta. Nunca muda a resposta.
+(function () {
+  if (typeof window === 'undefined' || !window.fetch || window._gnLimiteLogin) return;
+  window._gnLimiteLogin = true;
+  var original = window.fetch;
+  window.fetch = function (alvo) {
+    var p = original.apply(this, arguments);
+    var url = String((alvo && alvo.url) || alvo || '');
+    if (url.indexOf('/rest/v1/rpc/') < 0) return p;
+    return p.then(function (r) {
+      if (r && r.ok === false && r.clone) {
+        try { r.clone().json().then(function (c) { if (c && c.code === 'GN429') mostrar(c.message); }).catch(function () {}); } catch (e) {}
+      }
+      return r;
+    });
+  };
+  window.fetch.gnOriginal = original;   // quem confere se mais alguém embrulhou o fetch olha aqui
+  function mostrar(msg) {
+    var velho = document.getElementById('gn-limite-login'); if (velho) velho.remove();
+    var ov = document.createElement('div');
+    ov.id = 'gn-limite-login';
+    ov.setAttribute('role', 'alertdialog');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:2147483001;display:flex;align-items:center;justify-content:center;padding:20px;font-family:inherit';
+    ov.innerHTML = '<div style="background:#0D0D1A;color:#fff;border:1px solid #E8580A;border-radius:16px;padding:18px;width:100%;max-width:340px">' +
+      '<div style="font-size:17px;font-weight:800;margin-bottom:8px">🔒 Senha errada muitas vezes</div>' +
+      '<div id="gn-limite-msg" style="font-size:15px;line-height:1.45;color:#ddd;margin-bottom:14px"></div>' +
+      '<button type="button" style="width:100%;min-height:46px;border-radius:10px;border:none;background:#E8580A;color:#fff;font-size:15px;font-weight:800">Entendi</button></div>';
+    ov.querySelector('#gn-limite-msg').textContent = msg || 'Espere 15 minutos e tente de novo.';
+    ov.querySelector('button').onclick = function () { ov.remove(); };
+    document.body.appendChild(ov);
+  }
+})();
+
 // ── SENHA COM PELO MENOS 6 CARACTERES (17/12/2026) ─────────────────────────────────────
 // Pedido do Tiago: senha nova (criada ou trocada) precisa ter 6 ou mais caracteres. As
 // telas avisam antes, e o banco recusa a curta (gn_usuario_salvar, gn_usuario_minha_conta).
@@ -3420,3 +3543,36 @@ window.gnVisitaLocalConferir = function (loja, lat, lon, precisao) {
 window.gnVisitaDistTexto = function (m) {
   return m >= 1000 ? (Math.round(m / 100) / 10).toString().replace('.', ',') + ' km' : Math.round(m) + ' m';
 };
+
+// Manutenções pendentes de UMA loja — regra explicada em gn-home.html (_manutPendentesDaLoja) e igual à do app
+// Manutenção (_manutItensAtuais). Usada pela Home, pelo Painel e pela Gorjeta Mestra.
+(function () {
+  function _manutChaveExcl(setor, descricao) { return `${setor || ''}|${String(descricao || '').trim().toLowerCase()}`; }
+  function _manutIsoLocal(t) { const d = new Date(t); return isNaN(d) ? '' : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function _manutPendentesDaLoja(chkRows, lojaAllData, hojeISO, excluidos) {
+    const oldest = new Map();
+    let ult = null;
+    (chkRows || []).forEach(row => {
+      if (!Array.isArray(row.manutencao)) return;
+      if (row.manutencao.some(Boolean) && (!ult || row.data_operacao > ult.data_operacao)) ult = row;
+      row.manutencao.forEach(m => {
+        if (!m) return;
+        const k = `${m.setor}|${m.tipo}|${(m.descricao || '').trim().toLowerCase()}`;
+        if (!oldest.has(k) || row.data_operacao < oldest.get(k)) oldest.set(k, row.data_operacao);
+      });
+    });
+    const excl = {};
+    (excluidos || []).forEach(x => { if (!x || !x.em) return; const k = _manutChaveExcl(x.setor, x.descricao); if (!excl[k] || x.em > excl[k]) excl[k] = x.em; });
+    const chk = !ult ? [] : ult.manutencao.filter(m => {
+      if (!m) return false;
+      const em = excl[_manutChaveExcl(m.setor, m.descricao)];
+      if (!em || _manutIsoLocal(em) <= ult.data_operacao) return true;
+      return !!(m.criado_em && new Date(m.criado_em) > new Date(em));
+    }).map(m => ({ ...m, _data: oldest.get(`${m.setor}|${m.tipo}|${(m.descricao || '').trim().toLowerCase()}`), _dataUltima: ult.data_operacao }));
+    const oficiais = (Array.isArray((lojaAllData || {}).manut_oficial_items) ? lojaAllData.manut_oficial_items : [])
+      .map(m => ({ ...m, _data: m.created_at ? m.created_at.split('T')[0] : hojeISO }));
+    return [...chk, ...oficiais].filter(m => m.status !== 'Resolvido');
+  }
+  window.gnManutIsoLocal = _manutIsoLocal;
+  window.gnManutPendentes = _manutPendentesDaLoja;
+})();

@@ -9,13 +9,13 @@
      - os 5 grupos e a fila de abas de sempre (.dash-grupos / .dash-secoes / .dash-tabs-wrap)
        ficam escondidos e, no lugar deles, entra UMA barra presa no topo (abaixo do cabeçalho)
        com a aba atual ("🛠 Operação · 🍺 Barris") e o botão "Trocar ▾";
-     - "Trocar" abre uma folha com as 34 abas de DASH_GRUPOS em botões grandes, separadas pelos
+     - "Trocar" abre uma folha com as 35 abas de DASH_GRUPOS em botões grandes, separadas pelos
        5 grupos (Operação com as duas partes de sempre). Tocar chama o _setDashTab() de sempre —
        então carregamentos, permissões e o que cada aba mostra continuam iguais;
      - embaixo da barra, as últimas abas usadas neste aparelho (até 4), a um toque
        (localStorage gn_painel_recentes);
      - as linhas do acompanhamento (#painel-topo, as mesmas do "🏠 Hoje") viram UMA linha
-       "📋 Acompanhamento · N" que abre no lugar.
+       "📋 Acompanhamento · N" que abre no lugar (cada linha abre por cima: gn-painel-folha.js).
    Nada é apagado nem copiado: o HTML do Painel é o mesmo; isto é CSS + uma barra por cima.
 
    Onde NÃO vale: computador (≥768 px), loja específica, menu de baixo desligado

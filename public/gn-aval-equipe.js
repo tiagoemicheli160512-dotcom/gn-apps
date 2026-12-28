@@ -5,9 +5,9 @@
 
    No celular (< 768 px), a tela inicial abre no que a loja precisa fazer: "X de N em dia",
    uma barra até os 50% que liberam os apps, o prazo, e uma chave Falta avaliar / Em dia /
-   Feitas. Cada pessoa que falta tem "Avaliar" (abre o formulário de sempre já com o nome) ou
-   "Continuar" (quando já existe um rascunho dela). "Feitas" é a lista de sempre, com busca,
-   filtros e Editar/Excluir.
+   Fichas. Cada pessoa que falta tem "Avaliar" (abre o formulário de sempre já com o nome) ou
+   "Continuar" (quando já existe um rascunho dela). Desde 26/12/2026 a terceira parte é "Fichas"
+   (gn-aval-tela.js), no lugar de "Feitas".
 
    A conta é a MESMA da trava e do card da Home (gn-aval-acesso.js → calcular): equipe da
    Escala da semana corrente (ou até 2 anteriores) contra as avaliações FINALIZADAS. A única
@@ -90,7 +90,7 @@
       var minhas = (avs || []).filter(casa);
       var fech = minhas.filter(function (x) { return x.finalizada && x.data; }).sort(function (x, y) { return String(y.data).localeCompare(String(x.data)); });
       var rasc = minhas.filter(function (x) { return !x.finalizada; }).sort(function (x, y) { return String(y.criadaEm || '').localeCompare(String(x.criadaEm || '')); });
-      return { nome: p.nome, setor: p.setor, situacao: p.situacao, vence: p.vence, prazo: p.prazo || '', inicio: p.inicio, ultima: fech[0] || null, rascunho: rasc[0] || null };
+      return { nome: p.nome, setor: p.setor, situacao: p.situacao, vence: p.vence, prazo: p.prazo || '', inicio: p.inicio, ultima: fech[0] || null, fechadas: fech, rascunho: rasc[0] || null };
     });
     return { r: r, pessoas: pessoas };
   }

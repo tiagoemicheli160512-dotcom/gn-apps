@@ -174,6 +174,7 @@ function _gnEscMesclarFuncsFaltantes(funcsAtuais, allData, idx, funcsBrutos) {
       .map(f => _gnEscNormNome(f.nome)));
     const faltantes = comNome.filter(f => !f.arquivado
       && !nomesAtuais.has(_gnEscNormNome(f.nome))
+      && !(f._nomesAnteriores || []).some(n => nomesAtuais.has(_gnEscNormNome(n)))   // renomeado na semana anterior
       && !removidos.has(_gnEscNormNome(f.nome))
       && !renomeados.has(_gnEscNormNome(f.nome))
       && !arquivados.has(_gnEscNormNome(f.nome)));
@@ -198,6 +199,21 @@ function _gnEscFuncsAtual(allData, idx) {
   const atuais = (wd.funcs || []).filter(f => f.nome && f.nome.trim() && !f.arquivado);
   // wd.funcs cru também: as vagas vazias é que carregam a marca de quem foi excluído.
   return _gnEscMesclarFuncsFaltantes(atuais, allData, idx, wd.funcs || []);
+}
+
+// A escala da semana e das 2 anteriores, no lugar da linha inteira. A conta só olha pra trás até a primeira semana com
+// gente; se nenhuma das 2 tiver, lê a linha inteira como antes.
+const _PRES_SEMANAS = 2;
+async function _presEscala(comKey, idx, H) {
+  const base = `${_gnPresCfg.sbUrl}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=`;
+  const ks = []; for (let i = idx; i >= Math.max(0, idx - _PRES_SEMANAS); i--) ks.push(i);
+  const rows = await window.gnFetchJson(base + 'loja,' + ks.map(i => `s${i}:all_data->"${i}"`).join(','), H, 'presenca:escala', null);
+  if (!rows || !rows.length || rows[0].all_data !== undefined) return rows;
+  const all_data = {};
+  ks.forEach(i => { if (rows[0]['s' + i]) all_data[String(i)] = rows[0]['s' + i]; });
+  const temGente = ks.slice(1).some(i => ((all_data[String(i)] || {}).funcs || []).some(f => f && f.nome && f.nome.trim()));
+  if (!temGente) return window.gnFetchJson(base + 'all_data', H, 'presenca:escala', null, { gnJunto: true });
+  return [{ all_data }];
 }
 
 /* ── PRESENÇA NA LOJA ───────────────────────────────────────────────────────────────────
@@ -334,7 +350,7 @@ async function _gnPresChecar(sess, isMaster) {
     const [jaRows, usrRows, escRows] = await Promise.all([
       window.gnFetchJson(`${_gnPresCfg.sbUrl}/rest/v1/gn_presenca_loja?usuario_id=eq.${sess.id}&loja=eq.${encodeURIComponent(loja)}&data=eq.${hoje}&select=id`, H, 'presenca:ja', null),
       window.gnFetchJson(`${_gnPresCfg.sbUrl}/rest/v1/gn_usuarios_publico?id=eq.${sess.id}&select=escala_nome`, H, 'presenca:usr', null),
-      window.gnFetchJson(`${_gnPresCfg.sbUrl}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`, H, 'presenca:escala', null),
+      _presEscala(comKey, idx, H),
     ]);
     // Qualquer uma que falhou (null) deixa passar: sem o dado não há pergunta honesta a
     // fazer, e internet ruim não pode trancar a gerência fora do app.

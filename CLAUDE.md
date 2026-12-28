@@ -73,6 +73,17 @@ um dia a partir de dia+mês chutando o ano. Quem consome: `gn-checklist.html`, `
 dando o mesmo índice). No banco, `gn_repique_calendario` espelha esse calendário e é
 conferida por md5 contra o arquivo.
 
+**Virada do ano (25/12/2026, pedido do dono: "muito importante", tudo continuar 100% em 2027).** Todo total por mês
+ou por ano é de **um ano só**: semana pertence ao ano da sua segunda. Agrupar `CAL` só por `month` junta junho de 2026
+com o de 2027 — no Gorjetas e na Mestra use `_mesesDoAno(_anoRel())`. Data de um dia = `day.y`, nunca `sem.year`.
+- Gorjetas: leitura ou envio de uma loja não vale depois que trocaram de loja (`loja` capturada no começo); trocar com
+  edição por gravar espera gravar (`_abrirLoja`, marca `envioPendente`). A Mestra abre sempre na semana vigente.
+- Mestra: CMV = venda do Check-list × notas das Entradas (igual à Gestão); lojas do Check-list casam por `CHK_TO_MESTRA`.
+- Check-list › Gestão: mês e data de antes do app vêm de `gn_venda_historico`; data especial compara pelo **nome**
+  (`_gestaoDataAnoAnt`); CMV só com as notas da própria loja (`_gestaoEntradasDaLoja`); repique não é venda.
+- **Fim de 2027**: acrescentar 2028 no calendário (arquivo + `gn_repique_calendario`) e nas listas de feriados.
+Teste: `e2e_virada_2027.js`.
+
 ## Nota de entrada mora na semana da data dela
 
 `gn_lojas.all_data.entradasAll` é guardado por `LOJA|segunda` — e essa segunda é a da
@@ -110,8 +121,9 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   pelo mestre fica fora); a trava busca só pras semanas pendentes (`calcular(..., {comNotas: true})` — o card
   da Home não). Mostra até 10 não lançadas. Campo com duas notas ("123-456") divide o valor entre elas
   (nos dois lados), senão o total dobrava. Teste: `e2e_nf_acesso_nota_a_nota.js`.
-- Trava (desde 05/12/2026): toda semana fechada pendente desde 23/11 continua cobrada (não só a
-  última). No Lojas é leve (só Entradas) pra quem tem a aba; nos **outros** apps
+- Trava (desde 05/12/2026): toda semana fechada pendente **desde 21/12** (era 23/11; o dono mudou em 26/12/2026: nota antiga não trava
+  ninguém) continua cobrada, não só a última. Data em dois lugares: `DESDE` (`gn-nf-acesso.js`) e `NF_TRAVA_SEMANA_DESDE` (Lojas).
+  Corrigir valor de nota já lançada baixa o total da semana e pode travar a loja: conferir o `gn_nf_semana` de antes e depois (Nova Iguaçu, 26/12). No Lojas é leve (só Entradas) pra quem tem a aba; nos **outros** apps
   (`gn-nf-acesso.js`, carregado junto do `gn-semlanc-acesso.js`) fecha tudo pra gerente e sub
   até lançar. Motivo: na Caxias quem abre o Lojas é a estoquista (sem Entradas) e a trava de
   dentro do Lojas nunca pegava ninguém. Script novo que cobre lojas precisa entrar nos dois.
@@ -212,6 +224,13 @@ aparelho baixava as linhas de todas as lojas (~15 MB) e regravava a própria. Ag
 - `pedidoConfs` agora é mesclado no envio, como o resto (abrir o app apagava o histórico da nuvem).
 Teste: `e2e_lojas_puxada_leve.js` (dois aparelhos, nuvem de mentira).
 
+**Abertura leve** (26/12/2026): quem é de uma loja só (`_sbLojaLeve`: `lojaForcada`) lê por `rpc gn_lojas_leve(p_loja, p_desde, p_lojas)` a linha da loja
+inteira e, das outras, só transferências, avarias, mínimos, configurações e o estoque da semana passada em diante: 15,9 MB → 2 MB. Função fora do ar = leitura
+completa. Mestre, compras e supervisão trocam de loja e continuam com tudo.
+- Campo novo de `gn_lojas` lido no `sbPull` = acrescentar na lista da função, senão chega vazio para a loja, sem erro.
+- Nesse modo `sbPushLoja` (outra ponta do empréstimo) só grava estoque, transferências e avarias da outra loja: o resto dela aqui pode estar velho.
+- O que chega depois da puxada precisa redesenhar a própria tela (`carregarEntregas` na inicial). Teste: `e2e_lojas_abertura_leve.js`.
+
 ## Nota repetida só com a senha do mestre (desde 22/12/2026)
 
 O aviso "Esta nota já foi lançada" não segurou: a Norte lançou 11 notas 2 ou 3 vezes (14 cópias,
@@ -287,6 +306,25 @@ chaves)`: sem acento, palavra inteira, nome/chkKey/userKey e apelidos `ALERTA_LO
 ("Norte" = Norte Shopping, "Rancho" = Nova Iguaçu); "Nova" sozinho não casa. Teste:
 `e2e_alerta_loja_citada.js`.
 
+**🎬 Vídeo no alerta** (desde 25/12/2026, pedido do dono; `gn-alerta-video.js`): opcional, MP4 H.264 até
+30 MB, um por alerta. "Li e entendi" só libera com 90% assistido (pular não conta). **O vídeo nunca pode
+prender a loja**: não abriu, ou 20 s parado depois do play, libera e avisa. Sobe ANTES de gravar o alerta;
+não subiu = nenhum alerta sai. Armazenamento `gn-videos`: só aceita o nome dado por `gn_alerta_video_novo`
+(crachá de mestre/supervisor, vale 1 hora) e pelo app ninguém apaga. `gn_alertas_urgentes.video` guarda só
+o nome. O alerta aparece só na Home: caixa e estoquista não veem. Testes: `e2e_alerta_video.js` e
+`tests/sql/alerta_video_teste.sql`.
+
+**Um cartão por recado** (desde 26/12/2026, pedido do dono): o envio para 10 lojas grava 10 linhas; `_alertasRecados()` (`gn-home.html`)
+junta de novo (mesmo texto, autor e vídeo em até 10 min) e o cartão do Painel mostra só as lojas e os nomes da gerência que faltam. ✏️ corrige
+todas as lojas do envio. "N alertas em aberto" da Visão geral conta recado, não linha.
+- Lê **todos** os abertos (`_buscarAlertasUrgentes`); eram as 50 linhas mais novas e os antigos sumiam. Loja inativa fora.
+- **Estoquista lê no app Lojas** (`gn-alerta-lojas.js`, 26/12/2026): nunca passa pela Página Inicial e nenhum tinha confirmado um alerta. Só recado
+  de `GN_ALERTA_LOJAS_DESDE` (25/12) em diante. Não abre com alguém digitando; sem internet não prende (guarda em `gn_alerta_lido_pend` e sobe
+  depois); não leu o banco = não mostra. Vale só para o cargo estoquista: gerência continua lendo na Página Inicial.
+- **Caixa lê no app Caixa** (mesmo arquivo, `data-app="caixa"`): na escolha do dia e turno abre na hora; com um caixa aberto na tela, só depois de 2 min
+  sem toque e nunca com janela aberta; vídeo não prende o botão. Login dividido por duas pessoas confirma pelas duas.
+Testes: `e2e_alertas_juntos.js`, `e2e_alerta_lojas.js`, `e2e_alerta_caixa.js`.
+
 ## 🎉 Cartões especiais (desde 24/12/2026)
 
 Pedido do dono: um cartão em tela cheia, como o alerta vermelho, para Natal, Ano Novo, Mães, Pais, Crianças
@@ -325,9 +363,32 @@ carne), sem aviso. A coluna `rev` sobe 1 a cada UPDATE (trigger `gn_rev`): o app
   (`patchComissoesAllData`; mesmo campo dos dois lados = vale o daqui).
 - Gorjetas: `_syncNowExec` em laço e recarga que saiu antes de um envio é jogada fora (`_enviosOk`).
   Check-list: `saveAll` em laço (`_gravarLinhaSeAtual`, `_carnesGravar`). Lojas: `_patchSeAtual`.
-- Sem conversão (só mestre mexe): `MASTER_CONFIG`, `EQUIPE_CONFIG`, `XADREZ_CONFIG`, linha da DRE,
+- Sem conversão (só mestre mexe): `EQUIPE_CONFIG`, `XADREZ_CONFIG`, linha da DRE,
   `URGENCIA`. A coluna tem que existir ANTES de o app subir (SELECT de coluna que não existe derruba tudo).
 Testes: `e2e_gravar_sem_apagar.js`, `e2e_chk_internet_lenta.js`, `e2e_gorjetas_internet_lenta.js`.
+
+## Caixa — o Salvar não zera o repique (desde 25/12/2026)
+
+No computador, abrir um caixa e tocar em 💾 Salvar antes da aba Fechar gravava repique 0 (o campo só era preenchido lá);
+o 0 seguia pro Check-list e, pela RPC, por cima das Gorjetas. São Gonçalo (6 dias) e Nova Iguaçu 05/12 devolvidos
+(backup 116, `REPIQUE_DEVOLVIDO`).
+- `entrarApp` preenche sempre Repique, Valor encontrado e Total do sistema (vazio também: o do caixa anterior sobrava).
+- **Campo vazio não é zero**: `salvarFechamentoParcial` só manda `repique` com algo escrito. Zero em caixa que tinha
+  repique, ou com venda de R$ 1.500+, pergunta; sem essa confirmação a RPC das Gorjetas não é chamada com 0.
+- `fechado_por` / `fechado_em`: quem fechou e quando (aparece nos históricos). `operador` é quem abriu.
+- Históricos: "venda do mês" é a do Check-list. Lista que pode passar de 1.000 linhas usa `_sbTudo` (o banco corta em
+  1.000 sem avisar).
+Teste: `e2e_caixa_salvar_repique.js`.
+
+## O banco corta em 1.000 linhas, sem avisar (desde 25/12/2026)
+
+RH › Financeiro com "Todas" recebia 1.000 de ~2.250 comprovantes da semana: 50 de 73 caixas saíam com valor incompleto
+(também nos relatórios de mês e 3 meses). As conferências gravadas não foram afetadas.
+- Leitura que pode passar de 1.000 linhas busca em páginas, com ordem por `id`: `_dbTudo` (RH), `_sbTudo` (Caixa),
+  `_biGPaginado` (Painel). Consulta nova de comprovante, provisão, contagem ou vendido: contar as linhas antes.
+- No RH, página que falha = nada na tela: aviso `#fin-incompleto` e a conferência não abre. Nunca mostrar a parte que veio.
+- Check-list: foto sem texto no item é "📷 Com foto"; "Problema anotado" só com texto (`_probBtnRotulo`).
+Teste: `e2e_rh_mais_de_mil.js`.
 
 ## Caixa — valor do sistema por bandeira é obrigatório (caixas a partir de 26/12/2026)
 
@@ -643,6 +704,20 @@ explícito, mostrando qual eles vão precisar trocar".
   6 dias seguidos (a lei; acima disso é troca obrigatória) e a proposta procura até 5 (Abrasel): com exatamente 6 é
   só sugestão e não segura a confirmação, nunca um dia sem ninguém da gerência; quem já está certo não é mexido; `rev5x2` vale. Quem está sem
   `sexo` no cadastro é perguntado antes.
+- **Troca de domingo autorizada** (27/12/2026, pedido do dono: funcionária trocou o domingo por problema pessoal e a tela
+  barrava pelos 15 dias): "Trocar com autorização" no cartão pede quem folga no lugar (mesmo setor), motivo e senha de
+  **supervisor ou mestre**. Libera só o domingo; 2 folgas, 6 dias seguidos e gerência continuam valendo. Fica em
+  `folgas_conf[idx].excecoes` e na auditoria `TROCA_DOMINGO_AUTORIZADA` (só depois de a gerência confirmar). No domingo
+  seguinte a pessoa folga sem falta (`excAnt`) e não dá pra autorizar de novo. "Daqui para frente" (mulher com `rev5x2`
+  alternado) troca a turma das duas nas semanas já criadas (`trocarTurma`; folga futura mexida à mão fica).
+  A senha não afasta o art. 386 da CLT: a tela avisa do pagamento em dobro. Teste: `e2e_folgas_troca_autorizada.js`.
+- **Domingo tirado sem senha pede o motivo** (27/12/2026, ok do dono; **só avisa, nunca trava**): tirar a folga do domingo na
+  Equipe (`_domingoPedirMotivo`) ou em "Mudar os dias" de quem passa do limite (mulher 2 seguidos, homem 4) pergunta o
+  motivo. "Agora não" fica "Não informado". Auditoria `DOMINGO_SEM_FOLGA`, legível em Histórico › Auditoria (a troca
+  autorizada também). Domingo passado, Maglia, estoque, horista e sem rede: não pergunta. Teste: `e2e_folgas_domingo_motivo.js`.
+- **Painel › Equipe › ☀️ Domingos** (27/12/2026, `gn-painel-domingos.js`, só leitura): todas as lojas, domingo a domingo. **Quem** sai
+  da Escala (só domingo trabalhado conta: mulher 2+ seguidos, homem 4+), o **motivo** sai da auditoria; sem nenhuma = "Sem registro".
+  Loja sem a escala da semana salva aparece como tal, nunca zero. Quem está sem `sexo` fica fora e é contado à parte. Teste: `e2e_painel_domingos.js`.
 - Teste: `e2e_folgas_domingo.js` (servido por http, por causa do localStorage no reload).
 
 ## 🧪 Testar travas — mestre vê como o gerente, sem gravar (desde 24/12/2026)
@@ -1174,6 +1249,20 @@ envio é o de sempre:
   contagem. Trava só com pedido do dono, depois de uma semana avisando.
 - Testes: `e2e_contagem_hora_caros.js` e `tests/sql/contagem_hora_teste.sql`.
 
+## Contagem em lista (Lojas › Pedido, desde 25/12/2026)
+
+Tela "📋 Contar em lista" (`public/gn-contagem-lista.js`), prévia aprovada pelo dono: um produto por linha, "Zero"
+separado de vazio, quantos faltam por categoria, "Só o que falta", busca e 🧮. **É outra tela para os mesmos
+números**: grava por `setPedidoVal`, não envia nada (Urgência e Finalizar continuam na aba Pedido) e a tela de sempre
+segue inteira embaixo.
+- Quem vê: todas as lojas a partir de 04/01/2027 (`REGRA.desde`), menos a Maglia (`REGRA.fora`); o mestre já vê. Problema
+  numa loja: nome dela em `REGRA.fora`.
+  Some com a semana finalizada; com a urgência de pé, mostra só os itens dela.
+- "Zero" grava 0 contado + `_zero` na linha do `pedidoAll`; `_pedidoZeroDito` tira o item das cobranças "falta contar" e
+  "ficou sem contagem". O zero da tela de sempre continua cobrado, porque lá apagar o campo também vira 0.
+- Número com dois separadores ("1.234,5") não é gravado: a linha pede para conferir.
+Teste: `e2e_contagem_lista.js` (compara o que vai pro Compras nas duas telas).
+
 ## Entrega: peso × valor, nota repetida e Entrega × Nota (desde 24/12/2026)
 
 Pedido do dono: "Número, eles precisam ser cada vez mais precisos". Nas semanas de 30/11 a 14/12,
@@ -1186,6 +1275,10 @@ quase metade da falta do estoque do Rio era peso ou quantidade digitados errado 
   outros itens só com a mesma quantidade, porque há loja que repete número inventado. Uma nota com dois
   pedidos, cada um com o seu peso, é normal. No "Chegou tudo certo" o suspeito fica pra confirmar sozinho.
   Sem o arquivo, a Entrega confirma como antes. Maglia fora.
+  **Nota repetida pergunta "é a mesma carne?"** (27/12/2026, `_epRepetidaPerguntar`): com OK/Cancelar a Caxias somou
+  180 kg em dobro. **Mesma** fecha o pedido com 0 (`MESMA MERCADORIA: já entrou em…`, que não é "NÃO CHEGOU" e não
+  conta contra o fornecedor); **chegaram mais** segue e grava `NOTA REPETIDA CONFERIDA POR…`; **outra nota** corrige o
+  número. Nada vem marcado; barril não tem a opção de fechar com 0 (as validades já foram gravadas).
   **Unidades no lugar de caixas** (25/12/2026, `unidadePorCaixa`): conferido 3×+ o pedido e múltiplo exato de
   `gn_catalogo.und_por_caixa` (4+). Stella: pedido 1 CX, conferido 24. Desde 01/09, 2 casos, os dois erro.
 - **Painel › Estoque › 🧾 Entrega × Nota**, só leitura e sem tabela nova: soma por número de nota o que foi
@@ -1204,6 +1297,9 @@ Agora `gn-entrega-acesso.js` (carregado junto do `gn-nf-acesso.js`, menos no Loj
 confirmando no Lojas › Entrega. Falha aberto; Maglia e loja inativa fora; registra no ranking
 de bloqueios (`entrega_acesso`, tipo `entrega`). O card de entregas da Home avisa a data.
 
+- **Prazo em dia de loja fechada passa pro próximo dia aberto** (25/12/2026): a sexta de 25/12 e a de 01/01 são dia sem
+  ninguém na loja; o prazo vai pra 26/12 e 02/01 (`prazoSexta(p, loja)` e `_entregaPrazoSexta`, mudar nos dois juntos; a
+  Home usa o primeiro). Só essas semanas mudam. Teste: `e2e_entrega_prazo_dia_fechado.js`.
 - **"Não chegou" fora do normal** (só aviso): `rpc gn_entrega_nao_chegou(p_dias)` dá, por loja,
   itens respondidos × "não chegou" (qtd 0 e obs `NÃO CHEGOU…`), valor e quem marcou. Painel ›
   Atenção (❌) acusa 10+ itens e 25%+ em 14 dias, comparando com o resto da rede (que fica entre
@@ -1391,6 +1487,39 @@ rolagem nem foco). ✕, toque fora, Esc e o voltar do celular fecham por `_regis
 fechar)`. ‹ › passam ao número vizinho sem fechar (`_homeTileMover`: só os que a senha vê, sem o
 Google, que segue direto pro Maps). Teste: `e2e_home_numero_folha.js`.
 
+**Toda a informação abre por cima** (26/12/2026, pedido do dono: "igual em números (…) em todos do app"): `public/gn-home-folha.js`,
+só no celular. Linhas de "Precisa de você hoje", "Em dia", Resultado do mês, Escala de hoje, Ocorrências da semana passada e Datas
+especiais abrem na folha `#home-folha`, igual à `#home-num`. O card é o vivo, mora na folha enquanto ela está aberta:
+`_homeOrganizar` pergunta (`gnHomeFolha.tem`/`lugar`) antes de mexer nele. A trava da ciência do mês leva o card emprestado: a
+folha devolve antes. Ficam no lugar os de preencher (Fechamento da semana, Advertência/Suspensão/Demissão) e o computador.
+Card de grupo novo: entrada em `GRUPO`. `gn_home_folha = 'antigo'` desliga (padrão das suítes). Teste: `e2e_home_folha.js`.
+
+**O RH também** (26/12/2026, mesmo pedido): `public/gn-rh-folha.js`, só no celular. Loja em Operações, setor em RH / BH, despesas da
+loja, pessoa e Arquivo no Dossiê, boletos vencidos e Guia abrem na folha `#rh-folha`. O cartão tem `data-rf` (tipo) e `data-k` (chave), a
+parte que abre tem `.rf-det`; o estado é o de sempre (`S.*`) e a folha pega o cartão depois de cada `render*`. Lista nova: esses atributos
++ entrada em `TIPOS` + o nome da função do toque. Conferência, foto e período do relatório fecham com o voltar do celular, que antes saía do RH
+(`camadaAbrir`/`camadaFechar`): janela nova por cima passa por lá. `gn_rh_folha = 'antigo'` desliga. Teste: `e2e_rh_folha.js`.
+
+**A folha agora é uma peça comum** (26/12/2026): `public/gn-folha.js` (`gnFolha.ligar`, instruções no topo do arquivo). App novo com
+"abre por cima" usa ela + um arquivo curto com o que abre; não copiar a do RH. **Manutenção** (`gn-manutencao-folha.js`): loja em Chamados
+(com mais de uma loja na lista), Resolvidos e Guia; a foto e o "Mais" fecham com o voltar. O status escolhido e não salvo sobrevive à
+recarga de 2 em 2 minutos. `gn_mn_folha = 'antigo'` desliga. Teste: `e2e_manutencao_folha.js`.
+**Pedidos** (`gn-pedidos-folha.js`): loja ou fornecedor em Provisões, loja na Entrega e nos Barris, e o Guia; os grupos das abas de pedido ficam no
+lugar (lá se digita quantidade). `gn_pd_folha = 'antigo'` desliga. Teste: `e2e_pedidos_folha.js`. Na Entrega, item se procura por `_provPorId`:
+`S.provisoes` só existe depois de abrir as Provisões.
+**Check-list** (`gn-checklist-folha.js`): dias do mês do Caixa, ficha, parte do Guia e o lançamento em Utensílios › Esperando (o incompleto fica aberto na
+lista: é de preencher). Janelas que já abriam por cima fecham com o voltar (`gnFolha.janela`; as que o app cria e tira do `<body>`, `gnFolha.avulsa`).
+**Tela de trava nunca entra aí**: o voltar não pode fechar trava. `gn_ck_folha = 'antigo'` desliga. Teste: `e2e_checklist_folha.js`.
+**Gorjetas e Mestra** (`gn-gorjeta-folha.js`): pessoa, semana do Saldo Pool e Guia; na Mestra, pessoa, loja da Frequência e mês dos Alertas. O que já vem
+aberto fica no lugar. A guarda "não redesenhar com alguém digitando" (`gnAdiarSeDigitando`) vale também para o campo que está na folha (em `gn-folha.js`).
+`gn_gj_folha = 'antigo'` desliga. Teste: `e2e_gorjeta_folha.js`.
+**Lojas** (`gn-lojas-folha.js`): fornecedor da Entrega (a confirmar e já recebido), nota e Guia. As janelas do app, a contagem em lista e o "Mais"
+fecham com o voltar, pelo caminho do Cancelar de cada uma; trava, carne obrigatória e login nunca. Janela nova no `<body>`: pôr o id na lista.
+`gn_lj_folha = 'antigo'` desliga. **Digitado na Entrega não volta ao previsto** (`_epDigitado`/`_epDevolverDigitado`, vale no computador também):
+confirmar um item, ou a lista recarregar, apagava em silêncio a quantidade já digitada nos outros. Teste: `e2e_lojas_folha.js`.
+**Caixa** (`gn-caixa-folha.js`): os três resumos do Fechar (Entradas, Saídas, Resumo do Dia) e o Guia; o resto é de preencher e fica no lugar. As
+janelas fecham com o voltar (do conferir volta para o lançar). `gn_cx_folha = 'antigo'` desliga. Teste: `e2e_caixa_folha.js`.
+
 ## Check-list — menu de baixo (layout 2027, escolhido em 19/12/2026)
 
 Entre 3 prévias (menu embaixo, passo a passo, grade de botões) o dono escolheu o **menu
@@ -1416,6 +1545,11 @@ Números do menu: Rotina = itens que faltam da primeira fase incompleta (mesma c
 `updateSummary`), Operação = manutenção não resolvida de `state.manutencao`. Computador e
 `gn_cl_menu = 'todas'` (padrão das suítes, `tests/_env.js`) ficam com a tira de antes. Teste:
 `tests/e2e/e2e_checklist_menu.js`.
+
+**Hoje só com o que é do dia** (26/12/2026, pedido do dono; prévia aprovada): saem Equipe e Loja (moram em 👥 Equipe, que ganha o número de cadastros incompletos +
+documentos vencidos ou perto de vencer, com o motivo na grade) e o Progresso vira a linha `#clm-prog`. A hora de começo e conclusão de cada fase (`_selo`) foi
+para a chave da Rotina. É CSS (`body.clm-hoje`): nada saiu do HTML. `switchTab('dados')` de fora do menu (trava, "Resolver", "Marcar a folga") e a rolagem até um
+cartão de Equipe ou Loja abrem a aba **inteira** (`inteira`) — não tirar, senão a trava leva a um bloco escondido. Teste: `e2e_checklist_uma_parte.js`.
 
 ## Caixa — menu de baixo (layout 2027, escolhido em 20/12/2026)
 
@@ -1474,14 +1608,19 @@ antes. Teste: `tests/e2e/e2e_utens_partes.js`.
 
 No celular (< 768 px) o app Avaliações abre na equipe, não na lista de avaliações
 (public/gn-aval-equipe.js + `_avEquipeTela` no gn-avaliacoes.html). Topo: "X de N em dia",
-barra até os 50% que liberam os apps e o prazo. Chave Falta avaliar / Em dia / Feitas. Cada
+barra até os 50% que liberam os apps e o prazo. Chave Falta avaliar / Em dia / Fichas. Cada
 pessoa que falta tem **Avaliar** (formulário de sempre já com o nome) ou **Continuar** (quando
-há rascunho dela). Feitas = a lista de sempre (busca, filtros, Editar/Excluir).
+há rascunho dela).
 - A conta é a MESMA da trava e do card da Home: `gnAvalAcesso.calcular` (equipe da Escala da
   semana corrente ou até 2 anteriores × avaliações finalizadas). Nada novo é gravado.
 - Fica como antes: computador (≥ 768 px), `gn_av_equipe = 'antigo'` (padrão das suítes em
   tests/_env.js), Maglia, GERAL, loja inativa, "Todas as lojas" do mestre, sem Escala ou erro
   de rede.
+- **Uma pergunta por vez e ficha da pessoa** (26/12/2026, opção A da prévia): `gn-aval-tela.js`, ligado e desligado junto com a
+  equipe primeiro. Tocar na resposta grava e passa para a próxima; o resumo deixa mudar uma só; "Fichas" fica no lugar de
+  "Feitas" e "Relatórios". Só desenha: nota, gravação (`avMudar`) e textos são os de sempre, e a etapa continua em `secao`
+  (`qDe`/`posDe`), para virar o celular sem perder o lugar. O voltar do celular anda uma tela. Faixa presa no pé sobe quando há
+  botão embaixo. Teste: `e2e_aval_uma_pergunta.js`.
 - Teste: tests/e2e/e2e_aval_equipe.js. Prévia: https://claude.ai/artifact/LejVwcvSqjau6qQP78PAYL
 
 ## Painel — "🗂 Abas" com índice de abas (layout 2027, escolhido em 20/12/2026)
@@ -1501,6 +1640,20 @@ do 🏠 Hoje) viram uma linha "📋 Acompanhamento · N" que abre no lugar. Liga
 e `gn_painel_idx = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam como antes. Aba nova em
 `DASH_GRUPOS` entra na folha sozinha. Teste: `tests/e2e/e2e_painel_indice_abas.js`.
 
+## Painel — linha do Acompanhamento abre por cima (desde 25/12/2026)
+
+Pedido do dono: os botões que abrem informação devem funcionar "igual fizemos no da home das lojas em números". `public/gn-painel-folha.js`:
+no celular, em 🏠 Hoje e 🗂 Abas, tocar numa linha do `#painel-topo` abre a folha `#pt-folha`, com a cara e o comportamento do `#home-num`
+(‹ › linha vizinha; ✕, toque fora, Esc e o voltar do celular por `_registrarTelaSobreposta`). O cartão é o vivo: mora na folha enquanto ela
+está aberta (`.pt-lugar` guarda o lugar, `data-pt-card` diz de qual linha ele é) e `_painelTopoOrganizar`, embrulhada, o devolve e traz de
+volta a cada redesenho, sem fechar nem perder a rolagem. Card novo no `#painel-topo` entra sozinho. Computador, menu desligado e
+`gn_painel_folha = 'antigo'` (padrão das suítes) abrem no lugar. Teste: `e2e_painel_folha.js`.
+
+A mesma folha serve as abas com uma linha por loja que abria no lugar (`LISTAS`: Bloqueios, Divergências, Nota, Ocorrências, Utensílios,
+Sem 10%, Cancelamentos, Transferências, Avarias): os `_xxxToggle` são embrulhados, o estado é o mesmo do Painel (`_bloqAberta`, `_plAbertas`…)
+e o detalhe é o vivo (`.pt-det` enquanto está na folha). "Abrir todas" segue no lugar, e tocar numa loja já aberta assim fecha no lugar.
+Lista nova: a linha precisa de classe própria e `data-loja`, o detalhe de classe própria, e uma entrada em `LISTAS`. Teste: `e2e_painel_folha_lojas.js`.
+
 ## Manutenção › Menu de baixo de 5 (layout 2027, escolhido em 22/12/2026)
 - `public/gn-manutencao-menu.js`, carregado no fim de `gn-manutencao.html`. Só celular (< 768 px) com `#app` à vista; `gn_mn_menu = 'antigo'` desliga (padrão das suítes).
 - Esconde o `#botNav` (fila de 13 que corria para o lado) e põe `#mnm-menu` fixo: Chamados · Visitas · Gastos · Relatórios · Mais (Auditoria, Guia e, mestre, Registrar). Botões chamam `setFiltro()`.
@@ -1514,6 +1667,12 @@ e `gn_painel_idx = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam como a
 - A limpeza de versão nova do Lojas não toca em `gn_lj_menu` (lista fechada, ver "Limpeza por versão do Lojas").
 - Teste: `tests/e2e/e2e_lojas_menu.js` (toque de verdade, 320/360 px, estoquista igual à fila de sempre; esconde `#loginOverlay` porque a sessão do teste não é validada).
 
+## Pedidos › Menu de baixo de 5 (layout 2027, escolhido em 25/12/2026)
+- `public/gn-pedidos-menu.js`, no fim de `gn-pedidos.html`. Só celular (< 768 px) com alguém logado; `gn_pd_menu = 'antigo'` desliga (padrão das suítes).
+- Some a fila de 20 (`.nav`, continua no HTML) e entra `#pdm-menu`: Pedido · Entrega · Provisões · Faltas · Mais. `#pdm-grupo`, no topo, troca entre Geral, Edu, Oseas, Matheus, Hortifruti e Urgente; "Pedido" volta para o último deles.
+- Todo toque chama o `setTab()` de sempre (grava o que está no debounce e guarda o pedido avulso). A aba só aparece se o botão dela na `.nav` estiver visível; quem não tem as principais vê no lugar as que tem. Aba nova: botão na `.nav` **e** linha em `GRUPO`/`OUTRAS`.
+- Teste: `tests/e2e/e2e_pedidos_menu.js`.
+
 ## Gorjetas › Menu de baixo (layout 2027, escolhido em 22/12/2026)
 - `public/gn-gorjeta-menu.js`, carregado no fim de `gn-comissoes.html`. Só celular (< 768 px) com o app à vista; `gn_gj_menu = 'antigo'` desliga (padrão das suítes em `tests/_env.js`).
 - **`#app` preso na parte visível** (`position:fixed`, 24/12/2026): com `height:100vh` o Android às vezes contava a faixa escondida e o menu ficava abaixo da borda. Menu ou app de tela cheia nunca com altura em `100vh`: `fixed` ou `100dvh`.
@@ -1523,6 +1682,14 @@ e `gn_painel_idx = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam como a
 - **Saldo Pool como "Conta da semana"** (23/12/2026, escolhida entre 3 prévias): `public/gn-gorjeta-saldo.js`, carregado antes do menu, troca só o desenho do `renderSaldo` no celular (`gn_gj_saldo = 'antigo'` desliga, padrão das suítes). Veio + entrou = tinha para ratear; menos equipe e saídas = sobrou, e para onde foi. Selo "atual" na semana vigente; futuras só se escolhidas ou com saída; as 8 últimas e "Ver semanas anteriores". **Nenhuma conta mora lá**: lê `calcSemana`, `_saldoPoolPorSemana` e `_saidaMaxima`; grava por `confirmarSaida`/`removeSaida` com os mesmos ids. Teste: `tests/e2e/e2e_gorjeta_saldo_conta.js`. Prévia: https://claude.ai/artifact/QSFDq69Xke89pVsrRXA4XC
 - Embrulha `window.render`; telas, cálculos, travas e relatórios iguais. Faixas presas no pé (`#gn-vendahist-faixa`, `#gn-deploy-update-banner`) sobem para cima do menu.
 - Teste: `tests/e2e/e2e_gorjeta_menu.js` (toque de verdade, 320/360 px; esconde `#gate-presenca` e as travas).
+
+## Gorjetas Mestra › Menu de baixo (layout 2027, prévia aprovada em 26/12/2026)
+- `public/gn-mestra-menu.js`. Só celular (< 768 px) com o app à vista; `gn_ms_menu = 'antigo'` desliga (padrão das suítes em `tests/_env.js`).
+- Rede (consolidado) · Lojas (ranking) · Equipe (frequência) · Dinheiro (`financeiro` e `resumo`, com a chave CMV / Mês) · Mais (Alertas, WhatsApp, Auditoria). Aba nova em
+  `TABS_MESTRA` precisa entrar em `MENU`, `MAIS` ou `PAI`, senão ninguém chega nela no celular.
+- A fila de lojas saiu do topo: a loja abre pela lista e o ‹ (ou o voltar do celular) devolve ao mesmo ponto. Inativas, Maglia e a de teste, que só existiam na fila, ficam no
+  fim de Lojas. No WhatsApp › Loja Detalhe a fila volta. A semana fica presa em cima; Auditoria de 20 em 20.
+- Só desenho: embrulha `render`, `setTab`, `setLoja` e `setWhaTipo`; nenhuma conta mora lá. Teste: `e2e_mestra_menu.js`.
 
 ## RH da loja › Atenção primeiro (layout 2027, escolhido em 22/12/2026)
 
@@ -1569,8 +1736,9 @@ cobravam o caixa de **hoje**, que só fecha à noite (mediana 19h, a maioria 20h
   ela o chip nunca ficava verde.
 Teste: `e2e_chips_lojas_ok.js`.
 - **Visão geral, "N lojas sem checklist hoje"**: também sem a Maglia (mesmo `CHIPS_FORA`, decisão
-  do dono em 17/12/2026). O toque abre a lista própria (`_chipDetail.vgChk`); o KPI "CHK Hoje" do
-  Aba a aba e a lista `dashChk` continuam como eram. Teste: `e2e_painel_visao_geral.js`.
+  do dono em 17/12/2026). O toque abre a lista própria (`_chipDetail.vgChk`); desde 25/12/2026 o KPI
+  "CHK Hoje" do Aba a aba, a lista `dashChk` e a Atenção também (`_chkLojasHoje`: sem Maglia e sem loja fechada no dia).
+  Teste: `e2e_painel_visao_geral.js`.
 
 ## Limpeza por versão do Lojas (desde 24/12/2026)
 
@@ -1608,3 +1776,217 @@ sumia ao reabrir. Agora, em `gn-avaliacoes.html` (bloco NUVEM), sem mudança no 
 - Não tire o bloco `gn_home_voltou` nem o mude de lugar enquanto a regra for `no-cache`.
 - Teste: `tests/e2e/e2e_home_abrir_leve.js` (servidor http com ETag lendo o `vercel.json`; não use
   `context.route` nele, que desliga o cache do navegador).
+- **Um download por leitura igual** (25/12/2026): a abertura baixava a linha da escala 6 vezes e a do Lojas 8. Cartão que
+  só MOSTRA lê com `gnFetchJson(..., { gnJunto: true })` ou `gnFetchJunto(url, opts)` (`gn-lojas-config.js`): junta pedidos
+  **idênticos** ainda no ar há menos de 5 s. Não é cache; quem lê para gravar (`rev`) continua com `fetch`, e trava/cobrança também
+  (depois de lançar, não pode reusar a leitura de antes). Mesma URL, na
+  mesma ordem de parâmetros, senão não junta. Teste: `e2e_verificacao_natal.js`.
+- Fusão da escala com a semana anterior (`_escalaHomeMesclarFuncsFaltantes`, `_gnEscMesclarFuncsFaltantes` e a do Check-list):
+  confere o nome antigo **dos dois lados**; só de um, quem voltou ao nome antigo aparecia duas vezes (Bangu, 25/12).
+
+## Vínculo da nota: só mestre e compras mudam (desde 25/12/2026)
+
+Pedido do dono. O vínculo (`nfMapeamentos`) vale pra rede toda. Em Lojas › Vínculos, gerente, sub, supervisão e
+administrador só consultam; mudar ou apagar é de cargo **mestre ou compras** (`_podeMudarVinculo`).
+- A loja continua criando o vínculo de item **novo** e corrigindo a **própria** nota. Se já existe vínculo pra outro
+  item (`_vinculoTravado`), a correção vale só naquele lançamento (`itemDaLoja`; `_reaplicarVinculosEntradas` pula).
+  Com senha de mestre/compras muda o vínculo; vínculo pra item fora do cadastro não trava.
+- Caminho novo que mude vínculo passa por `_criarVinculoNF`. `salvarVinculos` grava só as linhas mexidas e marca o
+  apagado em `nfMapeamentosRemovidos` (sem a marca, outro aparelho trazia de volta).
+Teste: `e2e_lojas_vinculos_restrito.js`.
+
+## Leitura do all_data: só o campo que a tela usa (desde 25/12/2026)
+
+O Painel e o Pedidos baixavam os 16 MB de `gn_lojas` de todas as lojas pra usar um campo. Tela que só **mostra** pede
+`select=${gnCampos('avariasAll', …)}` e passa a resposta por `gnComAllData` (`gn-lojas-config.js`), que devolve
+`{ loja, all_data: {…} }` como antes. Consulta nova não pede `all_data` inteiro sem precisar.
+- Painel: `lojasOfRows` / `_dashLojasAll` só têm os campos da lista do `dash:lojasOfRows`; usou outro, acrescente lá,
+  senão ele chega vazio sem erro.
+- Quem **grava** `all_data` precisa da linha inteira (`gnAllDataMudar`).
+- `sbPushMasterConfig` do Lojas relê a linha e junta só o que mudou no aparelho (`gnMesclar3` contra `_mcBase`); antes um
+  celular parado desfazia o vínculo corrigido pelo Compras.
+Teste: `e2e_leituras_menores.js`.
+
+## Releitura de linha grande: pergunta o `rev` antes de baixar (desde 26/12/2026)
+
+`gnFetchJson(url, H, ctx, fallback, { gnRev: true })` (`gnLinhasLer`, `gn-lojas-config.js`): em `gn_lojas` e `gn_comissoes`, a 1ª leitura baixa e guarda
+na memória da página; as seguintes perguntam só `loja,rev` e baixam a loja que mudou. **Não é cache por tempo**: o dado é o do banco agora; sem rede =
+falha de sempre. No Check-list é `fetchComissoesAllData`. Só serve em tabela com `rev`. Medido (Bangu, sem compactar): Home 17,2 → 9,2 MB, Caixa 3,5 → 0,7.
+- Home: a linha da loja vem por `_homeLinhaLoja`, só com `HOME_LOJA_CAMPOS`; usou outro campo, acrescente lá, senão chega vazio sem erro.
+- Presença lê 3 semanas da Escala (`_presEscala`), não a linha inteira. RH: `_rhEscalaDaLoja`.
+- Check-list › Loja › "Mais e menos vendidos" lê `gn_vendidos_diario` (`checklist_diario.vendas` não é preenchido desde 11/08).
+- Mestra: o status cobra o caixa do último dia aberto (`_cxDiaM`, vira às 4h), como o topo da Home; conserto e louça separados.
+Teste: `e2e_leituras_repetidas.js`.
+
+## Documentos da loja (alvará, incêndio, dedetização…)
+
+Preenchidos em Check-list › Equipe › Loja, gravados em `gn_lojas` na linha `DOCS_` + **chkKey** ("DOCS_Bangu", nunca o comKey "DOCS_BANGU": por isso
+o cartão da Página Inicial ficou vazio em todas as lojas até 26/12/2026). Aviso de 10 dias antes; dias contados de data a data. `updated_at` dessa linha não
+muda ao salvar: para saber se mexeram, use o `rev`. Teste: `e2e_home_documentos.js`.
+
+## Pedidos: aviso de entregas atrasadas (desde 25/12/2026)
+
+Pedido do dono: a **Maglia** (não confirma entrega pelo app) e **loja inativa** (Campo Grande) ficam fora do aviso
+"N entregas atrasadas" (faixa das Provisões, número da aba e mensagem do WhatsApp): `_atrasadaCobravel`, `gn-pedidos.html`.
+Só o aviso: a lista de Provisões continua com tudo e nada é apagado. O corte é pelo status, então loja reativada volta
+sozinha, também se o status chegar depois da tela (`gn-lojas-status`). Teste: `e2e_pedidos_atrasadas_lojas.js`.
+
+## Letras maiores no celular — todos os apps (desde 25/12/2026; Caixa, Pedidos, Gorjetas, RH e os outros em 26/12)
+
+Prévia antes/depois aprovada pelo dono. `public/gn-letras.js`, último script do `<head>` de cada app (menos o
+Comandas, escondido): abaixo de 768 px, letra de até 12,5 px sobe pela `TABELA` (9 → 11,5; 10 → 12; 11 → 12,5). Só CSS; computador, impressão e PDF não
+mudam. **Continue escrevendo o tamanho de sempre** (`font-size:10px`): o arquivo troca sozinho, no elemento e no `<style>`.
+- Tabela ou linha apertada, em que crescer cobriria ou cortaria outro texto: `class="let-fixa"` (dia a dia do
+  Faturamento, ranking das carnes, pessoas do Banco, gerência no topo; Check-list: grade da Escala, lista do Banco; Lojas: ×40, categorias do Pedido). Nome cortado com "…" de 11 px ou mais já fica como está.
+- `class="let-cab"` = cabeçalho do app: não cresce nem pelo `<style>` (nome da pessoa e botões já disputam a linha). App novo: pôr
+  no cabeçalho. `class="let-quebra"` = nome que quebra em duas linhas no celular em vez de cortar com "…".
+- Desligar num aparelho: `localStorage gn_letras = 'antigo'`.
+Testes: `e2e_home_letras.js`, `e2e_letras_chk_lojas.js`, `e2e_letras_outros_apps.js`.
+
+## Nota à mão em CAIXA, barril em litros e leituras inteiras (Lojas, desde 25/12/2026)
+
+- **Nota à mão com unidade CX**: o campo é o **preço da caixa, como está na nota**; `salvarNota` divide pelas unidades e
+  a linha mostra "Este item: R$ …". Antes pedia "por UN dentro da CX", a loja punha o da caixa e o total saía multiplicado
+  (87 lançamentos, R$ 473 mil no lugar de R$ 22 mil; 12 cartelas de ovos = R$ 24 mil). Corrigidos no banco (backup 118,
+  `NOTA_VALOR_CORRIGIDO`); 4 itens da Itaquera (NF 646363, 283853, 1164030, 121976) esperam a loja confirmar.
+  Mesmo dia (backup 120): Bangu 20/07 tinha a quantidade somada ao preço (1 + 422,40 = 423,4), R$ 693 mil → R$ 18 mil na
+  semana; cebola de Bangu e Coca da Boulevard (20/07) com preço de saco/caixa.
+- **Barril** (`_nfFatorItem`): a nota da Ambev já vem em litros; preço abaixo de `NF_BARRIL_LITRO_MAX` não multiplica por 50.
+  A do chopp de vinho vem em barris e multiplica. 71 notas corrigidas (500 L no lugar de 25.000; o dinheiro não muda).
+- Leituras de contagem e de recebidos passam por `_sbRequestTudo` (páginas de 1.000, ordem com desempate por `id`).
+- 185 recebimentos dobrados de jul/ago removidos (backup 119, `RECEBIMENTO_DOBRADO_REMOVIDO`): inflavam o 💲 Preços.
+Teste: `e2e_lojas_preco_da_caixa.js`.
+
+## Pedidos: item repetido em outro fornecedor e loja inativa (desde 25/12/2026)
+
+- Trocar o fornecedor do item no Catálogo depois de confirmar fazia o mesmo item sair de novo no fornecedor novo (15/12: 41
+  itens em dobro no Rio, 34 confirmados dos dois). Ao confirmar, `_jaPedidoComOutroFornecedor` procura no mesmo pedido o
+  item × loja já pedido em **outro** fornecedor: OK deixa de fora; dá para pedir de novo de propósito. Não chegou (0) e
+  devolvido não contam. O fornecedor de cada item é relido do Catálogo antes (`_atualizarFornecedorDoCatalogo`).
+  8 recebimentos que não estavam na nota da ARCO zerados (backup 122, `RECEBIMENTO_REPETIDO_ZERADO`).
+- `S.lojas` = só quem opera (mais a inativa na semana em que pediu); **nome** de loja se procura em `_todasLojas()`.
+- Leitura paginada sempre com `.order('id')`.
+Teste: `e2e_pedido_repetido_outro_forn.js`.
+
+## Gorjetas e Mestra: varredura (desde 25/12/2026)
+
+- **Restaurar e limpar são só do mestre** (aba Dados). Restaurar recusa backup de outra loja, troca só as semanas do
+  arquivo e nunca o repique. Limpar baixa a nuvem **antes** de trocar a cópia do aparelho. Nunca zerar `state.allData` e
+  deixar o app sincronizar: a primeira edição gravava a semana sem equipe no banco.
+- **Dinheiro**: `parseBRL("1.500")` = 1500. No Caixa, "1500.50" = 1500,50 e vírgula com 3 casas pergunta
+  (`_centavosConferir`): Itaquera 11/10/2026 tem repique 3,16 que deve ser 3.155 (esperando a loja confirmar).
+- Campo de valor tocado sem mudar não grava (`_mesmoValor`): marcava o dia como digitado e cobria o repique do Caixa.
+- Falta corta por **semana** (1 = 50%, 2+ = zero), não por mês: o texto de alertas diz o efeito semana a semana.
+- Totais por mês abrem no mês da semana aberta (`state.mesIdx = null`, `_mesSel`).
+- Recarga automática lê só o `rev` e baixa a loja que mudou (`_revVisto`; na Mestra `_revM`). Eram ~11 MB a cada 30 s.
+- Mestra: `LOJAS_LIST` sem Maglia e sem inativa; folga e banco de horas não contam como presença; manutenção usa
+  `gnManutPendentes` (`gn-lojas-config.js`), a **mesma** da Home e do Painel, igual à do app Manutenção.
+Teste: `e2e_gorjetas_varredura.js`.
+
+## Página Inicial e Painel: varredura (desde 25/12/2026)
+
+Pedido do dono: "Pode corrigir tudo do Painel".
+- **Bolinhas dos apps** (`loadBadges`): com uma loja aberta, Manutenção e Pedidos contam só a loja (`soDela`); a cópia
+  `gn_faltas_hoje` é o total da rede e só serve em "Todas as lojas". O número é o primeiro do texto do `setBadge`: escrever na
+  frente só o que é pendência (Utensílios = peças zeradas).
+- **🎯 Meta de hoje** (`_metaHojeLoja`, pura): meta do mês × peso do dia da semana ÷ soma dos pesos dos dias abertos do mês. Peso =
+  mediana das vendas daquele dia da semana (este mês e o passado). Meta batida ou sem meta = o que o dia costuma vender;
+  loja fechada = sem meta. Não sobe quando a loja atrasa: quem diz isso é o "por dia" da meta do mês.
+- CMV teórico: dias esperados = até ontem, sem loja fechada (`diasEsp`). Comparativo: a próxima data pula a que tem tudo
+  fechado e diz (`_c27Prox`). Dia a Dia sem "R$" na célula. Xadrez e "sem faturamento" não cobram a Maglia.
+- Leituras: `_fetchComDia` pede só `brutos` da semana; o acompanhamento de uma loja lê só os vendidos dela.
+Teste: `e2e_painel_varredura.js`.
+
+## RH: varredura (desde 25/12/2026)
+
+- **Boletos**: nota parcelada divide o valor pelas datas (`carregarVencimentos`); antes cada data levava a nota inteira (R$ 2,2 mi a
+  mais). O app não registra pagamento, então nada é chamado de "a pagar": conta de hoje em diante, e o vencido fica recolhido.
+- **Banco de horas**: `_rhBhContexto` mostra um período de 6 meses por vez, o atual por padrão, como no Check-list (decisão do dono de
+  06/11: nenhum período soma mês de outro). O encerrado fica no botão ao lado, com aviso por 45 dias. `_rhBhPorFunc` junta a mesma pessoa
+  escrita de dois jeitos ou renomeada. Esperando uma loja confirmar: as horas parecem digitadas em horas.minutos (6.48 =
+  6h48) e RH, Check-list e Home leem como decimal; mudar nos três juntos.
+- **Semana que não chegou não conta**: a Escala tem 2027 planejado. Dossiê e admissões param na semana vigente; `getWDComFallback` usa a
+  mais nova até ela. Nunca pegar "a última chave" do `all_data`.
+- Escala de várias lojas se lê por semana: `_rhEscalaSemanas([idx], campo)`, com o número **entre aspas** (sem elas o banco devolve vazio).
+- `_rhLojasComMovimento`: inativa e Maglia só entram em lista de cobrança com movimento no período.
+Teste: `e2e_rh_varredura.js`.
+
+## Avaliações: varredura (desde 25/12/2026)
+
+Pedido do dono: "Pode corrigir tudo do Avaliações". Em 25/12 havia 30 fechadas com pergunta sem resposta (ficaram como estão).
+- **Só fecha completa** (`gnAvalOQueFalta`, `gn-avaliacoes-pesos.js`): nome, cargo, data que não seja futura e as 12 respostas. Finalizar
+  leva ao passo que falta.
+- **Fechada é registro**: não volta a rascunho, nome e data travados, corrigir não refaz a conta de faltas. **Avaliar de novo**
+  cria outra e guarda a anterior (São Gonçalo trocava a data da antiga e perdia a nota).
+- **Regra antiga × atual da nota não se misturam** (`gnAvalRegraAtual`, desde 10/10): ranking e por cargo só na atual, com a última
+  de cada pessoa (`gnAvalUltimas`), sem Maglia e sem inativa; relatório da loja põe as antigas à parte; evolução não compara.
+- Faixa sempre por `gnAvalFaixa`, nunca pela porcentagem (também no Dossiê do RH).
+- "Todas as lojas" abre no ranking (`semLoja`); tocar abre a loja. Nomes = equipe da semana atual, a mesma da trava; semana
+  futura da Escala não vale. Leituras da Escala só por `fetchEscala` (semanas e `funcs`), nunca a linha inteira.
+- `gnAvalContarFaltas` segue `_nomesAnteriores`. O que já está carimbado não muda.
+- Layout: número puro em `style` não vira px neste arquivo; escreva `"12px"`. Consertar as telas antigas só com prévia aprovada.
+Teste: `e2e_aval_varredura.js`.
+
+## Manutenção: varredura (desde 25/12/2026)
+
+- A lista vem de `rpc gn_manut_chamados(p_loja, p_dias)`: último Check-list com itens de cada loja, desde quando cada item está
+  aberto e o que foi resolvido em 120 dias (0,1 MB no lugar de 1,7 MB). Função fora do ar = lê o Check-list como antes.
+  Abertura = `criado_em` do item; sem ele, a 1ª vez do texto depois da última vez que foi resolvido. A **quantidade** continua
+  a mesma regra da Home (`_manutItensAtuais` / `gnManutPendentes`).
+- Relatório, WhatsApp e PDF: **todos os abertos**, de qualquer data; o período vale para os resolvidos, pelo dia da resolução (`_res`).
+- Conserto e louça sempre separados (`_separadoTxt`). Loja inativa fora do total; escolhendo a loja, aparece.
+- `S.usuario.loja` é a chave do Check-list (`_comLojaChk`): o login traz "BANGU" e gerente via o app vazio. O banco grava visita
+  de gerente como "BANGU": consulta de visita usa `_lojaIn`.
+- Novidade (sirene) se mede pelo texto (`_chavesPend`): o `id` do item muda todo dia. Auditoria guarda a loja do chamado.
+Teste: `e2e_manut_varredura.js`.
+
+## Usuários: varredura (desde 25/12/2026)
+
+- **`gn_usuarios_publico` é só leitura.** View nova sobre tabela fechada: tirar INSERT/UPDATE/DELETE de anon e authenticated.
+- **Limite de senha errada**: 10 erros do mesmo nome em 15 min → `verificar_login` e `gn_sessao_abrir` recusam com o código
+  `GN429` (também a senha certa); acerto ou senha nova do mestre zera. Senha do mestre nas autorizações: 20 erros na janela
+  (contados na sequence `gn_autoriza_erros_seq`, porque a recusa desfaz a transação). O aviso mora só em `gn-lojas-config.js`.
+- Trocar a senha ou bloquear derruba os crachás (trigger); o aparelho que trocou continua. Não encerra a tela já aberta (12 h).
+- Nome + senha repetidos: quem confere é `gn_usuario_salvar`, com crachá. Não recriar pergunta aberta sobre senha.
+- Na tela: bloquear pergunta e nunca vale para si mesmo; fechar com algo mudado pergunta; "Visualização" saiu (nenhum app
+  respeitava). Permissão sem campo na tela fica (`_permissoesForaDaTela`). Aba nova em app entra em `ABAS_CONFIG`.
+- Gorjetas Mestra: a permissão "Gorjetas Mestra" basta para quem é GERAL, pela Home ou pelo login dela.
+Testes: `e2e_usuarios_varredura.js` e `tests/sql/usuarios_seguranca_teste.sql`.
+
+## Inventário: varredura (desde 26/12/2026)
+
+Só o Patrimônio é usado (5 lojas, setembro). A linha `gn_inventario_cloud` guarda a loja inteira.
+- **Nunca gravar a tela por cima**: leitura que falhava abria vazia e o primeiro toque apagava a loja. `saveData` guarda a mudança em
+  `gn_inv_pend_<loja>` e `_invSinc` soma na nuvem (`gnMesclar3` + `rev`). Sem ler e sem cópia no aparelho, a tela não deixa lançar.
+- Transferência: aviso para a outra loja vai por fila (`_invRecado`); confirmar e cancelar olham a nuvem na hora (`_invDireto`).
+- Item se acha pelo `id`, nunca pela posição. + e − viram um registro `AJUSTAR_QTD`; a auditoria também tem fila.
+- Catálogo de patrimônio: nome único no banco (maiúscula e espaço não contam); 13 repetidos unidos.
+- **Comandas** saiu da Página Inicial e do Usuários: tabelas fechadas desde 19/12. Para voltar, precisa ler o cardápio por loja.
+- No celular os botões do item quebram de linha (a linha tinha 650 px em tela de 360 e o + ficava fora).
+Teste: `e2e_inventario_varredura.js`.
+
+**Patrimônio em lista no celular** (26/12/2026, opção A da prévia): `public/gn-inventario-lista.js`. O app abre no Patrimônio, todos os
+setores juntos, uma linha por item, com busca; tocar abre por cima − número +, Transferir, Manutenção e Excluir. Só desenha: embrulha
+`renderPatrimonio`, `render`, `setTab` e `changeLojaAtiva` e chama as funções de sempre. O voltar do celular fecha a folha e os
+formulários. Computador e `gn_inv_lista = 'antigo'` (padrão das suítes) ficam como antes. Teste: `e2e_inventario_lista.js`.
+
+## Painel › Ocorrências: quem são as pessoas (desde 27/12/2026)
+
+Pedido do dono. O quadradinho de cada tipo mostra dias + pessoas e abre `#op-folha` (`public/gn-ocor-pessoas.js`), só daquele tipo, por
+loja, com nome e datas; relatórios de lá seguem a loja escolhida. Nenhuma conta mora lá: vem de `_ocorDaLoja` / `_raioxDaLoja`.
+- Quem mudou de nome na Escala conta uma vez (`juntar`, por `_nomesAnteriores`; os dois nomes na mesma semana = duas pessoas).
+- **Atestado sai sem nome** no WhatsApp e no PDF; com nome, só no botão próprio. Relatório novo de ocorrência segue a regra.
+- 7+ faltas seguidas (folga não interrompe) pedem conferência: pode ser quem saiu e continuou na escala.
+- A folha mora no `<body>`: o menu de baixo esconde os filhos novos do `#home-screen`.
+Teste: `e2e_ocor_pessoas.js`.
+
+## 🚷 3 faltas seguidas (desde 27/12/2026)
+
+Pedido do dono, prévia aprovada: 33 faltas seguidas de uma pessoa (Pedreira) só apareceram num relatório de trimestre.
+`public/gn-painel-faltas.js`, **só avisa e só lê**: quem falta AGORA há 3 dias de trabalho ou mais, em "Precisa de você hoje" do Painel
+(com "Perguntar à loja" no WhatsApp e "Já estou cuidando", por aparelho, que volta com +3 faltas) e da Página Inicial da loja
+(gerente e sub; mestre olhando a loja).
+- Anda para trás a partir de ontem. Folga, não trabalhado, banco de horas e loja fechada não somam nem interrompem; presente,
+  atestado, suspensão e férias encerram. Horista, Maglia, inativa, quem saiu da escala e falta de mais de 7 dias atrás ficam fora.
+- Só lê semana **salva**. Dia que a loja não mexe fica PRESENTE: loja que não marca falta não aparece no aviso.
+Teste: `e2e_faltas_seguidas.js`.

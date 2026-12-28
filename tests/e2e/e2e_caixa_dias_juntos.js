@@ -31,7 +31,7 @@ function rotas(ctx, cen) {
       const ids = ((u.match(/fechamento_id=in\.\(([^)]*)\)/) || [])[1] || '').split(',').filter(Boolean);
       return json(ids.map(id => ({ fechamento_id: id, valor: valorDe(id) })));
     }
-    if (/gn_lojas\?/.test(u) && /juntos:all_data/.test(u)) return json([{ loja: 'BOULEVARD', juntos: cen.juntos }]);
+    if (/gn_lojas\?/.test(u) && /[=,]juntos:all_data/.test(u)) return json([{ loja: 'BOULEVARD', juntos: cen.juntos }]);
     if (/gn_lojas\?loja=eq\.BOULEVARD/.test(u)) return json([{ all_data: { caixa_dias_juntos: cen.juntos } }]);
     if (/rpc\/gn_caixa_dias_juntos_definir/.test(u)) {
       const b = JSON.parse(req.postData() || '{}'); cen.defs.push(b);

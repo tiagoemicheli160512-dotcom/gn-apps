@@ -118,6 +118,8 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
     const antes = sbRequest;
     sbRequest = async (rota, opt) => /^gn_lojas\?select/.test(rota) ? [{ loja: 'MASTER_CONFIG', all_data: { nfMapeamentos: { 'OUTRO OK': 'ITEM Z' }, nfMapeamentosRemovidos: { 'NOME ERRADO X': 'ITEM Y' } } }]
       : /MASTER_CONFIG/.test(rota) ? (window.__payload = JSON.parse(opt.body).all_data, []) : [];
+    // o envio relê a linha e junta (sbPushMasterConfig): aqui a nuvem é a mesma da puxada
+    window.gnAllDataMudar = async o => { window.__payload = await o.mudar({ nfMapeamentos: { 'OUTRO OK': 'ITEM Z' }, nfMapeamentosRemovidos: { 'NOME ERRADO X': 'ITEM Y' } }); return {}; };
     try { await sbPull(true); } catch (e) {}
     const out = { tem: 'NOME ERRADO X' in nfMapeamentos, ok: nfMapeamentos['OUTRO OK'] };
     await window.__pushOrig();

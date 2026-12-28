@@ -587,6 +587,12 @@ input[type=date], .card input[type=date] { background:var(--graf2) !important; c
 .btn-checklist:active { opacity: 0.85; }
 .btn-checklist:disabled { opacity: 0.5; cursor: not-allowed; }
 
+  /* Reabrir fica longe do Reimprimir, e os três com altura de dedo (25/12/2026: tinham 20px, colados) */
+  .hist-item:has(> .hist-bts){ flex-wrap:wrap }
+  .hist-bts{ display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; flex:none; width:100% }
+  .hist-bt{ min-height:40px; padding:0 10px; font-size:12px; font-weight:600; background:transparent; border:1px solid; border-radius:8px; cursor:pointer }
+  .hist-bt-reabrir{ margin-left:auto }
+  @media (max-width:340px){ .hist-bt{ padding:0 6px; font-size:11px } }
 .hist-item {
   background: var(--graf2);
   border: 1px solid var(--linha);
@@ -870,6 +876,7 @@ select option { background: var(--graf2); color: var(--txt); }
 <script src="gn-venda-hist.js"></script>
 <script src="gn-aval-acesso.js"></script>
 <script src="gn-comissoes-calendario.js"></script>
+<script src="gn-letras.js"></script>
 </head>
 <body>
 
@@ -974,7 +981,7 @@ select option { background: var(--graf2); color: var(--txt); }
 
 <div id="app" class="hidden">
 
-  <div class="app-header">
+  <div class="app-header let-cab">
     <span class="hdr-loja" id="tLoja"></span>
     <span class="hdr-data" id="tData"></span>
     <span id="tChip"></span>
@@ -1645,7 +1652,8 @@ async function sincronizarChecklist(data, mostrarToast) {
     // transação. O que esta chamada faz é o reenvio do MESMO valor, que o gatilho não
     // cobre (ver comentário em _syncRepiqueComissoes). Por isso a falha aqui não significa
     // mais "o repique não chegou" — significa só que o reenvio não foi.
-    const okComissao = await _syncRepiqueComissoes(lojaChk, data, sumRepique);
+    // Zero só vai se alguém confirmou o zero: esta RPC escreve por cima do valor que o gatilho protege (25/12/2026).
+    const okComissao = sumRepique > 0 || _repiqueConfirmado === 0 ? await _syncRepiqueComissoes(lojaChk, data, sumRepique) : true;
     if (mostrarToast) toast(okComissao ? '✅ Lançado no Check-list!' : '✅ Lançado no Check-list — o reenvio do repique falhou; se o rateio não mostrar o valor, use "Relançar".');
     return okComissao;
   } catch(e) {
@@ -1695,6 +1703,7 @@ async function sb(path, opts = {}) {
   finally { _cxGravando--; _cxGravacoes++; }
 }
 
+let _cxEntrando = null;       // crachá do login ainda a caminho
 let _cxPedindo = null;        // um quadro de senha por vez, mesmo com várias gravações juntas
 let _cxSemSenha = false;      // cancelou a senha: não insiste enquanto o caminho direto funciona
 let _cxDiretoFechado = false; // o banco já recusou a gravação direta neste aparelho
@@ -1702,6 +1711,7 @@ let _cxFundo = false;         // fila reenviada sozinha a cada 30 s: quem cancel
 async function _cxCracha() {
   const u = S.user;
   if (!u || u.id == null || !window.gnCrachaGarantir) return null;
+  if (_cxEntrando) await _cxEntrando;
   const t = window.gnCrachaDe(u.id);
   if (t) return t;
   // Sem internet não dá pra conferir senha: cai na fila offline, como sempre.
@@ -1784,7 +1794,28 @@ async function _sbDireto(path, opts = {}) {
 function uuid() { return ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)); }
 
 function money(v) { return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
-function parseMoney(s) { return parseFloat(String(s).replace(/\./g,'').replace(',','.')) || 0; }
+function parseMoney(s) {
+  // "1500.50" (ponto nos centavos) virava R$ 150.050 — 25/12/2026.
+  if (/^\s*\d+\.\d{1,2}\s*$/.test(String(s))) return parseFloat(s) || 0;
+  return parseFloat(String(s).replace(/\./g,'').replace(',','.')) || 0;
+}
+// Três casas depois da vírgula não são centavos. Itaquera, 11/10/2026: "3,155" no repique virou R$ 3,16 num
+// domingo de R$ 45 mil. Pergunta ao sair do campo e, porque no iPhone o toque no botão não tira o foco, também
+// antes de qualquer toque com o campo aberto. Devolve false quando o valor foi apagado pra digitar de novo.
+function _centavosConferir(el) {
+  if (!el || el.tagName !== 'INPUT' || el.inputMode !== 'decimal' || !/,\d{3,}\s*$/.test(el.value)) return true;
+  const cru = el.value.trim(), mil = /^\d{1,3},\d{3}$/.test(cru) ? parseInt(cru.replace(',', ''), 10) : 0;
+  const certo = mil > 0 && confirm(`Você digitou "${cru}".\n\nO valor é R$ ${mil.toLocaleString('pt-BR')},00?\n\nOK = sim.\nCancelar = não. O campo fica vazio pra digitar de novo.`);
+  if (!mil) alert(`"${cru}" tem mais de 2 casas nos centavos. Digite o valor de novo.`);
+  el.value = certo ? mil.toLocaleString('pt-BR') + ',00' : '';
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  return certo;
+}
+document.addEventListener('change', e => { _centavosConferir(e.target); }, true);
+document.addEventListener('click', e => {
+  const a = document.activeElement;
+  if (a && a !== e.target && !_centavosConferir(a)) { e.preventDefault(); e.stopPropagation(); a.focus(); }
+}, true);
 function short(v) { const n = Math.abs(Number(v||0)); return n >= 1000 ? 'R$'+Math.round(n/1000)+'k' : 'R$'+Math.round(n); }
 function hoje() { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function _addDiasISO(dataISO, n) { const d = new Date(dataISO + 'T00:00:00'); d.setDate(d.getDate() + n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
@@ -1805,7 +1836,7 @@ const CAIXA_TRAVA_DESDE = '2026-09-01';
 async function _caixaDiasJuntos() {
   try {
     const comKey = LOJA_COM_MAP[S.loja] || S.loja;
-    const lojaRow = await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`);
+    const lojaRow = gnComAllData(await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=${gnCampos('caixa_dias_juntos')}`));
     return (lojaRow?.[0]?.all_data?.caixa_dias_juntos) || {};
   } catch(_) { return {}; }
 }
@@ -1881,9 +1912,10 @@ async function fazerLogin() {
     if (!perm.caixa && u.cargo !== 'admin' && u.cargo !== 'gerente' && u.cargo !== 'mestre') {
       $('loginErro').textContent = 'Sem acesso ao GN Caixa.'; return;
     }
-    // Crachá de sessão: é com ele que o caixa grava. Pegar no login evita pedir a senha depois.
-    if (window.gnCrachaAbrir) await window.gnCrachaAbrir(nome, senha, 'gn-caixa');
     S.user = u;
+    // Crachá: é com ele que o caixa grava e que o alerta é confirmado sem pedir a senha de novo. Não segura a
+    // entrada; a 1ª gravação espera por ele (_cxCracha). Se não vier, a senha é pedida na hora.
+    if (window.gnCrachaAbrir) _cxEntrando = Promise.resolve(window.gnCrachaAbrir(nome, senha, 'gn-caixa')).catch(() => {}).finally(() => { _cxEntrando = null; });
     const nav2 = JSON.parse(localStorage.getItem('gn_nav_loja') || 'null');
     const last2 = JSON.parse(localStorage.getItem('gn_last_loja') || 'null');
     const lojaEf2 = u.loja !== 'GERAL' ? u.loja :
@@ -1966,7 +1998,7 @@ async function carregarFilhos() {
     sb(`gn_caixa_despesa?fechamento_id=eq.${fid}&select=*&order=criado_em`),
     sb(`gn_caixa_suprimento?fechamento_id=eq.${fid}&select=*&order=criado_em`),
     sb(`gn_caixa_gorjeta?fechamento_id=eq.${fid}&select=*&order=criado_em`),
-    sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`).catch(() => null),
+    sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=${gnCampos('caixa_conferencias')}`).then(gnComAllData).catch(() => null),
     sb(`gn_caixa_cancelamento?fechamento_id=eq.${fid}&select=*&order=criado_em`).catch(() => []),
     sb(`gn_caixa_transferencia?fechamento_id=eq.${fid}&select=*&order=criado_em`).catch(() => []),
   ]);
@@ -2099,8 +2131,13 @@ function entrarApp() {
     </button>`).join('');
   _montarSeletorSaidas();
   $('fundoInput').value = String(Number(S.fech.suprimento_inicial) || 700).replace('.', ',');
-  if (S.fech.total_real != null) $('valorEncontrado').value = String(S.fech.total_real).replace('.', ',');
-  if (S.fech.total_sistema != null) $('totalSistema').value = String(S.fech.total_sistema).replace('.', ',');
+  // Sempre os três campos, mesmo vazios: o que o caixa anterior deixou não pode sobrar aqui, e o Repique só
+  // era preenchido ao abrir a aba Fechar — tocar em Salvar antes disso gravava 0 (25/12/2026).
+  _repiqueConfirmado = null;
+  const _cp = v => v == null ? '' : String(v).replace('.', ',');
+  $('valorEncontrado').value = _cp(S.fech.total_real);
+  $('totalSistema').value = _cp(S.fech.total_sistema);
+  $('repiqueInput').value = repiqueVal() > 0 ? _cp(repiqueVal()) : '';
   renderTudo(); irPara('receb');
   // Flush any pending offline operations accumulated before reload
   if (!S.modoConsulta) setTimeout(flushPending, 0);
@@ -2907,9 +2944,17 @@ function _renderDicaConferir(dif, temSistema) {
 // 86254 no lugar de 862,54 — a venda de salão do dia (R$ 9.380,16) sumiu do Painel e o
 // bruto da semana de gorjetas foi de R$ 5.396 pra R$ 90.787 sem ninguém perceber.
 const REPIQUE_PCT_ALERTA = 0.20; // acima disso o repique já é desproporcional à venda
+const REPIQUE_ZERO_VENDA = 1500;   // venda a partir da qual repique 0 pede confirmação
 function _avisoRepique(rq) {
   const entradas = totEntradas();
-  if (!(rq > 0) || entradas <= 0) return null;
+  if (entradas <= 0) return null;
+  const antes = repiqueVal();
+  if (rq === 0 && (antes > 0 || entradas >= REPIQUE_ZERO_VENDA)) {
+    return `⚠️ Repique R$ 0,00 — ` + (antes > 0 ? `este caixa estava com ${money(antes)}.` : `as entradas do dia somam ${money(entradas)}.`)
+      + `\n\nGravando zero, a equipe fica sem o repique deste dia no rateio da semana, e a venda sobe.`
+      + `\n\nOK = foi zero mesmo.\nCancelar = voltar e corrigir.`;
+  }
+  if (!(rq > 0)) return null;
   const delivery = deliveryVal();
   const salao = entradas - rq - delivery;
   const base = `As entradas do dia somam ${money(entradas)}`;
@@ -3191,7 +3236,7 @@ async function fecharCaixa() {
     const u = await sb(`gn_caixa_fechamento?id=eq.${S.fech.id}`, {
       method: 'PATCH', prefer: 'return=representation',
       body: Object.assign(
-        { total_real: real || null, total_sistema: sistema || null, status: 'FECHADO', repique: rq, venda_ifood: ifoodVal(), venda_online: onlineVal() },
+        { total_real: real || null, total_sistema: sistema || null, status: 'FECHADO', fechado_por: S.user?.nome || null, fechado_em: new Date().toISOString(), repique: rq, venda_ifood: ifoodVal(), venda_online: onlineVal() },
         buffetLojaUsa() ? buffetPayload() : {})
     });
     S.fech = u[0];
@@ -3216,7 +3261,8 @@ async function salvarFechamentoParcial() {
       body: {
         total_real: $('valorEncontrado').value.trim() === '' ? null : real,
         total_sistema: $('totalSistema').value.trim() === '' ? null : sistema,
-        repique: rq,
+        // Vazio não é zero: só grava o repique que está escrito.
+        ...($('repiqueInput').value.trim() === '' ? {} : { repique: rq }),
         venda_ifood: ifoodVal(),
         venda_online: onlineVal(),
         ...(buffetLojaUsa() ? buffetPayload() : {}),
@@ -3270,7 +3316,7 @@ function reabrirDoHome(id, origin) {
 async function _caixaJaConferido(fechamentoId) {
   try {
     const comKey = LOJA_COM_MAP[S.loja] || S.loja;
-    const lojaRow = await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`);
+    const lojaRow = gnComAllData(await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=${gnCampos('caixa_conferencias')}`));
     const conf = (lojaRow?.[0]?.all_data?.caixa_conferencias || {})[fechamentoId];
     return !!conf && !conf.tem_divergencia;
   } catch(_) { return false; }
@@ -3438,7 +3484,7 @@ async function carregarBannerConferencia() {
   if (!S.fech || S.fech.status !== 'FECHADO') return;
   try {
     const comKey = LOJA_COM_MAP[S.loja] || S.loja;
-    const lojaRow = await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`);
+    const lojaRow = gnComAllData(await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=${gnCampos('caixa_conferencias')}`));
     const conferencias = lojaRow?.[0]?.all_data?.caixa_conferencias || {};
     const conf = conferencias[S.fech.id];
     S.confAtual = conf || null;
@@ -3624,9 +3670,9 @@ const GUIA_SECOES = [
 ];
 function renderGuia() {
   const secoesHtml = GUIA_SECOES.map(s => `
-    <details class="guia-acc" id="guia-${s.id}">
+    <details class="guia-acc" id="guia-${s.id}" data-rf="guia" data-k="${s.id}">
       <summary><span class="guia-num">${s.num}</span> ${s.titulo}</summary>
-      <div class="guia-acc-body">
+      <div class="guia-acc-body rf-det">
         <div class="guia-badges">${s.roles.map(_guiaBadge).join('')}</div>
         <p class="guia-purpose">${s.resumo}</p>
         ${s.corpo}
@@ -3646,6 +3692,17 @@ function renderGuia() {
   `;
 }
 
+// Venda do mês = a do Check-list (salão + delivery, sem o repique), a mesma do Painel. O "total mês" de antes somava
+// só o dinheiro encontrado no caixa. null = não deu pra ler.
+async function _vendaDoMes(ym) {
+  try {
+    const [a, m] = ym.split('-').map(Number), fim = String(new Date(a, m, 0).getDate()).padStart(2, '0');
+    const l = await sb(`checklist_diario?loja=eq.${encodeURIComponent(LOJA_CHK_MAP[S.loja] || S.loja)}&data_operacao=gte.${ym}-01&data_operacao=lte.${ym}-${fim}&select=venda_salao,venda_delivery`);
+    return (l || []).reduce((t, x) => t + (Number(x.venda_salao) || 0) + (Number(x.venda_delivery) || 0), 0);
+  } catch (_) { return null; }
+}
+const _fechadoPorTxt = f => f.fechado_por && f.status === 'FECHADO'
+  ? `<div style="font-size:10px;color:var(--mut);margin-top:2px">🔒 Fechado por ${escHtmlCx(f.fechado_por)}${f.fechado_em ? _quandoConfCx(f.fechado_em) : ''}</div>` : '';
 async function carregarHistorico() {
   const el = $('listaHist');
   el.innerHTML = '<div class="vazio">Carregando...</div>';
@@ -3657,16 +3714,16 @@ async function carregarHistorico() {
     let conferencias = {};
     try {
       const comKey = LOJA_COM_MAP[S.loja] || S.loja;
-      const lojaRow = await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`);
+      const lojaRow = gnComAllData(await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=${gnCampos('caixa_conferencias')}`));
       conferencias = lojaRow?.[0]?.all_data?.caixa_conferencias || {};
     } catch(_) {}
 
     // Resumo do mês atual
     const agora = new Date();
-    const mesAtual = agora.toISOString().slice(0,7); // YYYY-MM
+    const mesAtual = hoje().slice(0,7); // YYYY-MM
     const doMes = rows.filter(f => f.data && f.data.startsWith(mesAtual));
     const fechadosMes = doMes.filter(f => f.status === 'FECHADO');
-    const totalMes = fechadosMes.reduce((s,f) => s + (parseFloat(f.total_real)||0), 0);
+    const totalMes = await _vendaDoMes(mesAtual);
     const mesNomes = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
     const mesLabel = mesNomes[agora.getMonth()] + '/' + agora.getFullYear();
     const resumoMes = `<div style="background:var(--graf2);border:1px solid var(--linha);border-radius:10px;padding:12px 14px;margin-bottom:12px">
@@ -3674,7 +3731,7 @@ async function carregarHistorico() {
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center">
         <div><div style="font-size:18px;font-weight:bold;color:var(--ouro)">${doMes.length}</div><div style="font-size:10px;color:var(--mut)">turnos</div></div>
         <div><div style="font-size:18px;font-weight:bold;color:var(--ok)">${fechadosMes.length}</div><div style="font-size:10px;color:var(--mut)">fechados</div></div>
-        <div><div style="font-size:15px;font-weight:bold;color:var(--laranja)">${money(totalMes)}</div><div style="font-size:10px;color:var(--mut)">total mês</div></div>
+        <div><div style="font-size:15px;font-weight:bold;color:var(--laranja)">${totalMes == null ? '—' : money(totalMes)}</div><div style="font-size:10px;color:var(--mut)">venda do mês</div></div>
       </div>
     </div>`;
 
@@ -3689,7 +3746,7 @@ async function carregarHistorico() {
       const chip = f.turno === 'DIA' ? '<span class="chip dia">DIA</span>' : '<span class="chip noite">NOITE</span>';
       const sts = f.status === 'FECHADO' ? '<span class="hist-sts hs-ok">FECHADO</span>' : '<span class="hist-sts hs-warn">ABERTO</span>';
       const aprov = f.aprovado_por ? `<div style="color:var(--ok);font-size:10px;margin-top:2px">✓ ${f.aprovado_por}</div>` : '';
-      const real = f.total_real != null ? money(f.total_real) : '—';
+      const real = f.total_sistema != null ? money(f.total_sistema) : '—';
       const borderStyle = S.fech && f.id === S.fech.id ? 'border-color:var(--laranja)' : f.status !== 'FECHADO' ? 'border-color:var(--erro)' : '';
       const isCur = borderStyle ? ` style="${borderStyle}"` : '';
       const conf = conferencias[f.id];
@@ -3703,9 +3760,9 @@ async function carregarHistorico() {
       return `<div class="hist-item"${isCur}>
         <div>
           <div style="font-size:14px;font-weight:bold">${data} ${chip}</div>
-          <div class="hi-meta">${f.operador}${f.gerente ? ' · ' + f.gerente : ''}</div>
+          <div class="hi-meta">${f.operador}${f.gerente ? ' · ' + f.gerente : ''}</div>${_fechadoPorTxt(f)}
         </div>
-        <div class="hi-right">${sts}<div class="hi-val">${real}</div>${aprov}${confBadge}</div>
+        <div class="hi-right">${sts}<div class="hi-val">${real}</div><div style="font-size:10px;color:var(--mut)">${f.total_real != null ? 'dinheiro ' + money(f.total_real) : ''}</div>${aprov}${confBadge}</div>
       </div>`;
     }).join('');
   } catch(e) { el.innerHTML = '<div class="vazio">Erro ao carregar histórico.</div>'; }
@@ -5232,7 +5289,7 @@ async function mostrarHome() {
     let conferencias = {};
     try {
       const comKey = LOJA_COM_MAP[S.loja] || S.loja;
-      const lojaRow = await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`);
+      const lojaRow = gnComAllData(await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=${gnCampos('caixa_conferencias')}`));
       conferencias = lojaRow?.[0]?.all_data?.caixa_conferencias || {};
     } catch(_) {}
     S._homeConferencias = conferencias;   // a "Outra data" mostra os mesmos selos
@@ -5312,14 +5369,14 @@ async function mostrarHome() {
             ${juntoBadge}
             <div style="display:flex;align-items:center;gap:10px;margin-top:5px;flex-wrap:wrap">
               ${badge(chkOk,'Check-list')}${confBadge}
-              <div style="margin-left:auto;display:flex;gap:6px;flex-shrink:0">
-                <button onclick="relancarChecklist('${f.data}',this)" style="padding:3px 9px;font-size:10px;font-weight:600;background:transparent;border:1px solid var(--mut);border-radius:6px;color:var(--mut);cursor:pointer">↑ Relançar</button>
-                <button onclick="reimprimirDoHome('${f.id}')" style="padding:3px 9px;font-size:10px;font-weight:600;background:transparent;border:1px solid var(--ouro);border-radius:6px;color:var(--ouro);cursor:pointer">🖨️ Reimprimir</button>
-                <button onclick="reabrirDoHome('${f.id}')" style="padding:3px 9px;font-size:10px;font-weight:600;background:transparent;border:1px solid var(--erro);border-radius:6px;color:var(--erro);cursor:pointer">↩ Reabrir</button>
-              </div>
             </div>
           </div>
           <span class="hist-sts hs-ok" style="flex-shrink:0;align-self:flex-start">FECHADO</span>
+          <div class="hist-bts">
+            <button class="hist-bt" style="border-color:var(--mut);color:var(--mut)" onclick="relancarChecklist('${f.data}',this)">↑ Relançar</button>
+            <button class="hist-bt" style="border-color:var(--ouro);color:var(--ouro)" onclick="reimprimirDoHome('${f.id}')">🖨️ Reimprimir</button>
+            <button class="hist-bt hist-bt-reabrir" style="border-color:var(--erro);color:var(--erro)" onclick="reabrirDoHome('${f.id}')">↩ Reabrir</button>
+          </div>
         </div>`;
       });
     }
@@ -5389,14 +5446,14 @@ async function _homeOutraData(data) {
           <div style="font-size:13px;font-weight:bold">${dataBR} ${chip}</div>
           <div class="hi-meta">${f.operador || '—'} · caixa ${money(parseFloat(f.total_sistema) || 0)}</div>
           ${fechado ? `<div style="display:flex;align-items:center;gap:10px;margin-top:5px;flex-wrap:wrap">${_homeSelo(chkOk, 'Check-list')}${_homeSeloConferencia((S._homeConferencias || {})[f.id])}</div>` : ''}
-          <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
-            ${fechado ? `<button onclick="relancarChecklist('${f.data}',this)" style="padding:3px 9px;font-size:10px;font-weight:600;background:transparent;border:1px solid var(--mut);border-radius:6px;color:var(--mut);cursor:pointer">↑ Relançar</button>
-            <button onclick="reimprimirDoHome('${f.id}')" style="padding:3px 9px;font-size:10px;font-weight:600;background:transparent;border:1px solid var(--ouro);border-radius:6px;color:var(--ouro);cursor:pointer">🖨️ Reimprimir</button>
-            <button onclick="reabrirDoHome('${f.id}')" style="padding:3px 9px;font-size:10px;font-weight:600;background:transparent;border:1px solid var(--erro);border-radius:6px;color:var(--erro);cursor:pointer">↩ Reabrir</button>`
-            : `<button class="btn-pri" style="padding:6px 14px;font-size:12px" onclick="acessarCaixaDireto('${f.id}')">Acessar →</button>`}
-          </div>
         </div>
         <span class="hist-sts ${fechado ? 'hs-ok' : 'hs-warn'}" style="flex-shrink:0;align-self:flex-start">${fechado ? 'FECHADO' : 'ABERTO'}</span>
+          <div class="hist-bts">
+            ${fechado ? `<button class="hist-bt" style="border-color:var(--mut);color:var(--mut)" onclick="relancarChecklist('${f.data}',this)">↑ Relançar</button>
+            <button class="hist-bt" style="border-color:var(--ouro);color:var(--ouro)" onclick="reimprimirDoHome('${f.id}')">🖨️ Reimprimir</button>
+            <button class="hist-bt hist-bt-reabrir" style="border-color:var(--erro);color:var(--erro)" onclick="reabrirDoHome('${f.id}')">↩ Reabrir</button>`
+            : `<button class="btn-pri" style="padding:6px 14px;font-size:12px" onclick="acessarCaixaDireto('${f.id}')">Acessar →</button>`}
+          </div>
       </div>`;
     }).join('');
   } catch (e) {
@@ -5425,6 +5482,17 @@ function _histMesNavegar(delta) {
   _histMesAtual = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0');
   _carregarHistoricoMes();
 }
+// O banco devolve no máximo 1.000 linhas por pedido, sem avisar: Itaquera tem ~1.850 comprovantes no mês e os
+// caixas do fim ficavam com valor pela metade. Busca de 1.000 em 1.000 até acabar.
+async function _sbTudo(path) {
+  let tudo = [];
+  for (let i = 0; i < 20; i++) {
+    const l = await sb(`${path}&limit=1000&offset=${i * 1000}`) || [];
+    tudo = tudo.concat(l);
+    if (l.length < 1000) break;
+  }
+  return tudo;
+}
 async function _carregarHistoricoMes() {
   const el = $('histMesConteudo');
   el.innerHTML = '<div class="vazio">Carregando...</div>';
@@ -5441,7 +5509,7 @@ async function _carregarHistoricoMes() {
     let conferencias = {};
     try {
       const comKey = LOJA_COM_MAP[S.loja] || S.loja;
-      const lojaRow = await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=all_data`);
+      const lojaRow = gnComAllData(await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=${gnCampos('caixa_conferencias')}`));
       conferencias = lojaRow?.[0]?.all_data?.caixa_conferencias || {};
     } catch(_) {}
 
@@ -5453,8 +5521,8 @@ async function _carregarHistoricoMes() {
     try {
       const ids = rows.map(f => f.id).join(',');
       const [comprovantes, despesas] = await Promise.all([
-        sb(`gn_caixa_comprovante?fechamento_id=in.(${ids})&select=fechamento_id,bandeira,valor`),
-        sb(`gn_caixa_despesa?fechamento_id=in.(${ids})&select=fechamento_id,valor`)
+        _sbTudo(`gn_caixa_comprovante?fechamento_id=in.(${ids})&select=fechamento_id,bandeira,valor&order=id`),
+        _sbTudo(`gn_caixa_despesa?fechamento_id=in.(${ids})&select=fechamento_id,valor&order=id`)
       ]);
       (comprovantes || []).forEach(c => {
         fechamentoPorFech[c.fechamento_id] = (fechamentoPorFech[c.fechamento_id] || 0) + Number(c.valor || 0);
@@ -5464,12 +5532,12 @@ async function _carregarHistoricoMes() {
     } catch(_) {}
 
     const fechados = rows.filter(f => f.status === 'FECHADO');
-    const totalMes = fechados.reduce((s,f) => s + (parseFloat(f.total_real)||0), 0);
+    const totalMes = await _vendaDoMes(_histMesAtual);
     const resumoMes = `<div style="background:var(--graf3);border:1px solid var(--linha);border-radius:10px;padding:12px 14px;margin-bottom:12px">
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center">
         <div><div style="font-size:18px;font-weight:bold;color:var(--ouro)">${rows.length}</div><div style="font-size:10px;color:var(--mut)">turnos</div></div>
         <div><div style="font-size:18px;font-weight:bold;color:var(--ok)">${fechados.length}</div><div style="font-size:10px;color:var(--mut)">fechados</div></div>
-        <div><div style="font-size:15px;font-weight:bold;color:var(--laranja)">${money(totalMes)}</div><div style="font-size:10px;color:var(--mut)">total mês</div></div>
+        <div><div style="font-size:15px;font-weight:bold;color:var(--laranja)">${totalMes == null ? '—' : money(totalMes)}</div><div style="font-size:10px;color:var(--mut)">venda do mês</div></div>
       </div>
     </div>`;
 
@@ -5512,16 +5580,16 @@ async function _carregarHistoricoMes() {
       }
 
       const reabrirBtn = f.status === 'FECHADO'
-        ? `<div style="margin-top:8px;display:flex;gap:6px">
-             <button onclick="reimprimirDoHome('${f.id}')" style="padding:3px 9px;font-size:10px;font-weight:600;background:transparent;border:1px solid var(--ouro);border-radius:6px;color:var(--ouro);cursor:pointer">🖨️ Reimprimir</button>
-             <button onclick="reabrirDoHome('${f.id}','mes')" style="padding:3px 9px;font-size:10px;font-weight:600;background:transparent;border:1px solid var(--erro);border-radius:6px;color:var(--erro);cursor:pointer">↩ Reabrir</button>
+        ? `<div class="hist-bts">
+             <button class="hist-bt" style="border-color:var(--ouro);color:var(--ouro)" onclick="reimprimirDoHome('${f.id}')">🖨️ Reimprimir</button>
+             <button class="hist-bt hist-bt-reabrir" style="border-color:var(--erro);color:var(--erro)" onclick="reabrirDoHome('${f.id}','mes')">↩ Reabrir</button>
            </div>`
         : '';
       return `<div class="hist-item" style="flex-direction:column;align-items:stretch">
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div>
             <div style="font-size:14px;font-weight:bold">${data} ${chip}</div>
-            <div class="hi-meta">${f.operador||'—'}${f.gerente ? ' · ' + f.gerente : ''}</div>
+            <div class="hi-meta">${f.operador||'—'}${f.gerente ? ' · ' + f.gerente : ''}</div>${_fechadoPorTxt(f)}
           </div>
           <div class="hi-right">${sts}${aprov}${confBadge}</div>
         </div>
@@ -5840,5 +5908,10 @@ if ('serviceWorker' in navigator) {
 }
 </script>
 <script src="gn-caixa-menu.js"></script>
+<!-- A informação abre por cima, com voltar (pedido do Tiago em 26/12/2026). -->
+<script src="gn-folha.js"></script>
+<script src="gn-caixa-folha.js"></script>
+<script src="gn-alerta-video.js"></script>
+<script src="gn-alerta-lojas.js" data-app="caixa"></script>
 </body>
 </html>

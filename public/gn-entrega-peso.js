@@ -5,7 +5,8 @@
    220,4 kg na mesma nota de 96,9 kg; Bangu, 199,3 kg confirmados duas vezes em 13 segundos.
 
    A regra mora aqui e serve aos dois lados, pra não divergir:
-     · Lojas › Entrega (gn-lojas.html): SÓ AVISO na hora de confirmar. OK confirma assim mesmo.
+     · Lojas › Entrega (gn-lojas.html): SÓ AVISO na hora de confirmar. OK confirma assim mesmo. Na
+       nota repetida (27/12/2026) a loja escolhe: é a mesma mercadoria (não soma) ou chegou mais.
      · Painel › Estoque › 🧾 Entrega × Nota: lista do que ficou diferente. Só leitura.
 
    1. PESO × VALOR (as 5 compradas em KG): valor ÷ peso a mais de 15% do preço da rede E do
@@ -64,6 +65,7 @@
   }
 
   // novo e anteriores: { id, loja, cat, nf, qtd, prev, ts (ms), resto, carne }. null = não é repetida.
+  // Devolve também prev: o que tinha sido pedido nas confirmações de antes (0 se alguma não diz).
   function repetida(novo, anteriores) {
     var tk = tokens(novo.nf); if (!tk.length || !(novo.qtd > 0)) return null;
     var fora = novo.prev > 0 && Math.abs(novo.qtd - novo.prev) / novo.prev > TOL_QTD;
@@ -74,7 +76,8 @@
       if (!novo.carne) return fora && Math.abs(a.qtd - novo.qtd) < 0.01;
       return fora || (h > HORAS_MESMA_ENTREGA && !novo.resto);
     }).sort(function (a, b) { return b.ts - a.ts; });
-    return ach.length ? { qtd: ach.reduce(function (s, a) { return s + a.qtd; }, 0), n: ach.length, ts: ach[0].ts } : null;
+    return ach.length ? { qtd: ach.reduce(function (s, a) { return s + a.qtd; }, 0), n: ach.length, ts: ach[0].ts,
+      prev: ach.every(function (a) { return a.prev > 0; }) ? ach.reduce(function (s, a) { return s + a.prev; }, 0) : 0 } : null;
   }
 
   // Junta por loja × item os recebimentos e as linhas de nota que dividem algum número.

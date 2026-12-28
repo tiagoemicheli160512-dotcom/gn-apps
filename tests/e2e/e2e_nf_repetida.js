@@ -86,6 +86,8 @@ const TS_1 = Date.parse('2026-11-24T13:58:25-03:00');
     c.total === 9 && c.aberto && c.confirms.length === 1 && /1 item\(ns\) já foram lançados nesta nota/.test(c.confirms[0]) && /DUPLICA o estoque/.test(c.confirms[0]), c);
   // Senha do mestre (22/12/2026): o "OK" da pergunta não grava mais sozinho.
   const senha = async (nome, sen) => {
+    // A janela põe o cursor no nome 150 ms depois de abrir; o robô digitava antes e a senha caía no campo errado.
+    await page.waitForTimeout(200);
     await page.fill('#masterLockNome', nome); await page.fill('#masterLockSenha', sen);
     await page.click('#masterLockModal button:has-text("Confirmar")');   // clique real: falha se a janela ficar atrás do XML
     await page.waitForFunction(() => document.getElementById('masterLockErro').textContent !== 'Verificando...' || document.getElementById('masterLockModal').style.display === 'none');

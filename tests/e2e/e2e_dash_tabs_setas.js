@@ -89,8 +89,9 @@ const estado = page => page.evaluate(() => {
     // 10/12/2026: + 'efeito' (Operação › 📈 Efeito das travas) — 32.
     // 12/12/2026: + 'comp27' (Vendas › 📅 Comparativo 2027) — 33.
     // 22/12/2026: + 'google' (Operação › ⭐ Google, notas coladas pelo mestre) — 34.
-    const esperadas = ['google', 'comp27', 'efeito', 'custo', 'estoque', 'cmvteo', 'fichas', 'nota', 'fat', 'att', 'diverg', 'cancel', 'sem10', 'presenca', 'folgas', 'ocorr', 'ferias', 'xadrez', 'bi', 'acomp', 'bloqueios', 'vinculos', 'barris', 'carnes', 'vendidos', 'avarias', 'trios', 'semlanc', 'utensent', 'emprest', 'banco', 'extra', 'dre', 'metas'];
-    check('as 34 abas (33 de antes + Google) estão nos grupos, cada uma uma vez só', ids.length === 34 && esperadas.every(x => ids.filter(y => y === x).length === 1), JSON.stringify(ids));
+    // 27/12/2026: + 'domingos' (Equipe › ☀️ Domingos) — 35.
+    const esperadas = ['domingos', 'google', 'comp27', 'efeito', 'custo', 'estoque', 'cmvteo', 'fichas', 'nota', 'fat', 'att', 'diverg', 'cancel', 'sem10', 'presenca', 'folgas', 'ocorr', 'ferias', 'xadrez', 'bi', 'acomp', 'bloqueios', 'vinculos', 'barris', 'carnes', 'vendidos', 'avarias', 'trios', 'semlanc', 'utensent', 'emprest', 'banco', 'extra', 'dre', 'metas'];
+    check('as 35 abas (34 de antes + Domingos) estão nos grupos, cada uma uma vez só', ids.length === 35 && esperadas.every(x => ids.filter(y => y === x).length === 1), JSON.stringify(ids));
     // Cada aba abre e marca o grupo certo.
     const r = await page.evaluate(esp => esp.map(t => { _setDashTab(t); const on = document.querySelector('.dash-grupo.on'); const aba = document.querySelector('#dash-tabs .dash-tab.on');
       return { t, grupo: on && on.dataset.grupo, abaOk: _dashGrupoDe(t).abas.length < 2 || !!aba }; }), esperadas);

@@ -59,13 +59,13 @@
   .vg-ok{background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.25);border-radius:14px;padding:12px;font-size:12.5px;font-weight:700;color:var(--t1)}
   .vg-mais{font-size:11.5px;color:var(--t3);margin:2px 2px 0;cursor:pointer;text-decoration:underline}
   .vg-card{background:var(--s2);border:1px solid var(--b1);border-radius:16px;padding:12px 12px 10px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
-  .vg-barras{display:flex;align-items:flex-end;gap:6px;height:120px}
+  .vg-barras{display:flex;align-items:flex-end;gap:6px;height:150px}
   .vg-barra{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0}
-  .vg-barra .b{width:100%;border-radius:6px 6px 2px 2px;background:var(--cor);min-height:2px}
+  .vg-barra .b{width:100%;border-radius:6px 6px 2px 2px;background:var(--cor);min-height:2px;flex:none}
   .vg-barra.fds .b{background:#E8580A}
   .vg-barra.vazio .b{background:var(--fill-sutil2)}
   .vg-barra .n{font-size:9px;font-weight:700;color:var(--t2);margin-bottom:3px;white-space:nowrap}
-  .vg-barra .x{font-size:9.5px;color:var(--t3);margin-top:4px}
+  .vg-barra .x{font-size:9.5px;color:var(--t3);margin-top:4px;line-height:1.25;text-align:center;white-space:nowrap}
   .vg-nota{font-size:10.5px;color:var(--t4);margin-top:8px}
   .vg-loja{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--b1);cursor:pointer}
   .vg-loja:first-child{border-top:none}
@@ -137,14 +137,14 @@
   // ── Até 5 avisos, do mais grave pro mais leve. Cada um diz o que fazer e leva pra onde resolve.
   function avisos(N) {
     var out = [];
-    var alertas = (_dashAlertasUrgentes || []).filter(function (a) { return !a.resolvido; });
+    var alertas = _alertasRecados().filter(function (g) { return g.aberto; });   // um por recado, não um por loja
     // Recado sem confirmar há mais de 2 dias (23/12/2026, gn-painel-recados.js): é o mesmo assunto
     // dos alertas em aberto, então entra no lugar desta linha, dizendo a loja e quem falta.
     var rec = null;
     try { rec = window.gnPainelRecados && window.gnPainelRecados.aviso(); } catch (e) { window.gnLogError && window.gnLogError('dash:recados', e); }
     if (rec) out.push(rec);
     else if (alertas.length) out.push({ g: 1, i: '🚨', t: alertas.length + ' alerta' + (alertas.length > 1 ? 's' : '') + ' urgente' + (alertas.length > 1 ? 's' : '') + ' em aberto',
-      d: alertas.slice(0, 2).map(function (a) { return nomeLoja(a.loja) + ': ' + (a.motivo || 'sem motivo'); }).join(' · '), ir: { topo: '🚨' } });
+      d: alertas.slice(0, 2).map(function (g) { return (g.lojas.length > 1 ? g.lojas.length + ' lojas' : nomeLoja(g.alertas[0].loja)) + ': ' + (g.alertas[0].motivo || (g.alertas[0].video ? 'com vídeo' : 'sem texto')); }).join(' · '), ir: { topo: '🚨' } });
     if (N.travadas.length) {
       var porTipo = {};
       N.travadas.forEach(function (k) { N.pend[k].forEach(function (it) { porTipo[it.label] = (porTipo[it.label] || 0) + 1; }); });
@@ -156,6 +156,9 @@
     // no dobro da média. Uma linha só, com a foto do cupom. Erro nele não derruba os outros.
     try { var canc = window.gnPainelCancel && window.gnPainelCancel.aviso(); if (canc) out.push(canc); }
     catch (e) { window.gnLogError && window.gnLogError('dash:cancelAlto', e); }
+    // 3 faltas seguidas em andamento (gn-painel-faltas.js).
+    try { var fs = window.gnPainelFaltas && window.gnPainelFaltas.aviso(); if (fs) out.push(fs); }
+    catch (e) { window.gnLogError && window.gnLogError('dash:faltasSeguidas', e); }
     var vf = typeof _vendaFaltaDados !== 'undefined' ? _vendaFaltaDados : null;
     if (vf && vf.casos && vf.casos.length) out.push({ g: 1, i: '⚠️', t: 'Venda faltando no Check-list em ' + vf.casos.length + ' dia' + (vf.casos.length > 1 ? 's' : ''),
       d: 'O caixa fechou e a venda do Check-list ficou zerada ou baixa. O faturamento da rede fica menor do que foi.', ir: { topo: '⚠️' } });
@@ -323,8 +326,8 @@
       var nomesDia = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
       diasHtml += '<div class="vg-card"><div class="vg-barras">' + dias.map(function (d) {
         var v = byDay[d] || 0, dow = new Date(d + 'T12:00:00').getDay(), fds = dow === 0 || dow === 6 || dow === 5;
-        var h = v ? Math.max(4, Math.round(v / max * 92)) : 2;
-        return '<div class="vg-barra' + (fds ? ' fds' : '') + (v ? '' : ' vazio') + '"><div class="n">' + (v ? brl(v).replace('R$ ', '').replace('R$', '') : (d >= hojeIso ? '' : '—')) + '</div><div class="b" style="height:' + h + '%"></div><div class="x">' + nomesDia[dow] + ' ' + d.slice(8, 10) + '</div></div>';
+        var h = v ? Math.max(4, Math.round(v / max * 100)) : 2;
+        return '<div class="vg-barra' + (fds ? ' fds' : '') + (v ? '' : ' vazio') + '"><div class="n">' + (v >= 100000 ? Math.round(v / 1000) + 'k' : v ? brl(v).replace('R$ ', '').replace('R$', '') : (d >= hojeIso ? '' : '—')) + '</div><div class="b" style="height:calc((100% - 52px) * ' + (h / 100) + ')"></div><div class="x">' + nomesDia[dow] + '<br>' + d.slice(8, 10) + '</div></div>';
       }).join('') + '</div><div class="vg-nota">Soma das ' + N.lojas.length + ' lojas do consolidado. Sexta a domingo em laranja; o dia de hoje entra no fechamento.</div></div>';
     }
 
@@ -372,6 +375,7 @@
     if (!ir) return;
     if (ir.loja) { try { selecionarLojaMestre(ir.loja); } catch (e) {} return; }
     if (ir.recados) { try { window.gnPainelRecados.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:recados', e); } return; }
+    if (ir.faltas) { try { window.gnPainelFaltas.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:faltasSeguidas', e); } return; }
     if (ir.cancel) { try { window.gnPainelCancel.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:cancelAlto', e); } return; }
     if (ir.chip) { try { _openChipDetail(ir.chip); } catch (e) {} return; }
     gravar(CHAVE_MODO, 'abas');

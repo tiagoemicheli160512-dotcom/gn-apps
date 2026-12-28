@@ -81,6 +81,12 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   check('falta dentro da margem (−0,5) não conta; loja sem contagem fica "sem dado", não "nenhuma"', n.depois.CAXIAS.dado && !n.depois.CAXIAS.lista.length && n.depois.GUARULHOS.dado === false && /sem dado/.test(n.gD.itens.perda.txt) && n.cxD.itens.perda.txt === 'nenhuma', [n.depois.CAXIAS, n.gD.itens.perda]);
   check('antes de 07/12 a falta de carne aparece mas não desconta (informativo); a partir de 07/12 desconta 5', n.bA.itens.perda.pts === 0 && /informativo até 07\/12/.test(n.bA.itens.perda.txt) && n.bD.itens.perda.pts === 5 && /Carne de sol −5 kg/.test(n.bD.itens.perda.txt), [n.bA.itens.perda, n.bD.itens.perda]);
 
+  // Texto comprido (garçom com mais notas, várias carnes) empurrava os pontos para fora da tela (26/12/2026).
+  const cab = await page.evaluate(() => { const x = _notaDados.rk[0], o = { txt: x.itens.s10.txt, pts: x.itens.s10.pts }; x.itens.s10.txt = '6,4% das vendas (rede 3,6%) · mais: Nome Comprido da Silva Sauro 12 notas'; x.itens.s10.pts = 5;
+    _notaAberta = x.k; renderDashboard(); const n = document.querySelector('.nota-itens'); if (!n) return null; const R = n.getBoundingClientRect().right + 1; const b = [...n.querySelectorAll('b')];
+    const r = { fora: [...n.querySelectorAll('span,b')].filter(e => e.getBoundingClientRect().right > R).length, tela: b.every(e => e.getBoundingClientRect().right <= innerWidth), tem: n.textContent.includes('Nome Comprido') }; Object.assign(x.itens.s10, o); return r; });
+  check('texto comprido quebra de linha e os pontos continuam na tela', cab && cab.fora === 0 && cab.tela && cab.tem, cab);
+
   check('nenhum erro de JavaScript', erros.length === 0, erros);
   console.log(`\n${ok} OK, ${falhou} falhou`); await browser.close(); process.exit(falhou ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

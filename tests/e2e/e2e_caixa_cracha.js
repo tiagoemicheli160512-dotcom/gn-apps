@@ -103,6 +103,7 @@ async function abrirApp(browser, b, sessao, comCracha) {
     }, { pub, token });
   }
   const page = await ctx.newPage();
+  page.demora = async ms => { await ctx.route('**/rpc/gn_sessao_abrir', async r => { await new Promise(z => setTimeout(z, ms)); await r.fallback(); }); };
   page.erros = []; page.on('pageerror', e => page.erros.push(String(e.message || e)));
   page.on('dialog', d => d.accept());
   await page.goto('file://' + CAIXA);
@@ -130,9 +131,11 @@ const lancar = (page, band, v) => page.evaluate(async ([band, v]) => { S.bandAti
 async function diaInteiro(browser, fechado) {
   const nome = fechado ? 'banco fechado' : 'banco ainda aberto', b = banco(fechado);
   const { ctx, page } = await abrirApp(browser, b, null);
+  await page.demora(700);   // internet lenta: a entrada não espera o crachá, a 1ª gravação espera
   await page.evaluate(async () => { $('loginNome').value = 'Ana'; $('loginSenha').value = 'ana123'; await fazerLogin(); });
-  check(`[${nome}] entrar no Caixa já pega o crachá`, await page.evaluate(() => !!gnCrachaDe(1)));
+  const semEspera = await page.evaluate(() => !!S.user && !gnCrachaDe(1));
   const ab = await abrirTurno(page);
+  check(`[${nome}] entrar no Caixa pega o crachá sem segurar a entrada, e a 1ª gravação espera por ele`, semEspera && b.aberturas === 1 && await page.evaluate(() => !!gnCrachaDe(1)) && await temQuadro(page) === 0, { semEspera, a: b.aberturas });
   const F = () => b.t.gn_caixa_fechamento[0] || {};
   check(`[${nome}] abre o caixa`, !!ab.fech && F().operador === 'Ana' && F().status === 'ABERTO' && !ab.erro, ab);
 
@@ -177,7 +180,7 @@ async function diaInteiro(browser, fechado) {
     $('valorEncontrado').value = '500,00'; $('totalSistema').value = '200,50'; $('repiqueInput').value = '0';
     await fecharCaixa(); return { st: S.fech && S.fech.status, erro: $('fecharErro').textContent };
   });
-  check(`[${nome}] fecha o caixa`, fe.st === 'FECHADO' && F().status === 'FECHADO' && F().venda_ifood === 90, fe);
+  check(`[${nome}] fecha o caixa`, fe.st === 'FECHADO' && F().fechado_por === 'Ana' && !!F().fechado_em && F().status === 'FECHADO' && F().venda_ifood === 90, fe);
   const re = await page.evaluate(async () => { abrirModalReabrir(); $('reabrirNome').value = 'Bia'; $('reabrirSenha').value = 'bia123'; await confirmarReabrir(); return { st: S.fech && S.fech.status, erro: $('reabrirErro').textContent }; });
   check(`[${nome}] gerente reabre o caixa`, re.st === 'ABERTO' && F().status === 'ABERTO' && F().gerente === 'Bia', re);
   await page.evaluate(async () => { await excluir('gn_caixa_comprovante', S.comprovantes[0].id, 'comprovantes'); await _excluirFotoSaida(S.saidas[0].id); });

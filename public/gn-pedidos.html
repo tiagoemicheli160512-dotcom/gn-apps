@@ -415,6 +415,7 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
   .sidebar-link .sl-icon { width: 20px; font-size: 14px; line-height: 1; text-align: center; flex-shrink: 0; }
 }
 </style>
+<script src="gn-letras.js"></script>
 </head>
 <body>
 
@@ -469,7 +470,7 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
 
 <!-- APP -->
 <div id="app">
-  <div class="header">
+  <div class="header let-cab">
     <div class="header-row">
       <div>
         <div class="header-logo">GIGANTE NORDESTINO</div>
@@ -1177,10 +1178,23 @@ async function carregarFornecedores() {
   S.fornecedores = data || [];
 }
 
+// Loja inativa (Campo Grande, 25/12/2026) sai de tudo que lista ou cobra loja: S.lojas é só quem opera.
+// A exceção é semana antiga em que ela pediu — aí continua, senão o total daquela semana mudaria.
+// Nome de loja se procura em _todasLojas(), pra histórico e provisão antiga não virarem "campo_grande".
+function _todasLojas() { return S.lojasTodas && S.lojasTodas.length ? S.lojasTodas : (S.lojas || []); }
+function _lojasSemInativas() {
+  if (!S.lojasTodas) return;
+  const pediu = slug => Object.values(S.pedidoItens || {}).some(i => (i[slug]?.qtd || 0) > 0);
+  S.lojas = S.lojasTodas.filter(l => !gnLojaInativa(l.slug_pedido) || pediu(l.slug_pedido));
+  if (S.lojaAtiva && S.lojas.length && !S.lojas.some(l => l.slug_pedido === S.lojaAtiva)) S.lojaAtiva = S.lojas[0].slug_pedido;
+}
+window.addEventListener('gn-lojas-status', _lojasSemInativas);
+
 async function carregarLojas() {
   const { data } = await db.from('gn_lojas_pedido')
     .select('*').eq('ativo', true).eq('regiao', S.regiao).order('ordem');
-  S.lojas = data || [];
+  S.lojasTodas = data || [];
+  _lojasSemInativas();
   // A loja ativa pode ser de outra região (acabou de trocar de RJ pra SP) — nesse caso
   // cai na primeira da região nova em vez de ficar apontando pra uma coluna que sumiu.
   if (S.lojaAtiva && !S.lojas.some(l => l.slug_pedido === S.lojaAtiva)) S.lojaAtiva = null;
@@ -1189,11 +1203,11 @@ async function carregarLojas() {
 
 async function carregarDevolucoesLojas() {
   try {
-    const { data } = await db.from('gn_lojas').select('loja,all_data');
+    const { data } = await db.from('gn_lojas').select('loja,' + gnCampos('devolucoesAll'));
     S.devolucoesLojas = [];
-    (data || []).forEach(row => {
+    gnComAllData(data || []).forEach(row => {
       const devs = (row.all_data?.devolucoesAll || {})[row.loja] || [];
-      const lojaDisplay = S.lojas.find(l => l.nome_display?.toUpperCase() === row.loja || l.slug_pedido === (row.loja||'').toLowerCase().replace(/ /g,'_'))?.nome_display || row.loja;
+      const lojaDisplay = _todasLojas().find(l => l.nome_display?.toUpperCase() === row.loja || l.slug_pedido === (row.loja||'').toLowerCase().replace(/ /g,'_'))?.nome_display || row.loja;
       devs.forEach(dev => {
         S.devolucoesLojas.push({ ...dev, lojaKey: row.loja, lojaDisplay });
       });
@@ -1722,6 +1736,7 @@ async function carregarItensPedido() {
     const doBanco = S.pedidoItens[cid][slug];
     S.pedidoItens[cid][slug] = doBanco ? { ...doBanco, qtd: meu.qtd, custo: meu.custo, qtdCx: meu.qtdCx, qtdUnd: meu.qtdUnd } : meu;
   });
+  _lojasSemInativas();
   calcularTotais();
 }
 
@@ -2176,8 +2191,8 @@ async function carregarBarris() {
     db.from('gn_barris_validade').select('*').eq('status', 'ATIVO').order('validade'),
     db.from('gn_barris_vazios').select('*'),
   ]);
-  S.barris = data || [];
-  S.barrisVazios = vaziosData || [];
+  S.barris = (data || []).filter(b => !gnLojaInativa(b.loja_slug));
+  S.barrisVazios = (vaziosData || []).filter(b => !gnLojaInativa(b.loja_slug));
 }
 
 // Solicitação de nova validade (ver abrirModalEditarValidadeBarril em gn-lojas.html) — a
@@ -2186,7 +2201,7 @@ async function confirmarNovaValidadeBarril(id) {
   const b = S.barris.find(x => x.id === id);
   if (!b || !b.validade_nova_solicitada) return;
   const novaFmt = new Date(b.validade_nova_solicitada + 'T12:00:00').toLocaleDateString('pt-BR');
-  if (!confirm(`Confirmar nova validade (${novaFmt}) pra "${b.produto}" (${S.lojas.find(l=>l.slug_pedido===b.loja_slug)?.nome_display || b.loja_slug})?`)) return;
+  if (!confirm(`Confirmar nova validade (${novaFmt}) pra "${b.produto}" (${_todasLojas().find(l=>l.slug_pedido===b.loja_slug)?.nome_display || b.loja_slug})?`)) return;
   const { error } = await db.from('gn_barris_validade')
     .update({ validade: b.validade_nova_solicitada, validade_nova_solicitada: null, validade_solicitada_por: null, validade_solicitada_em: null })
     .eq('id', id);
@@ -2211,7 +2226,7 @@ async function recusarNovaValidadeBarril(id) {
 // pro valor informado, o que também limpa qualquer divergência já sinalizada.
 function abrirModalCorrigirBarrisVazios(lojaSlug, catalogoId) {
   const cfg = BARRIS_VALIDADE_CONFIG[catalogoId];
-  const lojaDisplay = S.lojas.find(l => l.slug_pedido === lojaSlug)?.nome_display || lojaSlug;
+  const lojaDisplay = _todasLojas().find(l => l.slug_pedido === lojaSlug)?.nome_display || lojaSlug;
   const row = (S.barrisVazios || []).find(r => r.loja_slug === lojaSlug && r.catalogo_id === catalogoId);
   const cheios = S.barris.filter(b => b.loja_slug === lojaSlug && b.catalogo_id === catalogoId).length;
   abrirModal(`
@@ -2243,7 +2258,7 @@ function abrirModalCorrigirBarrisVazios(lojaSlug, catalogoId) {
 async function _confirmarCorrigirBarrisVazios(lojaSlug, catalogoId) {
   const vazios = Math.max(0, Math.round(parseFloat($('m-bv-vazios')?.value) || 0));
   const base = Math.max(0, Math.round(parseFloat($('m-bv-base')?.value) || 0));
-  const lojaDisplay = S.lojas.find(l => l.slug_pedido === lojaSlug)?.nome_display || lojaSlug;
+  const lojaDisplay = _todasLojas().find(l => l.slug_pedido === lojaSlug)?.nome_display || lojaSlug;
   let sessNome = '';
   try { sessNome = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null')?.nome || ''; } catch (e) {}
   const agora = new Date().toISOString();
@@ -2288,12 +2303,12 @@ function _barrisVaziosResumoHtml() {
     .sort((a, b) => {
       const da = comDivergencia(a), db_ = comDivergencia(b);
       if (da !== db_) return da ? -1 : 1;
-      const lojaA = S.lojas.find(l => l.slug_pedido === a.lojaSlug)?.nome_display || a.lojaSlug || '';
-      const lojaB = S.lojas.find(l => l.slug_pedido === b.lojaSlug)?.nome_display || b.lojaSlug || '';
+      const lojaA = _todasLojas().find(l => l.slug_pedido === a.lojaSlug)?.nome_display || a.lojaSlug || '';
+      const lojaB = _todasLojas().find(l => l.slug_pedido === b.lojaSlug)?.nome_display || b.lojaSlug || '';
       return lojaA.localeCompare(lojaB);
     })
     .map(x => {
-      const lojaDisplay = S.lojas.find(l => l.slug_pedido === x.lojaSlug)?.nome_display || x.lojaSlug || 'SEM LOJA';
+      const lojaDisplay = _todasLojas().find(l => l.slug_pedido === x.lojaSlug)?.nome_display || x.lojaSlug || 'SEM LOJA';
       const cfg = BARRIS_VALIDADE_CONFIG[x.catalogoId];
       const vazios = parseFloat(x.vazios) || 0;
       const total = vazios + x.cheios;
@@ -2692,6 +2707,46 @@ function _perguntarEntregaSemana(provs) {
   return 'cancelar';
 }
 
+// A tela pode estar aberta desde antes de alguém trocar o fornecedor de um item no Catálogo. Só atualiza o
+// que veio; sem resposta, fica como está.
+async function _atualizarFornecedorDoCatalogo() {
+  const { data } = await db.from('gn_catalogo').select('id,fornecedor,custo').eq('regiao', S.regiao);
+  const novo = {};
+  (data || []).forEach(c => { novo[c.id] = c; });
+  S.catalogo.forEach(prod => { const c = novo[prod.id]; if (c && c.fornecedor) { prod.fornecedor = c.fornecedor; prod.custo = c.custo; } });
+}
+
+// Caso real (15/12/2026): bacon confirmado na NOGMIX às 17:25, passado pra NUTRIMAX no Catálogo às 17:31 e
+// confirmado de novo às 17:59 — 41 itens em dobro nas lojas do Rio. Entrega que não chegou (0) ou foi
+// devolvida não conta: aí pedir em outro fornecedor é o certo.
+async function _jaPedidoComOutroFornecedor(provisoes) {
+  const ids = [...new Set(provisoes.map(p => p.catalogo_id))], st = {};
+  let ja = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    ja = ja.concat(await _fetchTodasPaginas(() => db.from('gn_provisoes')
+      .select('id,catalogo_id,loja_slug,fornecedor,qtd_prevista,status,gn_recebimentos(qtd_recebida)')
+      .eq('pedido_id', S.pedidoAtual.id).not('status', 'in', '(CANCELADO,DEVOLVIDO)')
+      .in('catalogo_id', ids.slice(i, i + 100)).order('id'), 1000, st));
+  }
+  if (st.erro) throw new Error('não deu pra conferir o que já foi pedido (internet). Nada foi confirmado, tente de novo');
+  const vivas = ja.filter(j => { const r = [].concat(j.gn_recebimentos || []); return !r.length || r.some(x => (+x.qtd_recebida || 0) > 0); });
+  return provisoes.map(p => ({ p, antes: vivas.find(j => j.catalogo_id === p.catalogo_id && j.loja_slug === p.loja_slug && j.fornecedor !== p.fornecedor) })).filter(x => x.antes);
+}
+
+// 'tirar' (padrão) | 'repetir' | 'cancelar'
+function _perguntarRepetidos(rep) {
+  const linhas = rep.slice(0, 12).map(({ p, antes }) => {
+    const prod = S.catalogo.find(c => c.id === p.catalogo_id), loja = _todasLojas().find(l => l.slug_pedido === p.loja_slug);
+    return `• ${prod ? prod.produto : 'item'} — ${loja ? loja.nome_display : p.loja_slug}: já saiu ${antes.qtd_prevista} na ${antes.fornecedor}`;
+  }).join('\n') + (rep.length > 12 ? `\n… e mais ${rep.length - 12}` : '');
+  if (confirm(`⚠️ ${rep.length} item(ns) JÁ FORAM PEDIDOS nesta semana em outro fornecedor:\n\n${linhas}\n\n`
+    + `OK = deixar esses de fora e confirmar o resto.\nCancelar = ver outras opções.`)) return 'tirar';
+  if (confirm(`Pedir esses ${rep.length} item(ns) DE NOVO, mesmo já pedidos em outro fornecedor?\n\n`
+    + `A loja vai receber dos dois. Se a ideia é trocar de fornecedor, cancele aqui e use ↩️ Reverter no fornecedor antigo antes.\n\n`
+    + `OK = pedir de novo.\nCancelar = não confirmar nada agora.`)) return 'repetir';
+  return 'cancelar';
+}
+
 async function _confirmarFornecedoresSelecionados() {
   let selecionados = [...document.querySelectorAll('.confirmForn-chk:checked')].map(chk => chk.value);
   if (selecionados.length === 0) {
@@ -2760,6 +2815,8 @@ async function _confirmarFornecedoresSelecionados() {
 
     // 1. Recarregar itens do banco para garantir que todos têm id
     await carregarItensPedido();
+
+    await _atualizarFornecedorDoCatalogo();
 
     const fornsSet = new Set(selecionados);
 
@@ -2866,6 +2923,18 @@ async function _confirmarFornecedoresSelecionados() {
     const _resp = _perguntarEntregaSemana(semanaQueVem);
     if (_resp === 'cancelar') { renderPedido(); return; }
     if (_resp === 'hoje') { const h = isoDate(new Date()); semanaQueVem.forEach(p => { p.data_entrega = h; p.data_entrega_fim = null; }); }
+
+    // 2c. Item que já saiu neste pedido por OUTRO fornecedor (trocaram o fornecedor no Catálogo depois
+    // de confirmar): a conferência de cima olha por fornecedor e não vê.
+    const repetidos = await _jaPedidoComOutroFornecedor(provisoes);
+    if (repetidos.length) {
+      const semRepetir = _perguntarRepetidos(repetidos);
+      if (semRepetir === 'cancelar') { renderPedido(); return; }
+      if (semRepetir === 'tirar') {
+        const fora = new Set(repetidos.map(x => x.p));
+        provisoes.splice(0, provisoes.length, ...provisoes.filter(p => !fora.has(p)));
+      }
+    }
 
     // 2b. Avisa o que foi pulado ANTES de gravar, com os itens na tela: a pessoa acabou de
     // reverter justamente pra refazer o pedido, então ela precisa ver quais linhas o app
@@ -3091,7 +3160,7 @@ function abrirModalNovoPedidoLojas() {
 async function _confirmarNovoPedidoLojas() {
   const slugs = [...document.querySelectorAll('.np-loja:checked')].map(c => c.value);
   if (!slugs.length) { toast('Marque ao menos uma loja.', 'err'); return; }
-  const nomes = slugs.map(s => (S.lojas.find(l => l.slug_pedido === s) || {}).nome_display || s);
+  const nomes = slugs.map(s => (_todasLojas().find(l => l.slug_pedido === s) || {}).nome_display || s);
   if (S.pedidoAtual && (S.pedidoAtual.status === 'CONFIRMADO' || S.pedidoAtual.status === 'ENVIADO')) {
     return _abrirSegundaRodada(slugs, nomes);
   }
@@ -3983,7 +4052,7 @@ function _vendaSemanaAntCardHtml() {
   const cache = S.vendaAntCache[cacheKey];
   if (!cache) _carregarVendaSemanaAnterior(S.lojaAtiva, S.semanaAtiva);
 
-  const lojaNome = S.lojas.find(l => l.slug_pedido === S.lojaAtiva)?.nome_display || chkKey;
+  const lojaNome = _todasLojas().find(l => l.slug_pedido === S.lojaAtiva)?.nome_display || chkKey;
   const fmtD = d => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
   const DSEM = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
   // Quem não trabalha com buffet/rodízio não ganha as linhas (a Maglia está em
@@ -4106,7 +4175,7 @@ async function _carregarTotalCompradorSemana(pedidoId, fornecedores) {
   S.totalCompradorCache[pedidoId] = { loading: true };
   try {
     const itens = await _fetchTodasPaginas(() => db.from('gn_pedido_itens')
-      .select('catalogo_id,loja_slug,qtd_pedida').eq('pedido_id', pedidoId));
+      .select('catalogo_id,loja_slug,qtd_pedida').eq('pedido_id', pedidoId).order('id'));
     const porItem = {};
     (itens || []).forEach(it => {
       if (!LOJAS_SLUG_PEDIDO_REAIS.includes(it.loja_slug)) return;
@@ -4168,11 +4237,11 @@ async function _carregarTotalRedeOseas(semanaISO) {
       (peds || []).forEach(x => { regiaoDe[x.id] = x.regiao; });
       const [itens, cat] = await Promise.all([
         _fetchTodasPaginas(() => db.from('gn_pedido_itens')
-          .select('pedido_id,catalogo_id,loja_slug,qtd_pedida').in('pedido_id', ids)),
+          .select('pedido_id,catalogo_id,loja_slug,qtd_pedida').in('pedido_id', ids).order('id')),
         // Sem filtro de `ativo`: item que foi pedido conta mesmo que o catálogo tenha sido
         // desativado depois — o pedido aconteceu.
         _fetchTodasPaginas(() => db.from('gn_catalogo')
-          .select('id,produto,und').in('fornecedor', OSEAS_FORNECEDORES)),
+          .select('id,produto,und').in('fornecedor', OSEAS_FORNECEDORES).order('id')),
       ]);
       const doCatalogo = {};
       (cat || []).forEach(c => { doCatalogo[c.id] = c; });
@@ -4352,7 +4421,7 @@ function _totalCompradorSemanaCardHtml() {
     corpo = `<div style="max-height:260px;overflow-y:auto;margin-top:4px">
       ${cache.itens.map(it => `
         <div style="display:flex;align-items:center;gap:8px;font-size:12px;padding:4px 0;border-bottom:1px solid rgba(0,0,0,.04)">
-          <span style="flex:1;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${it.produto}</span>
+          <span class="let-quebra" style="flex:1;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${it.produto}</span>
           <span style="font-weight:800;color:#1A1D23;font-family:monospace;flex-shrink:0">${fmtQtd(it.total)} ${it.und}</span>
         </div>`).join('')}
     </div>`;
@@ -4400,7 +4469,7 @@ function _lojasDoPedido() {
 // Nome das lojas da rodada, pro aviso e pra confirmação.
 function _nomesEscopo() {
   const escopo = _pedidoEscopoLojas() || [];
-  return escopo.map(s => (S.lojas.find(l => l.slug_pedido === s) || {}).nome_display || s);
+  return escopo.map(s => (_todasLojas().find(l => l.slug_pedido === s) || {}).nome_display || s);
 }
 /* ── FORNECEDOR COM ITENS E SEM CONFIRMAR ─────────────────────────────────────────────
    Caso real, 17/11/2026: o pedido da CIA MATHEUS da semana de 09/11 (toucinho e
@@ -4430,8 +4499,8 @@ async function _carregarPendSemanaAnterior(mondayHoje) {
       .eq('semana_inicio', semAnt).eq('regiao', S.regiao).in('status', ['CONFIRMADO', 'ENVIADO', 'RASCUNHO']);
     const ids = (peds || []).map(p => p.id);
     if (!ids.length) return [];
-    const itens = await _fetchTodasPaginas(() => db.from('gn_pedido_itens').select('catalogo_id,loja_slug,qtd_pedida').in('pedido_id', ids).gt('qtd_pedida', 0));
-    const provs = await _fetchTodasPaginas(() => db.from('gn_provisoes').select('fornecedor,catalogo_id').in('pedido_id', ids));
+    const itens = await _fetchTodasPaginas(() => db.from('gn_pedido_itens').select('catalogo_id,loja_slug,qtd_pedida').in('pedido_id', ids).gt('qtd_pedida', 0).order('id'));
+    const provs = await _fetchTodasPaginas(() => db.from('gn_provisoes').select('fornecedor,catalogo_id').in('pedido_id', ids).order('id'));
     const catForn = {}; (S.catalogo || []).forEach(c => { catForn[c.id] = c.fornecedor; });
     const fornComProv = new Set((provs || []).map(p => catForn[p.catalogo_id] || p.fornecedor));
     const por = {};
@@ -4676,8 +4745,8 @@ async function carregarUrgenciaTemplate() {
   const userKeys = [...new Set(Object.values(LOJA_USERKEY_BY_SLUG))];
   if (!userKeys.length) return;
   try {
-    const { data } = await db.from('gn_lojas').select('loja,all_data').in('loja', userKeys);
-    (data || []).forEach(row => {
+    const { data } = await db.from('gn_lojas').select('loja,' + gnCampos('urgenciaTemplate')).in('loja', userKeys);
+    gnComAllData(data || []).forEach(row => {
       S.urgenciaTemplate[row.loja] = (row.all_data && row.all_data.urgenciaTemplate && row.all_data.urgenciaTemplate[row.loja]) || [];
     });
   } catch (e) {}
@@ -5128,7 +5197,7 @@ function renderPedido() {
 
   const gruposHtml = S.todosModo ? renderGruposTodos() : renderGruposPorLoja();
   const totalLoja  = S.totaisPorLoja[lojaAtiva] || 0;
-  const lojaDisplay = S.lojas.find(l=>l.slug_pedido===lojaAtiva)?.nome_display || '';
+  const lojaDisplay = _todasLojas().find(l=>l.slug_pedido===lojaAtiva)?.nome_display || '';
   // Na aba Edu/Oseas/Matheus, os botões de envio (por fornecedor e "Geral"/PDF) só
   // consideram os fornecedores daquela aba — mesma regra usada na listagem de itens.
   const fornsComItens = [...new Set(
@@ -5437,7 +5506,7 @@ function pularParaFornecedorProvisao(valorDigitado) {
 function pularParaLojaProvisao(valorDigitado) {
   const nome = (valorDigitado||'').trim();
   if (!nome) return;
-  const loja = S.lojas.find(l=>l.nome_display===nome);
+  const loja = _todasLojas().find(l=>l.nome_display===nome);
   const slug = loja ? loja.slug_pedido : (nome==='SEM LOJA' ? '' : null);
   if (slug===null) return;
   const gid = 'prov_loja_'+String(slug||'sem_loja').replace(/[^a-z0-9]/gi,'_');
@@ -5918,10 +5987,10 @@ async function salvarCustoLote(id, valor) {
 // do próprio nome do produto no Catálogo (ex.: "... cx c/ 12 unds" → 12), já que
 // muitos produtos já descrevem a caixa no nome. Nada é gravado sem confirmação.
 async function _buscarFatoresConversaoLojas() {
-  const { data, error } = await db.from('gn_lojas').select('all_data');
+  const { data, error } = await db.from('gn_lojas').select(gnCampos('fatoresConversao'));
   if (error) throw error;
   const merged = {};
-  (data || []).forEach(row => {
+  gnComAllData(data || []).forEach(row => {
     const fc = row.all_data && row.all_data.fatoresConversao;
     if (fc && typeof fc === 'object') Object.assign(merged, fc);
   });
@@ -6766,7 +6835,7 @@ function _provItemHtml(p, showLoja) {
     'CANCELADO': '<span class="status-badge s-cancel">CANCELADO</span>',
     'SEM_CONFIRMACAO': '<span class="status-badge s-cancel" title="Encerrada por prazo: a loja não confirmou se chegou">SEM CONFIRMAÇÃO</span>',
   };
-  const lojaDisplay = S.lojas.find(l=>l.slug_pedido===p.loja_slug)?.nome_display || p.loja_slug;
+  const lojaDisplay = _todasLojas().find(l=>l.slug_pedido===p.loja_slug)?.nome_display || p.loja_slug;
   const _rec = Array.isArray(p.gn_recebimentos) ? p.gn_recebimentos[0] : p.gn_recebimentos;
   const _recTs = p.atualizado_em ? new Date(p.atualizado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
   const _recPor = _rec?.validado_por || '';
@@ -6800,12 +6869,12 @@ function _provItemHtml(p, showLoja) {
   </div>`;
 }
 
-function _provFornGrupoHtml(forn, itens, gid, showLoja) {
+function _provFornGrupoHtml(forn, itens, gid, showLoja, noTopo) {
   const totalForn = itens.reduce((a,p)=>a+(parseFloat(p.valor_previsto)||0),0);
   const itensHtml = itens.map(p => _provItemHtml(p, showLoja)).join('');
   const badgesHtml = _provStatusBadges(itens);
-  return `<div class="grupo-bloco${S.provGruposAbertos.has(gid)?' aberto':''}" id="${gid}" style="margin-bottom:8px">
-    <div class="grupo-header" onclick="toggleEpGrupoProvisao('${gid}')" style="flex-direction:column;align-items:stretch;gap:5px">
+  return `<div class="grupo-bloco${S.provGruposAbertos.has(gid)?' aberto':''}" id="${gid}"${noTopo?` data-rf="prov" data-k="${gid}"`:''} style="margin-bottom:8px">
+    <div class="grupo-header rf-cab" onclick="toggleEpGrupoProvisao('${gid}')" style="flex-direction:column;align-items:stretch;gap:5px">
       <div style="display:flex;align-items:center;justify-content:space-between">
         <span class="grupo-nome">${forn}</span>
         <div style="display:flex;align-items:center;gap:8px">
@@ -6815,14 +6884,14 @@ function _provFornGrupoHtml(forn, itens, gid, showLoja) {
       </div>
       ${badgesHtml?`<div style="display:flex;gap:5px;flex-wrap:wrap">${badgesHtml}</div>`:''}
     </div>
-    <div class="grupo-body">${itensHtml}</div>
+    <div class="grupo-body rf-det">${itensHtml}</div>
   </div>`;
 }
 
 // Card de loja (usado quando "Todas as lojas" está selecionado) — agrupa por fornecedor
 // por dentro, no mesmo padrão de card fechado usado na aba Entrega do app Lojas.
 function _provLojaGrupoHtml(lojaSlug, itens) {
-  const lojaDisplay = S.lojas.find(l=>l.slug_pedido===lojaSlug)?.nome_display || lojaSlug || 'SEM LOJA';
+  const lojaDisplay = _todasLojas().find(l=>l.slug_pedido===lojaSlug)?.nome_display || lojaSlug || 'SEM LOJA';
   const totalLoja = itens.reduce((a,p)=>a+(parseFloat(p.valor_previsto)||0),0);
   const badgesHtml = _provStatusBadges(itens);
   const porFornLoja = {};
@@ -6830,8 +6899,8 @@ function _provLojaGrupoHtml(lojaSlug, itens) {
   const gid = 'prov_loja_'+String(lojaSlug||'sem_loja').replace(/[^a-z0-9]/gi,'_');
   const fornsHtml = Object.entries(porFornLoja).sort(([a],[b])=>a.localeCompare(b))
     .map(([forn, its]) => _provFornGrupoHtml(forn, its, gid+'_'+forn.replace(/[^a-z0-9]/gi,'_'), false)).join('');
-  return `<div class="grupo-bloco${S.provGruposAbertos.has(gid)?' aberto':''}" id="${gid}" style="margin-bottom:10px;border-width:1.5px">
-    <div class="grupo-header" onclick="toggleEpGrupoProvisao('${gid}')" style="flex-direction:column;align-items:stretch;gap:5px;background:var(--surface2)">
+  return `<div class="grupo-bloco${S.provGruposAbertos.has(gid)?' aberto':''}" id="${gid}" data-rf="prov" data-k="${gid}" style="margin-bottom:10px;border-width:1.5px">
+    <div class="grupo-header rf-cab" onclick="toggleEpGrupoProvisao('${gid}')" style="flex-direction:column;align-items:stretch;gap:5px;background:var(--surface2)">
       <div style="display:flex;align-items:center;justify-content:space-between">
         <span class="grupo-nome" style="font-size:13px">🏪 ${lojaDisplay}</span>
         <div style="display:flex;align-items:center;gap:8px">
@@ -6841,8 +6910,34 @@ function _provLojaGrupoHtml(lojaSlug, itens) {
       </div>
       ${badgesHtml?`<div style="display:flex;gap:5px;flex-wrap:wrap">${badgesHtml}</div>`:''}
     </div>
-    <div class="grupo-body" style="padding:8px">${fornsHtml}</div>
+    <div class="grupo-body rf-det" style="padding:8px">${fornsHtml}</div>
   </div>`;
+}
+
+function _faixaAtrasadasHtml() {
+  return S.provisoesAtrasadas.length ? `
+    <div style="background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.35);border-radius:var(--r);padding:12px 14px;margin-bottom:12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+        <div>
+          <div style="font-size:13px;font-weight:800;color:#1A1D23">🚨 ${S.provisoesAtrasadas.length} entrega${S.provisoesAtrasadas.length>1?'s':''} atrasada${S.provisoesAtrasadas.length>1?'s':''}</div>
+          <div style="font-size:10px;color:var(--muted)">Prazo vencido sem confirmação de recebimento</div>
+        </div>
+        <div style="display:flex;gap:6px">
+          <button onclick="abrirModalContatosEntrega()" style="background:var(--card2);border:1px solid var(--border);border-radius:6px;padding:5px 10px;color:var(--muted);font-size:11px;cursor:pointer">⚙️ Contatos</button>
+          <button onclick="dispararAlertaEntregaPedidos()" style="background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.3);border-radius:6px;padding:5px 10px;color:#1A1D23;font-size:11px;font-weight:700;cursor:pointer">📲 Alertar${alertasEntregaWpp.length?' ('+alertasEntregaWpp.length+')':''}</button>
+        </div>
+      </div>
+      <div style="margin-top:10px;display:flex;flex-direction:column;gap:3px">
+        ${S.provisoesAtrasadas.slice(0,4).map(p => {
+          const lojaNome = _todasLojas().find(l=>l.slug_pedido===p.loja_slug)?.nome_display || p.loja_slug;
+          return `<div style="display:flex;justify-content:space-between;font-size:11px;padding:4px 0;border-bottom:1px solid rgba(239,68,68,.12)">
+            <span class="let-quebra" style="color:#1A1D23;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${lojaNome} — ${p.fornecedor||'—'} — ${_prodComVariante(p)}</span>
+            <span style="color:#1A1D23;flex-shrink:0;margin-left:8px;font-weight:700">📅 ${p.data_entrega_fim || p.data_entrega}</span>
+          </div>`;
+        }).join('')}
+        ${S.provisoesAtrasadas.length>4?`<div style="font-size:10px;color:var(--muted);text-align:center;margin-top:4px">+${S.provisoesAtrasadas.length-4} mais</div>`:''}
+      </div>
+    </div>` : '';
 }
 
 async function renderProvisoes() {
@@ -6882,7 +6977,7 @@ async function renderProvisoes() {
     `<button class="store-tab${S.provComprador===o.v?' ativo':''}" onclick="S.provComprador='${o.v}';renderProvisoes()">${o.l}</button>`
   ).join('');
 
-  const lojaLabelAtual = S.provLoja ? (S.lojas.find(l=>l.slug_pedido===S.provLoja)?.nome_display||S.provLoja) : 'Todas as Lojas';
+  const lojaLabelAtual = S.provLoja ? (_todasLojas().find(l=>l.slug_pedido===S.provLoja)?.nome_display||S.provLoja) : 'Todas as Lojas';
 
   // Filtrar e agrupar por fornecedor
   const provisoesFilt = (S.provStatus ? S.provisoes.filter(p=>p.status===S.provStatus) : S.provisoes)
@@ -6909,7 +7004,7 @@ async function renderProvisoes() {
       <datalist id="prov-forn-datalist">${fornsProv.map(f=>`<option value="${escapeHtml(f)}">`).join('')}</datalist>
     </div>` : '';
   const lojasComProvisao = [...new Set(provisoesFilt.map(p=>p.loja_slug||''))]
-    .map(slug => S.lojas.find(l=>l.slug_pedido===slug)?.nome_display || slug || 'SEM LOJA')
+    .map(slug => _todasLojas().find(l=>l.slug_pedido===slug)?.nome_display || slug || 'SEM LOJA')
     .sort((a,b) => a.localeCompare(b));
   const lojaBuscaHtml = (!S.provLoja && lojasComProvisao.length > 1) ? `
     <div style="margin-bottom:10px">
@@ -6924,7 +7019,7 @@ async function renderProvisoes() {
     : S.provLoja
       // Loja já filtrada pelas abas acima — mantém o agrupamento simples por fornecedor.
       ? Object.entries(por_forn).sort(([a],[b])=>a.localeCompare(b))
-          .map(([forn, itens]) => _provFornGrupoHtml(forn, itens, 'prov_forn_'+forn.replace(/[^a-z0-9]/gi,'_'), false))
+          .map(([forn, itens]) => _provFornGrupoHtml(forn, itens, 'prov_forn_'+forn.replace(/[^a-z0-9]/gi,'_'), false, true))
           .join('')
       // "Todas as lojas" — agrupa por loja primeiro (cada card fechado mostra o resumo de
       // status), e por fornecedor dentro de cada loja.
@@ -6944,29 +7039,7 @@ async function renderProvisoes() {
             .join('');
         })();
 
-  const bannerAtrasadas = S.provisoesAtrasadas.length ? `
-    <div style="background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.35);border-radius:var(--r);padding:12px 14px;margin-bottom:12px">
-      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-        <div>
-          <div style="font-size:13px;font-weight:800;color:#1A1D23">🚨 ${S.provisoesAtrasadas.length} entrega${S.provisoesAtrasadas.length>1?'s':''} atrasada${S.provisoesAtrasadas.length>1?'s':''}</div>
-          <div style="font-size:10px;color:var(--muted)">Prazo vencido sem confirmação de recebimento</div>
-        </div>
-        <div style="display:flex;gap:6px">
-          <button onclick="abrirModalContatosEntrega()" style="background:var(--card2);border:1px solid var(--border);border-radius:6px;padding:5px 10px;color:var(--muted);font-size:11px;cursor:pointer">⚙️ Contatos</button>
-          <button onclick="dispararAlertaEntregaPedidos()" style="background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.3);border-radius:6px;padding:5px 10px;color:#1A1D23;font-size:11px;font-weight:700;cursor:pointer">📲 Alertar${alertasEntregaWpp.length?' ('+alertasEntregaWpp.length+')':''}</button>
-        </div>
-      </div>
-      <div style="margin-top:10px;display:flex;flex-direction:column;gap:3px">
-        ${S.provisoesAtrasadas.slice(0,4).map(p => {
-          const lojaNome = S.lojas.find(l=>l.slug_pedido===p.loja_slug)?.nome_display || p.loja_slug;
-          return `<div style="display:flex;justify-content:space-between;font-size:11px;padding:4px 0;border-bottom:1px solid rgba(239,68,68,.12)">
-            <span style="color:#1A1D23;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${lojaNome} — ${p.fornecedor||'—'} — ${_prodComVariante(p)}</span>
-            <span style="color:#1A1D23;flex-shrink:0;margin-left:8px;font-weight:700">📅 ${p.data_entrega_fim || p.data_entrega}</span>
-          </div>`;
-        }).join('')}
-        ${S.provisoesAtrasadas.length>4?`<div style="font-size:10px;color:var(--muted);text-align:center;margin-top:4px">+${S.provisoesAtrasadas.length-4} mais</div>`:''}
-      </div>
-    </div>` : '';
+  const bannerAtrasadas = `<div id="prov-atrasadas">${_faixaAtrasadasHtml()}</div>`;
 
   const bannerExclusao = S.provisoesExclusao.length ? `
     <div style="background:rgba(124,58,237,.06);border:1px solid rgba(124,58,237,.3);border-radius:var(--r);padding:12px 14px;margin-bottom:12px">
@@ -6976,12 +7049,12 @@ async function renderProvisoes() {
       </div>
       <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px">
         ${S.provisoesExclusao.map(p => {
-          const lojaNome = S.lojas.find(l=>l.slug_pedido===p.loja_slug)?.nome_display || p.loja_slug;
+          const lojaNome = _todasLojas().find(l=>l.slug_pedido===p.loja_slug)?.nome_display || p.loja_slug;
           const fmtDT = ts => ts ? new Date(ts).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
           return `<div style="display:flex;align-items:center;gap:8px;padding:8px 8px;background:rgba(124,58,237,.04);border-radius:8px;flex-wrap:wrap">
-            <div style="flex:1;min-width:0">
+            <div style="flex:1 1 200px;min-width:0">
               <div style="font-size:11px;color:#1A1D23;font-weight:700">🏪 ${lojaNome}</div>
-              <div style="font-size:12px;font-weight:800;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.fornecedor||'—'} — ${_prodComVariante(p)}</div>
+              <div class="let-quebra" style="font-size:12px;font-weight:800;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.fornecedor||'—'} — ${_prodComVariante(p)}</div>
               <div style="font-size:10px;color:var(--muted)">Pedido por ${p.exclusao_solicitada_por||'—'} em ${fmtDT(p.exclusao_solicitada_em)}</div>
             </div>
             <div style="display:flex;gap:6px;flex-shrink:0">
@@ -7013,7 +7086,7 @@ async function renderProvisoes() {
           return `<div style="display:flex;align-items:center;gap:8px;padding:8px 8px;background:rgba(124,58,237,.04);border-radius:8px;flex-wrap:wrap">
             <div style="flex:1;min-width:0">
               <div style="font-size:11px;color:#1A1D23;font-weight:700">${dev.lojaDisplay}</div>
-              <div style="font-size:12px;font-weight:800;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${dev.fornecedor} — ${dev.insumo}</div>
+              <div class="let-quebra" style="font-size:12px;font-weight:800;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${dev.fornecedor} — ${dev.insumo}</div>
               <div style="font-size:10px;color:var(--muted)">${dev.qtd} un. · ${motivoLabelPed[dev.motivo]||dev.motivo||'—'}${dev.obs?' · "'+dev.obs+'"':''}</div>
             </div>
             <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0">
@@ -7151,7 +7224,7 @@ function gerarWppProvisoes() {
   });
   const fns = Object.keys(porForn).sort();
   const lojaLabel = S.provLoja
-    ? (S.lojas.find(l => l.slug_pedido === S.provLoja)?.nome_display || S.provLoja)
+    ? (_todasLojas().find(l => l.slug_pedido === S.provLoja)?.nome_display || S.provLoja)
     : 'Todas as lojas';
   const compradorLabel = _compradorAtualLabel() ? ' · ' + _compradorAtualLabel() : '';
   // Quando o relatório abrange mais de uma loja (nenhuma loja específica selecionada nos
@@ -7168,7 +7241,7 @@ function gerarWppProvisoes() {
     if (porLoja) {
       const porLojaMap = {};
       itens.forEach(p => {
-        const lojaNome = S.lojas.find(l => l.slug_pedido === p.loja_slug)?.nome_display || p.loja_slug;
+        const lojaNome = _todasLojas().find(l => l.slug_pedido === p.loja_slug)?.nome_display || p.loja_slug;
         (porLojaMap[lojaNome] = porLojaMap[lojaNome] || []).push(p);
       });
       Object.entries(porLojaMap).sort(([a],[b]) => a.localeCompare(b)).forEach(([lojaNome, itensLoja]) => {
@@ -7183,7 +7256,7 @@ function gerarWppProvisoes() {
       });
     } else {
       itens.forEach(p => {
-        const lojaNome = S.lojas.find(l => l.slug_pedido === p.loja_slug)?.nome_display || p.loja_slug;
+        const lojaNome = _todasLojas().find(l => l.slug_pedido === p.loja_slug)?.nome_display || p.loja_slug;
         const icon = p.status === 'RECEBIDO_OK' ? '✅' : p.status === 'DIVERGENCIA' ? '⚠️' : p.status === 'DEVOLVIDO' ? '↩️' : '⏳';
         const dt = p.data_entrega ? ` (${p.data_entrega})` : '';
         msg += `  ${icon} ${lojaNome} — ${_prodComVariante(p)}: ${fmtQtd(p.qtd_prevista)} ${p.gn_catalogo?.und || ''}${_relPrecoUnit(p.qtd_prevista, 0, p.gn_catalogo?.und, parseFloat(p.valor_previsto) || 0)}${dt}\n`;
@@ -7198,7 +7271,7 @@ function gerarWppProvisoes() {
 function gerarWppPedidoForn(fornecedor) {
   if (!S.pedidoAtual) { toast('Nenhum pedido ativo.', 'err'); return; }
   const sem = formatarSemana(S.semanaAtiva);
-  const titulo = S.todosModo ? 'TODAS AS LOJAS' : (S.lojas.find(l=>l.slug_pedido===S.lojaAtiva)?.nome_display||S.lojaAtiva);
+  const titulo = S.todosModo ? 'TODAS AS LOJAS' : (_todasLojas().find(l=>l.slug_pedido===S.lojaAtiva)?.nome_display||S.lojaAtiva);
   const itens = [];
   S.catalogo.filter(p=>p.ativo&&p.fornecedor===fornecedor).forEach(prod=>{
     if (S.todosModo) {
@@ -7429,11 +7502,11 @@ async function enviarPDFFornAllLojasWpp(fornecedor) {
 function gerarWppProvisoesForn(fornecedor) {
   const itens=_agruparPorProdutoLoja(S.provisoes.filter(p=>(p.fornecedor||'SEM FORNECEDOR')===fornecedor));
   if(!itens.length){toast('Nenhuma provisão deste fornecedor.','err');return;}
-  const lojaLabel=S.provLoja?(S.lojas.find(l=>l.slug_pedido===S.provLoja)?.nome_display||S.provLoja):'Todas as lojas';
+  const lojaLabel=S.provLoja?(_todasLojas().find(l=>l.slug_pedido===S.provLoja)?.nome_display||S.provLoja):'Todas as lojas';
   let msg=`📦 *PROVISÕES — ${fornecedor}*\n📍 ${lojaLabel}\n━━━━━━━━━━━━━━━━━━\n`;
   let total=0;
   itens.forEach(p=>{
-    const loja=S.lojas.find(l=>l.slug_pedido===p.loja_slug)?.nome_display||p.loja_slug;
+    const loja=_todasLojas().find(l=>l.slug_pedido===p.loja_slug)?.nome_display||p.loja_slug;
     const icon=p.status==='RECEBIDO_OK'?'✅':p.status==='DIVERGENCIA'?'⚠️':p.status==='DEVOLVIDO'?'↩️':'⏳';
     const dt=p.data_entrega?` (${p.data_entrega})`:'';
     msg+=`${icon} ${loja} — ${_prodComVariante(p)}: ${fmtQtd(p.qtd_prevista)} ${p.gn_catalogo?.und||''}${_relPrecoUnit(p.qtd_prevista,0,p.gn_catalogo?.und,parseFloat(p.valor_previsto)||0)}${dt}\n`;
@@ -7454,7 +7527,7 @@ function _buildPedidoProv(fornecedor) {
   const itens = _agruparPorProdutoLoja(base);
   const lojaMap = {};
   itens.forEach(p => {
-    const loja = S.lojas.find(l => l.slug_pedido === p.loja_slug)?.nome_display || p.loja_slug;
+    const loja = _todasLojas().find(l => l.slug_pedido === p.loja_slug)?.nome_display || p.loja_slug;
     (lojaMap[loja] = lojaMap[loja] || []).push(p);
   });
   return lojaMap;
@@ -7466,7 +7539,7 @@ function gerarWppPedidoProvForn(fornecedor) {
   const lojaMap = _buildPedidoProv(fornecedor);
   if (!Object.keys(lojaMap).length) { toast('Nenhum item para este fornecedor.', 'err'); return; }
 
-  const lojaLabel = S.provLoja ? (S.lojas.find(l=>l.slug_pedido===S.provLoja)?.nome_display||S.provLoja) : 'TODAS AS LOJAS';
+  const lojaLabel = S.provLoja ? (_todasLojas().find(l=>l.slug_pedido===S.provLoja)?.nome_display||S.provLoja) : 'TODAS AS LOJAS';
   const compradorLabel = !fornecedor && _compradorAtualLabel() ? ' · ' + _compradorAtualLabel().toUpperCase() : '';
   const cabecalho = fornecedor
     ? `🛒 *PEDIDO — ${fornecedor}*\nSemana ${sem.num}/${sem.ano} (${sem.periodo})\n📍 ${lojaLabel}`
@@ -7500,7 +7573,7 @@ function gerarPDFPedidoProvForn(fornecedor) {
   const lojaMap = _buildPedidoProv(fornecedor);
   if (!Object.keys(lojaMap).length) { toast('Nenhum item para este fornecedor.', 'err'); return; }
 
-  const lojaLabel = S.provLoja ? (S.lojas.find(l=>l.slug_pedido===S.provLoja)?.nome_display||S.provLoja) : 'TODAS AS LOJAS';
+  const lojaLabel = S.provLoja ? (_todasLojas().find(l=>l.slug_pedido===S.provLoja)?.nome_display||S.provLoja) : 'TODAS AS LOJAS';
   const compradorLabel = !fornecedor && _compradorAtualLabel() ? ' · ' + _compradorAtualLabel().toUpperCase() : '';
   const tituloLabel = fornecedor ? fornecedor : ('PEDIDO GERAL'+compradorLabel);
   let msg = `${tituloLabel} — ${lojaLabel}\nSemana ${sem.num}/${sem.ano} (${sem.periodo})\n${'─'.repeat(40)}\n`;
@@ -7540,7 +7613,7 @@ function gerarWppEntregas() {
     const totF=itens.reduce((a,p)=>a+(parseFloat(p.valor_previsto)||0),0);
     msg+=`\n🏭 *${forn}* — R$ ${fmt(totF)}\n`;
     itens.forEach(p=>{
-      const loja=S.lojas.find(l=>l.slug_pedido===p.loja_slug)?.nome_display||p.loja_slug;
+      const loja=_todasLojas().find(l=>l.slug_pedido===p.loja_slug)?.nome_display||p.loja_slug;
       const dt=p.data_entrega?` | Prev: ${p.data_entrega}`:'';
       msg+=`  ⏳ ${loja} — ${_prodComVariante(p)}${dt}\n`;
     });
@@ -7566,7 +7639,7 @@ async function gerarWppPedido() {
     } else {
       const qtd = S.pedidoItens[prod.id]?.[S.lojaAtiva]?.qtd || 0;
       if (qtd <= 0) return;
-      const lojaNome = S.lojas.find(l => l.slug_pedido === S.lojaAtiva)?.nome_display || S.lojaAtiva;
+      const lojaNome = _todasLojas().find(l => l.slug_pedido === S.lojaAtiva)?.nome_display || S.lojaAtiva;
       (porForn[prod.fornecedor] = porForn[prod.fornecedor] || [])
         .push({ produto: prod.produto + _varianteTxt(S.pedidoItens[prod.id]?.[S.lojaAtiva]?.variante), und: prod.und, custo: prod.custo || 0, loja: lojaNome, qtd });
     }
@@ -7575,7 +7648,7 @@ async function gerarWppPedido() {
   await _perguntarEJuntarRodadaAnterior(fornsEscopo, porForn);
   const fns = Object.keys(porForn).sort();
   if (!fns.length) { toast('Nenhum item com pedido para enviar.', 'err'); return; }
-  const titulo = S.todosModo ? 'TODAS AS LOJAS' : (S.lojas.find(l => l.slug_pedido === S.lojaAtiva)?.nome_display || S.lojaAtiva);
+  const titulo = S.todosModo ? 'TODAS AS LOJAS' : (_todasLojas().find(l => l.slug_pedido === S.lojaAtiva)?.nome_display || S.lojaAtiva);
   let msg = `🛒 *PEDIDO${_labelCompradorAtivo()} — Semana ${sem.num}/${sem.ano}* (${sem.periodo})\n📍 ${titulo}\n`;
   let totalGeral = 0;
   fns.forEach(forn => {
@@ -7624,7 +7697,7 @@ async function _fetchProvisoesAguardandoDoPedido(fornecedores) {
       .select('fornecedor,loja_slug,catalogo_id,qtd_prevista')
       .eq('pedido_id', S.pedidoAtual.id)
       .eq('status', 'AGUARDANDO')
-      .in('fornecedor', fornecedores));
+      .in('fornecedor', fornecedores).order('id'));
     return rows || [];
   } catch (e) { return []; }
 }
@@ -7634,7 +7707,7 @@ function _mesclarProvisoesNoPorForn(porForn, provisoes) {
     if (!prod) return;
     const qtd = parseFloat(p.qtd_prevista) || 0;
     if (qtd <= 0) return;
-    const lojaNome = S.lojas.find(l => l.slug_pedido === p.loja_slug)?.nome_display || p.loja_slug;
+    const lojaNome = _todasLojas().find(l => l.slug_pedido === p.loja_slug)?.nome_display || p.loja_slug;
     const arr = (porForn[p.fornecedor] = porForn[p.fornecedor] || []);
     const existente = arr.find(i => i.produto === prod.produto && i.loja === lojaNome);
     if (existente) existente.qtd += qtd;
@@ -7668,7 +7741,7 @@ async function _pedidoMsgETitulo(){
     } else {
       const qtd=S.pedidoItens[prod.id]?.[S.lojaAtiva]?.qtd||0;
       if(qtd<=0) return;
-      const lojaNome=S.lojas.find(l=>l.slug_pedido===S.lojaAtiva)?.nome_display||S.lojaAtiva;
+      const lojaNome=_todasLojas().find(l=>l.slug_pedido===S.lojaAtiva)?.nome_display||S.lojaAtiva;
       (porForn[prod.fornecedor]=porForn[prod.fornecedor]||[]).push({produto:prod.produto,und:prod.und,custo:prod.custo||0,loja:lojaNome,qtd});
     }
   });
@@ -7676,7 +7749,7 @@ async function _pedidoMsgETitulo(){
   await _perguntarEJuntarRodadaAnterior(fornsEscopo, porForn);
   const fns=Object.keys(porForn).sort();
   if(!fns.length) return null;
-  const titulo=S.todosModo?'TODAS AS LOJAS':(S.lojas.find(l=>l.slug_pedido===S.lojaAtiva)?.nome_display||S.lojaAtiva);
+  const titulo=S.todosModo?'TODAS AS LOJAS':(_todasLojas().find(l=>l.slug_pedido===S.lojaAtiva)?.nome_display||S.lojaAtiva);
   let msg=`PEDIDO${_labelCompradorAtivo()} — Semana ${sem.num}/${sem.ano} (${sem.periodo})\n${titulo}\n`;
   let totalGeral=0;
   fns.forEach(forn=>{
@@ -7764,7 +7837,7 @@ function gerarPDFProvisoes(){
   const porForn={};
   escopo.forEach(p=>{const f=p.fornecedor||'SEM FORNECEDOR';(porForn[f]=porForn[f]||[]).push(p);});
   const fns=Object.keys(porForn).sort();
-  const lojaLabel=S.provLoja?(S.lojas.find(l=>l.slug_pedido===S.provLoja)?.nome_display||S.provLoja):'Todas as lojas';
+  const lojaLabel=S.provLoja?(_todasLojas().find(l=>l.slug_pedido===S.provLoja)?.nome_display||S.provLoja):'Todas as lojas';
   const compradorLabel = _compradorAtualLabel() ? ' · ' + _compradorAtualLabel() : '';
   // Mesma lógica do WhatsApp: com mais de uma loja no relatório, agrupa por loja dentro
   // de cada fornecedor em vez de listar tudo misturado.
@@ -7778,7 +7851,7 @@ function gerarPDFProvisoes(){
     if (porLoja) {
       const porLojaMap = {};
       itens.forEach(p => {
-        const lojaNome = S.lojas.find(l => l.slug_pedido === p.loja_slug)?.nome_display || p.loja_slug;
+        const lojaNome = _todasLojas().find(l => l.slug_pedido === p.loja_slug)?.nome_display || p.loja_slug;
         (porLojaMap[lojaNome] = porLojaMap[lojaNome] || []).push(p);
       });
       Object.entries(porLojaMap).sort(([a],[b]) => a.localeCompare(b)).forEach(([lojaNome, itensLoja]) => {
@@ -7793,7 +7866,7 @@ function gerarPDFProvisoes(){
       });
     } else {
       itens.forEach(p=>{
-        const lojaNome=S.lojas.find(l=>l.slug_pedido===p.loja_slug)?.nome_display||p.loja_slug;
+        const lojaNome=_todasLojas().find(l=>l.slug_pedido===p.loja_slug)?.nome_display||p.loja_slug;
         const icon=p.status==='RECEBIDO_OK'?'✅':p.status==='DIVERGENCIA'?'⚠️':p.status==='DEVOLVIDO'?'↩️':'⏳';
         const dt=p.data_entrega?` (${p.data_entrega})`:'';
         msg+=`  ${icon} ${lojaNome} — ${_prodComVariante(p)}: ${fmtQtd(p.qtd_prevista)} ${p.gn_catalogo?.und||''}${_relPrecoUnit(p.qtd_prevista,0,p.gn_catalogo?.und,parseFloat(p.valor_previsto)||0)}${dt}\n`;
@@ -7805,8 +7878,14 @@ function gerarPDFProvisoes(){
   gerarPDF(msg,`Provisões — ${lojaLabel}`);
 }
 
+// A Entrega tem a lista dela: procurar só nas Provisões deixava o "Toque para validar" sem resposta
+// para quem abria a Entrega direto (S.provisoes só é carregada na aba Provisões, e só a semana dela).
+function _provPorId(id) {
+  const acha = l => (l || []).find(p => p.id === id);
+  return acha(S.tab === 'entrega' ? S.entregasPendentes : S.provisoes) || acha(S.provisoes) || acha(S.entregasPendentes) || acha(S.entregasConfirmadas);
+}
 function modalValidar(provisaoId) {
-  const prov = S.provisoes.find(p => p.id === provisaoId) || S.entregasConfirmadas?.find(p => p.id === provisaoId);
+  const prov = _provPorId(provisaoId);
   if (!prov) return;
 
   let sessNome = '';
@@ -7906,9 +7985,24 @@ async function carregarProvisoesPendentes() {
     .lt('data_entrega', hoje())
     .order('data_entrega').order('id'));
   const h = hoje();
-  S.provisoesAtrasadas = (data || []).filter(p => (p.data_entrega_fim || p.data_entrega) < h);
+  _atrasadasTodas = (data || []).filter(p => (p.data_entrega_fim || p.data_entrega) < h);
+  S.provisoesAtrasadas = _atrasadasTodas.filter(_atrasadaCobravel);
   _atualizarBadgeAtrasadas();
 }
+
+// Pedido do dono (25/12/2026): a Maglia não confirma entrega pelo app e loja inativa não recebe
+// mais; as duas ficam fora do AVISO de atrasadas (faixa, número da aba e WhatsApp). Nada é apagado:
+// na lista de Provisões os itens continuam. Loja reativada volta ao aviso sozinha.
+let _atrasadasTodas = [];
+function _atrasadaCobravel(p) {
+  return p.loja_slug !== 'maglia' && !gnLojaInativa(p.loja_slug);
+}
+window.addEventListener('gn-lojas-status', () => {
+  S.provisoesAtrasadas = _atrasadasTodas.filter(_atrasadaCobravel);
+  _atualizarBadgeAtrasadas();
+  const faixa = document.getElementById('prov-atrasadas');
+  if (faixa) faixa.innerHTML = _faixaAtrasadasHtml();
+});
 
 // Provisões cuja loja já pediu exclusão (ver solicitarExclusaoEntrega() em gn-lojas.html,
 // aba Entrega) — continuam AGUARDANDO até o setor de Pedidos confirmar ou recusar aqui.
@@ -7919,7 +8013,7 @@ async function carregarProvisoesExclusaoPendente() {
     .select('*, gn_catalogo(produto,und)')
     .eq('status', 'AGUARDANDO')
     .not('exclusao_solicitada_em', 'is', null)
-    .order('exclusao_solicitada_em'));
+    .order('exclusao_solicitada_em').order('id'));
   S.provisoesExclusao = data || [];
 }
 
@@ -7974,7 +8068,7 @@ function gerarMsgAlertaEntregaPedidos() {
   const dt = new Date().toLocaleDateString('pt-BR')+' '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
   const porLoja = {};
   at.forEach(p => {
-    const nome = S.lojas.find(l => l.slug_pedido === p.loja_slug)?.nome_display || p.loja_slug;
+    const nome = _todasLojas().find(l => l.slug_pedido === p.loja_slug)?.nome_display || p.loja_slug;
     (porLoja[nome] = porLoja[nome] || []).push(p);
   });
   let msg = `🚨 *ENTREGAS ATRASADAS*\n📅 ${dt}\n\n⏰ *Provisões sem confirmação (prazo vencido):*\n`;
@@ -8070,7 +8164,7 @@ async function confirmarEntrega(provisaoId) {
   const recebidoPor = ($('m-recebido-por')?.value || '').trim() || (() => {
     try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null')?.nome || 'SISTEMA'; } catch(e) { return 'SISTEMA'; }
   })();
-  const prov   = S.provisoes.find(p => p.id === provisaoId);
+  const prov   = _provPorId(provisaoId);
 
   const qtdPrev = parseFloat(prov?.qtd_prevista) || 0;
   const diff    = qtdRec - qtdPrev;
@@ -8094,7 +8188,7 @@ async function confirmarEntrega(provisaoId) {
     if (!claim || claim.length === 0) {
       toast('⚠️ Essa entrega já foi confirmada — provavelmente em outra sessão/aparelho. Atualize a tela.', 'err');
       $('modal-bg').classList.remove('ativo');
-      await renderProvisoes();
+      await (S.tab === 'entrega' ? renderEntrega : renderProvisoes)();
       return;
     }
 
@@ -8118,7 +8212,7 @@ async function confirmarEntrega(provisaoId) {
 
   $('modal-bg').classList.remove('ativo');
   toast(status === 'RECEBIDO_OK' ? '✓ Entrega confirmada!' : '⚠ Divergência registrada.', status==='RECEBIDO_OK'?'ok':'err');
-  await renderProvisoes();
+  await (S.tab === 'entrega' ? renderEntrega : renderProvisoes)();
 }
 
 // Confirma de uma vez todas as entregas pendentes de uma data, assumindo que qtd e valor
@@ -8129,7 +8223,7 @@ async function confirmarEntregasEmLotePorLoja(lojaSlug) {
   const itens = S.entregasPendentes.filter(p => (p.loja_slug || '') === lojaSlug);
   if (!itens.length) return;
 
-  const lojaDisplay = S.lojas.find(l=>l.slug_pedido===lojaSlug)?.nome_display || lojaSlug || 'SEM LOJA';
+  const lojaDisplay = _todasLojas().find(l=>l.slug_pedido===lojaSlug)?.nome_display || lojaSlug || 'SEM LOJA';
   const total = itens.reduce((a,p) => a+(parseFloat(p.valor_previsto)||0), 0);
   if (!confirm(`Confirmar TODAS as ${itens.length} entregas pendentes de ${lojaDisplay} como recebidas certinho (qtd e valor exatamente como previsto)?\n\nTotal: R$ ${fmt(total)}\n\nSe algum item veio diferente do previsto, valide ele individualmente em vez de usar este botão.`)) return;
 
@@ -8199,7 +8293,7 @@ async function renderEntrega() {
       porLoja.get(slug).push(p);
     });
     htmlPendentes = [...porLoja.entries()].map(([lojaSlug, itens]) => {
-      const lojaDisplay = S.lojas.find(l=>l.slug_pedido===lojaSlug)?.nome_display || lojaSlug || 'SEM LOJA';
+      const lojaDisplay = _todasLojas().find(l=>l.slug_pedido===lojaSlug)?.nome_display || lojaSlug || 'SEM LOJA';
       const total = itens.reduce((a,p)=>a+(parseFloat(p.valor_previsto)||0),0);
       const gid = 'entrega_pend_loja_'+String(lojaSlug||'sem_loja').replace(/[^a-z0-9]/gi,'_');
       const itensHtml = itens.map(p => {
@@ -8219,8 +8313,8 @@ async function renderEntrega() {
           </div>
         </div>`;
       }).join('');
-      return `<div class="grupo-bloco${porLoja.size===1||S.provGruposAbertos.has(gid)?' aberto':''}" id="${gid}" style="margin-bottom:8px">
-        <div class="grupo-header" onclick="toggleEpGrupoProvisao('${gid}')">
+      return `<div class="grupo-bloco${porLoja.size===1||S.provGruposAbertos.has(gid)?' aberto':''}" id="${gid}" data-rf="prov" data-k="${gid}" style="margin-bottom:8px">
+        <div class="grupo-header rf-cab" onclick="toggleEpGrupoProvisao('${gid}')">
           <span class="grupo-nome">🏪 ${lojaDisplay}</span>
           <div style="display:flex;gap:12px;align-items:center">
             <span style="font-size:11px;color:var(--muted)">${itens.length} item${itens.length>1?'s':''}</span>
@@ -8228,7 +8322,7 @@ async function renderEntrega() {
             <span class="grupo-chevron">▼</span>
           </div>
         </div>
-        <div class="grupo-body">
+        <div class="grupo-body rf-det">
           ${itens.length > 1 ? `<div style="padding:6px 12px;border-bottom:1px solid var(--border)">
             <button onclick="confirmarEntregasEmLotePorLoja('${lojaSlug}')" style="width:100%;background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.3);border-radius:8px;padding:7px;color:#1A1D23;font-size:11px;font-weight:700;cursor:pointer">
               ✓ Confirmar tudo certo (qtd e valor previstos)
@@ -8251,7 +8345,7 @@ async function renderEntrega() {
       porLojaDiv.get(slug).push(p);
     });
     const divItensHtml = [...porLojaDiv.entries()].map(([lojaSlug, itens]) => {
-      const lojaDisplay = S.lojas.find(l=>l.slug_pedido===lojaSlug)?.nome_display || lojaSlug || 'SEM LOJA';
+      const lojaDisplay = _todasLojas().find(l=>l.slug_pedido===lojaSlug)?.nome_display || lojaSlug || 'SEM LOJA';
       const gid = 'entrega_div_loja_'+String(lojaSlug||'sem_loja').replace(/[^a-z0-9]/gi,'_');
       const rows = itens.map(p => {
         const rec = Array.isArray(p.gn_recebimentos) ? p.gn_recebimentos[0] : p.gn_recebimentos;
@@ -8272,15 +8366,15 @@ async function renderEntrega() {
           ${rec?.observacao?`<div style="font-size:10px;color:var(--muted);margin-top:4px;font-style:italic">"${rec.observacao}"</div>`:''}
         </div>`;
       }).join('');
-      return `<div class="grupo-bloco${porLojaDiv.size===1||S.provGruposAbertos.has(gid)?' aberto':''}" id="${gid}" style="margin-bottom:8px;border:1px solid rgba(251,191,36,.25)">
-        <div class="grupo-header" onclick="toggleEpGrupoProvisao('${gid}')" style="background:rgba(251,191,36,.06)">
+      return `<div class="grupo-bloco${porLojaDiv.size===1||S.provGruposAbertos.has(gid)?' aberto':''}" id="${gid}" data-rf="prov" data-k="${gid}" style="margin-bottom:8px;border:1px solid rgba(251,191,36,.25)">
+        <div class="grupo-header rf-cab" onclick="toggleEpGrupoProvisao('${gid}')" style="background:rgba(251,191,36,.06)">
           <span class="grupo-nome" style="color:#1A1D23">⚠️ ${lojaDisplay}</span>
           <div style="display:flex;gap:12px;align-items:center">
             <span style="font-size:11px;color:var(--muted)">${itens.length} item${itens.length>1?'s':''}</span>
             <span class="grupo-chevron">▼</span>
           </div>
         </div>
-        <div class="grupo-body">${rows}</div>
+        <div class="grupo-body rf-det">${rows}</div>
       </div>`;
     }).join('');
     htmlDiverg = `<div style="margin-top:20px">
@@ -8299,7 +8393,7 @@ async function renderEntrega() {
       porLojaConf.get(slug).push(p);
     });
     const confItensHtml = [...porLojaConf.entries()].map(([lojaSlug, itens]) => {
-      const lojaDisplay = S.lojas.find(l=>l.slug_pedido===lojaSlug)?.nome_display || lojaSlug || 'SEM LOJA';
+      const lojaDisplay = _todasLojas().find(l=>l.slug_pedido===lojaSlug)?.nome_display || lojaSlug || 'SEM LOJA';
       const gid = 'entrega_conf_loja_'+String(lojaSlug||'sem_loja').replace(/[^a-z0-9]/gi,'_');
       const rows = itens.map(p => {
         const rec = Array.isArray(p.gn_recebimentos) ? p.gn_recebimentos[0] : p.gn_recebimentos;
@@ -8329,15 +8423,15 @@ async function renderEntrega() {
           ${rec?.observacao ? `<div style="font-size:10px;color:var(--muted);margin-top:4px;font-style:italic">"${rec.observacao}"</div>` : ''}
         </div>`;
       }).join('');
-      return `<div class="grupo-bloco${porLojaConf.size===1||S.provGruposAbertos.has(gid)?' aberto':''}" id="${gid}" style="margin-bottom:8px">
-        <div class="grupo-header" onclick="toggleEpGrupoProvisao('${gid}')">
+      return `<div class="grupo-bloco${porLojaConf.size===1||S.provGruposAbertos.has(gid)?' aberto':''}" id="${gid}" data-rf="prov" data-k="${gid}" style="margin-bottom:8px">
+        <div class="grupo-header rf-cab" onclick="toggleEpGrupoProvisao('${gid}')">
           <span class="grupo-nome">🏪 ${lojaDisplay}</span>
           <div style="display:flex;gap:12px;align-items:center">
             <span style="font-size:11px;color:var(--muted)">${itens.length} item${itens.length>1?'s':''}</span>
             <span class="grupo-chevron">▼</span>
           </div>
         </div>
-        <div class="grupo-body">${rows}</div>
+        <div class="grupo-body rf-det">${rows}</div>
       </div>`;
     }).join('');
     htmlConfirmados = `
@@ -8430,7 +8524,7 @@ async function renderBarris() {
   });
 
   const htmlGrupos = lojasOrdenadas.map(([lojaSlug, itens]) => {
-    const lojaDisplay = S.lojas.find(l => l.slug_pedido === lojaSlug)?.nome_display || lojaSlug || 'SEM LOJA';
+    const lojaDisplay = _todasLojas().find(l => l.slug_pedido === lojaSlug)?.nome_display || lojaSlug || 'SEM LOJA';
     const gid = 'barris_loja_' + String(lojaSlug || 'sem_loja').replace(/[^a-z0-9]/gi, '_');
     const temCriticoNaLoja = itens.some(b => _barrilCriticidade(b).nivel !== 'ok');
     const itensOrdenados = [...itens].sort((a, b) => a.validade.localeCompare(b.validade));
@@ -8464,15 +8558,15 @@ async function renderBarris() {
         ${pendenteValidadeHtml}
       </div>`;
     }).join('');
-    return `<div class="grupo-bloco${porLoja.size===1||S.barrisGruposAbertos.has(gid)?' aberto':''}" id="${gid}" style="margin-bottom:8px">
-      <div class="grupo-header" onclick="toggleBarrisGrupo('${gid}')">
+    return `<div class="grupo-bloco${porLoja.size===1||S.barrisGruposAbertos.has(gid)?' aberto':''}" id="${gid}" data-rf="barril" data-k="${gid}" style="margin-bottom:8px">
+      <div class="grupo-header rf-cab" onclick="toggleBarrisGrupo('${gid}')">
         <span class="grupo-nome">${temCriticoNaLoja ? '⚠️ ' : '🏪 '}${lojaDisplay}</span>
         <div style="display:flex;gap:12px;align-items:center">
           <span style="font-size:11px;color:var(--muted)">${itens.length} barril${itens.length > 1 ? 'is' : ''}</span>
           <span class="grupo-chevron">▼</span>
         </div>
       </div>
-      <div class="grupo-body">${itensHtml}</div>
+      <div class="grupo-body rf-det">${itensHtml}</div>
     </div>`;
   }).join('');
 
@@ -8508,7 +8602,7 @@ async function renderFaltaDia() {
 
   const registrosFiltrados = S.faltaDiaLoja
     ? registros.filter(r => {
-        const loja = S.lojas.find(l => l.slug_pedido === S.faltaDiaLoja || l.slug_checklist === S.faltaDiaLoja || l.nome_display === S.faltaDiaLoja);
+        const loja = _todasLojas().find(l => l.slug_pedido === S.faltaDiaLoja || l.slug_checklist === S.faltaDiaLoja || l.nome_display === S.faltaDiaLoja);
         return r.loja === S.faltaDiaLoja || (loja && r.loja === loja.loja);
       })
     : registros;
@@ -8521,7 +8615,7 @@ async function renderFaltaDia() {
         <div class="empty-texto">${S.faltaDiaLoja ? 'Nenhuma falta registrada nessa loja hoje.' : 'Nenhuma falta registrada hoje.'}</div>
       </div>`
     : registrosFiltrados.map(r => {
-        const lojaObj = S.lojas.find(l =>
+        const lojaObj = _todasLojas().find(l =>
           l.slug_pedido === r.loja || l.loja === r.loja || l.nome_display === r.loja
         );
         const lojaDisplay = lojaObj?.nome_display || r.loja;
@@ -8567,7 +8661,7 @@ async function renderFaltaDia() {
       txt += '\n✅ Nenhuma falta registrada hoje.';
     } else {
       registrosFiltrados.forEach(r => {
-        const lojaD = S.lojas.find(l=>l.slug_pedido===r.loja||l.loja===r.loja||l.nome_display===r.loja)?.nome_display||r.loja;
+        const lojaD = _todasLojas().find(l=>l.slug_pedido===r.loja||l.loja===r.loja||l.nome_display===r.loja)?.nome_display||r.loja;
         txt += `\n🏪 *${lojaD}*\n`;
         r.faltas.forEach(f => {
           const ic = f.urgencia==='Alta'?'🔴':f.urgencia==='Media'?'🟡':'🟢';
@@ -8605,7 +8699,7 @@ async function renderFaltaDia() {
 // pela loja (o nome vem digitado livre pela loja, não é garantido bater com o produto
 // cadastrado) e a quantidade a acrescentar no rascunho da semana atual.
 function modalAdicionarFalta(lojaSlug, nomeFalta, qtdFalta) {
-  const lojaObj = S.lojas.find(l => l.slug_pedido === lojaSlug);
+  const lojaObj = _todasLojas().find(l => l.slug_pedido === lojaSlug);
   if (!lojaObj) { toast('Loja não encontrada.', 'err'); return; }
   if (!S.pedidoAtual?.id) { toast('Nenhum pedido em rascunho nesta semana.', 'err'); return; }
 
@@ -8653,7 +8747,7 @@ async function _confirmarAdicionarFalta(lojaSlug) {
   await salvarItem(catalogoId, lojaSlug, novaQtd, custo, null);
 
   $('modal-bg').classList.remove('ativo');
-  const lojaDisplay = S.lojas.find(l=>l.slug_pedido===lojaSlug)?.nome_display || lojaSlug;
+  const lojaDisplay = _todasLojas().find(l=>l.slug_pedido===lojaSlug)?.nome_display || lojaSlug;
   toast(`✓ ${fmtQtd(qtdAdd)} ${prod?.und||''} de "${prod?.produto||'—'}" ${qtdAtual>0?'somado ao':'adicionado ao'} pedido de ${lojaDisplay}.`, 'ok');
 }
 
@@ -8879,9 +8973,9 @@ const GUIA_SECOES = [
 
 function renderGuia() {
   const secoesHtml = GUIA_SECOES.map(s => `
-    <details class="guia-acc" id="guia-${s.id}">
+    <details class="guia-acc" id="guia-${s.id}" data-rf="guia" data-k="${s.id}">
       <summary><span class="guia-num">${s.num}</span> ${s.titulo}</summary>
-      <div class="guia-acc-body">
+      <div class="guia-acc-body rf-det">
         <div class="guia-badges">${s.roles.map(_guiaBadge).join('')}</div>
         <p class="guia-purpose">${s.resumo}</p>
         ${s.corpo}
@@ -9042,7 +9136,7 @@ async function _producaoDadosSemana(ids, semanaMonday, donoPorId, idsTodos) {
       .eq('fornecedor','PETISCOS').neq('status','CANCELADO')
       .gte('data_entrega', monday).lte('data_entrega', sunday)
       // Todos os uuids do produto, das duas regiões — é isto que faz a conta ser da rede.
-      .in('catalogo_id', (idsTodos && idsTodos.length) ? idsTodos : ids)),
+      .in('catalogo_id', (idsTodos && idsTodos.length) ? idsTodos : ids).order('id')),
   ]);
   if (baseRes.error) throw baseRes.error;
   const baseMap = {};
@@ -9377,10 +9471,10 @@ async function salvarProducaoCampo(catalogoId, campo, valor) {
 // Avarias do app RH, pra não acumular anos de avarias antigas nesta tela.
 async function _fetchSaidasTerceiros() {
   const chaves = [...new Set((window.GN_LOJAS||[]).flatMap(l => [l.userKey, l.comKey]))];
-  const { data, error } = await db.from('gn_lojas').select('loja,all_data').in('loja', chaves);
+  const { data, error } = await db.from('gn_lojas').select('loja,' + gnCampos('avariasAll')).in('loja', chaves);
   if (error) throw error;
   const itens = [];
-  (data||[]).forEach(row => {
+  gnComAllData(data||[]).forEach(row => {
     const lojaObj = (window.GN_LOJAS||[]).find(l => l.userKey === row.loja || l.comKey === row.loja);
     const display = lojaObj ? lojaObj.display : row.loja;
     const avarias = (row.all_data?.avariasAll || {})[row.loja] || [];
@@ -9407,11 +9501,11 @@ async function _fetchSaidasTerceiros() {
 // o valor do pagamento em dinheiro continua sendo o card de cima.
 async function _fetchEmprestimosAbertos() {
   const chaves = [...new Set((window.GN_LOJAS||[]).flatMap(l => [l.userKey, l.comKey]))];
-  const { data, error } = await db.from('gn_lojas').select('loja,all_data').in('loja', chaves);
+  const { data, error } = await db.from('gn_lojas').select('loja,' + gnCampos('transferAll')).in('loja', chaves);
   if (error) throw error;
   const FLAGS_MONOTONICOS = ['confirmadoOrigem','confirmadoDestino','pagDinheiroOrigem','pagDinheiroDestino','quitado'];
   const porId = new Map();
-  (data||[]).forEach(row => {
+  gnComAllData(data||[]).forEach(row => {
     const transferAll = row.all_data?.transferAll || {};
     Object.values(transferAll).forEach(lista => {
       (lista||[]).forEach(t => {
@@ -10156,7 +10250,7 @@ function renderFichas() {
           <div style="padding:11px 14px;border-bottom:1px solid var(--border);${f.isCustom ? 'background:rgba(59,130,246,.06)' : ''}">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:${(f.insumos||[]).length > 0 ? '5' : '0'}px">
               <span style="font-size:10px;font-family:monospace;color:var(--muted);flex-shrink:0;width:50px">${f.codigo}</span>
-              <span style="font-size:13px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.nome}</span>
+              <span class="let-quebra" style="font-size:13px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.nome}</span>
               ${f.isCustom ? '<span style="font-size:9px;background:rgba(59,130,246,.3);color:#1A1D23;padding:2px 6px;border-radius:6px;flex-shrink:0">NOVA</span>' : ''}
               <div style="display:flex;gap:4px;flex-shrink:0">
                 <button onclick="editarFicha('${f.codigo.replace(/'/g, "\'")}')" style="background:rgba(232,88,10,.15);border:none;border-radius:6px;color:var(--text);font-size:11px;font-weight:700;padding:3px 8px;cursor:pointer">✏️</button>
@@ -10534,7 +10628,7 @@ async function renderTrios(silent) {
           const res = v.couver - v.cache;
           const resOk = res >= 0;
           const temCouver = v.couver > 0;
-          return `<div style="display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:6px;padding:7px 8px;background:var(--card2);border-radius:8px;border:1px solid ${temCouver ? (resOk?'rgba(34,197,94,0.15)':'rgba(239,68,68,0.25)') : 'transparent'};">
+          return `<div class="let-fixa" style="display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:6px;padding:7px 8px;background:var(--card2);border-radius:8px;border:1px solid ${temCouver ? (resOk?'rgba(34,197,94,0.15)':'rgba(239,68,68,0.25)') : 'transparent'};">
             <div style="font-size:11px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;">${_lojaDisplay(slug)}</div>
             <div style="text-align:right;min-width:64px;">
               <div style="font-size:9px;color:var(--muted);">Couvert</div>
@@ -10923,7 +11017,7 @@ function _triosImportarPreview() {
     return;
   }
   const linhas = parsed.map(r => {
-    const lojaDisplay = S.lojas.find(l => l.slug_pedido === r.loja)?.nome_display || r.loja_raw;
+    const lojaDisplay = _todasLojas().find(l => l.slug_pedido === r.loja)?.nome_display || r.loja_raw;
     return `<div style="font-size:11px;padding:3px 0;border-bottom:1px solid var(--border)">
       <span style="color:var(--text)">${r.data}</span>
       <span style="color:var(--muted);margin:0 4px">${r.horario_inicio}–${r.horario_fim}</span>
@@ -10987,11 +11081,11 @@ function _triosParseAgenda(texto, ano) {
   function normalizeLoja(texto) {
     for (const m of LOJA_MAP) {
       if (m.re.test(texto)) {
-        return S.lojas.find(l => l.slug_pedido === m.slug || l.nome_display?.toLowerCase().includes(m.slug.replace('_',' ')))?.slug_pedido || m.slug;
+        return _todasLojas().find(l => l.slug_pedido === m.slug || l.nome_display?.toLowerCase().includes(m.slug.replace('_',' ')))?.slug_pedido || m.slug;
       }
     }
     // Fallback: buscar pelo nome display
-    const match = S.lojas.find(l => l.nome_display && texto.toLowerCase().includes(l.nome_display.toLowerCase().split(' ')[0].toLowerCase()));
+    const match = _todasLojas().find(l => l.nome_display && texto.toLowerCase().includes(l.nome_display.toLowerCase().split(' ')[0].toLowerCase()));
     return match?.slug_pedido || null;
   }
 
@@ -11082,5 +11176,8 @@ setInterval(() => { const el = $('header-data'); if (el) el.textContent = hojeDi
 
 init();
 </script>
+<script src="gn-pedidos-menu.js"></script>
+<script src="gn-folha.js"></script>
+<script src="gn-pedidos-folha.js"></script>
 </body>
 </html>

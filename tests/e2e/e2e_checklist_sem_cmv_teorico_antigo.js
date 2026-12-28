@@ -14,7 +14,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
 
 const DIAS = [{ data_operacao: '2026-12-01', venda_salao: 9000, venda_delivery: 1000, repique: 0, dinheiro_caixa: 0, despesas: [], checklist_pct: 0, vendas: { '324': 3 } }];
 // Compras de 01/12: 2 × R$ 1.500 = R$ 3.000 → 30% de R$ 10.000.
-const LOJA_ROW = { all_data: { entradasAll: { s: [{ dataNF: '2026-12-01', qtd: 2, custoUnit: 1500, insumo: 'CARNE DE SOL' }] } } };
+const LOJA_ROW = { all_data: { entradasAll: { 'NORTE SHOPPING|2026-11-30': [{ dataNF: '2026-12-01', qtd: 2, custoUnit: 1500, insumo: 'CARNE DE SOL' }] } } };
 
 (async () => {
   const browser = await chromium.launch({ executablePath: CAMINHOS.CHROMIUM });

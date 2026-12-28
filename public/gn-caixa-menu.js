@@ -182,13 +182,16 @@
   function prepararResumos() {
     var pane = document.getElementById('pane-fechar'); if (!pane) return;
     Array.prototype.forEach.call(pane.children, function (s) {
-      if (!s.classList || !s.classList.contains('secao')) return;
+      if (!s.classList || !s.classList.contains('secao') || s.classList.contains('rf-lugar')) return;   // rf-lugar: retrato do que está na folha
       var h3 = s.querySelector(':scope > h3'); if (!h3) return;
       var nome = (h3.getAttribute('data-cxm-nome') || h3.textContent).trim();
       if (RESUMOS.indexOf(nome) < 0) return;
       if (!h3.getAttribute('data-cxm-nome')) {
         h3.setAttribute('data-cxm-nome', nome); h3.setAttribute('role', 'button'); h3.setAttribute('tabindex', '0');
-        h3.addEventListener('click', function () { abertos[nome] = !s.classList.contains('cxm-aberta'); atualizar(); });
+        // Celular: abre por cima, com voltar (gn-caixa-folha.js).
+        h3.classList.add('rf-cab'); s.setAttribute('data-rf', 'res'); s.setAttribute('data-k', nome);
+        var det = s.querySelector(':scope > div'); if (det) det.classList.add('rf-det');
+        h3.addEventListener('click', function () { if (window.gnCaixaFolha && gnCaixaFolha.ligado() && gnCaixaFolha.abrir('res', nome)) return; abertos[nome] = !s.classList.contains('cxm-aberta'); atualizar(); });
         h3.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); h3.click(); } });
       }
       classe(s, 'cxm-rec', true);

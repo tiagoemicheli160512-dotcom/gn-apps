@@ -20,7 +20,7 @@
   var ALTO = 35, MOSTRA = 15;                      // acima disso o item é destacado
   var GRUPOS = [['prato', 'Pratos'], ['drink', 'Drinks e sucos'], ['revenda', 'Revenda']];
 
-  function get(url, ctx) { return window.gnFetchJson(SB_URL + '/rest/v1/' + url, H, 'custo:' + ctx, null); }
+  function get(url, ctx) { return window.gnFetchJson(SB_URL + '/rest/v1/' + url, H, 'custo:' + ctx, null, { gnJunto: true }); }
   function num(v) { var n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : null; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function brl(v) { return v == null ? '—' : 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
