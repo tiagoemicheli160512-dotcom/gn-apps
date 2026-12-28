@@ -205,7 +205,7 @@
       linha = '<b style="color:' + cor + '">Conferir a nota de papel</b><br>Entrega ' + g.rec.map(function (r) { return kg(r.qtd); }).join(' + ');
       obs = g.rec.map(motivos).filter(Boolean).filter(function (m, i, a) { return a.indexOf(m) === i; }).join('<br>');
     }
-    return '<div class="enp-item" data-loja="' + esc(g.loja) + '" data-sit="' + g.situacao + '" style="border:1px solid ' + C.b1 + ';border-left:3px solid ' + cor + ';border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12px;line-height:1.5;color:' + C.t2 + '">'
+    return '<div class="enp-item" data-loja="' + esc(g.loja) + '" data-sit="' + g.situacao + '" data-tk="' + esc(g.tk.join(',')) + '" style="border:1px solid ' + C.b1 + ';border-left:3px solid ' + cor + ';border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12px;line-height:1.5;color:' + C.t2 + '">'
       + '<div style="display:flex;justify-content:space-between;gap:8px"><span>' + nome + '</span><span style="color:' + C.mut + ';white-space:nowrap">' + quando + '</span></div>' + linha
       + (obs ? '<div style="font-size:11px;color:' + C.mut + '">' + obs + '</div>' : '') + '</div>';
   }
@@ -231,7 +231,7 @@
     var ir = function () {
       var d = st.dias; desenhar(el, null, d, C);
       return carregar(d, opts.chave).catch(function (e) { window.gnLogError && window.gnLogError('estoque:entregaNota', e); return { erro: true }; })
-        .then(function (R) { if (st.dias !== d || el._enp !== st) return; desenhar(el, R, d, C); ligar(); });
+        .then(function (R) { if (st.dias !== d || el._enp !== st) return; desenhar(el, R, d, C); ligar(); if (!R.erro && window.gnNotaFoto) window.gnNotaFoto.painel(el, { dias: d, cores: C, nomes: R.nome }); });
     };
     var ligar = function () { el.querySelectorAll('[data-enp-dias]').forEach(function (b) { b.onclick = function () { st.dias = +b.getAttribute('data-enp-dias'); ir(); }; }); };
     return ir();

@@ -47,6 +47,7 @@
     gnFolha.avulsa('modalConfBarris', function () { tirar('modalConfBarris')(); render(); }, F.ligado);
     gnFolha.avulsa('modalBarrisResposta', function () { _barrisRespAdiar(); }, F.ligado);
     gnFolha.avulsa('modalQRScan', function () { fecharScanQR(); }, F.ligado);
+    if (window.gnNotaFoto) gnFolha.avulsa('nf-zoom', gnNotaFoto.fecharZoom, F.ligado);
     gnFolha.avulsa('gnl', function () { gnContagemLista.fechar(); }, F.ligado);
     gnFolha.avulsa('modalMatchNF', function () { if (confirm('Sair sem lançar esta nota?\n\nO que você ligou nesta tela se perde.')) tirar('modalMatchNF')(); }, F.ligado);
     // Janelas fixas do HTML.
