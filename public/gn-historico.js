@@ -25,6 +25,7 @@
     inicial: 'inicial', contagem_final: 'contagem final', carne_sol: 'Carne de sol', carne_seca: 'Carne seca', picanha: 'Picanha', camarao: 'Camarão', seg: 'segunda', ter: 'terça', qua: 'quarta', qui: 'quinta', sex: 'sexta', sab: 'sábado', dom: 'domingo',
     funcs: 'Funcionário', dias: 'dia', brutos: 'bruto', horario_dias: 'horário', entrada: 'entrada', saida: 'saída', q: 'vendido', qd: 'delivery', manutencao: 'Manutenção', faltas: 'Insumo em falta', despesas: 'Despesa', banda: 'Banda'
   };
+  var APP = { 'gn-caixa': 'Caixa', 'gn-pedidos': 'Pedidos', 'gn-lojas': 'Lojas', 'gn-checklist': 'Check-list', 'gn-comissoes': 'Gorjetas', 'gn-comissoes-mestra': 'Gorjetas Mestra', 'gn-rh': 'RH', 'gn-home': 'Página Inicial', 'gn-manutencao': 'Manutenção', 'gn-avaliacoes': 'Avaliações', 'gn-inventario': 'Inventário', 'gn-usuarios': 'Usuários' };
   var DINHEIRO = /(valor|preço|repique|fundo|venda|total|bruto|conferido)/;
   function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function norm(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[_\s]+/g, ' ').trim().toUpperCase(); }
@@ -108,7 +109,7 @@
       var g = out[out.length - 1], ms = (h.mudou || []).filter(function (m) { return semLixo(m.p || ''); }).map(function (m) { return { h: h, m: m, t: tipo(m) }; });
       if (S.perda) ms = ms.filter(function (x) { return x.t[0] || h.op === 'D'; });
       if (!ms.length) return;
-      if (g && assunto(g.h.tabela) === assunto(h.tabela) && nomeLoja(g.h.loja) === nomeLoja(h.loja) && (g.h.aparelho || '') === (h.aparelho || '') && local(g.h.em).slice(0, 10) === local(h.em).slice(0, 10) && new Date(g.ult) - new Date(h.em) <= 120000) { g.ms = g.ms.concat(ms); g.ult = h.em; }
+      if (g && assunto(g.h.tabela) === assunto(h.tabela) && nomeLoja(g.h.loja) === nomeLoja(h.loja) && (g.h.aparelho || '') === (h.aparelho || '') && (g.h.quem || '') === (h.quem || '') && local(g.h.em).slice(0, 10) === local(h.em).slice(0, 10) && new Date(g.ult) - new Date(h.em) <= 120000) { g.ms = g.ms.concat(ms); g.ult = h.em; }
       else out.push({ h: h, ms: ms, ult: h.em });
     });
     return out;
@@ -125,7 +126,7 @@
           : '<div class="gh-d"><span>' + esc(valor(x.m.a, t)) + '<small>era</small></span><i aria-hidden="true">→</i><span class="' + x.t[0] + '">' + esc(valor(x.m.d, t)) + '<small>' + x.t[1] + '</small></span></div>') + '</div>';
       }).join('') +
       (g.ms.length > MOSTRA ? '<button type="button" class="gh-b" data-gh="abre" data-v="' + h.id + '">' + (todos ? 'Mostrar menos' : 'Ver mais ' + (g.ms.length - MOSTRA)) + '</button>' : '') +
-      '<div class="gh-q">' + esc([h.quem || c.fornecedor && 'fornecedor ' + c.fornecedor, h.aparelho ? 'aparelho ' + h.aparelho : 'feito direto no banco'].filter(Boolean).join(' · ')) + '</div></div>';
+      '<div class="gh-q">' + esc([h.quem && 'por ' + h.quem, c.app && 'no app ' + (APP[c.app] || c.app), c.fornecedor && 'fornecedor ' + c.fornecedor, h.aparelho ? 'aparelho ' + h.aparelho : 'feito direto no banco'].filter(Boolean).join(' · ')) + '</div></div>';
   }
   function lista() {
     if (S.senha) return '<div class="gh-c"><b>Confirme a sua senha</b><p class="gh-s">É pedida uma vez neste aparelho.</p><button type="button" class="gh-b p" data-gh="senha">Confirmar senha</button></div>';

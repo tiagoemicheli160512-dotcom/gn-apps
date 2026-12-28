@@ -361,8 +361,10 @@ Operação › 🕓 Histórico (`gn-historico.js`), só mestre, só leitura (`rp
   Tabela nova com lançamento de loja: pôr o nome na lista dessa função e ligar de novo, e em `ASSUNTO` na tela.
 - Linha nova não é anotada (ela é a prova). Nas linhas grandes só vai o pedaço que mudou, com o caminho. Foto nunca entra.
 - "Pode ser perda" (`_gn_hist_perda`) = apagado, vazio, zero ou metade para menos. É para conferir, não é acusação: correção também aparece.
-- `quem` só vem de quem grava `updated_by`; nos outros há o código do aparelho (o endereço não é guardado).
-Testes: `e2e_historico.js` e `tests/sql/historico_teste.sql`.
+- **Quem salvou**: `gn-lojas-config.js` embrulha o `fetch` e põe o nome logado e o app no cabeçalho `x-gn-quem` de toda gravação em
+  `/rest/v1/`. Não ponha nome em cada tela; app novo só precisa carregar esse arquivo. O nome é informado pelo aparelho, não é prova de senha,
+  e na fila sem internet é o de quem estava logado na hora do **reenvio**. Aparelho = código curto (o endereço não é guardado).
+Testes: `e2e_historico.js`, `e2e_quem_salvou.js` e `tests/sql/historico_teste.sql`.
 
 ## Internet lenta: nada dobra, nada some (Caixa e Pedidos, desde 23/12/2026)
 

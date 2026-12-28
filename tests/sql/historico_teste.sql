@@ -1,5 +1,5 @@
 -- Teste da migração 20261228220000_historico_lancamentos.sql num Postgres descartável (NUNCA no banco da rede). Termina com "TUDO OK".
--- Uso: psql -v ON_ERROR_STOP=1 -v mig=<caminho da migração> -f historico_teste.sql <banco vazio>
+-- Uso: psql -v ON_ERROR_STOP=1 -v mig=<as duas migrações do histórico, juntas> -f historico_teste.sql <banco vazio>
 do $$ begin create role anon; exception when duplicate_object then null; end $$;
 do $$ begin create role authenticated; exception when duplicate_object then null; end $$;
 grant usage on schema public to anon;
@@ -39,11 +39,27 @@ begin
   end loop;
 
   -- linha grande: só o pedaço que mudou, com quem
+  perform set_config('request.headers', '{"user-agent":"Android"}', true);
   insert into gn_lojas values ('BANGU', '{"entradasAll":{"BANGU|2026-12-28":[{"id":10,"nf":"123","qtd":5},{"id":11,"nf":"124","qtd":2}]},"minAll":{"x":1}}', '[]', now(), 'Ana', 1);
   select count(*) into n from gn_historico; if n <> 0 then raise exception 'linha nova não é anotada'; end if;
   update gn_lojas set all_data = jsonb_set(all_data, '{entradasAll,BANGU|2026-12-28}', '[{"id":10,"nf":"123","qtd":5}]'), updated_by = 'Bia', rev = 2;
   select * into h from gn_historico order by id desc limit 1;
   if h.quem <> 'Bia' or h.loja <> 'BANGU' or h.mudou->0->'a'->>'nf' <> '124' or jsonb_array_length(h.mudou) <> 1 then raise exception 'nota apagada: %', h; end if;
+  -- quem salvou: o nome que o app manda vale mais; cabeçalho quebrado não atrapalha; direto no banco, ninguém
+  perform set_config('request.headers', json_build_object('user-agent', 'Android', 'x-gn-quem', encode(convert_to('José Ação|gn-lojas', 'UTF8'), 'base64'))::text, true);
+  update gn_lojas set all_data = jsonb_set(all_data, '{x}', '1');
+  select * into h from gn_historico order by id desc limit 1;
+  if h.quem <> 'José Ação' or h.ctx->>'app' <> 'gn-lojas' then raise exception 'quem: %', h; end if;
+  perform set_config('request.headers', '{"user-agent":"Android","x-gn-quem":"%%%"}', true);
+  update gn_lojas set all_data = jsonb_set(all_data, '{x}', '2');
+  select * into h from gn_historico order by id desc limit 1;
+  if h.quem <> 'Bia' or h.mudou->0->>'d' <> '2' then raise exception 'cabeçalho quebrado: %', h; end if;
+  perform set_config('request.headers', '', true);
+  update gn_lojas set all_data = all_data - 'x';
+  select * into h from gn_historico order by id desc limit 1;
+  if h.quem is not null then raise exception 'direto no banco: %', h; end if;
+  perform set_config('request.headers', '{"user-agent":"Android"}', true);
+  delete from gn_historico where mudou->0->>'p' = 'x' or mudou->0->>'p' = 'all_data › x';
   update gn_lojas set rev = 3, updated_at = now(), updated_by = 'Caio', log = '[1]';
   select count(*) into n from gn_historico; if n <> 1 then raise exception 'gravação igual foi anotada'; end if;
 

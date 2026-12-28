@@ -10,7 +10,7 @@ const LINHAS = [
   L(89, '2026-12-29T19:41:20Z', 'gn_contagens_pedido', 'bangu', [{ p: 'atual', a: 10, d: 0 }], { produto: 'Guaraná' }),
   L(88, '2026-12-29T17:10:00Z', 'gn_caixa_comprovante', 'RANCHO', [{ p: '', a: { id: 'x', bandeira: 'Visa <b>', valor: 189.9, fechamento_id: 'f' }, d: null }], { op: 'D', ctx: { data: '2026-12-28', turno: 'NOITE' }, aparelho: 'b21e90 Computador' }),
   L(87, '2026-12-29T14:05:00Z', 'gn_recebimentos', 'caxias', [{ p: 'qtd_recebida', a: 22.7, d: 2.7 }, { p: 'observacao', a: null, d: 'ok' }], { produto: 'Carne seca', ctx: { fornecedor: 'JBS' } }),
-  L(86, '2026-12-29T13:00:00Z', 'gn_lojas', 'NORTE SHOPPING', [{ p: 'all_data › entradasAll › NORTE SHOPPING|2026-12-28 › Batata · nota 8393 #1798_0_k', a: { id: '1798_0_k', nf: '8393', qtd: 45, insumo: 'Batata', custoUnit: 9.45 }, d: null }, { p: 'all_data › pedidoAll › NORTE SHOPPING|2026-12-28 › 7 › cx', a: 5, d: 0 }, { p: 'all_data › pedidoAll › NORTE SHOPPING|2026-12-28 › 7 › _contado', a: 1, d: 0 }], { quem: 'Ana' }),
+  L(86, '2026-12-29T13:00:00Z', 'gn_lojas', 'NORTE SHOPPING', [{ p: 'all_data › entradasAll › NORTE SHOPPING|2026-12-28 › Batata · nota 8393 #1798_0_k', a: { id: '1798_0_k', nf: '8393', qtd: 45, insumo: 'Batata', custoUnit: 9.45 }, d: null }, { p: 'all_data › pedidoAll › NORTE SHOPPING|2026-12-28 › 7 › cx', a: 5, d: 0 }, { p: 'all_data › pedidoAll › NORTE SHOPPING|2026-12-28 › 7 › _contado', a: 1, d: 0 }], { quem: 'Ana', ctx: { app: 'gn-lojas' } }),
   L(85, '2026-12-29T02:30:00Z', 'gn_comissoes', 'NORTE', [{ p: 'all_data › 51 › funcs › Bia #4 › dias › 3º', a: 'FOLGA', d: '' }], { aparelho: null }),
 ];
 (async () => {
@@ -52,7 +52,7 @@ const LINHAS = [
     check(T + 'dois envios seguidos do mesmo aparelho viram um cartão', await page.locator('.gh-c').count() === 5 && /Guaraná/.test(s), await page.locator('.gh-c').count());
     check(T + 'comprovante apagado: bandeira, valor em reais, loja pelo nome e turno', /Caixa · Nova Iguaçu · noite de 28\/12/.test(s) && /Apagado/.test(s) && /R\$\s*189,90/.test(s) && /Visa <b>/.test(s), s);
     check(T + 'queda grande diz quanto; o que não é perda fica fora', /caiu 88%/.test(s) && !/observação/.test(s), s);
-    check(T + 'nota apagada diz item e número; contagem do Lojas acha o produto', /Batata · nota 8393/.test(s) && /nº da nota 8393,/.test(s) && /Paio/.test(s) && !/contado, /.test(s) && /Ana · aparelho/.test(s), s);
+    check(T + 'nota apagada diz item e número; contagem do Lojas acha o produto', /Batata · nota 8393/.test(s) && /nº da nota 8393,/.test(s) && /Paio/.test(s) && !/contado, /.test(s) && /por Ana · no app Lojas · aparelho/.test(s), s);
     check(T + 'madrugada de 29 em UTC é 28/12 aqui; escala mostra pessoa e dia', /Ontem/.test(s) && /Bia/.test(s) && /quarta/.test(s) && /feito direto no banco/.test(s), s);
     check(T + 'cabe na tela', await page.evaluate(() => { const g = document.querySelector('.gh'); return g.scrollWidth <= g.clientWidth && [...g.querySelectorAll('button,select,input')].every(e => e.getBoundingClientRect().height >= 44); }));
     if (larg === 390 && process.env.FOTO) await page.locator('#dash-section .gh').screenshot({ path: process.env.FOTO });
