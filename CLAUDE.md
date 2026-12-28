@@ -155,6 +155,9 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   **recebida** a partir de `NOTAS_RECEBIDAS_DESDE` (= 21/12; `gnNfSemana.notaCobravel`, nos dois
   lugares: `gn-nf-acesso.js` e `_calcularNotasFiscaisPendentes` do Lojas). As de antes (270 em 10
   lojas, com "1234", CNPJ e dígito trocado no meio) continuam só no aviso e no Painel › Atenção.
+  **Número repetido** (28/12/2026, pedido do dono): para o recebido a partir de 04/01/2027 o prazo conta das entregas novas, não da
+  primeira vez que o número apareceu ("1212" toda semana ficava com data de novembro e nunca travava), e a liberação do mestre vale só
+  para o que chegou até o dia dela. Só no banco; antes de 04/01, tudo igual. Teste: `tests/sql/nf_numero_repetido_teste.sql`.
 - **Valor diferente** (só aviso, nunca trava): `gn_nf_notas_faltando(..., p_incluir_valor
   true)` devolve também `situacao='valor'` — nota lançada (número único no campo) cujo total
   fica fora de 70–130% e a mais de R$ 50 tanto da soma quanto do maior valor da Entrega (a
@@ -164,6 +167,18 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   mestre (`_gn_estoque_autorizador`), grava `gn_nf_liberacoes_nota` e auditoria
   `LIBERAR_NOTA_NF`; a nota some do aviso, do valor e da trava. Botão 🔓 em Lojas › Entradas
   (mestre) e no modal "🧾 Ver notas / liberar" do Painel › Atenção.
+
+## Corrigir o número de uma nota já lançada (desde 28/12/2026)
+
+Lojas › Entradas, na nota já lançada: **✏️ Corrigir número** (ou "Colocar o número da nota", se está "SEM NOTA"/"S/N").
+`public/gn-lojas-nf-numero.js`. Muda **só o `nf`**: quantidade, custo, datas, vencimento, semana e `estIniAll` não mudam. Antes
+só apagando (×) e lançando de novo (Caxias, NF 480 lançada como "SEM NOTA" em duas partes).
+- Lançamentos diferentes no mesmo grupo: a pessoa marca quais são da nota. Pede nome e senha da gestão, igual ao ×.
+- Número já lançado na loja pergunta; mesmo item com a mesma quantidade já nessa nota = só com a senha do mestre.
+- Registro: `nfHist` no lançamento (de, para, por, em) e `gn_chk_auditoria` `CORRIGIR_NUMERO_NF`.
+- **Dois aparelhos**: a união por id dava sempre a versão local; `_mergeEntradasPorId` faz o número seguir o `nfHist` mais
+  novo, senão um celular desatualizado devolvia o número velho. Quem gravar `entradasAll` usa essa, não a genérica.
+- Maglia fora (não citada). Teste: `e2e_lojas_corrigir_numero_nf.js`.
 
 ## Sugestão do item no XML olha a embalagem (desde 20/12/2026)
 
@@ -336,6 +351,20 @@ quem recebe (Maglia vem desmarcada), datas, imagem 1080×1920 para o WhatsApp, q
 - Data nova = entrada em `TEMAS` + cena em `cenaDe` + `dataNo`. `ef` = neve, fogos, petalas ou confete.
 - Tabelas `gn_cartoes` / `gn_cartoes_vistos` fechadas; só pelas funções `gn_cartao_*` / `gn_cartoes_*`.
 Teste: `e2e_cartao_especial.js`.
+
+## 🕓 Histórico de lançamentos (desde 29/12/2026)
+
+Pedido do dono: "não correr o risco de ficar apagando informação, pra o cara não achar que colocou e depois sumiu". O **banco** anota
+sozinho o que mudou ou foi apagado em 16 tabelas (`gn_historico`, 90 dias): o que era, o que virou, quando e o aparelho. Tela: Painel ›
+Operação › 🕓 Histórico (`gn-historico.js`), só mestre, só leitura (`rpc gn_historico_listar`, com crachá).
+- Trigger `gn_historico` (`_gn_hist_trg`). **Nunca impede a gravação**: erro nela vira aviso. Ligar/desligar tudo: `select _gn_hist_ligar(true|false)`.
+  Tabela nova com lançamento de loja: pôr o nome na lista dessa função e ligar de novo, e em `ASSUNTO` na tela.
+- Linha nova não é anotada (ela é a prova). Nas linhas grandes só vai o pedaço que mudou, com o caminho. Foto nunca entra.
+- "Pode ser perda" (`_gn_hist_perda`) = apagado, vazio, zero ou metade para menos. É para conferir, não é acusação: correção também aparece.
+- **Quem salvou**: `gn-lojas-config.js` embrulha o `fetch` e põe o nome logado e o app no cabeçalho `x-gn-quem` de toda gravação em
+  `/rest/v1/`. Não ponha nome em cada tela; app novo só precisa carregar esse arquivo. O nome é informado pelo aparelho, não é prova de senha,
+  e na fila sem internet é o de quem estava logado na hora do **reenvio**. Aparelho = código curto (o endereço não é guardado).
+Testes: `e2e_historico.js`, `e2e_quem_salvou.js` e `tests/sql/historico_teste.sql`.
 
 ## Internet lenta: nada dobra, nada some (Caixa e Pedidos, desde 23/12/2026)
 
@@ -552,6 +581,17 @@ gravações são os de sempre (`_visCalDetalheHtml`); quem manda é `_visCalDiaS
 em todo `_renderVisitasSupContent` sem perder a rolagem. Dia livre de hoje em diante já vem com as
 lojas abertas; folga/férias/viagem logo abaixo; ‹ › andam dentro do mês. Teste:
 `e2e_visitas_dia_folha.js`.
+
+**🚫 Loja fechada nas Visitas** (28/12/2026, pedido do dono: 25/12 e 01/01 "parecia que foi folga ou
+simplesmente não teve visita"): sai de `gn_lojas_fechadas` por `_visFechadaEm(iso, loja)` /
+`_visFechadasDoDia(iso)` (`gn-home.html`), **nunca** como valor novo em `gn_chk_visitas.loja` (os filtros
+excluem folga/férias/viagem pelo nome; o que escapar vira loja visitada). Plano em dia fechado sem visita
+presencial (`_visPlanoFechado`) não é perdido nem entra no % de planos cumpridos: Calendário, dia, Agora,
+Semanas, Relatório, WhatsApp, PDF, Atenção (14 dias), Visitas do Dia e cartão da Home da loja. Visita real no
+dia fechado conta como sempre; os "dias sem visita" não mudaram. Marcar continua só do mestre, com senha: o botão do dia
+abre `abrirLojaFechada(data)`. As Visitas leem a tabela inteira (`_visFechadasCarregar`), porque a cópia dos apps
+só vai 60 dias pra trás. Conta nova sobre plano de visita tem que usar `_visPlanoFechado`. Teste:
+`e2e_visitas_loja_fechada.js`.
 
 ## Notas do Google na Home e no Painel (desde 22/12/2026)
 
@@ -1120,6 +1160,11 @@ de `GN_CARNE_CHEGADA_DESDE` (08/12) segue a regra velha. Nota cuja entrega já c
 de novo; mesma nota com o mesmo peso quebrado em dois pedidos conta uma vez (Bangu, 199,301 kg em dobro).
 Teste: `e2e_carne_semana_chegada.js`.
 
+**A contagem de segunda entra sozinha nas Carnes** (28/12/2026, pedido do dono): quem copiava era a tela do Check-list, só quando alguém
+abria. Agora é o banco (gatilho `gn_carnes_puxar` em `gn_contagens_pedido`, função `_gn_carnes_puxar`), na hora do envio, com a mesma regra de
+`_carregarCarnesAutoLojas` — mudar nos dois juntos. Só campo vazio, ou o que ainda é o número da contagem que a loja corrigiu; erro ali nunca
+impede a contagem. Loja nova: pôr o slug na função. Teste: `tests/sql/carnes_puxar_contagem_teste.sql`.
+
 **Relatório da loja na 🧮 Semana** (desde 10/12/2026, `montarRelLoja`/`vRelLoja` em `gn-estoque.js`):
 ao abrir uma loja, "🖨 Relatório desta loja" — 📦 só saldo ou 📋 completo, filtro por categoria
 (`gn_catalogo.grupo`: PETISCOS, BEBIDAS…), WhatsApp/PDF, agrupado por categoria. Saldo = contado
@@ -1340,6 +1385,20 @@ nota de novembro). Tudo em `public/gn-nota-foto.js`, dentro da tela "Nota fiscal
   administrador ou compras no cabeçalho `x-gn-cracha`, e **sempre com `?v=` sorteado**: a rede guarda cópia por endereço sem olhar o crachá.
 - Painel › Estoque › 🧾 Entrega × Nota mostra a foto no que não bate e a lista de quem confirmou sem foto. O app não lê o peso da foto.
 Testes: `e2e_nota_foto.js` e `tests/sql/nota_foto_teste.sql`.
+
+## 🛒 Comprei por fora (Lojas › Entrega, desde 28/12/2026)
+
+Pedido do dono (Nova América comprou Coca no atacado e só dava para lançar em Notas: o estoque mostrou sobra). `public/gn-compra-fora.js`:
+lança uma vez e vale para o estoque e para a nota. Maglia fora.
+- Grava `rpc gn_compra_fora_lancar`: assina **gerente ou sub da loja** (ou mestre, supervisor, administrador, compras) com nome e senha. Cria pedido
+  `regiao = 'POR_FORA'` com `semana_inicio` nulo (por isso não entra no Prov.ant nem no pedido da semana), provisão já recebida e recebimento:
+  estoque, mínimo, teto da contagem, carnes e preços já leem dali. O id nasce no aparelho: repetir não dobra.
+- Notas: `_compraForaNotas` (`gn-lojas.html`) põe a entrada com `porFora` = id, sem vencimento. `gn_estoque_entradas_lojas` ignora `porFora`
+  (o recebimento já contou). Compra sem nota entra como S/N, para não gerar cobrança da semana.
+- Chegou no dia da contagem: pergunta se já tinham contado; se não, vale a véspera.
+- Foto da nota obrigatória, com "Não consigo tirar a foto" + motivo; sem nota, motivo escrito. Preço fora de 1/3 a 3× do normal não passa.
+- Painel › Atenção (🛒, 7 dias): lista com foto, motivo e quanto custou a mais. Remover é só mestre (backup e auditoria); a nota se apaga em Notas.
+Testes: `e2e_compra_por_fora.js` e `tests/sql/compra_por_fora_teste.sql`.
 
 ## Entrega sem confirmar — trava em todos os apps (desde 14/12/2026)
 
@@ -2054,3 +2113,27 @@ Pedido do dono, prévia aprovada: 33 faltas seguidas de uma pessoa (Pedreira) s�
   atestado, suspensão e férias encerram. Horista, Maglia, inativa, quem saiu da escala e falta de mais de 7 dias atrás ficam fora.
 - Só lê semana **salva**. Dia que a loja não mexe fica PRESENTE: loja que não marca falta não aparece no aviso.
 Teste: `e2e_faltas_seguidas.js`.
+
+## Painel — modo iniciante (desde 28/12/2026)
+
+Pedido do dono: treinar alguém novo sem a pessoa se perder nas 35 abas; prévia aprovada ("Gostei, pode construir"). `public/gn-painel-iniciante.js`,
+**desligado por padrão**: liga no ❔ Guia (quem abre o Painel, no celular) e desliga no fim de Abas › Ver tudo. Vale por aparelho
+(`localStorage gn_painel_iniciante = '1'`). Desligado, em computador (≥ 768 px) ou com uma loja aberta, o Painel fica como sempre.
+- Ligado: menu com Hoje, Abas e Apps; no Hoje, o roteiro de 5 passos do dia (`gn_painel_ini_dia`, recomeça a cada dia) e "Precisa de você hoje".
+  Cada passo abre a **aba de verdade** (`_setDashTab`, período pelo `_setPer`), com uma frase, "Olhe primeiro" e o que fazer. Só lê; nenhuma conta das abas mudou.
+- "Olhe primeiro" aponta até 2 lojas que se destacam: travada agora, sem ninguém da gerência confirmado, queda 5 pontos maior que a da rede,
+  cancelado ≥ R$ 100, 10% ≥ R$ 50 e acima da média. Maglia fora. Dado que não carregou aparece como "Não deu para conferir", nunca como tudo certo.
+- Venda e caixa olham o último dia aberto (`gnUltimoDiaAberto`). Período trocado pela pessoa apaga a indicação.
+- **Aba nova em `DASH_GRUPOS`** entra sozinha em "Ver tudo", mas precisa de uma frase em `FRASES` (a suíte cobra).
+Teste: `e2e_painel_iniciante.js`.
+
+## Pedidos: só grava quando o número muda (desde 28/12/2026)
+
+O `onblur` do campo de quantidade gravava mesmo sem ninguém digitar: andar pela lista regravava item por item (~20 mil gravações
+em 28/12 num pedido de 1.441 linhas; o banco reiniciou no meio, causa não provada). `_pedJaGravado` (`gn-pedidos.html`) compara
+com o que está na tela **e** com `it.noBanco` (o que o banco confirmou, na leitura ou na resposta do envio).
+- Item na fila ou com envio no ar nunca é pulado. "Novo Pedido" zera a tela e o banco sem mexer em `noBanco`: por isso as duas
+  comparações. Caminho novo que troque `S.pedidoItens[...]` tem que levar `noBanco` junto.
+- Zero em item sem linha não cria linha. Preço do catálogo que mudou ainda grava, uma vez.
+- Passar pela tela velha não desfaz mais o número lançado em outro aparelho.
+Teste: `e2e_pedido_so_grava_se_mudou.js`.

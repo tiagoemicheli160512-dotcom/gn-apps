@@ -1721,7 +1721,8 @@ async function carregarItensPedido() {
       // Força a entrega pra hoje na hora de confirmar, sem marcar ⚡ urgência (que também
       // avisa a loja) — ver toggleEntregaSemana() e o cálculo de data em
       // _confirmarFornecedoresSelecionados().
-      entregaSemana: item.entrega_semana || false
+      entregaSemana: item.entrega_semana || false,
+      noBanco: { qtd: parseFloat(item.qtd_pedida) || 0, custo: item.custo_unitario }
     };
   });
   // O que foi digitado enquanto esta leitura vinha (ou ainda não subiu) é mais novo que ela.
@@ -2387,9 +2388,29 @@ const _pedAlvo = {}, _pedEnviando = {}, _pedEdicao = {};
 let _pedEdicoes = 0;
 const PED_ENVIO_LIMITE_MS = 30000;
 const _pedChave = (pid, catalogoId, lojaSlug) => pid + '|' + catalogoId + '|' + lojaSlug;
+const _pedMesmoAlvo = (a, qtd, custo, cxUnd) => !!a && a.qtd === qtd && (Number(a.custo) || 0) === (Number(custo) || 0)
+  && (a.cxUnd?.cx ?? null) === (cxUnd?.cx ?? null) && (a.cxUnd?.und ?? null) === (cxUnd?.und ?? null);
+// ── SÓ GRAVA QUANDO O NÚMERO MUDA ─────────────────────────────────────────────
+// O onblur do campo gravava mesmo sem ninguém ter digitado: andar pela lista regravava item por
+// item. Em 28/12/2026 foram ~20 mil gravações num dia, num pedido de 1.441 linhas, e a primeira
+// leva cobriu a hora em que o banco reiniciou. `noBanco` = o que o banco confirmou ter; a tela
+// (it.qtd) também precisa bater, porque "Novo Pedido" zera a tela e o banco sem passar por aqui.
+function _pedJaGravado(pid, catalogoId, lojaSlug, qtd, custo, cxUnd) {
+  if (_pedEnviando[_pedChave(pid, catalogoId, lojaSlug)]) return false;
+  if (_ppLoad(pid)[catalogoId]?.[lojaSlug]) return false;      // na fila: tenta de novo
+  const it = S.pedidoItens[catalogoId]?.[lojaSlug];
+  if (!it) return qtd === 0;                                   // vazio continua vazio: não cria linha
+  if ((it.qtd || 0) !== qtd) return false;
+  if (cxUnd && ((it.qtdCx ?? null) !== (cxUnd.cx ?? null) || (it.qtdUnd ?? null) !== (cxUnd.und ?? null))) return false;
+  if (!it.noBanco) return qtd === 0;
+  if (it.noBanco.qtd !== qtd) return false;
+  return qtd === 0 || (Number(it.noBanco.custo) || 0) === (Number(custo) || 0);
+}
 // Devolve o erro do último envio (null = gravou).
 function _pedEnviar(pid, catalogoId, lojaSlug, qtd, custo, cxUnd) {
   const k = _pedChave(pid, catalogoId, lojaSlug);
+  // O mesmo número já está indo (Enter dispara onchange e onblur): não manda duas vezes.
+  if (_pedEnviando[k] && _pedMesmoAlvo(_pedAlvo[k], qtd, custo, cxUnd)) return _pedEnviando[k];
   _pedAlvo[k] = { qtd, custo, cxUnd };
   if (!_pedEnviando[k]) _pedEnviando[k] = _pedEnviarAgora(k, pid, catalogoId, lojaSlug).finally(() => { delete _pedEnviando[k]; delete _pedAlvo[k]; });
   return _pedEnviando[k];
@@ -2412,7 +2433,7 @@ async function _pedEnviarAgora(k, pid, catalogoId, lojaSlug) {
       ]).finally(() => clearTimeout(relogio));
       if (error) throw error;
       const it = S.pedidoAtual?.id === pid && S.pedidoItens[catalogoId]?.[lojaSlug];
-      if (data && it) it.id = data.id;
+      if (data && it) { it.id = data.id; it.noBanco = { qtd: alvo.qtd, custo: alvo.custo }; }
     } catch (e) { erro = e; }
     if (_pedAlvo[k] !== alvo) continue;          // corrigiram enquanto ia: manda o novo
     if (erro) _ppSet(catalogoId, lojaSlug, alvo.qtd, alvo.custo, alvo.cxUnd, pid);
@@ -2577,17 +2598,19 @@ async function _marcarTodosAlertasComprasLidos() {
 }
 
 async function salvarItem(catalogoId, lojaSlug, qtd, custo, cxUnd) {
+  if (_pedJaGravado(S.pedidoAtual?.id, catalogoId, lojaSlug, qtd, custo, cxUnd)) return;
   if (!S.pedidoItens[catalogoId]) S.pedidoItens[catalogoId] = {};
 
   // Preserva o id e o estado de divergência ANTES de sobrescrever
   const idExistente  = S.pedidoItens[catalogoId][lojaSlug]?.id;
   const divExistente = S.pedidoItens[catalogoId][lojaSlug]?.diverg || false;
+  const noBanco      = S.pedidoItens[catalogoId][lojaSlug]?.noBanco;
 
   // Atualiza estado preservando id e divergência. cxUnd (quando veio da digitação nos
   // campos Cx/Und) grava a quebra real digitada — pra não confundir com o total, o
   // Pedido usa isso pra exibir exatamente o que foi digitado em vez de decompor.
   S.pedidoItens[catalogoId][lojaSlug] = {
-    id: idExistente, qtd, custo, diverg: divExistente,
+    id: idExistente, qtd, custo, diverg: divExistente, noBanco,
     qtdCx: cxUnd ? cxUnd.cx : null, qtdUnd: cxUnd ? cxUnd.und : null
   };
   calcularTotais();
@@ -5606,7 +5629,9 @@ window.addEventListener('blur', _flushQtdTimersPendentes);
 
 async function ajustarQtd(catalogoId, lojaSlug, custo, delta) {
   const key = _qtdSaveKey(catalogoId, lojaSlug);
-  clearTimeout(_qtdSaveTimers[key]);
+  // O timer mora em .timer: sem isso, digitar e tocar logo no + deixava o número velho gravar
+  // por cima meio segundo depois.
+  if (_qtdSaveTimers[key]) clearTimeout(_qtdSaveTimers[key].timer);
   delete _qtdSaveTimers[key];
 
   const atual = S.pedidoItens[catalogoId]?.[lojaSlug]?.qtd ?? 0;

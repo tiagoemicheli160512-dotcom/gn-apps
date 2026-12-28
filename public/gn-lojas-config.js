@@ -3357,8 +3357,8 @@ window.gnRpcCracha = async function (fn, args, opts) {
   window._gnLimiteLogin = true;
   var original = window.fetch;
   window.fetch = function (alvo) {
-    var p = original.apply(this, arguments);
     var url = String((alvo && alvo.url) || alvo || '');
+    var p = original.apply(this, comQuem(url, arguments));
     if (url.indexOf('/rest/v1/rpc/') < 0) return p;
     return p.then(function (r) {
       if (r && r.ok === false && r.clone) {
@@ -3367,6 +3367,23 @@ window.gnRpcCracha = async function (fn, args, opts) {
       return r;
     });
   };
+  // QUEM SALVOU (28/12/2026, pedido do Tiago): toda gravação no banco leva junto o nome de quem está
+  // logado e o app, num cabeçalho que só o 🕓 Histórico lê (_gn_hist_trg). O que é gravado não muda, e
+  // qualquer erro aqui manda o pedido como veio. Leitura, foto e outros endereços vão sem nome.
+  function comQuem(url, args) {
+    try {
+      var o = args[1], m = String((o && o.method) || 'GET').toUpperCase();
+      if (m === 'GET' || m === 'HEAD' || !window.GN_SB_URL || url.indexOf(window.GN_SB_URL + '/rest/v1/') !== 0) return args;
+      var app = String(location.pathname).split('/').pop().replace(/\.html$/, ''), ls = function (k) { return JSON.parse(localStorage.getItem(k) || 'null') || {}; };
+      var nome = String((app === 'gn-manutencao' && ls('gn_manut_v1').nome) || ls('gn_session_v1').nome || '').trim().slice(0, 60);
+      if (!nome) return args;
+      var v = btoa(unescape(encodeURIComponent(nome + '|' + app))), h = o.headers, n;
+      if (typeof Headers !== 'undefined' && h instanceof Headers) { n = new Headers(h); n.set('x-gn-quem', v); }
+      else if (Array.isArray(h)) n = h.concat([['x-gn-quem', v]]);
+      else n = Object.assign({}, h, { 'x-gn-quem': v });
+      return [args[0], Object.assign({}, o, { headers: n })];
+    } catch (e) { return args; }
+  }
   window.fetch.gnOriginal = original;   // quem confere se mais alguém embrulhou o fetch olha aqui
   function mostrar(msg) {
     var velho = document.getElementById('gn-limite-login'); if (velho) velho.remove();

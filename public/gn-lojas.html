@@ -270,6 +270,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <script src="gn-entrega-acesso.js"></script>
 <script src="gn-entrega-peso.js"></script>
 <script src="gn-nota-foto.js"></script>
+<script src="gn-compra-fora.js"></script>
 <script src="gn-contagem-teto.js"></script>
 <script src="gn-contagem-hora.js"></script>
 <script src="gn-contagem-lista.js"></script>
@@ -284,6 +285,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <script src="gn-comissoes-calendario.js"></script>
 <script src="gn-presenca.js"></script>
 <script src="gn-lojas-menu.js"></script>
+<script src="gn-lojas-nf-numero.js"></script>
 <script src="gn-alerta-video.js"></script>
 <script src="gn-alerta-lojas.js"></script>
 <script src="gn-letras.js"></script>
@@ -1111,6 +1113,7 @@ function _epForn(p) { return (p && (p.fornecedor_entregue || p.fornecedor)) || '
 // Texto da ressalva, igual em todo lugar que mostra o item.
 function _epRessalvaForn(p) {
   if (!p || !p.fornecedor_entregue || _epNormForn(p.fornecedor_entregue) === _epNormForn(p.fornecedor)) return '';
+  if (p.fornecedor === 'COMPRA POR FORA') return 'Compra por fora, não veio do pedido';
   return 'Pedido em ' + (p.fornecedor || '—') + ' · entregue por ' + p.fornecedor_entregue;
 }
 let _entregaItensMap = {}; // id -> itens (para recalc sem JSON no onclick)
@@ -1516,6 +1519,23 @@ function _mergeListaPorLojaSemana(localFiltrado, cloudMapa, deletedIds) {
   return r;
 }
 
+// Entradas: a mesma união por id, mas o NÚMERO da nota segue a correção mais nova (nfHist, ver
+// gn-lojas-nf-numero.js). Só com "local prevalece", um aparelho desatualizado devolvia o número
+// velho por cima da correção feita em outro.
+function _nfCorrigidaEm(e) { const h = e && Array.isArray(e.nfHist) ? e.nfHist[e.nfHist.length - 1] : null; return h ? String(h.em || '') : ''; }
+function _mergeEntradasPorId(localFiltrado, cloudMapa, deletedIds) {
+  const cloud = cloudMapa || {}, r = _mergeListaPorLojaSemana(localFiltrado, cloud, deletedIds);
+  Object.keys(r).forEach(k => {
+    const corrigidas = new Map((Array.isArray(cloud[k]) ? cloud[k] : []).filter(_nfCorrigidaEm).map(c => [c.id, c]));
+    if (!corrigidas.size) return;
+    r[k] = r[k].map(e => {
+      const c = e && corrigidas.get(e.id);
+      return c && _nfCorrigidaEm(c) > _nfCorrigidaEm(e) ? { ...e, nf: c.nf, nfHist: c.nfHist } : e;
+    });
+  });
+  return r;
+}
+
 // Estoque mexido ENQUANTO o envio estava no ar (23/12/2026). O valor reconciliado foi
 // calculado antes do PATCH; trocar o local por ele na resposta apagava, sem aviso, a avaria,
 // a entrada ou o empréstimo lançado nesse intervalo — do aparelho e da nuvem, porque o
@@ -1651,7 +1671,7 @@ async function _sbPushAgora(loja) {
       // criado nesse meio-tempo — foi o que sumiu com uma Saída pra Terceiros do Nova
       // América), mescla por id com o que já está na nuvem: mantém tudo dos dois lados,
       // com a versão local prevalecendo só quando o mesmo id existe nos dois.
-      entradasAll: _mergeListaPorLojaSemana(filterByLoja(entradasAll, loja), baseAllData.entradasAll, _pendingDelIds.entradasAll),
+      entradasAll: _mergeEntradasPorId(filterByLoja(entradasAll, loja), baseAllData.entradasAll, _pendingDelIds.entradasAll),
       transferAll: _mergeTransferAllPorId(filterByLoja(transferAll, loja), baseAllData.transferAll, _pendingDelIds.transferAll),
       pedidoAll:   _mergeMapaAninhadoPorLoja(filterByLoja(pedidoAll, loja), baseAllData.pedidoAll),
       minAll: { [loja]: { ...((baseAllData.minAll||{})[loja]), ...(minAll[loja] || {}) } },
@@ -1722,7 +1742,7 @@ async function _sbPushLojaAgora(lojaAlvo) {
     estIniAll:   estIniAllMergedAlvo,
     vendasAll:   _mergeMapaAninhadoPorLoja(filterByLoja(vendasAll, lojaAlvo), baseAllData.vendasAll),
     contAll:     _mergeMapaAninhadoPorLoja(filterByLoja(contAll,   lojaAlvo), baseAllData.contAll),
-    entradasAll: _mergeListaPorLojaSemana(filterByLoja(entradasAll, lojaAlvo), baseAllData.entradasAll, _pendingDelIds.entradasAll),
+    entradasAll: _mergeEntradasPorId(filterByLoja(entradasAll, lojaAlvo), baseAllData.entradasAll, _pendingDelIds.entradasAll),
     transferAll: _mergeTransferAllPorId(filterByLoja(transferAll, lojaAlvo), baseAllData.transferAll, _pendingDelIds.transferAll),
     pedidoAll:   _mergeMapaAninhadoPorLoja(filterByLoja(pedidoAll, lojaAlvo), baseAllData.pedidoAll),
     minAll: { [lojaAlvo]: { ...((baseAllData.minAll||{})[lojaAlvo]), ...(minAll[lojaAlvo] || {}) } },
@@ -7350,6 +7370,7 @@ const GUIA_SECOES = [
       'Use <span class="guia-ui">📷 Ler QR Code</span> ou importar XML pra puxar os dados da nota automaticamente, ou digite manual.',
       'Vincule cada item da nota a um insumo do cadastro (De-Para) — se já vinculou esse nome antes, o sistema lembra sozinho da próxima vez.',
       'Confira quantidade e valor, e salve.',
+      'Lançou com o número errado, ou como "SEM NOTA"? Na nota já lançada, toque em <span class="guia-ui">✏️ Corrigir número</span>. Muda só o número; quantidade, valor e estoque ficam iguais.',
     ]) + _guiaCallout('warn','⚠️','Se o preço do item vier 5x maior (ou menor) que o histórico, aparece um aviso de possível erro de digitação antes de salvar.')
       + _guiaCallout('danger','🔐','Insumo desconhecido sem vínculo cadastrado pede uma senha master pra liberar — evita cadastro solto sem revisão.')
   },
@@ -12271,6 +12292,7 @@ function render() {
                       ${g.vencimentos&&g.vencimentos.length?`<div style="font-size:10px;color:var(--txt-amber);font-weight:700">📅 ${g.vencimentos.length>1?g.vencimentos.map((v,i)=>`P${i+1}: ${v}`).join(' · '):'Venc.: '+g.vencimentos[0]}</div>`:''}
                       ${g.confirmedBy?`<div style="font-size:10px;color:var(--t3)">✅ Confirmado por ${g.confirmedBy}${g.confirmedAt?' em '+g.confirmedAt:''}</div>`:''}
                       ${g.copias.vezes>1?`<div class="nf-repetida-aviso" style="font-size:10.5px;color:var(--txt-red);font-weight:800;margin-top:2px">⚠️ Lançada ${g.copias.vezes}× com os mesmos itens — a cópia está marcada 🔁 abaixo. Confira e apague a repetida.</div>`:''}
+                      ${window.gnNfNumero ? gnNfNumero.historico(g.itens) + gnNfNumero.botao(g.itens) : ''}
                     </div>
                     <div style="font-size:11px;color:var(--txt-green);font-weight:700;flex-shrink:0">R$ ${totalNF.toFixed(2)}</div>
                   </div>
@@ -12304,6 +12326,7 @@ function render() {
                 <div style="flex:1;min-width:0">
                   <div style="font-size:11px;font-weight:800;color:var(--t1)">${escapeHtml(g.forn)}</div>
                   <div style="font-size:11px;font-weight:700;color:var(--t2)">NF ${escapeHtml(g.nf)}${g.data?' · '+g.data:''} · ${g.itens.length} item(s) · <span style="color:var(--txt-amber)">semana de ${_ddmm(g.sem)}</span></div>
+                  ${window.gnNfNumero ? gnNfNumero.historico(g.itens) + gnNfNumero.botao(g.itens) : ''}
                 </div>
                 <div style="font-size:11px;color:var(--txt-green);font-weight:700;flex-shrink:0">R$ ${tot.toFixed(2)}</div>
               </div>
@@ -13182,6 +13205,7 @@ function render() {
           <datalist id="ep-forn-datalist">${opts}</datalist>
         </div>`;
       })()}
+      <div id="cf-botao">${window.gnCompraFora?gnCompraFora.botaoHtml(LOJA_SLUG[loja]):''}</div>
       <div id="nf-fila">${window.gnNotaFoto?gnNotaFoto.avisoHtml():''}</div>
       ${(()=>{
         const idsConfirmadosSessao=Object.keys(_epConfirmadosSessao);
@@ -14856,6 +14880,41 @@ function _epStatusBadges(counts) {
 // Dispara a cada tecla digitada no campo de busca de fornecedor (Entrega). Só reage quando
 // o texto bate exatamente com um fornecedor da lista — acontece tanto ao escolher a opção
 // do datalist quanto ao terminar de digitar o nome completo à mão.
+// ── 🛒 Comprei por fora (28/12/2026) — tela e regras em gn-compra-fora.js ──
+window._compraForaBotao = function () { const d = document.getElementById('cf-botao'); if (d && window.gnCompraFora) d.innerHTML = gnCompraFora.botaoHtml(LOJA_SLUG[loja]); };
+function _compraForaAbrir() {
+  const lojaReg = loja, slug = LOJA_SLUG[loja], cargo = String(usuarioAtual?.cargo || '').toLowerCase();
+  gnCompraFora.abrir({
+    loja: lojaReg, slug, regiao: _regiaoDaLoja(), nome: ['gerente', 'sub_gerente', 'mestre', 'supervisor', 'administrador', 'compras'].includes(cargo) ? usuarioAtual.nome : '',
+    mesmaLoja: () => loja === lojaReg,
+    pendentes: provisoesEntrega.filter(p => !_epConfirmadosSessao[p.id]).map(p => ({ catalogo_id: p.catalogo_id, qtd: p.qtd_prevista, forn: _epForn(p) })),
+    absurdo: (c, qtd, total) => {
+      const prov = { catalogo_id: c.id, loja_slug: slug, qtd_prevista: 1, valor_previsto: c.custo, gn_catalogo: c }, a = _epPrecoAbsurdo(prov, qtd, total);
+      if (!a) return null;
+      const und = { CX: 'da caixa', KG: 'do quilo', UND: 'da unidade' }[c.und] || 'do ' + c.und;
+      return { pode: ['mestre', 'compras'].includes(cargo), texto: _epPrecoAbsurdoMsg(prov, a, true), curto: c.produto + ': o preço ' + und + ' está ' + (a.pu > a.ref ? 'muito acima' : 'muito abaixo') + ' do normal (R$ ' + _epPrecoBR(a.ref) + '). Confira a quantidade e o preço. Se é esse mesmo, chame o Compras.' };
+    },
+    notas: d => _compraForaNotas(lojaReg, d),
+    irPara: forn => pularParaFornecedorEntrega(forn)
+  });
+}
+// A parte de Notas: uma entrada por item, na semana do dia em que chegou, sem vencimento (já foi paga). O id é fixo
+// (d.ts), então gravar de novo não dobra. Item que a loja já tinha lançado à mão com o mesmo número fica como está.
+function _compraForaNotas(lojaReg, d) {
+  const k = lojaReg + '|' + gnSegundaDe(d.dia), lista = entradasAll[k] = entradasAll[k] || [], ini = estIniAll[k] = estIniAll[k] || {};
+  const jaNaNota = new Set(); _lancamentosDaNota(d.nf, '').forEach(l => l.itens.forEach(e => { if (!e.porFora) jaNaNota.add(_nomeChaveAcento(e.insumo)); }));
+  d.itens.forEach((x, i) => {
+    const insumo = _nomeCanonicoInsumo(x.c.produto, k), id = d.ts + 'cf' + i, fator = x.c.und === 'CX' ? Number(x.c.und_por_caixa) || 1 : 1;
+    if (jaNaNota.has(_nomeChaveAcento(insumo)) || lista.some(e => e.id === id)) return;
+    const qtd = Math.round(x.qtd * fator * 1000) / 1000;
+    const e = { id, insumo, dataNF: d.dia, nf: d.nf, fornecedor: d.onde, qtd, custoUnit: x.valor / qtd, vencimento: '', vencimentos: [], confirmedBy: d.por, confirmedAt: new Date().toLocaleString('pt-BR'), porFora: d.id };
+    if (fator > 1) e.fator = fator;
+    lista.push(e); ini[insumo] = (ini[insumo] || 0) + qtd;
+  });
+  autoSave(); render(); _atualizarTravaNotaFiscal();
+  carregarEntregas(true);
+  d.itens.forEach(x => { if (d.provs[x.c.id]) _lancarCarneEntregaNoChecklist({ id: d.provs[x.c.id], catalogo_id: x.c.id, data_entrega: d.dia }); });
+}
 function pularParaFornecedorEntrega(valorDigitado) {
   const nome = (valorDigitado||'').trim();
   if (!nome) return;
