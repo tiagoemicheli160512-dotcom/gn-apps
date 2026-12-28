@@ -1343,6 +1343,20 @@ nota de novembro). Tudo em `public/gn-nota-foto.js`, dentro da tela "Nota fiscal
 - Painel › Estoque › 🧾 Entrega × Nota mostra a foto no que não bate e a lista de quem confirmou sem foto. O app não lê o peso da foto.
 Testes: `e2e_nota_foto.js` e `tests/sql/nota_foto_teste.sql`.
 
+## 🛒 Comprei por fora (Lojas › Entrega, desde 28/12/2026)
+
+Pedido do dono (Nova América comprou Coca no atacado e só dava para lançar em Notas: o estoque mostrou sobra). `public/gn-compra-fora.js`:
+lança uma vez e vale para o estoque e para a nota. Maglia fora.
+- Grava `rpc gn_compra_fora_lancar`: assina **gerente ou sub da loja** (ou mestre, supervisor, administrador, compras) com nome e senha. Cria pedido
+  `regiao = 'POR_FORA'` com `semana_inicio` nulo (por isso não entra no Prov.ant nem no pedido da semana), provisão já recebida e recebimento:
+  estoque, mínimo, teto da contagem, carnes e preços já leem dali. O id nasce no aparelho: repetir não dobra.
+- Notas: `_compraForaNotas` (`gn-lojas.html`) põe a entrada com `porFora` = id, sem vencimento. `gn_estoque_entradas_lojas` ignora `porFora`
+  (o recebimento já contou). Compra sem nota entra como S/N, para não gerar cobrança da semana.
+- Chegou no dia da contagem: pergunta se já tinham contado; se não, vale a véspera.
+- Foto da nota obrigatória, com "Não consigo tirar a foto" + motivo; sem nota, motivo escrito. Preço fora de 1/3 a 3× do normal não passa.
+- Painel › Atenção (🛒, 7 dias): lista com foto, motivo e quanto custou a mais. Remover é só mestre (backup e auditoria); a nota se apaga em Notas.
+Testes: `e2e_compra_por_fora.js` e `tests/sql/compra_por_fora_teste.sql`.
+
 ## Entrega sem confirmar — trava em todos os apps (desde 14/12/2026)
 
 A trava de Entrega (item AGUARDANDO passou da **sexta da semana seguinte** à data prevista,

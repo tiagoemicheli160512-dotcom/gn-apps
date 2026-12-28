@@ -610,6 +610,7 @@
 <script src="gn-ficha-real.js"></script>
 <script src="gn-entrega-peso.js"></script>
 <script src="gn-nota-foto.js"></script>
+<script src="gn-compra-fora.js"></script>
 <script src="gn-semlanc-acesso.js"></script>
 <script src="gn-nf-acesso.js"></script>
 <script src="gn-entrega-acesso.js"></script>
@@ -15697,6 +15698,7 @@ async function _loadDashAll() {
     _dashNfFaltando = await _loadNfFaltando().catch(() => null);
     _dashNaoChegou = await _loadNaoChegou().catch(() => null);
     _dashDevol = await _loadDevolvidas().catch(() => null);
+    _dashCompFora = await _loadComprasFora().catch(() => null);
     _dashDevQueda = await _loadDevQueda().catch(() => null);
     _dashBand = await _loadBandeirasDif().catch(() => null);
     _dashEstMin = window.gnEstoqueMinimo ? await window.gnEstoqueMinimo.carregar(LOJAS_LISTA).catch(() => null) : null;
@@ -23897,6 +23899,33 @@ function _devolAlertas(k, nome) {
     msg: `${nome} com ${n} devoluções a fornecedor · ${_fmtBRLs(Number(r.valor) || 0)}`,
     sub: `Últimos ${DEVOL_DIAS} dias · ${ex} · conferir com compras se a mercadoria voltou mesmo` }];
 }
+/* 🛒 Compras por fora (28/12/2026): a loja comprou no atacado e lançou em Lojas › Entrega. Uma linha por loja,
+   7 dias; sem nota ou sem foto é aviso forte. Só leitura; lista e remoção em gn-compra-fora.js. Maglia fora. */
+let _dashCompFora = null;
+async function _loadComprasFora() {
+  if (!window.gnCompraFora) return null;
+  const rows = await window.gnFetchJson(`${SB_URL}/rest/v1/rpc/gn_compras_fora_listar`,
+    { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' }, 'dash:comprasFora', null,
+    { method: 'POST', body: JSON.stringify({ p_dias: 7 }) });
+  return Array.isArray(rows) ? gnCompraFora.resumo(rows) : null;
+}
+function _compForaAlertas(k, nome) {
+  const r = _dashCompFora && k !== 'MAGLIA' && _dashCompFora[LOJA_SLUG_HOME[k]];
+  if (!r) return [];
+  const falta = [r.semNota ? `${r.semNota} sem nota` : '', r.semFoto ? `${r.semFoto} sem foto da nota` : ''].filter(Boolean).join(' e ');
+  const itens = r.l.flatMap(c => (c.itens || []).map(i => i.produto)), so = [...new Set(itens)];
+  return [{ sev: falta ? 1 : 2, cor: falta ? '#ef4444' : '#f97316', ico: '🛒', loja: k, tipo: 'entrega', acao: `_compForaAbrir('${k}')`, acaoRot: '🛒 Ver compras',
+    msg: `${nome} comprou por fora ${r.n > 1 ? r.n + ' vezes' : ''}${falta ? ` (${falta})` : ''} · ${_fmtBRLs(r.total)}`.replace(/ +/g, ' '),
+    sub: (window.escapeHtml || String)(so.slice(0, 3).join(' · ')) + (so.length > 3 ? ` +${so.length - 3}` : '') + (r.amais > 1 ? ` · ${_fmtBRLs(r.amais)} a mais que no preço normal` : '') }];
+}
+function _compForaAbrir(k) {
+  const nomes = {}; LOJAS_LISTA.forEach(l => { if (l !== 'MAGLIA') nomes[LOJA_SLUG_HOME[l]] = LOJA_DISPLAY[l] || l; });
+  gnCompraFora.painel(_dashCompFora, nomes, LOJA_SLUG_HOME[k], async () => {
+    const novo = await _loadComprasFora(); if (!novo) return;
+    _dashCompFora = novo; _compForaAbrir(k);
+    try { renderDashboard(); } catch (e) {}
+  });
+}
 /* ❌↑ "Não chegou" subiu depois da regra nova da devolução (pedido do dono, 19/12/2026: "montar o
    aviso de devolução caindo"). Desde 19/12 só item RECEBIDO pode voltar ao fornecedor; o "não veio"
    que antes saía como devolução agora tem que sair como ❌ Não chegou — então a conta é a FALTA
@@ -24056,6 +24085,7 @@ function _computeAlertas() {
     alerts.push(..._nfValorAlertas(k, nome));
     alerts.push(..._naoChegouAlertas(k, nome));
     alerts.push(..._devolAlertas(k, nome));
+    alerts.push(..._compForaAlertas(k, nome));
     alerts.push(..._devQuedaAlertas(k, nome));
     alerts.push(..._estMinAlertas(k, nome));
     alerts.push(..._bandAlertas(k, nome));

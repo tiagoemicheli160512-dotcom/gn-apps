@@ -244,6 +244,12 @@
     naFila++; T.foto = null;
     return guardar(x).then(enviando ? function () { return enviando.then(enviar); } : enviar);
   }
+  // Foto de fora da tela da nota (Comprei por fora, gn-compra-fora.js): x = { id, loja, forn, numero, valor, motivo, foto }.
+  function avulsa(x) {
+    if (TESTE) return Promise.resolve();
+    naFila++;
+    return guardar(Object.assign({ tirada: new Date().toISOString(), por: quem().nome || '' }, x)).then(enviando ? function () { return enviando.then(enviar); } : enviar);
+  }
   // A nota de hoje já vale, mas ainda falta a foto (ex.: a carne apareceu depois na lista).
   function falta(slug, nota, itens, hoje, cargo) { return !!nota && !nota.semNota && !nota.foto && exige(slug, itens, hoje, cargo); }
 
@@ -285,7 +291,7 @@
     var u = pessoa(), token = window.gnCrachaDe && window.gnCrachaDe(u.id), C = o.cores;
     var p = document.createElement('div'); p.className = 'nf-painel'; caixa.appendChild(p);
     if (!token) {
-      if (diaBR(Date.now()) < REGRA.desde) return Promise.resolve();
+      if (!o.soItens && diaBR(Date.now()) < REGRA.desde) return Promise.resolve();
       p.innerHTML = '<button type="button" style="min-height:44px;margin-top:10px;padding:0 16px;border-radius:11px;border:1px solid ' + C.b1 + ';background:transparent;color:' + C.t2 + ';font-weight:700;font-size:13px">📷 Confirmar senha para ver as fotos das notas</button>';
       p.firstChild.onclick = function () { window.gnCrachaGarantir({ usuarioId: u.id, nome: u.nome, app: 'gn-home' }).then(function (t) { if (t) { p.remove(); painel(caixa, o); } }); };
       return Promise.resolve();
@@ -307,7 +313,7 @@
           }).catch(function () { if (d.isConnected) d.textContent = 'A foto não abriu agora.'; });
         });
       });
-      var sem = fotos.filter(function (f) { return f.motivo; }), nome = o.nomes || {};
+      var sem = o.soItens ? [] : fotos.filter(function (f) { return f.motivo; }), nome = o.nomes || {};
       if (sem.length) p.innerHTML = '<details style="margin-top:12px;border:1px solid ' + C.b1 + ';border-radius:10px;padding:0 12px;font-size:13px;color:' + C.t2 + '"><summary style="min-height:44px;line-height:44px;font-weight:800;cursor:pointer">📷 ' + sem.length + (sem.length === 1 ? ' nota sem foto' : ' notas sem foto') + '</summary>'
         + sem.slice(0, 60).map(function (f) { return '<div style="padding:8px 0;border-top:1px solid ' + C.b1 + ';line-height:1.45"><b>' + esc(nome[f.loja_slug] || f.loja_slug) + '</b>, ' + dm(diaBR(Date.parse(f.tirada_em))) + ': ' + esc(f.motivo) + '<br>' + esc(f.fornecedor) + ', nota ' + esc(f.nota_numero) + (f.por ? ', por ' + esc(f.por) : '') + '</div>'; }).join('') + '</details>';
     }).catch(function (e) {
@@ -320,5 +326,5 @@
   if (/gn-lojas/.test(location.pathname) || document.documentElement.hasAttribute('data-nf-lojas')) {
     window.addEventListener('online', enviar); setInterval(enviar, 60000); setTimeout(enviar, 6000);
   }
-  window.gnNotaFoto = { REGRA: REGRA, exige: exige, usada: usada, montar: montar, conferir: conferir, gravar: gravar, falta: falta, enviar: enviar, fila: fila, avisoHtml: avisoHtml, senha: senha, painel: painel, ampliar: ampliar, fecharZoom: fecharZoom };
+  window.gnNotaFoto = { encolher: encolher, avulsa: avulsa, REGRA: REGRA, exige: exige, usada: usada, montar: montar, conferir: conferir, gravar: gravar, falta: falta, enviar: enviar, fila: fila, avisoHtml: avisoHtml, senha: senha, painel: painel, ampliar: ampliar, fecharZoom: fecharZoom };
 })();
