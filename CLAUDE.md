@@ -1117,6 +1117,11 @@ de `GN_CARNE_CHEGADA_DESDE` (08/12) segue a regra velha. Nota cuja entrega já c
 de novo; mesma nota com o mesmo peso quebrado em dois pedidos conta uma vez (Bangu, 199,301 kg em dobro).
 Teste: `e2e_carne_semana_chegada.js`.
 
+**A contagem de segunda entra sozinha nas Carnes** (28/12/2026, pedido do dono): quem copiava era a tela do Check-list, só quando alguém
+abria. Agora é o banco (gatilho `gn_carnes_puxar` em `gn_contagens_pedido`, função `_gn_carnes_puxar`), na hora do envio, com a mesma regra de
+`_carregarCarnesAutoLojas` — mudar nos dois juntos. Só campo vazio, ou o que ainda é o número da contagem que a loja corrigiu; erro ali nunca
+impede a contagem. Loja nova: pôr o slug na função. Teste: `tests/sql/carnes_puxar_contagem_teste.sql`.
+
 **Relatório da loja na 🧮 Semana** (desde 10/12/2026, `montarRelLoja`/`vRelLoja` em `gn-estoque.js`):
 ao abrir uma loja, "🖨 Relatório desta loja" — 📦 só saldo ou 📋 completo, filtro por categoria
 (`gn_catalogo.grupo`: PETISCOS, BEBIDAS…), WhatsApp/PDF, agrupado por categoria. Saldo = contado
