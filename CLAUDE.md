@@ -403,6 +403,10 @@ responde na aba Fechar (`gn-caixa-cover.js`, `#secCover`), em dia com banda na a
   Antes a tabela mostrava 0 quando ninguém reabria o dia (17 dias de loja de outubro a dezembro).
 Teste: `e2e_caixa_cover.js`.
 
+**Agenda vazia não cobra cover**: `gn-painel-bandas.js` (28/12/2026) avisa no Painel › Hoje, de quinta a domingo, as lojas sem banda
+cadastrada no dia em que costumam ter (4+ das últimas 8 semanas). Só lê; "Não vai ter" é por aparelho e por semana. A agenda é
+importada uma vez por mês no Pedidos › Trios / Bandas. Teste: `e2e_painel_bandas.js`.
+
 ## Caixa — valor do sistema por bandeira é obrigatório (caixas a partir de 26/12/2026)
 
 Pedido do dono (23/12), pra sempre dar pra confrontar com o sistema: bandeira com lançamento no app e
