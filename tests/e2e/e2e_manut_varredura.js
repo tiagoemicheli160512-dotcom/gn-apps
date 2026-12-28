@@ -85,11 +85,11 @@ async function mestre(browser) {
   check('computador: Utensílio / Louça abre pelo menu lateral', louca.b && louca.vis && /PENDENTES · 2/i.test(louca.txt), louca);
   const r = await page.evaluate(async rel => {
     const f = eval('(' + rel + ')'), o = {}; await setFiltro('Relatórios');
-    for (const p of ['mes', '90d']) { await setPeriodo(p); o[p] = f(); o['t' + p] = _buildTextoManutencao(); }
+    for (const p of ['mes', '90d']) { await setPeriodo(p); o[p] = f(); o['t' + p] = gnManutPdf.opcoes(getItensChamados(), _relatorioOnde()).kpis.map(k => k.valor); }
     return o;
   }, rel.toString());
   check('relatório "Este mês": todos os 5 abertos e o resolvido do mês', r.mes[0] === '5' && r.mes[2] === '1', r.mes);
-  check('texto do WhatsApp/PDF com o mesmo número', /Pendentes: 5 \(3 consertos · 2 louças\)/.test(r.tmes) && /Resolvidos: 1/.test(r.tmes), r.tmes);
+  check('PDF com o mesmo número: 3 de manutenção, 2 de utensílios, 1 resolvido', r.tmes.join() === '3,2,1', r.tmes);
   check('"3 meses": resolvidos que já saíram da lista (1 + 2 copos) e tempo médio', r['90d'][2] === '3' && r['90d'][3] === '17.0d', r['90d']);
   const novo = await page.evaluate(async () => {
     const b = document.getElementById('alertBanner'); fecharAlerta(); await setPeriodo('90d'); await carregarDados();

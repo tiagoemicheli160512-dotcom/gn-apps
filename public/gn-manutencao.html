@@ -1867,74 +1867,18 @@ function renderRelatoriosPanel(){
   </div>`;
 }
 
-function _buildTextoManutencao(){
-  const base=getItensFiltradosPorLojaEPeriodo();
-  const periodoLabel=PERIODOS.find(p=>p.key===S.periodo)?.label||'Período';
-  const lojaLabel=isMaster()&&S.lojaFiltro!=='Todas'?S.lojaFiltro:isMaster()?'Todas as lojas':(S.usuario?.loja||'');
-  const hoje=new Date().toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric'});
-  const totalPend=base.filter(m=>scCls(m.status)==='pendente').length;
-  const totalAnd=base.filter(m=>scCls(m.status)==='andamento').length;
-  const totalRes=base.filter(m=>scCls(m.status)==='resolvido').length;
-  let txt=`GN Manutenção — Relatório\n`;
-  txt+=`${periodoLabel} · ${lojaLabel}\n`;
-  txt+=`Gerado em ${hoje}\n\n`;
-  txt+=`Resumo\n`;
-  txt+=`Pendentes: ${totalPend} (${_separadoTxt(base.filter(m=>scCls(m.status)==='pendente'))})\n`;
-  txt+=`Em andamento: ${totalAnd}\n`;
-  txt+=`Resolvidos: ${totalRes}\n`;
-  txt+=`Total: ${base.length}\n\n`;
-  txt+=`Por Categoria\n`;
-  TIPOS.forEach(t=>{
-    const items=base.filter(m=>(m.tipo||'Estrutura')===t.key);
-    if(!items.length) return;
-    const pend=items.filter(m=>scCls(m.status)==='pendente').length;
-    const and=items.filter(m=>scCls(m.status)==='andamento').length;
-    const res=items.filter(m=>scCls(m.status)==='resolvido').length;
-    txt+=`${t.icon} ${t.key}: `;
-    const parts=[];
-    if(pend) parts.push(`${pend} pend.`);
-    if(and) parts.push(`${and} and.`);
-    if(res) parts.push(`${res} res.`);
-    txt+=parts.join(', ')+'\n';
-  });
-  if(isMaster()&&S.lojaFiltro==='Todas'&&base.length){
-    const porLoja={};
-    base.filter(m=>scCls(m.status)==='pendente').forEach(m=>{ porLoja[m._loja]=(porLoja[m._loja]||0)+1; });
-    const pendLojas=Object.entries(porLoja).sort((a,b)=>b[1]-a[1]).filter(([,n])=>n>0);
-    if(pendLojas.length){
-      txt+=`\nPendentes por loja\n`;
-      pendLojas.forEach(([l,n])=>{ txt+=`• ${l}: ${n} pendente${n>1?'s':''}\n`; });
-    }
-  }
-  const abertos=base.filter(m=>scCls(m.status)!=='resolvido');
-  if(abertos.length){
-    txt+=`\nDetalhamento\n`;
-    abertos.forEach(m=>{
-      const st=scCls(m.status)==='pendente'?'⏳ Pendente':'🔄 Em andamento';
-      const urg=m.prioridade==='Urgente'?' 🚨':'';
-      const loja=m._loja?` [${m._loja}]`:'';
-      txt+=`\n${st}${urg}${loja}\n`;
-      txt+=`Categoria: ${m.tipo||'—'}${m.setor?` · Setor: ${m.setor}`:''}\n`;
-      const _utA=_detalheUtensilioTxt(m);
-      if(_utA) txt+=`Louça: ${_utA}\n`;
-      if(m.descricao) txt+=`Descrição: ${m.descricao}\n`;
-      if(m.observacao) txt+=`Observação: ${m.observacao}\n`;
-    });
-  }
-  txt+=`\nGerado via GN Manutenção`;
-  return txt;
-}
-
-// O texto e o envio moram em gn-manutencao-wpp.js: manutenção e utensílios separados, em mensagens que cabem no WhatsApp.
-function gerarRelatorioWpp(){
+// O que o WhatsApp e o PDF dizem do recorte escolhido na tela.
+function _relatorioOnde(){
   const todas=isMaster()&&S.lojaFiltro==='Todas';
-  gnManutWpp.compartilhar(getItensFiltradosPorLojaEPeriodo(),{
+  return {
     loja:todas?'Todas as lojas':isMaster()?S.lojaFiltro:(S.usuario?.loja||''),
     periodo:PERIODOS.find(p=>p.key===S.periodo)?.label||'Período',
     data:new Date().toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric'}),
     lojas:todas?gnLojasOperando().filter(l=>l.lojaSlug!=='maglia').map(l=>l.chkKey).sort((a,b)=>a.localeCompare(b,'pt-BR')):[]
-  });
+  };
 }
+// Manutenção e utensílios separados, loja por loja: mensagens em gn-manutencao-wpp.js, PDF em gn-manutencao-pdf.js.
+function gerarRelatorioWpp(){ gnManutWpp.compartilhar(getItensFiltradosPorLojaEPeriodo(),_relatorioOnde()); }
 
 function gerarPDF(texto, titulo) {
   // Padrão único em gn-lojas-config.js (gnRelatorioPDF): cabeçalho com a marca GN,
@@ -1942,7 +1886,7 @@ function gerarPDF(texto, titulo) {
   // cópias já tinham divergido em três variantes.
   window.gnRelatorioPDFTexto(texto, titulo);
 }
-function gerarPDFManutencao(){gerarPDF(_buildTextoManutencao(),'GN Manutenção — Relatório');}
+function gerarPDFManutencao(){ window.gnRelatorioPDF(gnManutPdf.opcoes(getItensFiltradosPorLojaEPeriodo(),_relatorioOnde())); }
 
 // ─── REGISTRAR (OFICIAL) ─────────────────────────────────
 // Tirar a foto abre a câmera nativa e devolve o foco pro navegador — em alguns
@@ -2043,7 +1987,7 @@ const GUIA_SECOES = [
   },
   { id:'relatorios', num:'05', titulo:'Relatórios', roles:['todos','master'],
     resumo:'Painel só de consulta — resumo por categoria, por loja (master), tempo médio de resolução e % de urgentes.',
-    corpo: _guiaCallout('info','ℹ️','Nada é editado aqui. Use os botões "📤 WhatsApp" e "📄 Gerar PDF" pra exportar o resumo do período filtrado. No WhatsApp, manutenção e utensílios vão separados; quando não cabe numa mensagem só, o app divide em partes e você manda uma de cada vez.')
+    corpo: _guiaCallout('info','ℹ️','Nada é editado aqui. Use os botões "📤 WhatsApp" e "📄 Gerar PDF" pra exportar o resumo do período filtrado. Nos dois, manutenção e utensílios vão separados, loja por loja. No WhatsApp, quando não cabe numa mensagem só, o app divide em partes e você manda uma de cada vez.')
   },
   { id:'auditoria', num:'06', titulo:'Auditoria', roles:['todos','master'],
     resumo:'Log de ações sensíveis: mudança de status, confirmação de resolução pela loja, exclusão de item oficial/visita/gasto.',
@@ -3031,6 +2975,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="gn-folha.js"></script>
 <script src="gn-manutencao-folha.js"></script>
 <script src="gn-manutencao-wpp.js"></script>
+<script src="gn-manutencao-pdf.js"></script>
 <script>
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', function(e) {

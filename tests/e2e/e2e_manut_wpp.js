@@ -1,5 +1,5 @@
 // WhatsApp da Manutenção com todas as lojas (28/12/2026): nada falta, manutenção e utensílios em mensagens separadas,
-// cada uma curta o bastante para chegar inteira; uma loja só continua indo direto numa mensagem. O PDF não muda.
+// cada uma curta o bastante para chegar inteira; uma loja só continua indo direto numa mensagem. O PDF é o e2e_manut_pdf.js.
 // Contraprova: ARQ_MANUT=<versão antiga> falha.
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
@@ -93,8 +93,6 @@ async function todas(browser, w) {
     check('fechar o compartilhar sem mandar não abre o WhatsApp', await page.evaluate(() => __wa.length === 0 && __env.length) === n);
     await page.goBack().catch(() => {}); await page.waitForTimeout(200);
     check('o voltar do celular fecha a folha, não o app', await page.evaluate(() => !document.querySelector('#mnw-veu.on') && S.filtro === 'Relatórios'));
-    const pdf = await page.evaluate(() => _buildTextoManutencao());
-    check('o PDF segue com todos os abertos', (pdf.match(/^(⏳ Pendente|🔄 Em andamento)/gm) || []).length === itens.length);
   }
   await page.evaluate(() => { if (!document.querySelector('#mnw-veu.on')) gerarRelatorioWpp(); });
   const lay = await page.evaluate(() => ({ corre: document.documentElement.scrollWidth > innerWidth || document.querySelector('.mnw-folha').scrollWidth > document.querySelector('.mnw-folha').clientWidth,
