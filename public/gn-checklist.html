@@ -64,6 +64,7 @@
 <script src="gn-venda-hist.js"></script>
 <script src="gn-aval-acesso.js"></script>
 <script src="gn-comissoes-calendario.js"></script>
+<script src="gn-chk-antigo.js"></script>
 <script src="gn-avaliacoes-setores.js"></script>
 <script src="gn-avaliacoes-pesos.js"></script>
 <script src="gn-avisos.js"></script>
@@ -2859,8 +2860,11 @@ function _renderAvisoSemanaFuncs(sem){
 function _comissoesNomesRemovidos(funcs, funcsAnt){
   const out = new Set();
   (funcs||[]).forEach((f,i)=>{
-    if(!f || (f.nome && f.nome.trim())) return;
-    if(f._removidoNome){ out.add(_comissoesNormNome(f._removidoNome)); return; }
+    if(!f) return;
+    // A vaga de quem saiu é a primeira que o "+ Adicionar" reaproveita: com outra pessoa nela, a marca
+    // continua valendo, senão o excluído voltava sozinho (28/12/2026).
+    if(f._removidoNome && _comissoesNormNome(f._removidoNome)!==_comissoesNormNome(f.nome)){ out.add(_comissoesNormNome(f._removidoNome)); return; }
+    if(f.nome && f.nome.trim()) return;
     if(!f._removidoEm) return;
     const ant = (funcsAnt||[])[i];
     if(ant && ant.nome && ant.nome.trim()) out.add(_comissoesNormNome(ant.nome));
@@ -8538,7 +8542,14 @@ function updComissoesNome(i,v,semRender){
   if(v && v.trim()) comissoesVisibleSlots[i]=true;
   scheduleComissoesOp(mutator);
   // Vaga vazia que ganhou nome = admissão. Manda pro RH na hora (app RH, aba Admissões).
-  if(virouCadastro && v && v.trim()) _registrarAdmissao(v, comissoesWD.funcs[i]);
+  // Antes, se o nome parece o de alguém que saiu da escala desta loja, pergunta se é a mesma
+  // pessoa (gn-chk-antigo.js); só "cadastro novo" vai pro RH. Vale também pro nome completado no
+  // mesmo dia do cadastro ("João" → "João Lucas").
+  const cadHoje = renomeou && comissoesWD.funcs[i].cadastro_em===hojeLocal();
+  if(v && v.trim() && (virouCadastro || cadHoje)){
+    if(!semRender && window.gnChkAntigo && comissoesLojaKey()!=='MAGLIA') _antigoVerificar(i, v, virouCadastro);
+    else if(virouCadastro) _registrarAdmissao(v, comissoesWD.funcs[i]);
+  }
   // Avisa na hora, sem recusar o que foi digitado: quem está no meio do cadastro não pode
   // perder o que já escreveu — a cobrança de verdade vem do card de aviso e, no fim do
   // prazo, do bloqueio.
@@ -8552,6 +8563,80 @@ function updComissoesNome(i,v,semRender){
   // meio da edição, e no celular o toque seguinte cai num elemento que já não existe mais.
   const faltaAgora=_cadastroFuncFaltando(comissoesWD.funcs[i]).join(',');
   if(!semRender && faltavaAntes!==faltaAgora) renderComissoesFuncs();
+}
+
+/* ── "Já trabalhou aqui?" (gn-chk-antigo.js) ──────────────────────────────────────────── */
+const _antigoPerguntado=new Set();   // não repete a pergunta do mesmo nome na mesma vaga
+async function _antigoVerificar(i,nome,novo){
+  const loja=comissoesLojaKey(), idx=comissoesWeekIdx, G=window.gnChkAntigo;
+  const registrar=()=>{ if(novo) _registrarAdmissao(nome,{...((comissoesWD&&comissoesWD.funcs[i])||{})}); };
+  const ainda=()=>comissoesLojaKey()===loja && comissoesWeekIdx===idx && comissoesWD && comissoesWD.funcs[i]
+    && _comissoesNormNome(comissoesWD.funcs[i].nome)===_comissoesNormNome(nome);
+  let achado=null;
+  try{
+    const chave=[loja,idx,i,_comissoesNormNome(nome)].join('|');
+    if(idx!=null && !_antigoPerguntado.has(chave)){
+      const all=await fetchComissoesAllData(loja);
+      const lista=ainda() ? G.procurar(all,idx,comissoesWD,i,nome,Date.now()) : [];
+      if(lista.length){
+        _antigoPerguntado.add(chave);
+        achado=await G.perguntar(nome,lista,k=>{ const d=COMISSOES_CAL[k].days[6]; return [d.d,d.m].map(n=>String(n).padStart(2,'0')).join('/')+'/'+d.y; });
+      }
+    }
+  }catch(e){ window.gnLogError && window.gnLogError('chk:antigo', e); achado=null; }
+  if(comissoesLojaKey()!==loja) return;   // trocou de loja: o RH pega este cadastro pela varredura dele
+  if(!achado){ registrar(); return; }
+  if(!ainda()){ showToast('A escala mudou enquanto a pergunta estava aberta. Confira o cadastro.','error'); return; }
+  await _antigoDevolver(i,nome,achado,loja,idx);
+}
+// Devolve o cadastro antigo pra vaga recém-criada: admissão, férias, folga, sexo, avaliações e revezamento,
+// como se a pessoa nunca tivesse saído. O que a loja já escreveu agora (setor, turno, horário) fica.
+async function _antigoDevolver(i,nome,achado,loja,idx){
+  const G=window.gnChkAntigo, velho=achado.func, fica=G.nomeQueFica(nome,velho.nome);
+  const h0=_comissoesHerdarFunc(velho,COMISSOES_CAL[idx]);
+  if(!h0) return;
+  const h=window.gnSim5x2HerdarRevezamento(h0,idx);
+  const ants=[];
+  [nome,velho.nome,...(velho._nomesAnteriores||[]),...((comissoesWD.funcs[i]||{})._nomesAnteriores||[])].forEach(n=>{
+    if(n && _comissoesNormNome(n)!==_comissoesNormNome(fica) && !ants.some(a=>_comissoesNormNome(a)===_comissoesNormNome(n))) ants.push(n);
+  });
+  const nomes=new Set([fica,...ants].map(_comissoesNormNome));
+  // A marca de excluído impede a fusão semanal de trazer a pessoa: sem tirar, ela sumiria na semana seguinte.
+  const semMarca=f=>{ if(!f || !f._removidoNome || !nomes.has(_comissoesNormNome(f._removidoNome))) return f;
+    const {_removidoEm,_removidoNome,_removidoMotivo,...r}=f; return r; };
+  const mutator=wd=>{ wd={...wd}; wd.funcs=wd.funcs.map(semMarca); const a=wd.funcs[i]||{};
+    const novo={...h,id:a.id!=null?a.id:i,nome:fica};
+    ['setor','turno','horario','sexo'].forEach(c=>{ if(!_comissoesCampoVazio(a[c])) novo[c]=a[c]; });
+    if((a.dias||[]).some(d=>d&&d!=='PRESENTE')) novo.dias=[...a.dias];
+    if(ants.length) novo._nomesAnteriores=ants; else delete novo._nomesAnteriores;
+    wd.funcs[i]=novo; return wd; };
+  comissoesWD=mutator(comissoesWD);
+  renderComissoesFuncs();
+  comissoesOpsQueue.push(mutator); clearTimeout(comissoesSyncTimer);
+  _logAuditoriaChk('CADASTRO_DEVOLVIDO',{nome:fica,digitado:nome,admissao:velho.inicio_contrato||'',ultima_semana:achado.semana,motivo_saida:(achado.saida||{}).motivo||'',onde:'Equipe'});
+  await flushComissoesOps();
+  const semRede=comissoesLoadErr||comissoesOpsQueue.includes(mutator);   // a fila da Escala tenta de novo sozinha
+  const limparFuturas=async(vez)=>{
+    try{
+      const all=await fetchComissoesAllData(loja); let mexeu=false;
+      Object.keys(all).forEach(k=>{ if(!/^\d+$/.test(k) || Number(k)<=idx || !all[k] || !Array.isArray(all[k].funcs)) return;
+        all[k].funcs=all[k].funcs.map(f=>{ const n=semMarca(f); if(n!==f) mexeu=true; return n; }); });
+      if(mexeu) await patchComissoesAllData(loja,all);
+    }catch(e){ if(vez<20) setTimeout(()=>limparFuturas(vez+1),15000); else window.gnLogError && window.gnLogError('chk:antigoSemanasFuturas', e); }
+  };
+  await limparFuturas(0);
+  // Admissão aberta hoje com o nome digitado (o nome foi completado depois): não é funcionário novo.
+  try{
+    const antigos=new Set([velho.nome,...(velho._nomesAnteriores||[])].map(_admNormNomeChk));
+    for(const n of [nome,...ants]){
+      const a=_admissoesLoja[_admNormNomeChk(n)];
+      if(!a || antigos.has(a.nome_norm) || a.descartado_em || a.doc_recebida_em || a.registro_em || String(a.cadastro_em||'').slice(0,10)!==hojeLocal()) continue;
+      const {error}=await sb.from('gn_admissoes').update({descartado_em:new Date().toISOString(),descartado_por:(usuarioLogado&&usuarioLogado.nome)||LOJA,descartado_motivo:'Funcionário antigo: cadastro devolvido no Check-list'}).eq('loja',loja).eq('nome_norm',a.nome_norm);
+      if(error) throw error;
+      delete _admissoesLoja[a.nome_norm];
+    }
+  }catch(e){ window.gnLogError && window.gnLogError('chk:antigoAdmissao', e); }
+  if(comissoesLojaKey()===loja) showToast(semRede ? '⚠️ Sem internet: o cadastro de '+fica+' será salvo quando voltar. Não feche o app.' : '✓ '+fica+' voltou com o cadastro que já tinha', semRede?'error':undefined);
 }
 
 function updComissoesTipo(i,v){

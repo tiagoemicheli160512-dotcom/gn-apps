@@ -571,6 +571,18 @@ Quem mostra horário usa o do **dia**; quando aquele dia não foi preenchido e s
 base, a tela tem que dizer que é base (ver `_sim5x2HorarioDoDia` em `gn-checklist.html`).
 Mostrar a base como se fosse o dia é o erro que o banco de horas torna provável.
 
+## "Já trabalhou nesta loja?" ao cadastrar (Check-list › Equipe, desde 28/12/2026)
+
+João Lucas (Boulevard) foi excluído e cadastrado de novo: virou novo no RH e perdeu admissão e férias. Agora nome parecido com o de quem saiu da
+escala (26 semanas) abre uma pergunta. **Só pergunta, nunca trava**; Esc, voltar, sem internet ou sem o arquivo = cadastro novo, como sempre. Maglia fora.
+- Comparação e janela em `public/gn-chk-antigo.js` (`procurar`, `parecido`, puras); gravação em `_antigoVerificar` / `_antigoDevolver`. O nome mais curto
+  tem que caber inteiro no outro; só o primeiro nome vale se a exclusão tem até 60 dias. Contrato encerrado (`arquivado`) não pergunta.
+- "É a mesma pessoa" devolve o cadastro (`_comissoesHerdarFunc`), tira a marca de excluído desta semana e das futuras e não abre admissão no RH;
+  setor, turno e horário já escritos agora ficam. Auditoria `CADASTRO_DEVOLVIDO`.
+- **A marca `_removidoNome` vale mesmo com outra pessoa na vaga** (Check-list, Home e presença, mudar nos três): o "+ Adicionar" reaproveita a vaga de
+  quem saiu, e o excluído voltava sozinho para a escala.
+Teste: `e2e_chk_antigo.js`.
+
 ## Horário do estoque: seg–sex 08h–17h24 (desde 18/12/2026)
 
 Decisão do dono: o estoquista folga **sábado e domingo** (não entra no app) e de segunda a sexta
