@@ -168,6 +168,18 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   `LIBERAR_NOTA_NF`; a nota some do aviso, do valor e da trava. Botão 🔓 em Lojas › Entradas
   (mestre) e no modal "🧾 Ver notas / liberar" do Painel › Atenção.
 
+## Corrigir o número de uma nota já lançada (desde 28/12/2026)
+
+Lojas › Entradas, na nota já lançada: **✏️ Corrigir número** (ou "Colocar o número da nota", se está "SEM NOTA"/"S/N").
+`public/gn-lojas-nf-numero.js`. Muda **só o `nf`**: quantidade, custo, datas, vencimento, semana e `estIniAll` não mudam. Antes
+só apagando (×) e lançando de novo (Caxias, NF 480 lançada como "SEM NOTA" em duas partes).
+- Lançamentos diferentes no mesmo grupo: a pessoa marca quais são da nota. Pede nome e senha da gestão, igual ao ×.
+- Número já lançado na loja pergunta; mesmo item com a mesma quantidade já nessa nota = só com a senha do mestre.
+- Registro: `nfHist` no lançamento (de, para, por, em) e `gn_chk_auditoria` `CORRIGIR_NUMERO_NF`.
+- **Dois aparelhos**: a união por id dava sempre a versão local; `_mergeEntradasPorId` faz o número seguir o `nfHist` mais
+  novo, senão um celular desatualizado devolvia o número velho. Quem gravar `entradasAll` usa essa, não a genérica.
+- Maglia fora (não citada). Teste: `e2e_lojas_corrigir_numero_nf.js`.
+
 ## Sugestão do item no XML olha a embalagem (desde 20/12/2026)
 
 No modal do XML/NF (Lojas › Entradas), a sugestão pelo nome usava só as palavras que sobravam

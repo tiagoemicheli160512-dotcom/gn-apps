@@ -284,6 +284,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <script src="gn-comissoes-calendario.js"></script>
 <script src="gn-presenca.js"></script>
 <script src="gn-lojas-menu.js"></script>
+<script src="gn-lojas-nf-numero.js"></script>
 <script src="gn-alerta-video.js"></script>
 <script src="gn-alerta-lojas.js"></script>
 <script src="gn-letras.js"></script>
@@ -1516,6 +1517,23 @@ function _mergeListaPorLojaSemana(localFiltrado, cloudMapa, deletedIds) {
   return r;
 }
 
+// Entradas: a mesma união por id, mas o NÚMERO da nota segue a correção mais nova (nfHist, ver
+// gn-lojas-nf-numero.js). Só com "local prevalece", um aparelho desatualizado devolvia o número
+// velho por cima da correção feita em outro.
+function _nfCorrigidaEm(e) { const h = e && Array.isArray(e.nfHist) ? e.nfHist[e.nfHist.length - 1] : null; return h ? String(h.em || '') : ''; }
+function _mergeEntradasPorId(localFiltrado, cloudMapa, deletedIds) {
+  const cloud = cloudMapa || {}, r = _mergeListaPorLojaSemana(localFiltrado, cloud, deletedIds);
+  Object.keys(r).forEach(k => {
+    const corrigidas = new Map((Array.isArray(cloud[k]) ? cloud[k] : []).filter(_nfCorrigidaEm).map(c => [c.id, c]));
+    if (!corrigidas.size) return;
+    r[k] = r[k].map(e => {
+      const c = e && corrigidas.get(e.id);
+      return c && _nfCorrigidaEm(c) > _nfCorrigidaEm(e) ? { ...e, nf: c.nf, nfHist: c.nfHist } : e;
+    });
+  });
+  return r;
+}
+
 // Estoque mexido ENQUANTO o envio estava no ar (23/12/2026). O valor reconciliado foi
 // calculado antes do PATCH; trocar o local por ele na resposta apagava, sem aviso, a avaria,
 // a entrada ou o empréstimo lançado nesse intervalo — do aparelho e da nuvem, porque o
@@ -1651,7 +1669,7 @@ async function _sbPushAgora(loja) {
       // criado nesse meio-tempo — foi o que sumiu com uma Saída pra Terceiros do Nova
       // América), mescla por id com o que já está na nuvem: mantém tudo dos dois lados,
       // com a versão local prevalecendo só quando o mesmo id existe nos dois.
-      entradasAll: _mergeListaPorLojaSemana(filterByLoja(entradasAll, loja), baseAllData.entradasAll, _pendingDelIds.entradasAll),
+      entradasAll: _mergeEntradasPorId(filterByLoja(entradasAll, loja), baseAllData.entradasAll, _pendingDelIds.entradasAll),
       transferAll: _mergeTransferAllPorId(filterByLoja(transferAll, loja), baseAllData.transferAll, _pendingDelIds.transferAll),
       pedidoAll:   _mergeMapaAninhadoPorLoja(filterByLoja(pedidoAll, loja), baseAllData.pedidoAll),
       minAll: { [loja]: { ...((baseAllData.minAll||{})[loja]), ...(minAll[loja] || {}) } },
@@ -1722,7 +1740,7 @@ async function _sbPushLojaAgora(lojaAlvo) {
     estIniAll:   estIniAllMergedAlvo,
     vendasAll:   _mergeMapaAninhadoPorLoja(filterByLoja(vendasAll, lojaAlvo), baseAllData.vendasAll),
     contAll:     _mergeMapaAninhadoPorLoja(filterByLoja(contAll,   lojaAlvo), baseAllData.contAll),
-    entradasAll: _mergeListaPorLojaSemana(filterByLoja(entradasAll, lojaAlvo), baseAllData.entradasAll, _pendingDelIds.entradasAll),
+    entradasAll: _mergeEntradasPorId(filterByLoja(entradasAll, lojaAlvo), baseAllData.entradasAll, _pendingDelIds.entradasAll),
     transferAll: _mergeTransferAllPorId(filterByLoja(transferAll, lojaAlvo), baseAllData.transferAll, _pendingDelIds.transferAll),
     pedidoAll:   _mergeMapaAninhadoPorLoja(filterByLoja(pedidoAll, lojaAlvo), baseAllData.pedidoAll),
     minAll: { [lojaAlvo]: { ...((baseAllData.minAll||{})[lojaAlvo]), ...(minAll[lojaAlvo] || {}) } },
@@ -7350,6 +7368,7 @@ const GUIA_SECOES = [
       'Use <span class="guia-ui">📷 Ler QR Code</span> ou importar XML pra puxar os dados da nota automaticamente, ou digite manual.',
       'Vincule cada item da nota a um insumo do cadastro (De-Para) — se já vinculou esse nome antes, o sistema lembra sozinho da próxima vez.',
       'Confira quantidade e valor, e salve.',
+      'Lançou com o número errado, ou como "SEM NOTA"? Na nota já lançada, toque em <span class="guia-ui">✏️ Corrigir número</span>. Muda só o número; quantidade, valor e estoque ficam iguais.',
     ]) + _guiaCallout('warn','⚠️','Se o preço do item vier 5x maior (ou menor) que o histórico, aparece um aviso de possível erro de digitação antes de salvar.')
       + _guiaCallout('danger','🔐','Insumo desconhecido sem vínculo cadastrado pede uma senha master pra liberar — evita cadastro solto sem revisão.')
   },
@@ -12271,6 +12290,7 @@ function render() {
                       ${g.vencimentos&&g.vencimentos.length?`<div style="font-size:10px;color:var(--txt-amber);font-weight:700">📅 ${g.vencimentos.length>1?g.vencimentos.map((v,i)=>`P${i+1}: ${v}`).join(' · '):'Venc.: '+g.vencimentos[0]}</div>`:''}
                       ${g.confirmedBy?`<div style="font-size:10px;color:var(--t3)">✅ Confirmado por ${g.confirmedBy}${g.confirmedAt?' em '+g.confirmedAt:''}</div>`:''}
                       ${g.copias.vezes>1?`<div class="nf-repetida-aviso" style="font-size:10.5px;color:var(--txt-red);font-weight:800;margin-top:2px">⚠️ Lançada ${g.copias.vezes}× com os mesmos itens — a cópia está marcada 🔁 abaixo. Confira e apague a repetida.</div>`:''}
+                      ${window.gnNfNumero ? gnNfNumero.historico(g.itens) + gnNfNumero.botao(g.itens) : ''}
                     </div>
                     <div style="font-size:11px;color:var(--txt-green);font-weight:700;flex-shrink:0">R$ ${totalNF.toFixed(2)}</div>
                   </div>
@@ -12304,6 +12324,7 @@ function render() {
                 <div style="flex:1;min-width:0">
                   <div style="font-size:11px;font-weight:800;color:var(--t1)">${escapeHtml(g.forn)}</div>
                   <div style="font-size:11px;font-weight:700;color:var(--t2)">NF ${escapeHtml(g.nf)}${g.data?' · '+g.data:''} · ${g.itens.length} item(s) · <span style="color:var(--txt-amber)">semana de ${_ddmm(g.sem)}</span></div>
+                  ${window.gnNfNumero ? gnNfNumero.historico(g.itens) + gnNfNumero.botao(g.itens) : ''}
                 </div>
                 <div style="font-size:11px;color:var(--txt-green);font-weight:700;flex-shrink:0">R$ ${tot.toFixed(2)}</div>
               </div>
