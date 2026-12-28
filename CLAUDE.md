@@ -2039,3 +2039,16 @@ Pedido do dono, prévia aprovada: 33 faltas seguidas de uma pessoa (Pedreira) s�
   atestado, suspensão e férias encerram. Horista, Maglia, inativa, quem saiu da escala e falta de mais de 7 dias atrás ficam fora.
 - Só lê semana **salva**. Dia que a loja não mexe fica PRESENTE: loja que não marca falta não aparece no aviso.
 Teste: `e2e_faltas_seguidas.js`.
+
+## Painel — modo iniciante (desde 28/12/2026)
+
+Pedido do dono: treinar alguém novo sem a pessoa se perder nas 35 abas; prévia aprovada ("Gostei, pode construir"). `public/gn-painel-iniciante.js`,
+**desligado por padrão**: liga no ❔ Guia (quem abre o Painel, no celular) e desliga no fim de Abas › Ver tudo. Vale por aparelho
+(`localStorage gn_painel_iniciante = '1'`). Desligado, em computador (≥ 768 px) ou com uma loja aberta, o Painel fica como sempre.
+- Ligado: menu com Hoje, Abas e Apps; no Hoje, o roteiro de 5 passos do dia (`gn_painel_ini_dia`, recomeça a cada dia) e "Precisa de você hoje".
+  Cada passo abre a **aba de verdade** (`_setDashTab`, período pelo `_setPer`), com uma frase, "Olhe primeiro" e o que fazer. Só lê; nenhuma conta das abas mudou.
+- "Olhe primeiro" aponta até 2 lojas que se destacam: travada agora, sem ninguém da gerência confirmado, queda 5 pontos maior que a da rede,
+  cancelado ≥ R$ 100, 10% ≥ R$ 50 e acima da média. Maglia fora. Dado que não carregou aparece como "Não deu para conferir", nunca como tudo certo.
+- Venda e caixa olham o último dia aberto (`gnUltimoDiaAberto`). Período trocado pela pessoa apaga a indicação.
+- **Aba nova em `DASH_GRUPOS`** entra sozinha em "Ver tudo", mas precisa de uma frase em `FRASES` (a suíte cobra).
+Teste: `e2e_painel_iniciante.js`.
