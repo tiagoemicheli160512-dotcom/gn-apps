@@ -1,5 +1,5 @@
 // Painel de Gestão — MODO INICIANTE (gn-painel-iniciante.js, 28/12/2026).
-// Pedido do Tiago: treinar alguém novo sem a pessoa se perder nas 35 abas. Cobra:
+// Pedido do Tiago: treinar alguém novo sem a pessoa se perder nas abas do Painel. Cobra:
 //  - desligado (o padrão): nada do modo na tela e o Painel igual; só o ❔ Guia ganha o cartão de ligar,
 //    e só para quem abre o Painel;
 //  - ligado: menu com Hoje/Abas/Apps, roteiro de 5 passos no Hoje, "Precisa de você" continua;
