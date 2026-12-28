@@ -1907,6 +1907,9 @@ Teste: `e2e_painel_varredura.js`.
 - **Semana que não chegou não conta**: a Escala tem 2027 planejado. Dossiê e admissões param na semana vigente; `getWDComFallback` usa a
   mais nova até ela. Nunca pegar "a última chave" do `all_data`.
 - Escala de várias lojas se lê por semana: `_rhEscalaSemanas([idx], campo)`, com o número **entre aspas** (sem elas o banco devolve vazio).
+- **Admissão repetida** (28/12/2026): a loja completa o nome e é a mesma admissão — `_admRenomeada` atualiza a linha de `gn_admissoes` (nome antigo no
+  cadastro + mesmo primeiro nome ou mesma data de início; linha descartada não conta). Teste: `e2e_rh_admissao_repetida.js`. Funcionário antigo excluído
+  e recriado vira "admissão nova" (João Lucas, Boulevard): devolver a data de início certa ao cadastro **e** tirar as marcas `_removidoNome` das semanas futuras.
 - `_rhLojasComMovimento`: inativa e Maglia só entram em lista de cobrança com movimento no período.
 Teste: `e2e_rh_varredura.js`.
 
