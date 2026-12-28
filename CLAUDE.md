@@ -1933,6 +1933,10 @@ Teste: `e2e_aval_varredura.js`.
   Abertura = `criado_em` do item; sem ele, a 1ª vez do texto depois da última vez que foi resolvido. A **quantidade** continua
   a mesma regra da Home (`_manutItensAtuais` / `gnManutPendentes`).
 - Relatório, WhatsApp e PDF: **todos os abertos**, de qualquer data; o período vale para os resolvidos, pelo dia da resolução (`_res`).
+- **WhatsApp** (28/12/2026): `gn-manutencao-wpp.js`. Mensagem de 13 mil letras chegava cortada. Manutenção e Utensílios são assuntos
+  separados, loja por loja; o que passa de 3.500 letras (ou 7.500 no endereço) vira partes numeradas numa folha com um "Mandar" cada.
+  Cabendo tudo (uma loja), vai direto. Peça igual da loja soma. Campo novo do chamado: pôr em `linhasConserto`/`linhasLouca`. O PDF
+  continua em `_buildTextoManutencao`. Teste: `e2e_manut_wpp.js`.
 - Conserto e louça sempre separados (`_separadoTxt`). Loja inativa fora do total; escolhendo a loja, aparece.
 - `S.usuario.loja` é a chave do Check-list (`_comLojaChk`): o login traz "BANGU" e gerente via o app vazio. O banco grava visita
   de gerente como "BANGU": consulta de visita usa `_lojaIn`.
