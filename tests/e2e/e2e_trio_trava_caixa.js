@@ -77,13 +77,12 @@ const linha = o => Object.assign({ artista: 'Trio Remelexo', horario_inicio: '13
     renderTudo();
     await fecharCaixa();
     const el = document.getElementById('fecharErro');
-    const a = el.querySelector('a');
-    return { txt: el.textContent, href: a ? a.getAttribute('href') : null };
+    const a = el.querySelector('#btnIrCover');
+    return { txt: el.textContent, botao: a ? a.textContent : null, link: !!el.querySelector('a') };
   });
   check('fechar o caixa: a lista de obrigatórios cobra o trio', /Trio: confirme se a apresentação/.test(f.txt) && /Trio: lance a quantidade de couvert/.test(f.txt), f.txt.slice(0, 600));
-  // 29/11/2026 (Nova América): fechando de manhã o caixa de sábado, o botão abria a Banda de
-  // HOJE e o couvert ia pro dia errado. O link leva a data do caixa.
-  check('e traz o botão pro Check-list › Banda NA DATA DO CAIXA (28/11)', f.href === 'gn-checklist.html?tab=banda&data=2026-11-28' && /Banda de 28\/11/.test(f.txt), f);
+  // 28/12/2026: a resposta é no próprio Caixa (o cargo caixa não entra no Check-list) — ver e2e_caixa_cover.js.
+  check('e traz o botão que responde aqui mesmo, sem mandar pro Check-list', /cover da banda/i.test(f.botao || '') && !f.link && !/Check-list/.test(f.txt), f);
   await p.ctx.close();
 
   const cedo = await abrir('2026-11-28T13:30:00');
