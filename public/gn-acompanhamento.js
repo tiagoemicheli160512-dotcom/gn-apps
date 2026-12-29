@@ -40,6 +40,7 @@
   function iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function isoMais(s, n) { var d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); }
   function segunda(off, agora) { var d = new Date(agora || new Date()); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + 7 * (off || 0)); return iso(d); }
+  function fechados(dias, k, tem) { return window.gnDiasFechadosNaSemana ? window.gnDiasFechadosNaSemana(dias, k, tem) : []; }
   function norm(n) { if (n === 'SAO_GONCALO') return 'SÃO GONÇALO'; return String(n || '').toUpperCase().replace('AMÉRICA', 'AMERICA'); }
   function lojaDeSlug(slug) { var i = window.gnLojaPorChave ? window.gnLojaPorChave(slug) : null; return i ? norm(i.userKey) : null; }
   function lojasRede() {
@@ -108,6 +109,7 @@
             .reduce(function (s, x) { return s + (parseFloat(x.qtd_prevista) || 0); }, 0);
           (porLoja[k] = porLoja[k] || {})[b] = { ini: ini0, ent: ent, fim: fim, saida: a && z ? ini0 + ent - fim : null, entAgora: entAgora,
             contadoEm: a ? a.criado_em : null, vendido: vend[key] == null ? null : vend[key], diasVend: diasVend[k] || 0,
+            diasDev: 7 - fechados(diasISO, k, function (d) { return (vendRows || []).some(function (v) { return norm(v.loja) === k && String(v.data).slice(0, 10) === d; }); }).length,
             repetida: !!(a && z && ini0 === fim && ini0 > 0), pendCx: pendCx };
         });
         return { porLoja: porLoja };
@@ -118,7 +120,7 @@
   // diferença até max(6 un, 5% do vendido) é "bate"; saiu mais do que vendeu = falta.
   function cocaStatus(x) {
     if (!x || x.saida === null) return { status: 'sem_dado', motivo: !x || x.ini === null ? 'sem a contagem de segunda' : 'sem a contagem da segunda seguinte' };
-    if (!(x.diasVend >= 7) || x.vendido === null) return { status: 'sem_dado', motivo: 'vendidos de ' + (x.diasVend || 0) + '/7 dias' };
+    if (!(x.diasVend >= (x.diasDev || 7)) || x.vendido === null) return { status: 'sem_dado', motivo: 'vendidos de ' + (x.diasVend || 0) + '/' + (x.diasDev || 7) + ' dias' };
     var dif = x.saida - x.vendido;   // > 0: saiu mais do que vendeu
     var leve = Math.abs(dif) <= Math.max(6, x.vendido * 0.05);
     return { status: leve ? 'ok' : dif > 0 ? 'falta' : 'sobra', dif: -dif };
@@ -214,6 +216,7 @@
       custos(),
       window.gnRodizio ? window.gnRodizio.carregar() : Promise.resolve(null),
       window.gnCarnesDiario && window.gnCarnesDiario.baseFichas ? window.gnCarnesDiario.baseFichas() : Promise.resolve(null),
+      window.gnLojasFechadasPronto ? window.gnLojasFechadasPronto().catch(function () {}) : null,
     ]).then(function (r) {
       var baseF = r[9];   // cadastro + fichas: o vendido de carne sai das fichas (só itens ativos)
       // Rodízio travado (gn-rodizio.js): do dia da trava em diante não desconta carne de sol.
@@ -258,6 +261,9 @@
           // A da segunda ganha; no empate, a mais recente (a consulta vem por updated_at desc).
           if (!p.carnesRow || (x.semana_inicio === iniISO && p.carnesRow.semana_inicio !== iniISO)) p.carnesRow = x;
         });
+        // Loja fechada no dia: venda zero já respondida.
+        if (vendAll) Object.keys(porLoja).forEach(function (k) { var v = porLoja[k].vendDia;
+          fechados(diasISO, k, function (d) { return !!v[diasISO.indexOf(d)]; }).forEach(function (d) { v[diasISO.indexOf(d)] = { fechada: true }; }); });
         var G = window.gnCarnesDiario, C = window.gnChoppControle;
         var inicioVend = (window.gnVendidos && window.gnVendidos.INICIO) || '2026-11-23';
         var cocaNomes = {}; (cad || []).forEach(function (c) { if (c.item_estoque && !cocaNomes[c.item_estoque]) cocaNomes[c.item_estoque] = String(c.nome || '').replace(/^Coca-Cola\s*/i, ''); });
@@ -275,7 +281,7 @@
             var lista = G.dias(c.key, car[c.key], vendKg, p.antesDaContagem[c.key]);
             p.carnes[c.key] = { dias: lista, resumo: G.resumo(lista), entradas: G.entradas(car[c.key]), contagens: G.contagens(car[c.key]), vendKg: vendKg };
           });
-          p.chopp = C ? C.janelasLoja({ cont: (choppCont || []).filter(function (x) { return x.loja_slug === p.slug; }),
+          p.chopp = C ? C.janelasLoja({ loja: p.slug, cont: (choppCont || []).filter(function (x) { return x.loja_slug === p.slug; }),
             ent: (choppEnt || []).filter(function (x) { return x.loja_slug === p.slug; }), tipoDe: tipoBarril,
             vend: (vendAll || []).filter(function (v) { return norm(v.loja) === k; }), W1: W1, W: W, QUI: QUI, inicio: inicioVend }) : null;
           p.coca = (coca.porLoja || {})[k] || {};

@@ -30,7 +30,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
         grupos: document.querySelectorAll('.dash-grupo').length };
     });
     if (largura === 390) await page.screenshot({ path: (CAMINHOS.TMP || '/tmp') + '/operacao_secoes_390.png' });
-    check(`${largura}px: as 15 abas da Operação (14 + 🕓 Histórico, 28/12) aparecem todas, sem rolar`, r.n === 15 && r.nVis === 15 && r.barraEscondida, r);
+    check(`${largura}px: as 16 abas da Operação (15 + 🔎 Conferência, 28/12) aparecem todas, sem rolar`, r.n === 16 && r.nVis === 16 && r.barraEscondida, r);
     check(`${largura}px: duas partes com título`, JSON.stringify(r.titulos) === JSON.stringify(['Cobrança e rotina', 'Estoque e mercadoria']), r.titulos);
     check(`${largura}px: tocar numa aba abre ela e marca, sem trocar de grupo`, r.abriu, r);
     check(`${largura}px: continuam 5 grupos e sem rolagem de lado`, r.grupos === 5 && !r.paginaLarga, r);

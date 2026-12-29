@@ -90,13 +90,13 @@ const estado = page => page.evaluate(() => {
     // 12/12/2026: + 'comp27' (Vendas › 📅 Comparativo 2027) — 33.
     // 22/12/2026: + 'google' (Operação › ⭐ Google, notas coladas pelo mestre) — 34.
     // 27/12/2026: + 'domingos' (Equipe › ☀️ Domingos) — 35.
-    // 28/12/2026: + 'historico' (Operação › 🕓 Histórico) — 36.
-    const esperadas = ['historico', 'domingos', 'google', 'comp27', 'efeito', 'custo', 'estoque', 'cmvteo', 'fichas', 'nota', 'fat', 'att', 'diverg', 'cancel', 'sem10', 'presenca', 'folgas', 'ocorr', 'ferias', 'xadrez', 'bi', 'acomp', 'bloqueios', 'vinculos', 'barris', 'carnes', 'vendidos', 'avarias', 'trios', 'semlanc', 'utensent', 'emprest', 'banco', 'extra', 'dre', 'metas'];
-    check('as 36 abas (35 de antes + Histórico) estão nos grupos, cada uma uma vez só', ids.length === 36 && esperadas.every(x => ids.filter(y => y === x).length === 1), JSON.stringify(ids));
+    // 28/12/2026: + 'historico' (Operação › 🕓 Histórico) — 36; + 'cadeias' (🔎 Conferência) — 37.
+    const esperadas = ['cadeias', 'historico', 'domingos', 'google', 'comp27', 'efeito', 'custo', 'estoque', 'cmvteo', 'fichas', 'nota', 'fat', 'att', 'diverg', 'cancel', 'sem10', 'presenca', 'folgas', 'ocorr', 'ferias', 'xadrez', 'bi', 'acomp', 'bloqueios', 'vinculos', 'barris', 'carnes', 'vendidos', 'avarias', 'trios', 'semlanc', 'utensent', 'emprest', 'banco', 'extra', 'dre', 'metas'];
+    check('as 37 abas (36 de antes + Conferência) estão nos grupos, cada uma uma vez só', ids.length === 37 && esperadas.every(x => ids.filter(y => y === x).length === 1), JSON.stringify(ids));
     // Cada aba abre e marca o grupo certo.
     const r = await page.evaluate(esp => esp.map(t => { _setDashTab(t); const on = document.querySelector('.dash-grupo.on'); const aba = document.querySelector('#dash-tabs .dash-tab.on');
       return { t, grupo: on && on.dataset.grupo, abaOk: _dashGrupoDe(t).abas.length < 2 || !!aba }; }), esperadas);
-    check('abrir qualquer aba acende o grupo dela e marca a aba', r.every(x => x.grupo === (({ fat: 'vendas', att: 'vendas', bi: 'vendas', comp27: 'vendas', metas: 'vendas', nota: 'operacao', google: 'operacao', historico: 'operacao', diverg: 'caixa', cancel: 'caixa', sem10: 'caixa', dre: 'dre', fichas: 'dre', cmvteo: 'dre', custo: 'dre', estoque: 'dre', acomp: 'operacao', bloqueios: 'operacao', efeito: 'operacao', vinculos: 'operacao', barris: 'operacao', carnes: 'operacao', vendidos: 'operacao', avarias: 'operacao', trios: 'operacao', semlanc: 'operacao', utensent: 'operacao', emprest: 'operacao' })[x.t] || 'equipe') && x.abaOk), JSON.stringify(r));
+    check('abrir qualquer aba acende o grupo dela e marca a aba', r.every(x => x.grupo === (({ fat: 'vendas', att: 'vendas', bi: 'vendas', comp27: 'vendas', metas: 'vendas', nota: 'operacao', google: 'operacao', historico: 'operacao', cadeias: 'operacao', diverg: 'caixa', cancel: 'caixa', sem10: 'caixa', dre: 'dre', fichas: 'dre', cmvteo: 'dre', custo: 'dre', estoque: 'dre', acomp: 'operacao', bloqueios: 'operacao', efeito: 'operacao', vinculos: 'operacao', barris: 'operacao', carnes: 'operacao', vendidos: 'operacao', avarias: 'operacao', trios: 'operacao', semlanc: 'operacao', utensent: 'operacao', emprest: 'operacao' })[x.t] || 'equipe') && x.abaOk), JSON.stringify(r));
     await ctx.close();
   }
 
