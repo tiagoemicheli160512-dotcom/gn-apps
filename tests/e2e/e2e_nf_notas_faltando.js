@@ -77,22 +77,23 @@ async function abrir(browser, arq, pronto) {
     tab = 'entradas'; render();
     await new Promise(r => setTimeout(r, 300));
     const el = document.getElementById('nfFaltando');
-    return { rpc: window.__rpc, existe: !!el, texto: el ? el.innerText.replace(/\s+/g, ' ') : '',
+    return { rpc: window.__rpc, existe: !!el, texto: el ? (el.querySelectorAll('.nf-sec[aria-expanded="false"]').forEach(b => b.click()), el.innerText).replace(/\s+/g, ' ') : '',
       numeros: el ? [...el.querySelectorAll('.nf-faltando-linha')].map(x => x.dataset.numero) : [] };
   }, cfg);
 
   const ns = await entradas({ loja: 'NORTE SHOPPING', rows: LINHAS });
   check('pede ao banco só a loja aberta, com o slug dela', ns.rpc.length === 1 && JSON.stringify(ns.rpc[0]) === JSON.stringify({ p_lojas: { 'NORTE SHOPPING': 'norte_shopping' }, p_incluir_valor: true }), ns.rpc);
-  check('lista as 3 notas recebidas e não lançadas', ns.existe && ns.numeros.join(',') === '1240966,3686711,25120', ns);
-  check('cabeçalho conta só as atrasadas (2 dias ou mais) e soma o valor da nota',
-    /2 notas recebidas na Entrega e não lançadas · R\$ 13\.992,11/.test(ns.texto), ns.texto);
+  check('lista as 3 notas recebidas e não lançadas, a mais nova em cima', ns.existe && ns.numeros.join(',') === '25120,1240966,3686711', ns);
+  // Desde 29/12/2026 a lista vem separada pelo prazo; antes de 21/12 toda nota é "antiga" (ver e2e_nf_faltando_prazo.js).
+  check('recebidas antes de 21/12: parte das antigas, com a soma do valor da nota',
+    /Antigas \(3\) R\$ 14\.500,11/.test(ns.texto), ns.texto);
   check('mostra o número como foi digitado quando difere ("0003686711")', /NF 3686711 \(digitada "0003686711"\)/.test(ns.texto), ns.texto);
-  check('nota de ontem aparece como "no prazo"', /NF 25120.*recebida 06\/12 \(ontem\) · no prazo/.test(ns.texto), ns.texto);
-  check('explica o que fazer quando já lançou e continua na lista', /número está diferente nos dois lugares/.test(ns.texto), ns.texto);
+  check('nota de ontem diz quando chegou', /NF 25120.*recebida 06\/12 \(ontem\)/.test(ns.texto), ns.texto);
+  check('diz que as antigas não travam', /Não travam a loja/.test(ns.texto), ns.texto);
 
   const lancada = await entradas({ loja: 'NORTE SHOPPING', rows: LINHAS,
     entradas: { '2026-12-07': [{ id: 'x', insumo: 'PICANHA', qtd: 10, custoUnit: 60, nf: '1.240.966', dataNF: '2026-11-24', fornecedor: 'JBS S/A' }] } });
-  check('nota já lançada neste aparelho (mesmo com pontos) sai da lista na hora', lancada.numeros.join(',') === '3686711,25120', lancada.numeros);
+  check('nota já lançada neste aparelho (mesmo com pontos) sai da lista na hora', lancada.numeros.join(',') === '25120,3686711', lancada.numeros);
 
   const tudo = await entradas({ loja: 'NORTE SHOPPING', rows: LINHAS, entradas: { '2026-11-23': [
     { id: 'a', nf: '1240966' }, { id: 'b', nf: '3686711' }, { id: 'c', nf: '25120' }] } });
