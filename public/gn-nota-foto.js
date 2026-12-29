@@ -41,6 +41,14 @@
     if (REGRA.tudoDesde && hoje >= REGRA.tudoDesde) return (itens || []).length > 0;
     return (itens || []).some(function (p) { var c = p && p.gn_catalogo; return !!c && CARNES.indexOf(Number(c.origem_item_id || c.item_id)) >= 0; });
   }
+  // Vitor (hortifruti, só Rio): a entrega vem com o papel do pedido (0025849) e a nota fiscal é outra, da VERDE MESA
+  // PRIME, com 4 números (1423). Digitado o do pedido, a loja lança a nota certa e trava do mesmo jeito (Boulevard,
+  // 29/12/2026). De 5 a 8 algarismos = parece pedido; "0001423" não. Só avisa.
+  function pareceDePedido(slug, forn, numero) {
+    if (forn !== 'VITOR' || !slug || REGRA.fora.concat(['itaquera', 'guarulhos']).indexOf(slug) >= 0) return false;
+    var d = String(numero || '').replace(/[\s.]/g, '');
+    return /^\d{5,8}$/.test(d) && !/^0*1\d{3}$/.test(d);
+  }
   // linhas = recebimentos { nf, forn, item, und, qtd, ts }. null = número novo.
   function usada(numero, forn, linhas, agora) {
     var tk = tokens(numero); if (!tk.length) return null;
@@ -204,12 +212,15 @@
     if (eu.busca && eu.busca.numero === numero) return eu.busca.p;
     var b = eu.busca = { numero: numero, r: null, pronta: false };
     var av = el('nf-usada'); if (av) av.innerHTML = '';
+    b.pedido = pareceDePedido(eu.slug, eu.forn, numero);
+    var htmlPed = b.pedido ? '<div id="nf-pedido" style="background:rgba(180,83,9,.09);border:1.5px solid #B45309;border-radius:12px;padding:11px 12px;margin:-2px 0 12px;font-size:13.5px;line-height:1.45;color:var(--t1)"><b>Este parece o número do pedido do Vitor.</b><br>A nota fiscal é a da <b>VERDE MESA PRIME</b>, com 4 números (exemplo: 1423). Veja se ela veio junto e use esse número, senão a loja trava depois de 7 dias.<br>Se só veio o pedido, pode salvar assim e avise a gerência.</div>' : '';
+    if (av) av.innerHTML = htmlPed;
     b.p = Promise.race([historico(eu.slug, numero), new Promise(function (ok) { setTimeout(function () { ok([]); }, REGRA.espera); })]).then(function (l) {
       b.r = usada(numero, eu.forn, l, Date.now());
     }).catch(function () { b.falhou = true; }).then(function () {
       b.pronta = true; if (T !== eu || eu.busca !== b || !b.r || !el('nf-usada')) return;
       var r = b.r, li = r.itens.slice(0, 3).map(function (x) { return esc(x.item) + ' ' + n1(x.qtd) + ' ' + esc(x.und); }).join(', ') + (r.itens.length > 3 ? ' e mais ' + (r.itens.length - 3) : '');
-      el('nf-usada').innerHTML = '<div style="background:rgba(185,28,28,.08);border:1.5px solid #B91C1C;border-radius:12px;padding:11px 12px;margin:-2px 0 12px;font-size:13.5px;line-height:1.45;color:var(--t1)">'
+      el('nf-usada').innerHTML = htmlPed + '<div style="background:rgba(185,28,28,.08);border:1.5px solid #B91C1C;border-radius:12px;padding:11px 12px;margin:-2px 0 12px;font-size:13.5px;line-height:1.45;color:var(--t1)">'
         + (r.dias.length > 1 ? '<b style="color:var(--txt-red)">Este número já foi usado em ' + r.dias.length + ' dias</b><br>Última vez em ' + dm(r.dias[0]) + '. Se a nota não tem número, ou é escrita à mão, marque <b>Chegou sem nota fiscal</b> abaixo. Número inventado trava a loja depois de 7 dias.'
           : '<b style="color:var(--txt-red)">Esta nota já foi usada em ' + dm(r.dias[0]) + '</b><br>' + li + '.<br>Confira o número' + (eu.foto ? ' na foto' : ' na nota') + '. Se está certo, pode salvar.') + '</div>';
       eu.vistoDe = numero;
@@ -229,8 +240,8 @@
     if (REGRA.fora.indexOf(T.slug) < 0) {
       if (!T.busca || T.busca.numero !== numero || !T.busca.pronta) return { esperar: conferirNumero(numero) };
       // O aviso acabou de aparecer: a pessoa lê antes, e o próximo toque em Salvar segue.
-      if (T.busca.r && !T.lido) { T.lido = numero; return { erro: '⚠️ Leia o aviso embaixo do número. Se está certo, toque em salvar de novo.' }; }
-      if (T.busca.r && T.lido !== numero) { T.lido = numero; return { erro: '⚠️ Leia o aviso embaixo do número. Se está certo, toque em salvar de novo.' }; }
+      if ((T.busca.r || T.busca.pedido) && !T.lido) { T.lido = numero; return { erro: '⚠️ Leia o aviso embaixo do número. Se está certo, toque em salvar de novo.' }; }
+      if ((T.busca.r || T.busca.pedido) && T.lido !== numero) { T.lido = numero; return { erro: '⚠️ Leia o aviso embaixo do número. Se está certo, toque em salvar de novo.' }; }
       if (T.busca.r) extra.usadaEm = dm(T.busca.r.dias[0]);
     }
     if (T.foto || (T.motivo && T.exige)) extra.foto = T.foto ? { id: uuid() } : { motivo: T.motivo, id: null };
@@ -326,5 +337,5 @@
   if (/gn-lojas/.test(location.pathname) || document.documentElement.hasAttribute('data-nf-lojas')) {
     window.addEventListener('online', enviar); setInterval(enviar, 60000); setTimeout(enviar, 6000);
   }
-  window.gnNotaFoto = { encolher: encolher, avulsa: avulsa, REGRA: REGRA, exige: exige, usada: usada, montar: montar, conferir: conferir, gravar: gravar, falta: falta, enviar: enviar, fila: fila, avisoHtml: avisoHtml, senha: senha, painel: painel, ampliar: ampliar, fecharZoom: fecharZoom };
+  window.gnNotaFoto = { pareceDePedido: pareceDePedido, encolher: encolher, avulsa: avulsa, REGRA: REGRA, exige: exige, usada: usada, montar: montar, conferir: conferir, gravar: gravar, falta: falta, enviar: enviar, fila: fila, avisoHtml: avisoHtml, senha: senha, painel: painel, ampliar: ampliar, fecharZoom: fecharZoom };
 })();

@@ -1524,6 +1524,16 @@ Mudou quantidade ou preço, o total acompanha; digitou o total, o preço se ajus
   o item sai. Embaixo, quantos itens cada loja confirma com preço diferente. Maglia fora. Sem o arquivo, a tela é a de antes.
 Teste: `e2e_entrega_preco_nota.js`.
 
+## Nome do item na nota à mão e número de pedido do Vitor (Lojas, desde 29/12/2026)
+
+- **Nome parecido** (`public/gn-lojas-nome-item.js`): na nota lançada à mão, "KIWI" ou "BATATA INGLESA" mostra o nome do cadastro
+  ("KIWI KG", "BATATA INGLESA SACO 25 KG") em botões. Só sugere; no toque, item comprado em KG já fica em KG (`EM_KG`: os que a lista fixa
+  ainda diz SC ou CX). Nome da nota sem palavra em comum com o cadastro = `APELIDOS`.
+- **Vitor**: o papel da entrega é o pedido (0025849); a nota fiscal é outra, da VERDE MESA PRIME, com 4 números (1423). Digitado o do
+  pedido, a loja lança a nota certa e trava do mesmo jeito (Boulevard, 29/12: 0002834 era a 1423; números trocados na Entrega, backup 146).
+  `pareceDePedido` (`gn-nota-foto.js`, 5 a 8 algarismos, só Rio, Maglia fora) **só avisa**. A série da nota chegando a 10000 = rever a regra.
+Teste: `e2e_nome_item_e_pedido_vitor.js`.
+
 ## Foto da nota e número já usado (Lojas › Entrega, desde 28/12/2026)
 
 Pedido do dono depois das divergências de carne (Nova Iguaçu 23/12: a nota tinha 110 kg e a Entrega 100, com o número de uma
