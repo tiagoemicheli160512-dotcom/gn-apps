@@ -580,6 +580,14 @@ cortava loja, hora e folga. Texto novo no quadrado leva `class="vq"` (quebra de 
 e nome de loja passa por `_visNomeQuadro` (hífen invisível nas palavras longas; teste que lê o quadrado tira o
 `\u00AD`). Só no celular; o computador não muda. Teste: `e2e_visitas_calendario_celular.js`.
 
+**⏳ Prazo no ranking das visitas** (28/12/2026, pedido do dono: "não aparece qual é o prazo que falta para bater os 90 dias"):
+loja "em formação" mostra "Falta 1 até 12/02 · restam 46 dias" no Painel › Visitas › Ranking e no card da Home da loja
+(`_vckPrazoFormacao`, `gn-home.html`). A conta do ranking **não** mudou (janela móvel, `data >= hoje − 90`): 1ª visita avaliada + 90 é
+o último dia em que ela conta; passou, a contagem segue da visita seguinte. Âmbar com 15 dias ou menos (`VCK_PRAZO_PERTO`). "Hoje" é a
+data do aparelho, a mesma da consulta: mudar uma é mudar a outra. Conta também o check-list fechado no app Check-list antes de
+14/11/2026 (Norte Shopping 14/10). Cada check-list finalizado conta 1 "visita", mesmo dois na mesma ida à loja (regra antiga).
+Teste: `e2e_visita_ranking_prazo.js`.
+
 ## Notas do Google na Home e no Painel (desde 22/12/2026)
 
 Pedido do dono: ele recebe todo dia no WhatsApp um resumo das notas do Google (escrito por uma IA) e
