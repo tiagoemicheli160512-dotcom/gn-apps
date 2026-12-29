@@ -56,7 +56,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (!c
     _epFilaSalvar = () => {}; render = () => {}; showToast = () => {}; carregarEntregas = async () => {};
     alert = (t) => { window.__alert = t; };
     confirm = (t) => { window.__confirmTxt.push(t); return window.__resp.length ? window.__resp.shift() : true; };
-    _epNotaSet(FORN, opts.nf || NF, 50);
+    _epNotaSet(FORN, opts.nf || NF, 99999);
     provs.forEach((p, i) => {
       const q = (opts.qtd || [])[i], v = (opts.val || [])[i];
       [['ep_qtd_', q != null ? q : p.qtd_prevista], ['ep_val_', v != null ? v : p.valor_previsto]].forEach(([pre, val]) => {
