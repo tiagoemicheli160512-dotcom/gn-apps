@@ -62,7 +62,7 @@ const LINHAS = [
     await page.locator('[data-ghs="loja"]').selectOption('RANCHO'); await espera(300);
     check(T + 'filtro de loja manda todos os nomes dela', ['RANCHO', 'Rancho', 'nova_iguacu'].every(x => pedidos.at(-1).p_lojas.includes(x)) && await page.locator('.gh-c').count() === 1, pedidos.at(-1));
     await page.locator('[data-ghs="loja"]').selectOption(''); await page.locator('[data-ghs="tab"]').selectOption('entrega'); await espera(300);
-    check(T + 'filtro de assunto', pedidos.at(-1).p_tabelas.join() === 'gn_provisoes,gn_recebimentos', pedidos.at(-1));
+    check(T + 'filtro de assunto', pedidos.at(-1).p_tabelas.join() === 'gn_provisoes,gn_recebimentos,gn_horti_conferencia', pedidos.at(-1));
     await page.locator('[data-ghs="tab"]').selectOption(''); await page.locator('#gh-txt').fill(' batata '); await page.locator('#gh-txt').press('Enter'); await espera(300);
     check(T + 'busca: Enter procura e o texto fica no campo', pedidos.at(-1).p_texto === 'batata' && await page.locator('#gh-txt').inputValue() === ' batata ', pedidos.at(-1));
     await page.locator('[data-ghs="dia"]').selectOption('data'); await espera(200); await page.locator('[data-ghs="data"]').fill('2026-12-28'); await espera(300);
