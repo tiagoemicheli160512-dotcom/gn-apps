@@ -85,7 +85,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
     // devia = saída real × fator por corte → desvio conhecido. Bangu: tudo bate (0%).
     // Pedreira: 10% a mais em todo corte. São Gonçalo: carne de sol 30% a mais.
     const monta = (k, fator) => {
-      const tot = {}; CARNES_DEF_HOME.forEach(c => { const r = _carnesDoCorte(P[k].carnes, c.key); tot[c.key] = r.venda / (fator[c.key] || 1) / 7; });
+      const tot = {}; CARNES_DEF_HOME.forEach(c => { const r = _carnesDoCorte(P[k].carnes, c.key); tot[c.key] = (r.venda - r.entradas * gnCarnesDiario.PERDA_SALGA[c.key]) / (fator[c.key] || 1) / 7; });
       P[k].vendDia = [0, 1, 2, 3, 4, 5, 6].map(() => ({ ...tot })); P[k].rodizioLancado = false;
     };
     monta('BANGU', {}); monta('PEDREIRA', { carne_sol: 1.1, picanha: 1.1, carne_seca: 1.1, camarao: 1.1 }); monta('SÃO GONÇALO', { carne_sol: 1.3 });

@@ -345,6 +345,9 @@
     });
     var diasEsperados = []; for (var dd = e.A.data; dd <= fimVendas; dd = addDias(dd, 1)) diasEsperados.push(dd);
     var faltamDias = diasEsperados.filter(function (x) { return !dias[x]; });
+    // Loja fechada no dia (Natal, Ano Novo): não teve venda, então não falta lançamento.
+    var diasFech = window.gnDiasFechadosNaSemana ? window.gnDiasFechadosNaSemana(faltamDias, e.loja && e.loja.userKey) : [];
+    faltamDias = faltamDias.filter(function (x) { return diasFech.indexOf(x) < 0; });
     var itens = Object.keys(I).map(function (id) {
       var L = I[id], cv = convPor[id];
       if (cv && cv.status === 'sem_controle') return null;
@@ -374,7 +377,7 @@
     function soma(lista, k, sinal) { return lista.reduce(function (s, x) { var v = x.v && x.v[k]; if (v == null) return s; if (sinal === -1) return s + (v < 0 ? v : 0); if (sinal === 1) return s + (v > 0 ? v : 0); return s + v; }, 0); }
     return {
       loja: e.loja, A: e.A, F: e.F || null, fechada: !!e.F, fimVendas: fimVendas, itens: itens,
-      diasVenda: Object.keys(dias).sort(), faltamDias: faltamDias, nVendido: nVend,
+      diasVenda: Object.keys(dias).sort(), faltamDias: faltamDias, diasFech: diasFech.length, nVendido: nVend,
       semFicha: Object.keys(cons.semFicha).map(function (id) { return { id: id, nome: (cadPor[id] || {}).nome || id, q: cons.semFicha[id] }; }),
       foraEstoque: cons.fora,
       naoCalc: { vendas: cons.nao, avarias: avA.nao, transf: Object.assign({}, tiA.nao, toA.nao) },
@@ -417,7 +420,7 @@
           naoContado: !!i.naoContado, motivos: i.motivos, entPend: i.entPend };
       }),
       resumo: (function () { var o = {}; Object.keys(res.resumo).forEach(function (k) { o[k] = typeof res.resumo[k] === 'number' && /^v/.test(k) ? r2(res.resumo[k]) : res.resumo[k]; }); return o; })(),
-      pendencias: { A: res.A, F: res.F, fimVendas: res.fimVendas, diasVenda: res.diasVenda, faltamDias: res.faltamDias, nVendido: res.nVendido, semFicha: res.semFicha, naoCalc: res.naoCalc, trSemConf: res.trSemConf },
+      pendencias: { A: res.A, F: res.F, fimVendas: res.fimVendas, diasVenda: res.diasVenda, faltamDias: res.faltamDias, diasFech: res.diasFech, nVendido: res.nVendido, semFicha: res.semFicha, naoCalc: res.naoCalc, trSemConf: res.trSemConf },
     };
   }
   function doFechamento(l, f) {
@@ -425,7 +428,7 @@
     var p = f.pendencias || {}, A = Object.assign({ data: f.contagem_abre, dia: diaSem(f.contagem_abre) }, p.A || {}), F = Object.assign({ data: f.contagem_fecha, dia: diaSem(f.contagem_fecha) }, p.F || {});
     return { loja: l, A: A, F: F, fechamento: f, res: {
       loja: { slug: l.lojaSlug, userKey: l.userKey }, A: A, F: F, fechada: true, congelada: true, itens: f.itens || [], resumo: f.resumo || {},
-      fimVendas: p.fimVendas, diasVenda: p.diasVenda || [], faltamDias: p.faltamDias || [], nVendido: p.nVendido, semFicha: p.semFicha || [],
+      fimVendas: p.fimVendas, diasVenda: p.diasVenda || [], faltamDias: p.faltamDias || [], diasFech: p.diasFech || 0, nVendido: p.nVendido, semFicha: p.semFicha || [],
       naoCalc: p.naoCalc || { vendas: {}, avarias: {}, transf: {} }, trSemConf: p.trSemConf || 0 } };
   }
 
@@ -491,6 +494,7 @@
       W1 <= hoje ? pegarTodos('gn_catalogo_custo_hist?desde=lt.' + W1 + 'T03:00:00Z&select=catalogo_id,custo,desde&order=desde.desc,id.desc', 'semHist') : Promise.resolve([]),
       // A que horas contaram (complemento: sem ela vale a hora do envio, como sempre).
       get('gn_contagem_hora?data_contagem=gte.' + ini + '&data_contagem=lte.' + addDias(W1, 2) + '&select=loja_slug,data_contagem,contado_em', 'semHora'),
+      window.gnLojasFechadasPronto ? window.gnLojasFechadasPronto().catch(function () {}) : null,
     ]).then(function (r) {
       var horas = horasPorLoja(r[12]);
       // Rodízio é complemento: sem ele o resto calcula (r[9] null = só a carne de sol fica sem
@@ -738,7 +742,7 @@
     var linhas = S.lojas.map(function (x) {
       var nome = '<td style="' + td + ';text-align:left;font-weight:700">' + esc(x.loja.display) + '</td>';
       if (!x.res) return '<tr>' + nome + '<td colspan="8" style="' + td + ';text-align:left;color:' + C.bad + ';font-weight:700">✗ ' + esc(x.motivo) + '</td></tr>';
-      var r = x.res, R = r.resumo, nd = Math.max(0, (new Date(r.fimVendas + 'T12:00:00') - new Date(x.A.data + 'T12:00:00')) / 864e5 + 1);
+      var r = x.res, R = r.resumo, nd = Math.max(0, (new Date(r.fimVendas + 'T12:00:00') - new Date(x.A.data + 'T12:00:00')) / 864e5 + 1) - (r.diasFech || 0);
       var vEst = R.vEstoqueF != null ? R.vEstoqueF : R.vEstoqueA, vDif = r.fechada && R.vFalta != null ? R.vFalta + R.vSobra : null;
       tot.est += vEst || 0; if (vDif != null) { tot.dif += vDif; tot.nDif++; }
       var ab = (x.fechamento ? '🔒 ' : '') + (x.A.atrasada ? '<span style="color:' + C.warn + '">⚠ ' : x.A.feriado ? '<span style="color:' + C.ok + '">🎌 ' : '<span style="color:' + C.ok + '">✓ ') + x.A.dia + ' ' + dm(x.A.data) + '</span>' + (x.F ? ' → ' + dm(x.F.data) : '');

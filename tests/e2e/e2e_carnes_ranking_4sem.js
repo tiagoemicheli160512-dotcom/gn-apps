@@ -100,7 +100,7 @@ const faixa = (u, campo) => { const a = (u.match(new RegExp(campo + '=gte\\.([\\
     const sems = JSON.parse(JSON.stringify(_carnesRank4.semanas));
     // devia = saída real ÷ fator → desvio conhecido. Pedreira: tudo bate. Norte: +20% na carne de sol.
     // São Gonçalo: vendidos em só 3 das 4 semanas → fica fora dizendo isso.
-    const monta = (w, k, fator) => { const d = w.porLoja[k]; const tot = {}; CARNES_DEF_HOME.forEach(c => { tot[c.key] = _carnesDoCorte(d.carnes, c.key).venda / (fator[c.key] || 1) / 7; }); d.vendDia = [0,1,2,3,4,5,6].map(() => ({ ...tot })); d.rodizioLancado = false; };
+    const monta = (w, k, fator) => { const d = w.porLoja[k]; const tot = {}; CARNES_DEF_HOME.forEach(c => { const r = _carnesDoCorte(d.carnes, c.key); tot[c.key] = (r.venda - r.entradas * gnCarnesDiario.PERDA_SALGA[c.key]) / (fator[c.key] || 1) / 7; }); d.vendDia = [0,1,2,3,4,5,6].map(() => ({ ...tot })); d.rodizioLancado = false; };
     sems.forEach((w, i) => { monta(w, 'PEDREIRA', {}); monta(w, 'NORTE SHOPPING', { carne_sol: 1.2 }); if (i > 0) monta(w, 'SÃO GONÇALO', {}); });
     const rk = _carnesRanking4(sems);
     return { modo: rk.modo, ordem: rk.ranq.map(x => x.nome), sg: (rk.fora.find(x => x.k === 'SÃO GONÇALO') || {}).motivo, p: _carnesRankValorTxt(rk, rk.ranq[0]) };

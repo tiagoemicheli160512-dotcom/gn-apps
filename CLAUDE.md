@@ -888,6 +888,40 @@ semana ainda não tem nomes, usa até 2 anteriores) contra as avaliações **fin
 - Em 17/12 só São Gonçalo estava em dia (93%); as outras 10 estavam entre 0% e 40%.
   Teste: `e2e_aval_ciclo.js`.
 
+## 🥩 Alerta diário das carnes (desde 28/12/2026)
+
+Pedido do dono: conferir contagem × vendidos dia a dia e "aparecer um alerta, igual o que eu envio", porque aba a loja não abre. `gn-carne-alerta.js`
+(Página Inicial e Check-list); a conta é a do `gnAcomp`, lá só se decide quem passou do limite (`REGRA.limite`: 5 kg na sol, 3 nas outras).
+- **Em teste: `REGRA.lojasDesde` vazio = só o mestre vê**, em Painel › Operação › 🥩 Carnes do dia. Ligar nas lojas = pôr a data, com ok do dono.
+- Loja (gerente e sub, das 11h30 em diante, um por dia): "li e entendi" não basta, tem que recontar ou explicar. **Nunca diz quanto deveria ter**, e o
+  acompanhamento da loja esconde o de hoje (`daLoja` → `esconder`). Falha de leitura não cobra; sem rede guarda e sobe; erro do banco dá "Responder depois".
+- Ontem saiu do limite e hoje voltou = contagem de ontem errada, não avisa. Chegou carne = pede para conferir a entrega, não fala em falta.
+- Recontagem grava em `checklist_carnes` pela função `gn_alerta_carnes_responder`, com o antigo guardado. A marca `<dia>RecEm` faz o Check-list aberto em
+  outro aparelho aceitar o número novo. Segunda-feira não aplica: aquela contagem só o mestre corrige.
+- `gn_alerta_diario` tem a coluna `assunto`: outro item diário (o dono quer expandir) entra com assunto novo e a sua função de resposta.
+Testes: `e2e_carne_alerta.js` e `tests/sql/alerta_diario_teste.sql`.
+
+## 🔎 Conferência das cadeias (desde 28/12/2026)
+
+Pedido do dono: "o número tem que estar exato em todas as cadeias". Toda noite às 4h50 o `pg_cron` roda `_gn_conf_rodar()` e guarda em
+`gn_conferencia` **só o que não bate**; o mestre lê em Painel › Operação › 🔎 Conferência (`gn-conferencia.js`, só desenho). **Só avisa.**
+- Caixa: comprovantes × Check-list × Gorjetas (ao centavo) e × total do sistema (mais de R$ 50); só dia com todos os caixas fechados.
+- Mercadoria: "em dobro" só quando o total **sem** o repetido bate com o valor da nota (repetir item não prova nada: Norte 021018 estava
+  certa); "maior" = 30% + R$ 50 acima do lançado. Nota liberada pelo mestre fica fora; número inventado (1234…) não serve de prova.
+- Carnes: aba × Entrega, só semana fechada, mais de 0,5 kg. O dia da entrega é `chegou_em` ou a confirmação, igual à aba.
+- Resolveu, some sozinho; sem resolver há mais de 7 dias vai para o topo. "Está certo" esconde até o valor mudar (`CONFERENCIA_ESTA_CERTO`).
+- Contagem × estoque não entra. Maglia e inativa fora. Começa em 14/12/2026.
+Testes: `e2e_conferencia.js` e `tests/sql/conferencia_teste.sql`.
+
+## Semana com dia fechado também fecha (desde 28/12/2026)
+
+A semana do Natal ficou sem resultado nas carnes: o fechamento exigia 7 dias de vendidos. Dia marcado em **🚫 Loja fechada no dia** vale venda
+zero já respondida: espera-se 7 − `gnDiasFechadosNaSemana(diasISO, loja, temLanc)` (`gn-lojas-config.js`), por loja. Dia **aberto** sem lançar
+continua segurando. Vale nas Carnes (tela, ranking, WhatsApp e PDF), Acompanhamento, Coca, Chopp, 🧮 Estoque e nos "N de 7 dias".
+Conta nova que feche semana pergunta a essa função, nunca `=== 7`.
+**Salga no fechamento** (mesmo dia, ok do dono): `_carnesVendidos` tira da saída a perda da carne que chegou (`PERDA_SALGA`: sol 6%, seca 30%),
+porque o vendido já vem em peso depois da salga. "Início + compras − contagem" e o kg por R$ mil continuam em peso cru. Teste: `e2e_semana_dia_fechado.js`.
+
 ## 📖 Cardápio novo — rascunho e botão Começar, loja por loja (desde 17/12/2026)
 
 Cardápio novo (PDF interno v11: 47 preços, 11 pratos novos, 3 saem — Acarajé do Gigante, Deu
