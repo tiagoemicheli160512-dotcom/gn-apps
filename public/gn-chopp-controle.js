@@ -66,6 +66,9 @@
       if (!a.length || !b.length) return { semContagem: !a.length ? sIni : sFim };
       if (dias[dias.length - 1] < o.inicio) return { antesDosVendidos: true };
       var tA = quando(a), tB = quando(b), out = {};
+      // Dia em que a loja não abriu não tem venda pra lançar.
+      var fech = o.loja && window.gnDiasFechadosNaSemana ? window.gnDiasFechadosNaSemana(dias, o.loja, function (d) {
+        return (o.vend || []).some(function (v) { return String(v.data).slice(0, 10) === d; }); }).length : 0;
       ['CLARO', 'VINHO'].forEach(function (tipo) {
         var entradas = (o.ent || []).filter(function (e) { return o.tipoDe(e) === tipo && e.criado_em > tA && e.criado_em <= tB; }).length;
         var vRows = (o.vend || []).filter(function (v) { return dias.indexOf(String(v.data).slice(0, 10)) >= 0; });
@@ -84,7 +87,7 @@
         });
         out[tipo] = fechar({ ini: a.filter(function (r) { return r.tipo === tipo; }).map(function (r) { return r.status; }),
                              fim: b.filter(function (r) { return r.tipo === tipo; }).map(function (r) { return r.status; }),
-                             entradas: entradas, litros: litros, diasVend: vRows.length, diasTotal: dias.length, porDia: porDia });
+                             entradas: entradas, litros: litros, diasVend: vRows.length, diasTotal: dias.length - fech, porDia: porDia });
       });
       return out;
     };

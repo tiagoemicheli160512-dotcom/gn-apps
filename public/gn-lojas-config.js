@@ -143,6 +143,13 @@ window.gnLojaFechadaEm = function (rows, iso, chaveLoja) {
 window.gnLojaFechada = function (iso, chaveLoja) {
   return window.gnLojaFechadaEm(window.GN_LOJAS_FECHADAS_BANCO || [], iso, chaveLoja);
 };
+// Dias da semana (lista de ISO) em que a loja NÃO abriu e nada foi lançado (28/12/2026: a semana do
+// Natal nunca fechava, porque o fechamento das carnes exigia 7 dias de vendidos). Quem fecha semana
+// espera (dias − estes): o dia fechado vale venda zero já respondida. temLanc(iso) opcional: dia
+// fechado com lançamento conta normalmente.
+window.gnDiasFechadosNaSemana = function (diasISO, chaveLoja, temLanc) {
+  return (diasISO || []).filter(function (d) { return !!window.gnLojaFechada(d, chaveLoja) && !(temLanc && temLanc(d)); });
+};
 // ── "ONTEM" É O ÚLTIMO DIA EM QUE A LOJA ABRIU (24/12/2026) ──────────────────────────
 // "Se faltou alguma informação [do dia 24], tem que cobrar normalmente. O que não pode ser
 // cobrado é o do dia 25 e do dia 1º" (dono). Quem cobra o dia anterior olhava só ontem: com
@@ -175,10 +182,10 @@ window.gnLojaFechada = function (iso, chaveLoja) {
   }
   var H = function (json) { var h = { apikey: window.GN_SB_KEY, Authorization: 'Bearer ' + window.GN_SB_KEY }; if (json) h['Content-Type'] = 'application/json'; return h; };
   var _carga = null, _cargaViva = false; // viva = em andamento ou terminou há menos de 3 s
-  // 60 dias pra trás (a trava do caixa olha dias antigos) e tudo pra frente.
+  // 400 dias pra trás (a trava do caixa olha dias antigos e a semana do Natal se consulta meses depois) e tudo pra frente.
   window.gnLojasFechadasCarregar = function () {
     if (!window.GN_SB_URL || typeof fetch !== 'function') return Promise.resolve(false);
-    var d = new Date(); d.setDate(d.getDate() - 60);
+    var d = new Date(); d.setDate(d.getDate() - 400);
     var desde = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     _cargaViva = true;
     var fim = function (v) { setTimeout(function () { _cargaViva = false; }, 3000); return v; };
