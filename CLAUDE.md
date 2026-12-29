@@ -1397,6 +1397,20 @@ segue inteira embaixo.
 - Número com dois separadores ("1.234,5") não é gravado: a linha pede para conferir.
 Teste: `e2e_contagem_lista.js` (compara o que vai pro Compras nas duas telas).
 
+## Lojas: digitado sem internet volta depois de fechar o app (desde 29/12/2026)
+
+Pedido do dono: "a segurança de dados, para que não se perca com a falta de internet". Reproduzido: contar sem internet,
+fechar o Lojas e abrir de novo com internet apagava o digitado, porque o reenvio só existia com o app aberto.
+`public/gn-lojas-pendente.js` (`gnPend`) guarda por loja, em `gn_lj_pend_<LOJA>`, só a **diferença** que a nuvem não confirmou
+(`pedidoAll`, `contAll`, `vendasAll`, `estIniAll`, `minAll`, entradas, empréstimos, avarias, devoluções e removidos).
+- Na 1ª leitura da nuvem em cada abertura, a nuvem entra inteira e a diferença por cima (`antes`/`depois` no `sbPull`).
+- `sbPush` não envia antes dessa 1ª leitura: a cópia do aparelho pode ser de dias atrás e cobria número novo.
+- Mesmo campo mudado em dois aparelhos: fica o da nuvem e a loja vê os dois números (`#gnPendChoque`).
+- Estoque soma a diferença; se a nuvem já está igual ao daqui, não soma de novo (resposta do envio perdida).
+- Vale 8 dias. Campo novo que o `sbPush` passar a enviar precisa entrar nas listas do topo do arquivo.
+- Não cobre a linha da OUTRA loja num empréstimo feito sem internet (`sbPushLoja`): segue como era.
+Teste: `e2e_lojas_digitado_sem_internet.js`.
+
 ## Contagem: número impossível e fila que não se repete (desde 29/12/2026)
 
 Bangu, 28/12: um envio com número grande demais foi recusado 420 vezes em 34 minutos, calado. Em `gn-lojas.html`:

@@ -286,6 +286,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 <script src="gn-presenca.js"></script>
 <script src="gn-lojas-menu.js"></script>
 <script src="gn-lojas-nf-numero.js"></script>
+<script src="gn-lojas-pendente.js"></script>
 <script src="gn-alerta-video.js"></script>
 <script src="gn-alerta-lojas.js"></script>
 <script src="gn-letras.js"></script>
@@ -1636,6 +1637,7 @@ function sbPush() {
   // da nuvem enquanto o push ainda estava em voo — apagando silenciosamente o que acabou
   // de ser registrado (ex.: Saída pra Terceiros sumindo minutos depois de criada).
   sbEditVersion++;
+  if (window.gnPend) gnPend.agendar();
   const lojaDoEnvio = loja;
   return _sbUmPorVez(lojaDoEnvio, () => _sbPushAgora(lojaDoEnvio));
 }
@@ -1645,6 +1647,14 @@ async function _sbPushAgora(loja) {
   const versionAoIniciar = sbEditVersion;
   const soDaPuxada = versionAoIniciar === _sbVersaoDaPuxada + 1;
   const statusAntes = sbStatus;
+  // Antes da 1ª leitura da nuvem nesta abertura, a cópia do aparelho pode ser de dias atrás: enviar agora
+  // devolvia número velho. O digitado fica anotado (gn-lojas-pendente.js) e sobe assim que a leitura chegar.
+  if (window.gnPend && LOJAS.includes(loja) && !gnPend.puxou(loja)) {
+    if (statusAntes === 'erro') sbPull(true);
+    if (sbRetryTimer) clearTimeout(sbRetryTimer);
+    sbRetryTimer = setTimeout(sbPush, 8000);
+    return;
+  }
   try {
     sbStatus = "conectando"; updateSyncIndicator();
     // Mescla com o all_data mais recente da nuvem antes de gravar — outros apps (Home,
@@ -1652,7 +1662,7 @@ async function _sbPushAgora(loja) {
     // caixa_conferencias, fotos_caixa_sistema etc.), fora do payload conhecido aqui.
     // Sobrescrever sem mesclar apagava esses campos silenciosamente a cada autosave —
     // era o motivo do card "Enviar XML do mês" no painel voltar mesmo já confirmado.
-    let estIniAllMerged, estFoto;
+    let estIniAllMerged, estFoto, retrato = null;
     for (let tent = 0; ; tent++) {
     const { allData: baseAllData, rev } = await _fetchLinhaAtual(loja);
     estFoto = _fotoEst(estIniAll);
@@ -1688,6 +1698,7 @@ async function _sbPushAgora(loja) {
       // atualiza a cada sbPull (20s) — ele podia sobrescrever de volta uma marcação feita
       // minutos antes no outro app.
     };
+    if (window.gnPend) retrato = gnPend.retrato(loja, payload);
     const mergedAllData = { ...baseAllData, ...payload };
     if (rev != null && _sbNadaMudou(baseAllData, payload)) break;   // igual ao que está na nuvem
     const revVisto = _sbRevVisto[loja];
@@ -1705,6 +1716,7 @@ async function _sbPushAgora(loja) {
     // confirmar, senão uma falha de rede deixaria o baseline avançado sem o dado ter
     // realmente chegado na nuvem, incorrendo o próximo cálculo de delta.
     _aplicarEstEnviado(estIniAllMerged, estFoto);
+    if (window.gnPend) gnPend.enviado(loja, retrato);
     if (!soDaPuxada) _sbEnviosComEdicao++;
     if (statusAntes === 'erro') showToast('✅ Sincronizado com a nuvem novamente.', '', 2500);
     // Só marca como sincronizado até a versão que existia quando este push começou —
@@ -1824,11 +1836,19 @@ async function sbPull(silent) {
     // Um envio confirmou enquanto esta puxada estava no ar: a resposta pode ser de antes dele, e
     // aplicá-la voltava a contagem recém-digitada (e o autoSave do fim regravava a velha).
     const respostaVelha = _sbEnviosComEdicao !== enviosAntes;
+    let adiou = false, recuperou = 0;             // digitado sem internet, de antes de fechar o app, que entrou por cima da nuvem
+    const minhaLeve = _sbLojaLeve();
     if (Array.isArray(rows)) {
       rows.forEach(row => {
         const d = row.all_data || {};
+        const acompanha = !!window.gnPend && LOJAS.includes(row.loja) && (!minhaLeve || row.loja === minhaLeve);
+        const guardado = acompanha ? gnPend.antes(row.loja) : null;
+        // 1ª leitura da loja nesta abertura: a nuvem entra inteira e o digitado por cima. Com envio dela no ar
+        // (empréstimo), fica para a próxima leitura.
+        const adiar = guardado !== null && !!_sbFilaEnvio[row.loja], primeira = guardado !== null && !adiar;
+        if (adiar) adiou = true;
         // Aplicada pela metade (edição pendente ou envio no ar): não conta como vista, volta na próxima.
-        if (row.rev != null && !_sbFilaEnvio[row.loja] && !(row.loja === loja && (sbTemPendente() || respostaVelha))) _sbRevVisto[row.loja] = row.rev;
+        if (row.rev != null && !_sbFilaEnvio[row.loja] && !(row.loja === loja && !primeira && (sbTemPendente() || respostaVelha))) _sbRevVisto[row.loja] = row.rev;
         else delete _sbRevVisto[row.loja];
         // MASTER_CONFIG: fichas e insumos customizados
         if (row.loja === "MASTER_CONFIG") {
@@ -1847,7 +1867,7 @@ async function sbPull(silent) {
         // nuvem (sbTemPendente), pula o merge dos campos desta mesma loja — senão o
         // polling de 20s (ou um pull manual) sobrescrevia contagem/pedido digitados há
         // poucos segundos com a versão antiga que ainda estava na nuvem.
-        const pulaMeusCamposPendentes = row.loja === loja && (sbTemPendente() || respostaVelha);
+        const pulaMeusCamposPendentes = row.loja === loja && !primeira && (sbTemPendente() || respostaVelha || adiar);
         if (d.estIniAll && !pulaMeusCamposPendentes) {
           // Só aplicar semanas da semana atual em diante (evita valores fantasma de semanas passadas)
           const hoje = getMonday(new Date());
@@ -1904,7 +1924,11 @@ async function sbPull(silent) {
         if (d.minAll) Object.keys(d.minAll).forEach(l => {
           minAll[l] = Object.assign({}, minAll[l]||{}, d.minAll[l]);
         });
+        if (primeira || (acompanha && !pulaMeusCamposPendentes && !_sbFilaEnvio[row.loja])) recuperou += gnPend.depois(row.loja, guardado, d);
       });
+      // Leitura boa e a loja não veio: ainda não tem linha na nuvem. Nada a esperar.
+      if (window.gnPend && !adiou && LOJAS.includes(loja) && !gnPend.puxou(loja)) recuperou += gnPend.depois(loja, gnPend.antes(loja), null);
+      if (window.gnPend && !adiou && !minhaLeve) gnPend.leuTudo();
     }
     sbStatus = "online"; sbLastError = "";
     updateSyncIndicator();
@@ -1912,7 +1936,7 @@ async function sbPull(silent) {
     // antes de qualquer render ou cálculo (ver reconciliarTransferAll).
     reconciliarTransferAll();
     const trocouNome = _reaplicarVinculosEntradas();
-    const semEdicao = !sbTemPendente();
+    const semEdicao = !sbTemPendente() && !recuperou;
     // Nada novo na nuvem: não há o que guardar nem reenviar (de 2 em 2 min salva por garantia).
     if (!Array.isArray(rows) || rows.length || trocouNome || Date.now() - _sbSalvouNaPuxada >= SB_SALVAR_SEM_NOVIDADE_MS) {
       _sbSalvouNaPuxada = Date.now();
@@ -1960,6 +1984,7 @@ function _reaplicarVinculosEntradas() {
 /* Agenda envio (debounce) após qualquer alteração local */
 function sbScheduleSync() {
   sbEditVersion++;
+  if (window.gnPend) gnPend.agendar();
   if (sbSyncTimer) clearTimeout(sbSyncTimer);
   sbSyncTimer = setTimeout(sbPush, 1500);
 }
@@ -5589,7 +5614,7 @@ function _iniciarVigiaHorario() {
 function prevWeek()  { if (!_podeNavSemana()) return; semana = addDays(semana, -7); checklistFat = null; checklistVendasItens = null; if(tab==="vendas") loadChecklistFat(); if(tab==="pedido") _carregarEstAntHistorico(); render(); }
 function nextWeek()  { if (!_podeNavSemana()) return; semana = addDays(semana,  7); checklistFat = null; checklistVendasItens = null; if(tab==="vendas") loadChecklistFat(); if(tab==="pedido") _carregarEstAntHistorico(); render(); }
 function irParaSemana(isoStr) { semana = new Date(isoStr); tab = "relatorio"; render(); }
-function changeLoja(v) { if (lojaForcada) return; loja = v; tab = "home"; checklistFat = null; checklistVendasItens = null; _epGruposAbertos.clear(); notasEntrega = []; _epNotasAbertas.clear(); render(); _epProcessarFila(); _pedSyncFilaProcessar(); }
+function changeLoja(v) { if (lojaForcada) return; loja = v; tab = "home"; checklistFat = null; checklistVendasItens = null; _epGruposAbertos.clear(); notasEntrega = []; _epNotasAbertas.clear(); if (window.gnPend) { gnPend.abrir(loja); if (gnPend.tem(loja)) sbScheduleSync(); } render(); _epProcessarFila(); _pedSyncFilaProcessar(); }
 function carregarPermissaoLoja() {
   try {
     var s = JSON.parse(localStorage.getItem('gn_session_v1') || 'null');
@@ -14896,6 +14921,8 @@ try {
     if (p.lookup) lookup  = p.lookup;
   }
 } catch(e) {}
+// Digitado sem internet que ficou guardado ao fechar o app: volta para a tela já na abertura.
+try { if (window.gnPend) gnPend.abrir(loja); } catch(e) {}
 render();
 
 /* Aplicar mapeamentos e fatores padrão se ainda não configurados */
@@ -16797,6 +16824,7 @@ if (!verificarSessao()) {
     }, 100);
   } else {
     carregarPermissaoLoja();
+    try { if (window.gnPend) gnPend.abrir(loja); } catch(e) {}
     carregarPermissaoAbas();
     carregarPermissaoSemana();
     // Sessão retomada (recarregou o app, voltou de outro app): a trava do feriado tem que

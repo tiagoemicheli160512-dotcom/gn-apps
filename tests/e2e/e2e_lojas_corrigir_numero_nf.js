@@ -87,6 +87,8 @@ const PESSOAS = { Renata: { nome: 'Renata', cargo: 'gerente', loja: 'CAXIAS', pe
       _entregasVencidasAtivas = []; _barrisSemPendente = false; _emprestVencidosAtivos = [];
       _atualizarTravaEntregas = async () => {};
       document.querySelectorAll('body > div').forEach(d => { if (/trava|bloqueio|overlay/i.test(d.id || '')) d.remove(); });
+      // A cobrança dos Vendidos abre sozinha alguns segundos depois e não é o assunto daqui.
+      const st = document.createElement('style'); st.textContent = '#gn-vend-overlay{display:none!important}'; document.head.appendChild(st);
       await _carregarNfFaltando(true); await _atualizarTravaNotaFiscal();
       goTab('entradas');
     }, [opts.loja || 'CAXIAS']);
