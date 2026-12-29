@@ -8066,11 +8066,37 @@ const CAMPOS_CONTAGEM_PEDIDO = ['cx', 'und', 'atual'];
 // dentro do histórico de estoque seria pior que o número velho.
 function _pedidoEhCampoContagem(field) { return CAMPOS_CONTAGEM_PEDIDO.includes(String(field)); }
 
+// Número que não existe em loja nenhuma (dedo a mais no teclado). Limite folgado de propósito: a
+// maior contagem de verdade é 18.000 (3.000 por caixa). O banco recusa a partir de 10 milhões.
+const PED_NUM_MAX = 100000, PED_TOTAL_MAX = 1000000;
+function _pedNumImpossivel(e, fator) {
+  const n = f => parseFloat((e || {})[f]) || 0, f = fator || 1;
+  return ['cx', 'und', 'atual', 'pedidoCx', 'pedidoUnd'].some(c => n(c) >= PED_NUM_MAX)
+    || n('cx') * f + n('und') >= PED_TOTAL_MAX || n('pedidoCx') * f + n('pedidoUnd') >= PED_TOTAL_MAX;
+}
+// true = tem item impossível: diz quais são, abre o primeiro e nada é enviado.
+function _pedBarrarImpossiveis() {
+  const pedido = getPedido();
+  const ruins = getProdutosPedidoOrdenados().filter(p => _pedNumImpossivel(pedido[p.item], getFatorPedido(p)));
+  if (!ruins.length) return false;
+  alert('⚠️ Confira ' + (ruins.length === 1 ? 'este número' : 'estes números') + ' antes de enviar:\n\n'
+    + ruins.map(p => {
+      const e = pedido[p.item], v = f => parseFloat(e[f]) || 0;
+      return '• ' + p.produto + ': ' + [v('cx') || v('atual'), v('und'), v('pedidoCx'), v('pedidoUnd')].filter(x => x > 0).map(x => x.toLocaleString('pt-BR')).join(' + ');
+    }).join('\n')
+    + '\n\nO número está grande demais. Corrija e envie de novo. O resto da contagem está salvo.');
+  _pedidoMostrarItem(ruins[0].item);
+  const el = document.querySelector('[data-pid="' + ruins[0].item + '"]');
+  if (el) el.scrollIntoView({ block: 'center' });
+  return true;
+}
+
 function setPedidoVal(itemId, field, val) {
   const k = lojaKey();
   if (!pedidoAll[k]) pedidoAll[k] = {};
   if (!pedidoAll[k][itemId]) pedidoAll[k][itemId] = {cx:0, und:0, pedidoCx:0, pedidoUnd:0, obs:''};
   pedidoAll[k][itemId][field] = val;
+  if (field !== 'obs' && parseFloat(val) >= PED_NUM_MAX) showToast('⚠️ Número grande demais. Confira o que digitou.', 'warn', 5000);
   if (_pedidoEhCampoContagem(field)) {
     const vazio = val === '' || val === null || val === undefined || !isFinite(parseFloat(val));
     // Apagar o campo desmarca: quem limpou não contou. Só desmarca se os OUTROS campos de
@@ -9041,44 +9067,108 @@ function _pedSyncFilaSalvar() {
     window.gnLogError && window.gnLogError('pedSyncFila:semEspaco', new Error(r));
   }
 }
+// Lote = { em: 'AAAA-MM-DD' do envio, itens }. Até 29/12/2026 era só a lista de itens, sem o dia.
+const _pedLoteItens = l => Array.isArray(l) ? l : ((l && l.itens) || []);
 function _pedSyncFilaAdicionar(produtosParaSync) {
   if (!_pedSyncFila[loja]) _pedSyncFila[loja] = [];
-  _pedSyncFila[loja].push(produtosParaSync);
+  _pedSyncFila[loja].push({ em: wkKey(new Date()), itens: produtosParaSync });
   _pedSyncFilaSalvar();
   _pedSyncFilaProcessar();
 }
-async function _pedSyncFilaProcessar() {
-  if (_pedSyncRetryTimer) { clearTimeout(_pedSyncRetryTimer); _pedSyncRetryTimer=null; }
+// Envio novo do mesmo dia (ou lote antigo, sem dia): o item que está nele sai do que esperava na
+// fila, senão o número velho chegaria depois e cobriria o novo.
+function _pedSyncFilaSuperar(produtosNovos) {
   const fila = _pedSyncFila[loja] || [];
   if (!fila.length) return;
+  const hoje = wkKey(new Date()), novos = new Set(produtosNovos.map(x => String(x.prod.item)));
+  _pedSyncFila[loja] = fila.map(l => {
+    if (!Array.isArray(l) && l.em !== hoje) return l;
+    const resto = _pedLoteItens(l).filter(x => !novos.has(String(x.prod.item)));
+    return Array.isArray(l) ? resto : { em: l.em, itens: resto };
+  }).filter(l => _pedLoteItens(l).length);
+  _pedSyncFilaSalvar();
+}
+// Lote de antes de 29/12/2026 preso por número impossível: não diz o dia, e a loja já mandou outro
+// por cima. Item que tem contagem gravada de 28/12 em diante fica com ela.
+async function _pedLoteAntigoPreso(lote) {
+  if (!Array.isArray(lote) || !lote.some(x => _pedNumImpossivel(x, x.fator))) return lote;
+  await _carregarCatalogo();
+  const slug = LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_');
+  const rows = await _sbRequestTudo('gn_contagens_pedido?loja_slug=eq.' + encodeURIComponent(slug)
+    + '&data_contagem=gte.2026-12-28&select=catalogo_id&order=id');
+  const tem = new Set((rows || []).map(r => r.catalogo_id));
+  return lote.filter(x => !tem.has(_resolverCatalogoId(x.prod)));
+}
+let _pedSyncProcessando = false;
+async function _pedSyncFilaProcessar() {
+  if (_pedSyncRetryTimer) { clearTimeout(_pedSyncRetryTimer); _pedSyncRetryTimer=null; }
+  if (_pedSyncProcessando) { _pedSyncRetryTimer = setTimeout(_pedSyncFilaProcessar, 8000); return; }
+  const lj = loja;
+  const fila = _pedSyncFila[lj] || [];
+  if (!fila.length) return;
+  _pedSyncProcessando = true;
   let houveErro=false;
-  for (const lote of [...fila]) {
-    try {
-      const r = await _sincronizarComPedidos(lote);
-      if (r && r.erros > 0) throw new Error('erros='+r.erros);
-      _pedSyncFila[loja] = (_pedSyncFila[loja]||[]).filter(x => x !== lote);
-      _pedSyncFilaSalvar();
-    } catch(e) {
-      houveErro = true;
+  const recusados = [];
+  try {
+    for (const lote of [...fila]) {
+      // Trocou de loja no meio: o envio usa a loja aberta, então o resto espera.
+      if (loja !== lj) { houveErro = true; break; }
+      // Um envio novo pode ter tirado este lote da fila enquanto o anterior subia.
+      if (!(_pedSyncFila[lj] || []).includes(lote)) continue;
+      try {
+        const itens = _pedLoteItens(await _pedLoteAntigoPreso(lote));
+        if (loja !== lj) { houveErro = true; break; }
+        const r = itens.length ? await _sincronizarComPedidos(itens, Array.isArray(lote) ? null : lote.em) : null;
+        if (r && r.erros > 0) throw new Error('erros='+r.erros);
+        if (r && r.recusados) recusados.push(...r.recusados);
+        _pedSyncFila[lj] = (_pedSyncFila[lj]||[]).filter(x => x !== lote);
+        _pedSyncFilaSalvar();
+      } catch(e) {
+        houveErro = true;
+      }
     }
-  }
+  } finally { _pedSyncProcessando = false; }
+  if (recusados.length) _pedAvisarRecusados(recusados);
   if (houveErro) _pedSyncRetryTimer = setTimeout(_pedSyncFilaProcessar, 8000);
 }
+function _pedAvisarRecusados(nomes) {
+  const l = [...new Set(nomes)];
+  window.gnLogError && window.gnLogError('pedSync:recusado', new Error(loja + ': ' + l.join(', ').slice(0, 300)));
+  alert('⚠️ ' + (l.length === 1 ? 'Este item não foi aceito' : 'Estes itens não foram aceitos') + ' no app Pedidos:\n\n'
+    + l.map(n => '• ' + n).join('\n') + '\n\nO resto foi enviado. Confira o número e envie de novo.');
+}
+// O banco recusou o VALOR (códigos 22 e 23 do Postgres): repetir dá sempre o mesmo erro.
+const _pedRecusaDeValor = e => /"code":\s*"2[23]/.test(String((e && e.message) || ''));
+// Grava a lista. Recusada pelo valor, divide ao meio até achar a linha ruim: ela volta na
+// resposta e as outras são gravadas. Falta de internet continua sendo erro (tenta de novo depois).
+async function _pedGravarLinhas(path, linhas) {
+  try {
+    await sbRequest(path, { method: 'POST', headers: { 'Prefer': 'return=minimal,resolution=merge-duplicates' }, body: JSON.stringify(linhas) });
+    return [];
+  } catch (e) {
+    if (!_pedRecusaDeValor(e)) throw e;
+    if (linhas.length === 1) return linhas;
+    const m = linhas.length >> 1;
+    return (await _pedGravarLinhas(path, linhas.slice(0, m))).concat(await _pedGravarLinhas(path, linhas.slice(m)));
+  }
+}
 
-async function _sincronizarComPedidos(produtosSync) {
+// dia: o do envio que ficou na fila. Sem ele, vale hoje.
+async function _sincronizarComPedidos(produtosSync, dia) {
   // produtosSync: [{prod, cx, und, pedidoCx, pedidoUnd, fator, contado}]
   await _carregarCatalogo();
   const pedidoDB = await _buscarOuCriarPedidoAtivo();
   const lojaSlug = LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_');
-  const hoje = wkKey(new Date());
+  const hoje = dia || wkKey(new Date());
   // Semana real de hoje (não a variável "semana", que já avança 7 dias a cada confirmação —
   // Urgência/Finalizar chamam avancarSemana() no fim, então uma 2ª confirmação no mesmo dia
   // já rodava com "semana" adiantada, fazendo o Est.ant "enxergar" a própria contagem de
   // hoje como se fosse a da semana anterior. A linha gravada usa "hoje" (data real) pra
   // data_contagem, então o histórico buscado abaixo tem que usar a mesma referência.
-  const semanaHojeMonday = getMonday(new Date());
+  const semanaHojeMonday = getMonday(dia ? new Date(dia + 'T12:00:00') : new Date());
 
   const contagens = [];
+  const recusados = [], nomePorCatalogo = {};
   const itens = [];
   const naoSincronizados = []; // itens com dado real que não têm vínculo no catálogo — não podem ser perdidos em silêncio
   const kAntSinc = loja + "|" + wkKey(addDays(semanaHojeMonday, -7));
@@ -9102,6 +9192,8 @@ async function _sincronizarComPedidos(produtosSync) {
     if (estoqueAtual === 0 && qtdPedida === 0 && !contado) return;
     const catalogoId = _resolverCatalogoId(prod);
     if (!catalogoId) { naoSincronizados.push(prod.produto); return; }
+    nomePorCatalogo[catalogoId] = prod.produto;
+    if (_pedNumImpossivel({ cx, und, pedidoCx, pedidoUnd }, fator)) { recusados.push(prod.produto); return; }
     const destSinc = mapeamentoPedido[String(prod.item)] || prod.produto.trim().toUpperCase();
     const ulEstoque = estAntHist[catalogoId] ?? null;
     // Ped. Ant = entradas de mercadoria (NF) recebidas na semana anterior pra esse item —
@@ -9136,23 +9228,17 @@ async function _sincronizarComPedidos(produtosSync) {
   let erros = 0;
   if (contagens.length > 0) {
     try {
-      await sbRequest('gn_contagens_pedido?on_conflict=catalogo_id,loja_slug,data_contagem', {
-        method: 'POST',
-        headers: { 'Prefer': 'return=minimal,resolution=merge-duplicates' },
-        body: JSON.stringify(contagens)
-      });
+      (await _pedGravarLinhas('gn_contagens_pedido?on_conflict=catalogo_id,loja_slug,data_contagem', contagens))
+        .forEach(l => recusados.push(nomePorCatalogo[l.catalogo_id]));
     } catch(e) { erros++; }
   }
   if (itens.length > 0) {
     try {
-      await sbRequest('gn_pedido_itens?on_conflict=pedido_id,catalogo_id,loja_slug', {
-        method: 'POST',
-        headers: { 'Prefer': 'return=minimal,resolution=merge-duplicates' },
-        body: JSON.stringify(itens)
-      });
+      (await _pedGravarLinhas('gn_pedido_itens?on_conflict=pedido_id,catalogo_id,loja_slug', itens))
+        .forEach(l => recusados.push(nomePorCatalogo[l.catalogo_id]));
     } catch(e) { erros++; }
   }
-  return { contagens: contagens.length, itens: itens.length, erros, naoSincronizados };
+  return { contagens: contagens.length, itens: itens.length, erros, naoSincronizados, recusados };
 }
 
 /* Sincroniza Ped.ant (ul_pedido) no app Pedidos assim que uma nota é lançada — sem
@@ -9246,6 +9332,8 @@ async function confirmarPedido(modo) {
     activeEl.blur();
     await new Promise(r => setTimeout(r, 40)); // aguarda oninput/onblur processar
   }
+  // De novo aqui: na prévia do Finalizar também se digita (itens sem contagem).
+  if (_pedBarrarImpossiveis()) return;
 
   // 2. Desabilitar botões — feedback visual; a trava de verdade é _confirmandoPedido
   document.querySelectorAll('[onclick*="_abrirPreviaConfirmar"],[onclick*="confirmarPedido"]').forEach(b => { b.disabled = true; b.style.opacity = '0.5'; });
@@ -9338,6 +9426,7 @@ async function confirmarPedido(modo) {
   // a não ser que a loja confirmasse tudo de novo do zero.
   let syncResult = null;
   if (produtosParaSync.length > 0) {
+    _pedSyncFilaSuperar(produtosParaSync);
     try {
       syncResult = await _sincronizarComPedidos(produtosParaSync);
       if (syncResult && syncResult.erros > 0) _pedSyncFilaAdicionar(produtosParaSync);
@@ -9430,6 +9519,8 @@ async function confirmarPedido(modo) {
       body: JSON.stringify({ loja, itens: naoSinc, modo, criado_por: usuarioAtual ? usuarioAtual.nome : '' })
     }).catch(() => {});
   }
+
+  if (syncResult && syncResult.recusados && syncResult.recusados.length && !syncResult.erros) _pedAvisarRecusados(syncResult.recusados);
 
   // 9. Gerar Excel apenas no modo final
   if (modo === 'final') {
@@ -9536,6 +9627,7 @@ function _abrirPreviaConfirmar(modo) {
   const prods = getProdutosPedidoOrdenados();
   const itens = prods.filter(p => _pedidoPreenchido(pedido[p.item] || {}));
   if (itens.length === 0) { showToast('Nenhum item preenchido.', 'warn', 3000); return; }
+  if (_pedBarrarImpossiveis()) return;
   const totalCusto = itens.reduce((s, p) => {
     const e = pedido[p.item] || {};
     return s + ((parseFloat(e.cx) || parseFloat(e.atual) || 0) * (p.custo || 0));
