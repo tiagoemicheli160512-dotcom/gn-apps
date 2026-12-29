@@ -13,7 +13,15 @@ const BANGU = { 47: sem(4500, eq().concat(horista, parada)), 48: sem(4500, eq())
 const CAXIAS = { 47: sem(9000, eq(), { dist: 'NÃO' }), 48: sem(9000, eq().concat(pes('Beto', 'Setor Novo'))), 49: sem(9000, eq()), 50: sem(9000, eq()) };
 CAXIAS[47].funcs[1] = pes('Sara', 'Salão', 1);
 const DADOS = [['BANGU', BANGU], ['CAXIAS', CAXIAS], ['MAGLIA', { 50: sem(5000, eq()) }], ['ITAQUERA', {}]].map(([loja, all_data]) => ({ loja, all_data }));
+// Servido por http: sob file:// o Chromium às vezes perde o localStorage no reload (ver _env.js).
+const path = require('path'), DIR = path.dirname(C.pub('gn-home.html'));
+const srv = require('http').createServer((q, r) => {
+  const f = path.join(DIR, path.basename(decodeURIComponent(q.url.split('?')[0])));
+  if (!fs.existsSync(f) || !fs.statSync(f).isFile()) { r.writeHead(404); return r.end(); }
+  r.writeHead(200, { 'content-type': { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css' }[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r);
+});
 (async () => {
+  await new Promise(z => srv.listen(0, '127.0.0.1', z)); const RAIZ = 'http://127.0.0.1:' + srv.address().port + '/';
   const b = await chromium.launch(C.CHROMIUM ? { executablePath: C.CHROMIUM } : {});
   const abrir = async (cargo, larg, tema) => {
     const x = await b.newContext({ viewport: { width: larg, height: 800 }, isMobile: larg < 768, hasTouch: true, timezoneId: 'America/Sao_Paulo', deviceScaleFactor: process.env.GN_FOTOS ? 2 : 1 });
@@ -22,7 +30,7 @@ const DADOS = [['BANGU', BANGU], ['CAXIAS', CAXIAS], ['MAGLIA', { 50: sem(5000, 
     const rede = [];
     await x.route('**/rest/v1/**', r => { rede.push(r.request().method() + ' ' + r.request().url()); return r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }); });
     const p = await x.newPage(), erros = []; p.setDefaultTimeout(8000); p.on('pageerror', e => erros.push(e.message));
-    await p.goto('file://' + C.pub('gn-home.html')); await C.esperarApp(p, ['LOJAS_LISTA', '_dashTab', 'DASH_GRUPOS'], ['renderDashboard', '_setDashTab']);
+    await p.goto(RAIZ + 'gn-home.html'); await C.esperarApp(p, ['LOJAS_LISTA', '_dashTab', 'DASH_GRUPOS'], ['renderDashboard', '_setDashTab']);
     const montar = () => p.evaluate(([dados, cargo]) => {
       session = { id: 1, nome: 'Dono', cargo, loja: 'GERAL', permissoes: { master: true } }; masterLoja = null;
       ['login-screen', 'login'].forEach(i => { const e = document.getElementById(i); if (e) e.style.display = 'none'; });
@@ -95,7 +103,7 @@ const DADOS = [['BANGU', BANGU], ['CAXIAS', CAXIAS], ['MAGLIA', { 50: sem(5000, 
   const gravou = a.rede.filter(u => !/^GET|gn_nota_gravar/.test(u));
   check('nada foi gravado, e o simulador nem fala com o banco', !gravou.length && !/fetch|rpc|SB_URL/.test(fs.readFileSync(C.pub('gn-comissao-pontos.js'), 'utf8')), gravou);
   await p.tap('.st[data-s="ASG"] button:last-child'); await p.reload(); await C.esperarApp(p, ['LOJAS_LISTA', '_dashTab', 'DASH_GRUPOS'], ['renderDashboard', '_setDashTab']); await a.montar(); await p.waitForTimeout(500);
-  check('reabriu o app: loja e pontos como ficaram', (await p.inputValue('#pts-loja')) === 'CAXIAS' && (await p.inputValue('.st[data-s="ASG"] input')) === '3');
+  check('reabriu o app: loja e pontos como ficaram', (await p.inputValue('#pts-loja')) === 'CAXIAS' && (await p.inputValue('.st[data-s="ASG"] input')) === '3', await p.evaluate(() => [localStorage.getItem('gn_pontos_sim'), document.getElementById('pts-loja').value, gnPontos.estado.P.ASG]));
   await p.evaluate(() => { _dashComissoesAll = null; renderDashboard(); }); check('sem os dados ainda: carregando, sem erro', !(await p.$('#pts')));
   await p.evaluate(() => { _dashComissoesAll = []; renderDashboard(); }); check('sem leitura: diz que não deu', /Não deu para ler as gorjetas/.test(await txt(p)));
   check('sem erro de JavaScript', !a.erros.length, a.erros); await a.x.close();
