@@ -50,5 +50,5 @@ const totais = Object.fromEntries(CORTES.map(k => [k, 10]));
   check('sem o dia marcado como fechado: continua exigindo 7', !b.b.completo && b.b.deDias === 7 && b.modo === 'razao' && /6\/7 dias/.test(b.wpp), b.b);
   check('sem erro de JavaScript', !a.erros.length && !b.erros.length, [a.erros, b.erros]);
   await browser.close();
-  console.log('\n' + ok + ' OK, ' + falhou + ' FALHA(S)'); process.exit(falhou ? 1 : 0);
+  console.log('\n' + ok + ' ok, ' + falhou + ' falhou'); process.exit(falhou ? 1 : 0);
 })();

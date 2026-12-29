@@ -161,5 +161,5 @@ const json = (r, x, s) => r.fulfill({ status: s || 200, contentType: 'applicatio
   check('recontagem vale sobre o aparelho parado; edição feita depois dela vale; sem recontagem, como sempre', mg[0] === 79.5 && mg[1] === '81' && mg[2] === '60', mg);
   check('Check-list abre sem erro com o arquivo novo', !p.erros.length, p.erros);
   await b.close();
-  console.log(`\n${ok} OK, ${falhou} FALHA(S)`); process.exit(falhou ? 1 : 0);
+  console.log(`\n${ok} ok, ${falhou} falhou`); process.exit(falhou ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

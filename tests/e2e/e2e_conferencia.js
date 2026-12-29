@@ -85,5 +85,5 @@ const base = () => ({ rodada: { em: '2026-12-29T07:50:00Z', dias_caixa: 129, loj
     await ctx.close();
   }
   await browser.close();
-  console.log('\n' + ok + ' OK, ' + falhou + ' FALHA(S)'); process.exit(falhou ? 1 : 0);
+  console.log('\n' + ok + ' ok, ' + falhou + ' falhou'); process.exit(falhou ? 1 : 0);
 })();
