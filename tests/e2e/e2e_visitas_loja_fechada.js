@@ -128,8 +128,8 @@ const VISITAS = [
     check(T + 'só a Bangu fica fechada; a Boulevard segue prevista', /Obra na cozinha/.test(dia) && (dia.match(/não conta como visita perdida/g) || []).length === 1 && (dia.match(/Visita prevista/g) || []).length === 1, dia);
     await foto('3-uma-loja-fechada');
     await page.evaluate(() => _visDiaFechar());
-    const q29 = await quad('2026-12-29').innerText();
-    check(T + 'o quadrado do dia mostra Bangu fechada e Boulevard planejada', /Bangu\s*fechada/.test(q29) && /📅 Boulevard/.test(q29) && !/Loja fechada/.test(q29), q29);
+    const q29 = (await quad('2026-12-29').innerText()).replace(/\u00AD/g, '');   // hífen invisível do quadrado
+    check(T + 'o quadrado do dia mostra Bangu fechada e Boulevard planejada', /Bangu\s*fechada/.test(q29) && /📅\s*Boulevard/.test(q29) && !/Loja fechada/.test(q29), q29);
 
     for (const w of larguras) { await page.setViewportSize({ width: w, height: tela.height }); check(T + `loja fechada sozinha também cabe (${w} px)`, await cabe('2026-12-29')); }
     await foto('3b-calendario-uma-loja');
@@ -178,7 +178,7 @@ const VISITAS = [
     // ══ 8. Visita de verdade em dia fechado: aparece e conta ══
     cen.vis = VISITAS.concat([visita('z1', '2026-12-25', 'Itaquera')]);
     await abrir('calendario', '2026-12');
-    const q = await quad('2026-12-25').innerText();
+    const q = (await quad('2026-12-25').innerText()).replace(/\u00AD/g, '');
     check(T + 'visita real no dia fechado aparece com a hora, junto da marca', /Itaquera/.test(q) && /09:00/.test(q) && /Loja fechada/.test(q), q);
     r = await rel();
     check(T + 'e conta: 2 visitas, planos 2 de 4', /\*2\*/.test(r.txt.split('Lojas visitadas')[0]) && /\(2\/4\)/.test(r.txt) && /Itaquera ✓ Confirmada/.test(r.txt), r.txt.slice(0, 900));
