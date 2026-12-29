@@ -55,7 +55,7 @@
   // Uma frase para cada uma das outras. Aba nova sem frase aparece só com o nome.
   var FRASES = {
     bi: 'O resumo do mês: venda, DRE, cancelamentos e ocorrências.', comp27: 'A venda de 2027 contra a de 2026.', metas: 'A meta do mês de cada loja.',
-    domingos: 'Quem ficou sem a folga de domingo, e o motivo.', ocorr: 'Faltas, atestados e advertências.', ferias: 'Férias da gerência e da equipe.',
+    pontos: 'Simulador: quanto cada setor ganharia por pontos. Não muda nada nas lojas.', domingos: 'Quem ficou sem a folga de domingo, e o motivo.', ocorr: 'Faltas, atestados e advertências.', ferias: 'Férias da gerência e da equipe.',
     xadrez: 'Simula a troca de gerentes entre lojas.', banco: 'O banco de horas do mês.', extra: 'Os extras que as lojas pagaram.',
     nota: 'A nota de disciplina de cada loja.', google: 'As avaliações do Google.', historico: 'O que mudou ou foi apagado nas lojas.', cadeias: 'Caixa, notas e carnes que não batem.', carnesdia: 'Contagem de carne contra os vendidos, dia a dia.', efeito: 'O que melhorou depois das travas.', trios: 'Cachê, couvert e saldo das bandas.',
     acomp: 'Carnes e bebidas do dia nas lojas.', barris: 'Os barris de chopp e a validade.', vendidos: 'Os itens vendidos por loja.', avarias: 'O que quebrou ou estragou.',

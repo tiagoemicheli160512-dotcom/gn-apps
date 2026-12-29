@@ -68,7 +68,7 @@
         });
       });
       out.push({ i: i, pool: c.poolRateio, deFaltas: Math.max(0, c.poolRateio - outros), rateado: c.funcCalc.reduce(function (t, f) { return t + f.rateio; }, 0),
-        saidas: saidas, poolExtra: soma(true), poolOutras: soma(false), faltas: dias, quem: quem, retido: c.retido });
+        saidas: saidas, poolExtra: soma(true), poolOutras: soma(false), faltas: dias, quem: quem, retido: c.retido, calc: c });
       saldo = c.retido - saidas.reduce(function (t, s) { return t + s.valor; }, 0);
     }
     return out;

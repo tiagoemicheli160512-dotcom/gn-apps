@@ -2286,6 +2286,16 @@ Pedido do dono, prévia aprovada: 33 faltas seguidas de uma pessoa (Pedreira) s�
 - Só lê semana **salva**. Dia que a loja não mexe fica PRESENTE: loja que não marca falta não aparece no aviso.
 Teste: `e2e_faltas_seguidas.js`.
 
+## 🎯 Pontos: simulador de comissão por pontos (Painel › Equipe, desde 29/12/2026)
+
+Pedido do dono: "sem ligar a nada na loja, só ficasse mesmo como um simulador". `public/gn-comissao-pontos.js`. **Só o cargo mestre vê a aba** (o
+`abas` do grupo Equipe é um `get`), só lê e não fala com o banco: usa `_dashComissoesAll` e a `calcSemana` do Gorjetas por `gnExtraPool.poolDaLoja`
+(`calc`). Os pontos ficam no aparelho (`gn_pontos_sim`). Nenhuma regra daqui vale nas lojas.
+- 4 últimas semanas fechadas. Valor do ponto = líquido da semana ÷ pontos de todos; falta e meia cota pesam na proporção de hoje (`cota` ÷ maior cota).
+- Pontos de garçom, gerente, cozinha e ASG são do dono; os outros setores (`SUG`) e setor novo (5) são sugestão, e a tela diz.
+- Balizador (`limitar`): sobe de meio em meio ponto só o setor que cairia mais que o limite, sem inverter a ordem dos setores.
+Teste: `e2e_painel_pontos.js`.
+
 ## Painel — modo iniciante (desde 28/12/2026)
 
 Pedido do dono: treinar alguém novo sem a pessoa se perder nas 35 abas; prévia aprovada ("Gostei, pode construir"). `public/gn-painel-iniciante.js`,
