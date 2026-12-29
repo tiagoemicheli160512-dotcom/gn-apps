@@ -211,5 +211,5 @@
 
   window.gnCarnesDiario = { DIAS: DIAS, DIAS_LABEL: DIAS_LABEL, PERDA_SALGA: PERDA_SALGA, MARGEM_KG: MARGEM_KG,
     HORA_CONTAGEM: 11, dias: dias, previsao: previsao, resumo: resumo, contagens: contagens, entradas: entradas,
-    entradasPorContagem: entradasPorContagem, totaisPelasFichas: totaisPelasFichas, baseFichas: baseFichas, CARNE_ITEM: CARNE_ITEM };
+    entradasPorContagem: entradasPorContagem, totaisPelasFichas: totaisPelasFichas, kgPorUnidade: kgPorUnidade, baseFichas: baseFichas, CARNE_ITEM: CARNE_ITEM };
 })();

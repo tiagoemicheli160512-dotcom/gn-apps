@@ -1248,6 +1248,8 @@ select option { background: var(--graf2); color: var(--txt); }
           <input id="cancelMotivo" type="text" placeholder="Ex: trocou o rodízio por meia porção">
         </div>
       </div>
+      <!-- Qual prato e se ficou pronto (gn-caixa-prato.js, 29/12/2026): é o que liga o cancelamento ao controle de carnes. -->
+      <div id="cancelPrato" style="margin-bottom:10px"></div>
       <!-- Nome + senha, não texto livre: o nome gravado passa a ser o que a validação
            devolve, não o que foi digitado. Sem isso, "quem autorizou" é só um nome que
            qualquer um escreve — e é um campo que autoriza dinheiro saindo. -->
@@ -1279,6 +1281,14 @@ select option { background: var(--graf2); color: var(--txt); }
            cancelamento e ele está lançado, ou alguém assina que não houve. Sem um dos
            dois, o caixa não fecha. -->
       <div id="semCancelBox"></div>
+    </div>
+    <!-- Prato que voltou ou foi refeito sem cancelar no sistema: gasta carne e não aparecia em lugar nenhum.
+         Sem valor, não mexe no caixa e não impede fechar (gn-caixa-prato.js). -->
+    <div class="secao" id="secRefeito" style="display:none">
+      <h3>Prato que voltou ou foi refeito</h3>
+      <div style="font-size:12px;color:var(--mut);margin-bottom:8px;line-height:1.45">Só o que não foi cancelado no sistema. Não mexe no valor do caixa.</div>
+      <div id="listaRefeito"></div>
+      <div id="refeitoForm"></div>
     </div>
     <!-- Transferências de mesa. Mesmo desenho do cancelamento (lança assinado com senha, ou
          alguém assina que não houve), porque o problema é o mesmo: sem resposta obrigatória,
@@ -1520,7 +1530,7 @@ const _exigeJustificativa = cat => SAIDAS_COM_JUSTIFICATIVA.includes(cat);
 const _semJustificativa = s => _exigeJustificativa(s.categoria) &&
   !(s.justificativa && s.justificativa.trim().length >= JUSTIFICATIVA_MIN);
 
-const S = { user: null, loja: null, turnoSel: null, fech: null, comprovantes: [], saidas: [], supr: [], notas10: [], cancel: [], transf: [], bandAtiva: null, modoConsulta: false, confAtual: null, _saidasFechId: null };
+const S = { user: null, loja: null, turnoSel: null, fech: null, comprovantes: [], saidas: [], supr: [], notas10: [], cancel: [], transf: [], refeito: [], bandAtiva: null, modoConsulta: false, confAtual: null, _saidasFechId: null };
 
 const LOJA_CHK_MAP = Object.fromEntries(GN_LOJAS.map(l=>[l.userKey,l.chkKey]));
 const LOJA_COM_MAP = Object.fromEntries(GN_LOJAS.map(l=>[l.userKey,l.comKey]));
@@ -1692,7 +1702,7 @@ function $(id) { return document.getElementById(id); }
 // desviada. Leitura (GET) e o resto (checklist_diario, gn_lojas, rpc) seguem direto.
 // ⚠ Gravação nova numa dessas tabelas tem que ter esta forma: tabela pura no POST, e
 // tabela?id=eq.<id> no PATCH/DELETE. Outra forma cai no caminho direto e o banco recusa.
-const _CX_GRAVA = /^(gn_caixa_(?:fechamento|comprovante|despesa|suprimento|gorjeta|cancelamento|transferencia))(?:\?id=eq\.([^&]+))?$/;
+const _CX_GRAVA = /^(gn_caixa_(?:fechamento|comprovante|despesa|suprimento|gorjeta|cancelamento|refeito|transferencia))(?:\?id=eq\.([^&]+))?$/;
 // Gravações nas tabelas do caixa: quantas estão no ar e quantas já houve. A atualização de 30 s
 // usa isso pra jogar fora a resposta que saiu antes de um lançamento (ver refreshCaixaVivo).
 let _cxGravando = 0, _cxGravacoes = 0;
@@ -1756,7 +1766,7 @@ async function _cxGravar(path, tabela, id, opts) {
     if (window.gnLogError) window.gnLogError('caixa:gravou-sem-cracha', recusa);
     return r;
   } catch (e) {
-    if (e.status === 401 || e.status === 403) { _cxDiretoFechado = true; throw recusa; }
+    if (e.status === 401 || e.status === 403) { if (tabela !== 'gn_caixa_refeito') _cxDiretoFechado = true; throw recusa; }   // a dos refeitos já nasce fechada
     if (opts.method === 'POST' && e.codigo === '23505') {   // reenvio do que já tinha gravado
       const ja = await _sbDireto(`${tabela}?id=eq.${opts.body.id}&select=*`);
       if (ja && ja.length) return ja;
@@ -1995,7 +2005,7 @@ async function abrirCaixa() {
 async function carregarFilhos() {
   const fid = S.fech.id;
   const comKey = LOJA_COM_MAP[S.loja] || S.loja;
-  const [c, s, n, d, lojaConf, cancel, transf] = await Promise.all([
+  const [c, s, n, d, lojaConf, cancel, transf, refeito] = await Promise.all([
     sb(`gn_caixa_comprovante?fechamento_id=eq.${fid}&select=*&order=criado_em`),
     sb(`gn_caixa_despesa?fechamento_id=eq.${fid}&select=*&order=criado_em`),
     sb(`gn_caixa_suprimento?fechamento_id=eq.${fid}&select=*&order=criado_em`),
@@ -2003,11 +2013,13 @@ async function carregarFilhos() {
     sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=${gnCampos('caixa_conferencias')}`).then(gnComAllData).catch(() => null),
     sb(`gn_caixa_cancelamento?fechamento_id=eq.${fid}&select=*&order=criado_em`).catch(() => []),
     sb(`gn_caixa_transferencia?fechamento_id=eq.${fid}&select=*&order=criado_em`).catch(() => []),
+    sb(`gn_caixa_refeito?fechamento_id=eq.${fid}&select=*&order=criado_em`).catch(() => []),
   ]);
   S.comprovantes = c || []; S.saidas = s || []; S.supr = n || []; S.notas10 = d || [];
   _carregarGarconsEscala();   // sem await: a lista de garçons não segura a abertura do caixa
   S.cancel = cancel || [];
   S.transf = transf || [];
+  S.refeito = refeito || [];
   _pfJuntarPendentes();
   S._saidasFechId = fid;
   const conferencias = lojaConf?.[0]?.all_data?.caixa_conferencias || {};
@@ -2042,7 +2054,7 @@ async function refreshCaixaVivo() {
     if (_pfLoad().length) { _cxFundo = true; try { await flushPending(); } finally { _cxFundo = false; } }
     if (!S.fech || S.fech.id !== fid || _cxGravando) return;
     const _gravAntes = _cxGravacoes;
-    const [f, c, s, n, d, cancel, transf] = await Promise.all([
+    const [f, c, s, n, d, cancel, transf, refeito] = await Promise.all([
       sb(`gn_caixa_fechamento?id=eq.${fid}&select=*`),
       sb(`gn_caixa_comprovante?fechamento_id=eq.${fid}&select=*&order=criado_em`),
       sb(`gn_caixa_despesa?fechamento_id=eq.${fid}&select=*&order=criado_em`),
@@ -2050,12 +2062,14 @@ async function refreshCaixaVivo() {
       sb(`gn_caixa_gorjeta?fechamento_id=eq.${fid}&select=*&order=criado_em`),
       sb(`gn_caixa_cancelamento?fechamento_id=eq.${fid}&select=*&order=criado_em`).catch(() => null),
       sb(`gn_caixa_transferencia?fechamento_id=eq.${fid}&select=*&order=criado_em`).catch(() => null),
+      sb(`gn_caixa_refeito?fechamento_id=eq.${fid}&select=*&order=criado_em`).catch(() => null),
     ]);
     // Alguém lançou, corrigiu ou trocou de caixa enquanto esta leitura estava no ar: ela é de
     // antes, e aplicar tiraria da tela o que acabou de ser lançado. A próxima vem em 30 s.
     if (!S.fech || S.fech.id !== fid || _cxGravando || _cxGravacoes !== _gravAntes) return;
     // Lançamento ainda na fila offline não pode ser varrido pelo que voltou do servidor.
     if (cancel) S.cancel = cancel.concat(S.cancel.filter(x => x._pendente));
+    if (refeito) S.refeito = refeito;
     if (transf) S.transf = transf.concat(S.transf.filter(x => x._pendente));
     if (f && f.length) {
       const statusMudou = S.fech.status !== f[0].status;
@@ -2360,13 +2374,14 @@ function renderTudo() {
         </div>`
       : `<div style="flex:0 0 100%;font-size:11px;color:var(--err);margin-top:3px;font-weight:600">⚠️ Sem foto do cupom — trava o fechamento</div>`;
     listaCancel.innerHTML = S.cancel.length ? S.cancel.slice().reverse().map(x =>
-      `<div class="linha-item" style="flex-wrap:wrap"><div class="desc">${escHtmlCx(window.gnCancelMotivoTexto ? (window.gnCancelMotivoTexto(x) || '—') : (x.motivo || '—'))}<small>Autorizado por ${escHtmlCx(x.autorizado_por || '—')}</small></div>
+      `<div class="linha-item" style="flex-wrap:wrap"><div class="desc">${escHtmlCx(window.gnCancelMotivoTexto ? (window.gnCancelMotivoTexto(x) || '—') : (x.motivo || '—'))}${window.gnCaixaPrato && gnCaixaPrato.rotulo(x) ? `<small>${escHtmlCx(gnCaixaPrato.rotulo(x))}</small>` : ''}<small>Autorizado por ${escHtmlCx(x.autorizado_por || '—')}</small></div>
       <div class="val">${money(x.valor)}${_pend(x)}</div>${_fotoCancelBtn(x)}${S.modoConsulta ? '' : `<button class="del" onclick="excluir('gn_caixa_cancelamento','${x.id}','cancel')">✕</button>`}${_fotoCancelThumb(x)}</div>`).join('')
       : '<div class="vazio">Nenhum cancelamento.</div>';
     $('cancelQtd').textContent = String(S.cancel.length);
     $('cancelTotal').textContent = money(cancelTotal());
     renderSemCancelamento();
   }
+  if (window.gnCaixaPrato) gnCaixaPrato.render();
 
   const listaTransf = $('listaTransf');
   if (listaTransf) {
@@ -3781,13 +3796,14 @@ async function carregarHistorico() {
 // Bloco de cancelamentos pros relatórios (WhatsApp, PDF e impressora). Sem isto o
 // registro ficaria só na tela de quem lançou, e o motivo/autorização nunca chegaria a
 // quem confere.
-function _txtCancelamentos() {
+function _txtCancelamentos() { return _txtCancelLista() + (window.gnCaixaPrato ? gnCaixaPrato.texto() : ''); }
+function _txtCancelLista() {
   if (!S.cancel.length) {
     return semCancelamentoDeclarado()
       ? `CANCELAMENTOS\n  Dia sem cancelamento (declarado por ${S.fech.sem_cancelamento_por})`
       : 'CANCELAMENTOS\n  Nenhum lançado — e sem declaração de "dia sem cancelamento"';
   }
-  const linhas = S.cancel.map(x => `  ${money(x.valor)} — ${(window.gnCancelMotivoTexto ? window.gnCancelMotivoTexto(x) : x.motivo) || '—'} (aut.: ${x.autorizado_por || '—'})`).join('\n');
+  const linhas = S.cancel.map(x => `  ${money(x.valor)} — ${(window.gnCancelMotivoTexto ? window.gnCancelMotivoTexto(x) : x.motivo) || '—'}${window.gnCaixaPrato && gnCaixaPrato.rotulo(x) ? ' · ' + gnCaixaPrato.rotulo(x) : ''} (aut.: ${x.autorizado_por || '—'})`).join('\n');
   return `CANCELAMENTOS (${S.cancel.length})\n${linhas}\n  Total: ${money(cancelTotal())}`;
 }
 
@@ -3877,7 +3893,7 @@ async function reimprimirDoHome(id) {
   // ela só mandou reimprimir.
   const antes = { fech: S.fech, turnoSel: S.turnoSel, modoConsulta: S.modoConsulta,
     comprovantes: S.comprovantes, saidas: S.saidas, supr: S.supr, notas10: S.notas10,
-    cancel: S.cancel, transf: S.transf };
+    cancel: S.cancel, transf: S.transf, refeito: S.refeito };
   try {
     const rows = await sb(`gn_caixa_fechamento?id=eq.${id}&select=*`);
     if (!rows || !rows.length) { toast('Caixa não encontrado.'); return; }
@@ -4801,19 +4817,20 @@ async function addCancelamento() {
   const categoria = $('cancelCategoria').value;
   const nome = $('cancelAutorNome').value.trim();
   const senha = $('cancelAutorSenha').value;
-  const falta = _cancelFalta(v, motivo, nome, senha, categoria);
+  const falta = _cancelFalta(v, motivo, nome, senha, categoria) || (window.gnCaixaPrato ? gnCaixaPrato.falta() : '');
   $('cancelMsg').textContent = falta;
   if (falta) return;
   const { u, erro } = await _verificarAssinatura(nome, senha, 'gn-caixa:cancelamento');
   if (erro) { $('cancelMsg').textContent = erro; return; }
   // O nome gravado é o que a validação devolveu, não o digitado: é isso que impede
   // lançar um cancelamento no nome de quem não autorizou.
-  const body = { fechamento_id: S.fech.id, valor: v, motivo, motivo_categoria: categoria, autorizado_por: u.nome };
+  const body = { fechamento_id: S.fech.id, valor: v, motivo, motivo_categoria: categoria, autorizado_por: u.nome, ...(window.gnCaixaPrato ? gnCaixaPrato.dados() : {}) };
   try {
     const row = await _cxInserir('gn_caixa_cancelamento', _cxMesmaTentativa(body));
     _cxPor('cancel', row);
     $('cancelVal').value = ''; $('cancelMotivo').value = ''; $('cancelAutorNome').value = ''; $('cancelAutorSenha').value = '';
     $('cancelCategoria').selectedIndex = 0;
+    if (window.gnCaixaPrato) gnCaixaPrato.limpar();
     // "Dia sem cancelamento" e um cancelamento lançado não podem coexistir.
     if (semCancelamentoDeclarado()) await desfazerSemCancelamento();
     renderTudo(); toast('Cancelamento registrado por ' + u.nome);
@@ -5809,6 +5826,7 @@ function _arrPorTabela(tabela){
   if(tabela==='gn_caixa_gorjeta') return 'notas10';
   if(tabela==='gn_caixa_cancelamento') return 'cancel';
   if(tabela==='gn_caixa_transferencia') return 'transf';
+  if(tabela==='gn_caixa_refeito') return 'refeito';
   return null;
 }
 // Um reenvio por vez: "Salvar" junto com a volta da internet mandava a fila duas vezes. E a fila
@@ -5917,6 +5935,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').then(function(reg) { reg.update(); }).catch(function() {});
 }
 </script>
+<script src="gn-caixa-prato.js"></script>
 <script src="gn-caixa-cover.js"></script>
 <script src="gn-caixa-menu.js"></script>
 <!-- A informação abre por cima, com voltar (pedido do Tiago em 26/12/2026). -->

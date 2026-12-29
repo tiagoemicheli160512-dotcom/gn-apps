@@ -436,6 +436,18 @@ Teste: `e2e_caixa_cover.js`.
 cadastrada no dia em que costumam ter (4+ das últimas 8 semanas). Só lê; "Não vai ter" é por aparelho e por semana. A agenda é
 importada uma vez por mês no Pedidos › Trios / Bandas. Teste: `e2e_painel_bandas.js`.
 
+## 🍽️ Carne nos pratos cancelados ou refeitos (desde 29/12/2026)
+
+Pedido do dono: saber quais pratos cancelados levam carne e quantos quilos. Medido antes: na Nova América os cancelamentos **lançados**
+de 4 semanas somam no máximo 2,3 kg; a diferença de uma semana foi 94 kg. Por isso existe também o prato que voltou sem cancelar.
+- **Caixa** (`gn-caixa-prato.js`): o cancelamento diz o prato, a quantidade e se chegou a ficar pronto (`itens`, `ficou_pronto`; `itens`
+  `[]` = não era comida, nulo = não respondido). É obrigatório para lançar; sem o cardápio (internet) lança como antes.
+- **"Prato voltou ou foi refeito"** (`gn_caixa_refeito`, só pela `gn_caixa_gravar`): sem valor, sem senha, não mexe no caixa nem impede fechar.
+- **Acompanhamento** (Home da loja e Painel, `gn-carne-cancelada.js`): coluna "Cancelado" por dia, quanto da falta explica, lista, WhatsApp e PDF.
+  Quilos pela ficha (`gnCarnesDiario.kgPorUnidade`), só do que ficou pronto. **A diferença do controle não muda**: é a mesma em todas as telas.
+- No Caixa não aparece quilo: a gramatura do cadastro (`gn_vendidos_itens.gramas`) difere da ficha em alguns pratos. Maglia fora.
+Testes: `e2e_caixa_prato.js`, `e2e_carne_cancelada.js` e `tests/sql/prato_cancelado_teste.sql`.
+
 ## Caixa — valor do sistema por bandeira é obrigatório (caixas a partir de 26/12/2026)
 
 Pedido do dono (23/12), pra sempre dar pra confrontar com o sistema: bandeira com lançamento no app e

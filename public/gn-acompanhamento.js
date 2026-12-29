@@ -217,6 +217,8 @@
       window.gnRodizio ? window.gnRodizio.carregar() : Promise.resolve(null),
       window.gnCarnesDiario && window.gnCarnesDiario.baseFichas ? window.gnCarnesDiario.baseFichas() : Promise.resolve(null),
       window.gnLojasFechadasPronto ? window.gnLojasFechadasPronto().catch(function () {}) : null,
+      // Pratos cancelados ou refeitos (29/12/2026): só informa; nenhuma diferença muda por causa deles.
+      window.gnCarneCancelada ? window.gnCarneCancelada.buscar(iniISO, fimISO, lojas.length === 1 ? lojas[0].userKey : '').catch(function () { return null; }) : null,
     ]).then(function (r) {
       var baseF = r[9];   // cadastro + fichas: o vendido de carne sai das fichas (só itens ativos)
       // Rodízio travado (gn-rodizio.js): do dia da trava em diante não desconta carne de sol.
@@ -287,7 +289,13 @@
           p.coca = (coca.porLoja || {})[k] || {};
           delete p.carnesRow;
         });
-        return { iniISO: iniISO, fimISO: fimISO, diasISO: diasISO, off: off, hojeIdx: iniISO === W ? (agora.getDay() + 6) % 7 : 99, W: W, W1: W1, QUI: QUI, porLoja: porLoja, cocaNomes: cocaNomes, erros: erros, rodizioEncerradoDesde: (rodCfg && rodCfg.encerrado_desde) || null,
+        var CC = window.gnCarneCancelada, okCanc = !!(CC && Array.isArray(r[11]) && baseF);
+        if (okCanc) {
+          var cadPor = {}; baseF.cad.forEach(function (c) { cadPor[c.id] = c; });
+          var canc = CC.calcular(r[11], diasISO, function (id) { return cadPor[id] ? G.kgPorUnidade(cadPor[id], baseF.fd).kg : null; }, norm);
+          Object.keys(porLoja).forEach(function (k) { porLoja[k].cancelada = canc[k] || CC.vazio(); });
+        }
+        return { iniISO: iniISO, fimISO: fimISO, diasISO: diasISO, off: off, hojeIdx: iniISO === W ? (agora.getDay() + 6) % 7 : 99, W: W, W1: W1, QUI: QUI, porLoja: porLoja, cocaNomes: cocaNomes, erros: erros, canceladaErro: !!CC && !okCanc, rodizioEncerradoDesde: (rodCfg && rodCfg.encerrado_desde) || null,
                  vigente: iniISO === W, custos: cst };
       });
     });
@@ -448,9 +456,11 @@
         (res.erros.length ? '<div style="font-size:10.5px;color:' + COR.falta.fg + ';margin-bottom:6px">Parte dos dados não carregou (' + esc(res.erros.join(', ')) + ') — o que falta aparece como "sem dado".</div>' : '') +
         (so1 ? gradeUmaLoja(res, ks[0], st) : '<div style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table style="border-collapse:collapse;width:100%">' + cab + linhas + '</table></div>') +
         '<div class="acomp-detalhe" style="margin-top:10px;max-width:100%;overflow-x:auto">' + (st.sel ? detalhe(res, res.porLoja[st.sel.k], ITENS[st.sel.i]) : '') + '</div>' +
+        (window.gnCarneCancelada ? window.gnCarneCancelada.html(res, ks) : '') +
         '<div style="font-size:9.5px;color:var(--t3,#64748b);margin-top:8px;line-height:1.5">Carnes: o número grande é o saldo da semana (a soma das diferenças dos dias), com margem de ' + ((window.gnCarnesDiario || {}).MARGEM_KG || 1) + ' kg e entrada já sem a perda da salga; "dias −x · +y" embaixo = faltou num dia e sobrou no outro, quase sempre carne contada um dia depois. Chopp em canecas: canecas que os barris usados renderiam (' + CANECAS() + ' por barril) × canecas vendidas, tolerância de ¼ de barril (' + Math.round(CANECAS() / 4) + ' canecas). Coca: fecha na segunda, com a contagem nova (até 6 un ou 5% é "bate"). Os mesmos números das abas Carnes, Barris e Vendidos do Painel.' + (res.custos ? ' Falta em R$: só as faltas, pelo custo do catálogo (carne por kg, barril ÷ ' + CANECAS() + ' canecas, Coca pela caixa) — a parte do CMV que dá pra medir hoje (a ficha técnica do app só tem as carnes, o chopp e a Coca).' : '') + '</div>' +
       '</div>';
     var q = function (sel, fn) { var x = el.querySelector(sel); if (x) x.onclick = function () { fn(el); }; };
+    if (window.gnCarneCancelada) window.gnCarneCancelada.ligar(el, res, ks);
     q('.acomp-rel-wpp', relWpp); q('.acomp-rel-pdf', relPdf); q('.acomp-rel-pdfwpp', relPdfWpp);
     el.querySelectorAll('.acomp-fmt-b').forEach(function (b) { b.onclick = function () { st.formato = b.dataset.fmt; try { localStorage.setItem('gn_acomp_rel_fmt', st.formato); } catch (_) {} desenhar(el); }; });
     el.querySelectorAll('.acomp-rel-loja').forEach(function (c) { c.onchange = function () {
@@ -492,21 +502,23 @@
       var c = p.carnes[it.key];
       if (!c) return cab + '<div style="font-size:11.5px;color:var(--t3,#64748b)">Sem contagem de carnes nesta semana.</div>';
       var kg = function (v) { return v === null || v === undefined ? '—' : fmt(v, 1); };
+      var CC = p.cancelada && window.gnCarneCancelada;   // coluna Cancelado: só informa
       var linhas = c.dias.map(function (x) {
         // Semana em curso: o dia que ainda não chegou fica em branco (não é "sem dado").
-        if (x.i > res.hojeIdx) return '<tr data-status="futuro"><td style="' + tdS + ';text-align:left;font-weight:800;color:var(--t3,#64748b)">' + esc(x.label) + '</td><td colspan="6" style="' + tdS + ';text-align:center;color:var(--t3,#64748b)">·</td></tr>';
+        if (x.i > res.hojeIdx) return '<tr data-status="futuro"><td style="' + tdS + ';text-align:left;font-weight:800;color:var(--t3,#64748b)">' + esc(x.label) + '</td><td colspan="' + (CC ? 7 : 6) + '" style="' + tdS + ';text-align:center;color:var(--t3,#64748b)">·</td></tr>';
         var difTxt = x.dif === null ? (x.status === 'sem_contagem' ? 'sem contagem' : esc(x.motivo || '—')) : (x.status === 'ok' ? '✓ ' : '') + (x.dif > 0 ? '+' : x.dif < 0 ? '−' : '') + fmt(Math.abs(x.dif), 1) + (x.compensa ? ' ↔' : '');
         return '<tr data-status="' + x.status + '"><td style="' + tdS + ';text-align:left;font-weight:800">' + esc(x.label) + '</td>' +
           '<td style="' + tdS + '">' + kg(x.baseValor) + (x.base !== null && x.base !== x.i - 1 ? '<span style="font-size:9px;color:var(--t3,#64748b)"> (' + esc((window.gnCarnesDiario.DIAS_LABEL || [])[x.base]) + ')</span>' : '') + '</td>' +
           '<td style="' + tdS + ';color:var(--txt-green,#15803d)">' + (x.entLiq ? '+' + kg(x.entLiq) : '—') + '</td>' +
           '<td style="' + tdS + '">' + (x.esperado === null && !x.vend ? '—' : '−' + kg(x.vend)) + '</td>' +
+          (CC ? '<td class="acomp-canc-dia" style="' + tdS + ';color:var(--txt-amber,#92400e)">' + (function (v) { return v ? fmt(v, 2) : '—'; })(CC.daLinha(p.cancelada, it.key, x)) + '</td>' : '') +
           '<td style="' + tdS + ';font-weight:800">' + kg(x.esperado) + '</td>' +
           '<td style="' + tdS + ';font-weight:800">' + kg(x.contado) + '</td>' +
           '<td style="' + tdS + ';font-weight:800;color:' + corDe(x.compensa ? 'sem_dado' : x.status) + '">' + difTxt + '</td></tr>';
       }).join('');
       return cab + '<div style="font-size:10.5px;color:var(--t3,#64748b);margin-bottom:4px">Estoque inicial (contagem de segunda): <b>' + kg(c.contagens[0]) + ' kg</b>. Cada linha: contagem anterior + o que chegou − vendidos = o que deveria ter; contado; diferença.</div>' +
-        (function () { var sd = saldoSemana(c); return sd.dias ? '<div class="acomp-saldo" style="font-size:12px;font-weight:800;color:' + corDe(Math.abs(sd.saldo) <= ((window.gnCarnesDiario || {}).MARGEM_KG || 1) ? 'ok' : sd.saldo < 0 ? 'falta' : 'sobra') + ';margin-bottom:6px">Saldo da semana: ' + (sd.saldo > 0 ? '+' : sd.saldo < 0 ? '−' : '') + fmt(Math.abs(sd.saldo), 1) + ' kg <span style="font-weight:400;color:var(--t3,#64748b);font-size:10.5px">(a soma da coluna Diferença' + (sd.falta && sd.sobra ? ' — falta num dia e sobra no outro costuma ser carne contada um dia depois' : '') + ')</span></div>' : ''; })() +
-        '<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;min-width:430px"><tr><th style="' + thS + ';text-align:left">Dia</th><th style="' + thS + '">Anterior</th><th style="' + thS + '">Entrou</th><th style="' + thS + '">Vendido</th><th style="' + thS + '">Teórico</th><th style="' + thS + '">Físico</th><th style="' + thS + '">Diferença</th></tr>' + linhas + '</table></div>' +
+        (function () { var sd = saldoSemana(c); return sd.dias ? '<div class="acomp-saldo" style="font-size:12px;font-weight:800;color:' + corDe(Math.abs(sd.saldo) <= ((window.gnCarnesDiario || {}).MARGEM_KG || 1) ? 'ok' : sd.saldo < 0 ? 'falta' : 'sobra') + ';margin-bottom:6px">Saldo da semana: ' + (sd.saldo > 0 ? '+' : sd.saldo < 0 ? '−' : '') + fmt(Math.abs(sd.saldo), 1) + ' kg <span style="font-weight:400;color:var(--t3,#64748b);font-size:10.5px">(a soma da coluna Diferença' + (sd.falta && sd.sobra ? ' — falta num dia e sobra no outro costuma ser carne contada um dia depois' : '') + ')</span></div>' + (CC ? CC.frase(p.cancelada, it.key, sd.saldo) : '') : ''; })() +
+        '<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;min-width:' + (CC ? 480 : 430) + 'px"><tr><th style="' + thS + ';text-align:left">Dia</th><th style="' + thS + '">Anterior</th><th style="' + thS + '">Entrou</th><th style="' + thS + '">Vendido</th>' + (CC ? '<th style="' + thS + '" title="Pratos prontos cancelados ou refeitos">Cancelado</th>' : '') + '<th style="' + thS + '">Teórico</th><th style="' + thS + '">Físico</th><th style="' + thS + '">Diferença</th></tr>' + linhas + '</table></div>' +
         '<div style="font-size:9.5px;color:var(--t3,#64748b);margin-top:4px">"Seg seg." é o fechamento: a contagem da segunda seguinte. ↔ falta e sobra do mesmo tamanho em dias seguidos: contagem atrasada, não é perda.</div>';
     }
     if (it.tipo === 'chopp') {
