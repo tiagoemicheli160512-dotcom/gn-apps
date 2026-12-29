@@ -35,6 +35,7 @@
     url: '/gn-versao.json',
     intervaloMs: 5 * 60 * 1000,      // conferência com a tela visível
     ociosoMs: 3 * 60 * 1000,         // "sem ninguém mexer" pra atualizar sozinho
+    ociosoRedeMs: 15 * 1000,         // idem, quando a internet voltou depois de abrir sem ela
     reavaliarMs: 20 * 1000,          // com versão nova pendente, de quanto em quanto reavalia
     tetoModalMs: 15 * 60 * 1000,     // modal/trava aberto sem nada digitado: libera depois disso ocioso
     escondidoValeMs: 20 * 60 * 1000, // campo digitado que saiu da vista (tela de login, aba escondida) deixa de segurar depois disso
@@ -47,7 +48,10 @@
   var app = (location.pathname.split('/').pop() || 'index.html');
   if (!/\.html$/.test(app)) app = app ? app + '.html' : 'index.html';
 
-  var base = null;          // impressão digital lida ao abrir
+  // Impressão digital desta página: a lida ao abrir ou, se ela veio da cópia guardada (sem internet), a da cópia.
+  // Sem isso, na volta da rede a versão nova viraria a base e a cópia velha ficaria aberta sem se atualizar.
+  var base = window.GN_SEM_REDE && window.GN_SEM_REDE.id || null;
+  var motivoRede = false;   // aberto sem internet e ela voltou: recarrega com as mesmas regras (gn-sem-rede.js)
   var pendente = false;     // saiu versão nova e ainda não recarregou
   var ultimaChecagem = 0;
   var checando = false;
@@ -193,7 +197,7 @@
     if (document.visibilityState === 'hidden') return; // decide quando voltar
     var ocioso = Date.now() - ultimaInteracao;
     var motivo = motivoParaEsperar(ocioso);
-    var podeSozinho = !motivo && !recarregouHaPouco() && (origem === 'voltou' || ocioso >= CFG.ociosoMs);
+    var podeSozinho = !motivo && !recarregouHaPouco() && (origem === 'voltou' || ocioso >= (motivoRede ? CFG.ociosoRedeMs : CFG.ociosoMs));
     if (podeSozinho) { aplicar(); return; }
     mostrarFaixa();
     if (!timerPendente) timerPendente = setInterval(function () { tentar('relogio'); }, CFG.reavaliarMs);
@@ -210,7 +214,7 @@
       'display:flex;align-items:center;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,.35);max-width:92vw;width:max-content;' +
       'font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.3';
     var txt = document.createElement('span');
-    txt.textContent = '🔄 Versão nova do app';
+    txt.textContent = motivoRede ? '📶 A internet voltou' : '🔄 Versão nova do app';
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.id = 'gn-versao-nova-btn';
@@ -248,6 +252,7 @@
     cfg: CFG,
     checar: checar,
     tentar: tentar,
+    voltouRede: function () { motivoRede = true; pendente = true; tentar('rede'); },
     motivoParaEsperar: function () { return motivoParaEsperar(Date.now() - ultimaInteracao); },
     estado: function () {
       return { ativo: ativo, app: app, base: base, pendente: pendente, escritasNoAr: escritasNoAr,
