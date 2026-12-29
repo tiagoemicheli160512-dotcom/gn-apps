@@ -257,7 +257,7 @@
     h += '<div class="ca-sm"><button type="button" data-cp="sem" data-v="' + base + '" aria-pressed="' + (P.off === base) + '">Esta semana</button><button type="button" data-cp="sem" data-v="' + (base - 1) + '" aria-pressed="' + (P.off === base - 1) + '">Semana passada</button></div><div class="ca-ds">';
     for (var i = 1; i <= 7; i++) {
       var d = mais(res.iniISO, i), tem = i <= ate, ls = tem ? lojasDoDia(res, i) : [], nf = ls.filter(function (l) { return l.av.caso; }).length; todas[i] = ls;
-      h += '<button type="button" data-cp="dia" data-v="' + i + '" aria-pressed="' + (i === P.pos) + '"' + (tem && ls.length ? '' : ' disabled') + '><small>' + DIA[i % 7 === 0 ? 1 : (i + 1) % 7].slice(0, 3) + '</small>' + d.slice(8) + '<i>' + (!tem ? '·' : !ls.length ? 'fechado' : nf ? nf + (nf === 1 ? ' loja' : ' lojas') : ls.some(function (l) { return l.av.noPrazo; }) ? '…' : '✓') + '</i></button>';
+      h += '<button type="button" data-cp="dia" data-v="' + i + '" aria-pressed="' + (i === P.pos) + '"' + (tem && ls.length ? '' : ' disabled') + '><small>' + DIA[i % 7 === 0 ? 1 : (i + 1) % 7].slice(0, 3) + '</small>' + d.slice(8) + '<i>' + (!tem ? '·' : !ls.length ? 'fech.' : nf ? '⚠ ' + nf : ls.some(function (l) { return l.av.noPrazo; }) ? '…' : '✓') + '</i></button>';
     }
     h += '</div>';
     var l = (todas[P.pos] || []).slice().sort(function (a, b) { return peso(b) - peso(a); }), fora = l.filter(function (x) { return x.av.caso; }), resto = l.filter(function (x) { return !x.av.caso && !x.av.noPrazo && !x.av.aosPoucos.length && !(x.r && x.r.respondido_em) && x.av.semDado.length < 4; });
