@@ -481,6 +481,13 @@ onde pode estar o erro (`pistas`, pura: Dinheiro do sistema × app, saída ou la
 - Suíte que fecha caixa com diferença tem que responder a pergunta (`#cxGaveta`).
 Testes: `e2e_caixa_gaveta.js` e `e2e_painel_gaveta.js`.
 
+## Painel — caixa reaberto com lançamentos apagados (desde 29/12/2026)
+
+`gn-painel-reaberto.js`, em "Precisa de você hoje", **só avisa**: 5+ comprovantes ou despesas que já estavam no caixa apagados depois de reabrir, 7 dias.
+- A conta é do banco: `rpc gn_caixa_reabertos` sobre o `gn_historico` (só mestre, com crachá). O que foi relançado e apagado de novo não conta.
+- Sem crachá, uma nota oferece "confirme sua senha"; nunca pede sozinho. "Já conferi" é por aparelho e volta com mais 5 apagados. Maglia fora.
+Testes: `e2e_painel_reaberto.js` e `tests/sql/caixa_reabertos_teste.sql`.
+
 ## Caixa — dois dias num caixa só (desde 18/12/2026)
 
 Quando a loja lança o movimento de dois dias num caixa só, o dia sem caixa travaria o Caixa

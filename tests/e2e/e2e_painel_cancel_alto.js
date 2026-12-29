@@ -97,7 +97,8 @@ const REAL = () => [].concat(
     _dashFat = fat; _dashFatPrev = fat; _dashTab = 'fat'; _dashPer = 'sem'; _dashMetaDe = () => 75000;
     _dashChk = new Set(LOJAS_LISTA); _dashAlertasUrgentes = []; _dashManut = {}; _dashManutCrit = 0; _dashPendenciasEssenciais = {}; _dashSem10Per = {}; _dashCancelPer = _dashCancelPer || {};
     _carnesBuscarSemana = () => Promise.resolve({ erro: true });
-    _buildVendaFaltaCard = () => ''; window.gnPainelCancel._zerar(); renderDashboard();
+    _buildVendaFaltaCard = () => ''; window.gnPainelReaberto.nota = () => '';   // a oferta de senha dos caixas reabertos é da suíte dela
+    window.gnPainelCancel._zerar(); renderDashboard();
   });
   const estado = () => page.evaluate(() => ({
     av: [...document.querySelectorAll('.vg .vg-av')].map(a => ({ t: a.querySelector('.t').innerText, d: a.querySelector('.d').innerText, foto: (a.querySelector('img') || {}).src || null })),
