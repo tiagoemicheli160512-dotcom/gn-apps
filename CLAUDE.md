@@ -1397,6 +1397,31 @@ segue inteira embaixo.
 - Número com dois separadores ("1.234,5") não é gravado: a linha pede para conferir.
 Teste: `e2e_contagem_lista.js` (compara o que vai pro Compras nas duas telas).
 
+## Abrir sem internet: Home e Lojas (desde 29/12/2026)
+
+"Vamos seguir a etapa do app sem Internet." Sem rede, a Home e o Lojas abrem de uma cópia guardada no
+aparelho. **Com internet nada muda**: página e scripts continuam vindo sempre do servidor, e é por isso
+que versão nova chega sozinha. Não trocar isso por "cópia primeiro" para abrir mais rápido.
+
+- **`scripts/gn-versao.js`** (prebuild) gera também `/gn-offline.json`: por app, a impressão da versão e o
+  sha-256 da página e de cada script. `OFFLINE.ligado = false` ali apaga as cópias e desliga em todos os aparelhos.
+- **`public/sw.js`** guarda e abre. Só troca a cópia quando TODOS os arquivos conferem com a lista: no meio de
+  uma publicação fica a anterior. A página da cópia sai com `window.GN_SEM_REDE` e pede os scripts com
+  `?gnoff=app|versão`, então nunca mistura versões. Abre a cópia quando a rede falha, o servidor dá 5xx ou
+  não responde em 8 s. Cópia não conferida há mais de 3 dias não abre. As outras páginas nem passam pelo sw.js (`offRotas`).
+- **`public/gn-sem-rede.js`** pede a cópia 12 s depois de abrir com internet e mostra a faixa "Sem internet".
+  Quando a rede volta, a página recarrega do servidor pelo `gnVersaoNova.voltouRede()`: 15 s sem ninguém mexer,
+  nunca com campo digitado, gravação ou fila pendente; antes disso, a faixa "A internet voltou".
+- Não mudar `caches.delete` para apagar chave `gn-off|…` na Home (login do gerente limpa os caches antigos).
+- **O que não muda sem internet:** entrar com senha precisa de rede (a sessão guardada vale as mesmas 12 h);
+  a trava da contagem de barris continua fechada se a semana ainda não foi confirmada neste aparelho; as travas
+  que dependem do banco (nota, entrega) só aparecem quando a rede volta.
+- **Pôr mais um app:** nome em `OFF_APPS` (sw.js) e `OFFLINE.apps` (gn-versao.js) e o `gn-sem-rede.js` na página,
+  mas só depois de provar que ele não perde o digitado nem grava vazio ao abrir sem dados. Check-list e Pedidos
+  ainda baixam biblioteca de fora e não abririam.
+
+Teste: `tests/e2e/e2e_abrir_sem_internet.js`.
+
 ## Lojas: digitado sem internet volta depois de fechar o app (desde 29/12/2026)
 
 Pedido do dono: "a segurança de dados, para que não se perca com a falta de internet". Reproduzido: contar sem internet,
