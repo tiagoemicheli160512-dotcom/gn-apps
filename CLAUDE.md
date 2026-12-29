@@ -825,7 +825,8 @@ ou sub da loja, no dia e hora escolhidos, com dados reais.
   Antes a sessão ia sem acesso e Lojas, Pedidos, Caixa, Avaliações e Manutenção paravam no login.
 - **Todo app novo** (`public/gn-*.html`) precisa do trecho `window.name==='gn-teste'` como 1º script do `<head>`;
   fora do quadro ele não faz nada. Página sem ele é fechada pelo teste. RPC nova só de leitura: criar como STABLE e
-  pôr em `SO_LEITURA`, senão a tela aparece vazia no teste.
+  pôr em `SO_LEITURA`, senão a tela aparece vazia no teste. **Menos a que confere o crachá**: ela renova
+  `gn_sessoes.ultimo_uso`, então é VOLATILE (como STABLE a API devolve 405; Histórico e Conferência não abriam, 29/12/2026).
 - Trava nova: dá pra testar aqui antes da data dela. Teste: `e2e_testar_travas.js`.
 
 ## Relatórios PDF no celular (desde 11/12/2026)
@@ -1392,6 +1393,16 @@ segue inteira embaixo.
   "ficou sem contagem". O zero da tela de sempre continua cobrado, porque lá apagar o campo também vira 0.
 - Número com dois separadores ("1.234,5") não é gravado: a linha pede para conferir.
 Teste: `e2e_contagem_lista.js` (compara o que vai pro Compras nas duas telas).
+
+## Contagem: número impossível e fila que não se repete (desde 29/12/2026)
+
+Bangu, 28/12: um envio com número grande demais foi recusado 420 vezes em 34 minutos, calado. Em `gn-lojas.html`:
+- `_pedNumImpossivel` (100 mil num campo ou 1 milhão no total) avisa ao digitar e não deixa a prévia abrir nem enviar.
+- `_pedGravarLinhas`: recusa pelo **valor** (código 22/23 do Postgres) divide a lista até achar a linha ruim; o resto é gravado e a
+  loja é avisada uma vez. Só falta de internet fica na fila.
+- Lote da fila = `{ em, itens }`: é gravado com o **dia do envio**, não o do reenvio, e o item que foi mandado de novo no mesmo dia
+  sai dela (`_pedSyncFilaSuperar`), senão o número velho cobria o novo.
+Teste: `e2e_lojas_fila_contagem.js`.
 
 ## Entrega: peso × valor, nota repetida e Entrega × Nota (desde 24/12/2026)
 
