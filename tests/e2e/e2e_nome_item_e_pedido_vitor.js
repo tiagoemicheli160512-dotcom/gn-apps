@@ -80,5 +80,5 @@ const check = (n, c, e) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c || e
   p = await abrir(390, true); await p.fill('#entItens .ent-insumo', 'KIWI'); r = await estado(p);
   check('sem o arquivo novo: a tela é a de antes', /não cadastrado/.test(r.hint) && !r.sug.length, r);
   const js = erros.filter(e => !/createClient|supabase is not/.test(e)); check('nenhum erro de JavaScript', !js.length, js);
-  await b.close(); console.log(`\n${ok} OK, ${falhou} falharam`); process.exit(falhou ? 1 : 0);
+  await b.close(); console.log(`\n${ok} OK, ${falhou} falhou`); process.exit(falhou ? 1 : 0);
 })().catch(e => { console.error('FALHOU:', e); process.exit(1); });
