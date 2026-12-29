@@ -59,13 +59,13 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
     el.remove();
     return out;
   });
-  // Bangu carne de sol: saída real 100 + 50 − 60 = 90; pratos 7 × 10 = 70; rodízio 8 × 0,25 = 2 → devia 72; diferença +18 kg (+25%).
+  // Bangu carne de sol: saída real 100 + 50 − 60 = 90; pratos 7 × 10 = 70; rodízio 8 × 0,25 = 2 → devia 72. Dos 50 que chegaram, 3 são perda na salga (6%, 28/12/2026): diferença 90 − 3 − 72 = +15 kg (+21%).
   check('Bangu carne de sol: "pelos vendidos: 72,0 kg (pratos 70,0 + rodízio 2,0)"', /pelos vendidos: 72,0 kg \(pratos 70,0 \+ rodízio 2,0\)/.test(c.bSol), c.bSol);
-  check('…e acusa "saíram 18,0 kg a mais que os vendidos explicam (+25%)"', /saíram 18,0 kg a mais que os vendidos explicam \(\+25%\)/.test(c.bSol), c.bSol);
+  check('…e acusa "saíram 15,0 kg a mais que os vendidos explicam (+21%)", já sem a salga', /perda na salga: 3,0 kg.*saíram 15,0 kg a mais que os vendidos explicam \(\+21%\)/s.test(c.bSol), c.bSol);
   check('carne seca: real 2,1 kg × vendidos 2,0 kg → dentro da margem, "bate com os vendidos"', /pelos vendidos: 2,0 kg/.test(c.bSeca) && /bate com os vendidos/.test(c.bSeca), c.bSeca);
   check('Caxias com 3/7 dias lançados: mostra o parcial e NÃO calcula diferença', /pelos vendidos: 15,0 kg/.test(c.cSol) && /3\/7 dias lançados/.test(c.cSol) && !/a mais|a menos|bate/.test(c.cSol), c.cSol);
   check('a grade dia a dia mostra o que os pratos levaram (🧾10,0 em cada dia da Bangu)', c.grade.filter(x => x === '🧾10,0').length === 7, c.grade);
-  check('o relatório leva o "pelos vendidos" com a diferença', /pelos vendidos: 72,0 kg · diferença \+18,0 kg \(\+25%\)/.test(c.rel) && /pelos vendidos: 15,0 kg \(3\/7 dias lançados\)/.test(c.rel), c.rel);
+  check('o relatório leva o "pelos vendidos" com a diferença', /pelos vendidos: 72,0 kg · diferença \+15,0 kg \(\+21%\), já sem 3,0 kg de perda na salga/.test(c.rel) && /pelos vendidos: 15,0 kg \(3\/7 dias lançados\)/.test(c.rel), c.rel);
 
   // ── 2. Aba Vendidos: semana vigente (23–29/11), hoje quinta 26 às 12h ──────
   const v = await page.evaluate(async () => {
