@@ -178,9 +178,10 @@ async function diaInteiro(browser, fechado) {
   const fe = await page.evaluate(async () => {
     buffetFaltando = () => []; trioPendenteNoFechamento = async () => []; _confirmarTotalSistema = async () => true;
     $('valorEncontrado').value = '500,00'; $('totalSistema').value = '200,50'; $('repiqueInput').value = '0';
-    await fecharCaixa(); return { st: S.fech && S.fech.status, erro: $('fecharErro').textContent };
+    const _f = fecharCaixa(); for (let i = 0; i < 40 && !document.getElementById('cxGaveta'); i++) await new Promise(r => setTimeout(r, 25));   // sobra de dinheiro: o app pergunta (29/12/2026)
+    document.getElementById('cxg-m').value = 'fundo contado junto'; document.querySelector('#cxGaveta [data-g=fechar]').click(); await _f; return { st: S.fech && S.fech.status, erro: $('fecharErro').textContent };
   });
-  check(`[${nome}] fecha o caixa`, fe.st === 'FECHADO' && F().fechado_por === 'Ana' && !!F().fechado_em && F().status === 'FECHADO' && F().venda_ifood === 90, fe);
+  check(`[${nome}] fecha o caixa`, fe.st === 'FECHADO' && F().fechado_por === 'Ana' && !!F().fechado_em && F().status === 'FECHADO' && F().venda_ifood === 90 && F().dif_caixa > 20 && F().dif_motivo === 'fundo contado junto', [fe, F()]);
   const re = await page.evaluate(async () => { abrirModalReabrir(); $('reabrirNome').value = 'Bia'; $('reabrirSenha').value = 'bia123'; await confirmarReabrir(); return { st: S.fech && S.fech.status, erro: $('reabrirErro').textContent }; });
   check(`[${nome}] gerente reabre o caixa`, re.st === 'ABERTO' && F().status === 'ABERTO' && F().gerente === 'Bia', re);
   await page.evaluate(async () => { await excluir('gn_caixa_comprovante', S.comprovantes[0].id, 'comprovantes'); await _excluirFotoSaida(S.saidas[0].id); });

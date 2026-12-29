@@ -470,6 +470,17 @@ o app não mandava; a nota recusada segurava a fila daquele caixa. `_cxInserir` 
 também pra nota já presa na fila). Na conferência do RH a nota é só leitura: nunca virar campo
 "Conferido", que seria obrigatório e podia dar divergência. Teste: `e2e_caixa_suprimento.js`.
 
+## Caixa — sobra ou falta de dinheiro pergunta ao fechar (desde 29/12/2026)
+
+Pedido do dono, depois de a Nova América sobrar R$ 168,56 em 28/12: venda em dinheiro lançada como Visa Débito; o total batia, porque um erro
+cobria o outro. `public/gn-caixa-gaveta.js`: a partir de **R$ 20** (`REGRA.limite`; de 604 caixas, 10 passaram) o fechamento mostra a conta, aponta
+onde pode estar o erro (`pistas`, pura: Dinheiro do sistema × app, saída ou lançamento do mesmo valor) e pede o motivo. **Não trava.** Maglia fora.
+- Conta única: contado − (dinheiro lançado − saídas); positivo = sobra. O fundo não entra. Grava `dif_caixa` e `dif_motivo` em `gn_caixa_fechamento`.
+- Painel › Precisa de você hoje (`gn-painel-gaveta.js`, só lê, 7 dias): loja, valor, motivo e quem fechou. "Já conferi" é por aparelho.
+- "Sobra/Falta" saía trocado no resumo impresso e no WhatsApp, e o Histórico comparava o dinheiro com a venda total: corrigidos.
+- Suíte que fecha caixa com diferença tem que responder a pergunta (`#cxGaveta`).
+Testes: `e2e_caixa_gaveta.js` e `e2e_painel_gaveta.js`.
+
 ## Caixa — dois dias num caixa só (desde 18/12/2026)
 
 Quando a loja lança o movimento de dois dias num caixa só, o dia sem caixa travaria o Caixa
