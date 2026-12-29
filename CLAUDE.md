@@ -575,6 +575,11 @@ abre `abrirLojaFechada(data)`. As Visitas leem a tabela inteira (`_visFechadasCa
 só vai 60 dias pra trás. Conta nova sobre plano de visita tem que usar `_visPlanoFechado`. Teste:
 `e2e_visitas_loja_fechada.js`.
 
+**📅 Quadrado do calendário das Visitas no celular** (28/12/2026): são ~40 px por dia, e a letra maior do celular
+cortava loja, hora e folga. Texto novo no quadrado leva `class="vq"` (quebra de linha, letra pela largura da tela)
+e nome de loja passa por `_visNomeQuadro` (hífen invisível nas palavras longas; teste que lê o quadrado tira o
+`\u00AD`). Só no celular; o computador não muda. Teste: `e2e_visitas_calendario_celular.js`.
+
 ## Notas do Google na Home e no Painel (desde 22/12/2026)
 
 Pedido do dono: ele recebe todo dia no WhatsApp um resumo das notas do Google (escrito por uma IA) e

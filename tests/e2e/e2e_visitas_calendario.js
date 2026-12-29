@@ -110,7 +110,7 @@ const VISITAS = [
   // lojas — medir no HTML inteiro fazia as asserções do QUADRADO passarem em origin/main,
   // onde o quadrado tinha só o emoji. Foi a contraprova que pegou.
   const grade = d.html.split('Resumo do mês')[0];
-  const txtGrade = grade.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+  const txtGrade = grade.replace(/\u00AD/g, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 
   // ── 1. O modal ocupa a tela ───────────────────────────────────────────────────────────
   check('o modal começa no topo da tela, não colado no rodapé',
