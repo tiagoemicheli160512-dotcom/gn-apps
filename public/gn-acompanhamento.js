@@ -390,7 +390,10 @@
     st.opts = opts || st.opts || {};
     _estado.set(el, st);
     el.innerHTML = '<div style="padding:16px;text-align:center;font-size:12px;color:var(--t3,#64748b)">Carregando o acompanhamento…</div>';
-    return carregar({ off: st.off, lojas: st.opts.lojas }).then(function (res) { st.res = res; desenhar(el); return res; })
+    return carregar({ off: st.off, lojas: st.opts.lojas }).then(function (res) {
+      // Na tela da loja, o "deveria ter" de hoje só aparece depois de contar (gn-carne-alerta.js).
+      if (st.opts.daLoja && window.gnCarneAlerta) window.gnCarneAlerta.esconder(res);
+      st.res = res; desenhar(el); return res; })
       .catch(function () { el.innerHTML = '<div style="padding:16px;font-size:12px;color:var(--t3,#64748b)">Não deu pra carregar agora. Tente de novo em instantes.</div>'; });
   }
   function desenhar(el) {

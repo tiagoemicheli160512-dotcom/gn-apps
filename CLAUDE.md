@@ -875,6 +875,19 @@ semana ainda não tem nomes, usa até 2 anteriores) contra as avaliações **fin
 - Em 17/12 só São Gonçalo estava em dia (93%); as outras 10 estavam entre 0% e 40%.
   Teste: `e2e_aval_ciclo.js`.
 
+## 🥩 Alerta diário das carnes (desde 28/12/2026)
+
+Pedido do dono: conferir contagem × vendidos dia a dia e "aparecer um alerta, igual o que eu envio", porque aba a loja não abre. `gn-carne-alerta.js`
+(Página Inicial e Check-list); a conta é a do `gnAcomp`, lá só se decide quem passou do limite (`REGRA.limite`: 5 kg na sol, 3 nas outras).
+- **Em teste: `REGRA.lojasDesde` vazio = só o mestre vê**, em Painel › Operação › 🥩 Carnes do dia. Ligar nas lojas = pôr a data, com ok do dono.
+- Loja (gerente e sub, das 11h30 em diante, um por dia): "li e entendi" não basta, tem que recontar ou explicar. **Nunca diz quanto deveria ter**, e o
+  acompanhamento da loja esconde o de hoje (`daLoja` → `esconder`). Falha de leitura não cobra; sem rede guarda e sobe; erro do banco dá "Responder depois".
+- Ontem saiu do limite e hoje voltou = contagem de ontem errada, não avisa. Chegou carne = pede para conferir a entrega, não fala em falta.
+- Recontagem grava em `checklist_carnes` pela função `gn_alerta_carnes_responder`, com o antigo guardado. A marca `<dia>RecEm` faz o Check-list aberto em
+  outro aparelho aceitar o número novo. Segunda-feira não aplica: aquela contagem só o mestre corrige.
+- `gn_alerta_diario` tem a coluna `assunto`: outro item diário (o dono quer expandir) entra com assunto novo e a sua função de resposta.
+Testes: `e2e_carne_alerta.js` e `tests/sql/alerta_diario_teste.sql`.
+
 ## 🔎 Conferência das cadeias (desde 28/12/2026)
 
 Pedido do dono: "o número tem que estar exato em todas as cadeias". Toda noite às 4h50 o `pg_cron` roda `_gn_conf_rodar()` e guarda em
