@@ -84,6 +84,13 @@ const DADOS = [['BANGU', BANGU], ['CAXIAS', CAXIAS], ['MAGLIA', { 50: sem(5000, 
   check('lado a lado com outra loja, nunca com ela mesma', /Caxias/.test(await txt(p, '#pts-lado')) && await p.evaluate(() => ![...document.querySelectorAll('#pts-com option')].some(o => o.value === 'CAXIAS')) && /deixou R\$ [\d.,]+ guardados na semana de 30\/11/.test(await txt(p, '#pts')));
   check('nada passa da tela de 360 px; botões de 44 px', await p.evaluate(() => [...document.querySelectorAll('#pts *')].every(e => e.getBoundingClientRect().right <= 361) && [...document.querySelectorAll('#pts button')].every(e => e.offsetHeight >= 44)));
   if (process.env.GN_FOTOS) await p.screenshot({ path: process.env.GN_FOTOS + '/pontos.png' });
+  // WhatsApp e PDF
+  const rl = await p.evaluate(() => { let o = null, u = ''; const a = window.gnRelatorioPDF, w = window.open; window.gnRelatorioPDF = x => { o = x; }; window.open = x => { u = x; }; gerarPDFPontos(); gerarWppPontos(); window.gnRelatorioPDF = a; window.open = w; return { o, w: decodeURIComponent(u.split('text=')[1] || ''), html: a && gnRelatorioHtml ? gnRelatorioHtml(o) : '' }; });
+  check('WhatsApp: simulação, loja, semanas, setores e todas as lojas', /SIMULAÇÃO/.test(rl.w) && /É só simulação/.test(rl.w) && /Caxias · 4 semanas, 30\/11 a 27\/12|Caxias · semana de/.test(rl.w) && /Cozinha \(5 pontos, 1 pessoa\): \*R\$ [\d.,]+\* · −\d+%/.test(rl.w) && /Bangu: hoje/.test(rl.w), rl.w);
+  check('PDF com os mesmos valores do WhatsApp', /Caxias/.test(rl.o.titulo) && rl.o.kpis.length === 3 && rl.w.includes(rl.o.kpis[0].valor) && /Todas as lojas/.test(rl.o.html) && /Setor Novo/.test(rl.o.html), rl.o);
+  check('nenhum nome de pessoa sai no WhatsApp nem no PDF', !/Gil|Sara|Caio|Beto|Rui|Ada/.test(rl.w + rl.o.html + rl.o.titulo));
+  check('botões de WhatsApp e PDF na tela', await p.evaluate(() => ['gerarWppPontos', 'gerarPDFPontos', 'enviarPDFPontosWpp'].every(f => !!document.querySelector('#dash-section [onclick*="' + f + '"]'))));
+  if (process.env.GN_FOTOS) fs.writeFileSync(process.env.GN_FOTOS + '/rel.html', rl.html);
   // A nota de disciplina é gravada pelo Painel ao abrir, em qualquer aba.
   const gravou = a.rede.filter(u => !/^GET|gn_nota_gravar/.test(u));
   check('nada foi gravado, e o simulador nem fala com o banco', !gravou.length && !/fetch|rpc|SB_URL/.test(fs.readFileSync(C.pub('gn-comissao-pontos.js'), 'utf8')), gravou);

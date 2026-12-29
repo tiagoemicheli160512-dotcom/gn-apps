@@ -211,7 +211,7 @@
     acertar();
     var l = achar(E.loja), op = function (v, t, on) { return '<option value="' + esc(v) + '"' + (on ? ' selected' : '') + '>' + esc(t) + '</option>'; };
     var w = E.sem === SOMA ? null : semanas(l)[0], guardou = l.d.filter(function (x) { return x.retido > .5; });
-    return CSS + '<div id="pts"><div class="aviso">🎯 Só simulação. Nada aqui muda as lojas nem o app Gorjetas.</div>' +
+    return CSS + _reportBtnsRowHtml('Pontos') + '<div id="pts"><div class="aviso">🎯 Só simulação. Nada aqui muda as lojas nem o app Gorjetas.</div>' +
       '<label for="pts-loja">Loja</label><select id="pts-loja" onchange="gnPontos.loja(this.value)">' + B.L.map(function (x) { return op(x.k, x.n, x.k === E.loja); }).join('') + '</select>' +
       '<label for="pts-sem">Semana</label><select id="pts-sem" onchange="gnPontos.semana(this.value)">' + op(SOMA, l.d.length > 1 ? 'As ' + l.d.length + ' semanas somadas' : 'A semana fechada', E.sem === SOMA) + l.d.slice().reverse().map(function (x) { return op(x.i, rotSem(x.i), x.i === E.sem); }).join('') + '</select>' +
       (w ? '<label for="pts-val">Valor líquido a distribuir (R$)</label><input id="pts-val" inputmode="decimal" autocomplete="off" value="' + R(E.val != null ? E.val : w.liq).slice(3) + '" oninput="gnPontos.valor(this.value)">' : '') +
@@ -228,12 +228,40 @@
       '<li>Seus pontos ficam guardados só neste aparelho.</li>' + guardou.map(function (x) { return '<li>' + esc(l.n) + ' deixou ' + R(x.retido) + ' guardados na semana de ' + rotSem(x.i) + '. Esse valor só entra na conta da semana em que for pago.</li>'; }).join('') + '</ul></div>';
   }
 
+  // ── WhatsApp e PDF: o que está na tela, por setor. SEM o nome das pessoas, porque sai do app. ──
+  var sinal = function (v) { var n = Math.round(v * 100); return n === 0 ? 'igual' : (n > 0 ? '+' : '−') + Math.abs(n) + '%'; };
+  function rel() {
+    if (!ehMestre() || !_dashComissoesAll || !base().L.length) { alert('Aguarde os dados carregarem.'); return null; }
+    acertar();
+    var l = achar(E.loja), ws = semanas(l), q = quadro(ws, E.P, E.val);
+    var per = E.sem === SOMA ? (l.d.length > 1 ? l.d.length + ' semanas, ' + rotSem(l.d[0].i).split(' a ')[0] + ' a ' + rotSem(l.d[l.d.length - 1].i).split(' a ')[1] : rotSem(l.d[0].i)) : 'semana de ' + rotSem(E.sem);
+    return { l: l, q: q, per: per, val: E.val != null,
+      set: base().setores.filter(function (s) { return q.set[s]; }).map(function (s) { var n = Object.keys(q.set[s]).length, v = q.som * pts(E.P, s); return { n: ROT[s] || s, p: N(pts(E.P, s)), g: n + (n > 1 ? ' pessoas' : ' pessoa'), v: v, d: v - q.hj, pc: v / q.hj - 1 }; }),
+      lojas: base().L.map(function (x) { var y = quadro(x.d, E.P), e = extremos([x], E.P); return { n: x.n, vp: y.vp, hj: y.hj, cai: e.cai, sobe: e.sobe }; }) };
+  }
+  function texto() {
+    var r = rel(); if (!r) return null;
+    return '🎯 *SIMULAÇÃO: COMISSÃO POR PONTOS*\n' + r.l.n + ' · ' + r.per + '\n_É só simulação. Hoje todos recebem igual._\n\n1 ponto vale: *' + R(r.q.vp) + '*\n' + (r.val ? 'Valor simulado a distribuir: ' : 'Valor a distribuir: ') + R(r.q.L) + '\nHoje, cada pessoa sem falta: *' + R(r.q.hj) + '*\n\n*Por setor, pessoa sem falta*\n' +
+      r.set.map(function (s) { return s.n + ' (' + s.p + ' pontos, ' + s.g + '): *' + R(s.v) + '* · ' + sinal(s.pc); }).join('\n') +
+      '\n\n*Todas as lojas, últimas semanas fechadas*\n' + r.lojas.map(function (x) { return x.n + ': hoje ' + R0(x.hj) + ' · ' + (ROT[x.cai.s] || x.cai.s) + ' ' + sinal(x.cai.v) + ' · ' + (ROT[x.sobe.s] || x.sobe.s) + ' ' + sinal(x.sobe.v); }).join('\n');
+  }
+  window.gerarWppPontos = function () { var t = texto(); if (t) window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank'); };
+  window.gerarPDFPontos = function () {
+    var r = rel(); if (!r) return;
+    var e = window.gnPdfEsc, cor = function (v) { return v > .005 ? 'verde' : v < -.005 ? 'verm' : null; };
+    window.gnRelatorioPDF({ titulo: 'Simulação: comissão por pontos · ' + r.l.n + ' · ' + r.per,
+      kpis: [{ label: '1 ponto vale', valor: R(r.q.vp) }, { label: r.val ? 'Valor simulado' : 'A distribuir', valor: R(r.q.L) }, { label: 'Hoje, por pessoa', valor: R(r.q.hj) }],
+      html: window.gnPdfCartoes(r.set.map(function (s) { return { titulo: e(s.n), valor: sinal(s.pc), cor: cor(s.pc), sub: s.p + ' pontos · ' + s.g, linhas: [['Hoje', R(r.q.hj)], ['Por pontos', R(s.v)], ['Diferença', (s.d < -.5 ? '− ' : s.d >= .5 ? '+ ' : '') + R(Math.abs(s.d))]] }; }), { leg: 'É só simulação: hoje todos recebem igual. Valores de uma pessoa sem falta em ' + e(r.l.n) + '.' }) +
+        '<div style="height:14px"></div>' + window.gnPdfCartoes(r.lojas.map(function (x) { return { titulo: e(x.n), valor: sinal(x.cai.v), cor: cor(x.cai.v), sub: 'quem mais cai: ' + e(ROT[x.cai.s] || x.cai.s), linhas: [['1 ponto vale', R(x.vp)], ['Hoje, por pessoa', R(x.hj)], ['Sobe: ' + e(ROT[x.sobe.s] || x.sobe.s), sinal(x.sobe.v)]] }; }), { leg: '&nbsp;<br>Todas as lojas com estes pontos, nas últimas semanas fechadas' }) });
+  };
+  window.enviarPDFPontosWpp = function () { return _pdfWppComo(window.gerarPDFPontos); };
+
   // ── Toques ──
   function mao() { E.B = Object.assign({}, E.P); E.lim = 0; }
   function refazLimite() { E.P = limitar(noLimite(), E.B, E.lim, base().setores); }
   var setorDe = function (el) { return el.closest('.st').dataset.s; };
   window.gnPontos = {
-    painel: painel, ehMestre: ehMestre, estado: E,
+    painel: painel, texto: texto, ehMestre: ehMestre, estado: E,
     puro: { semanasDaLoja: semanasDaLoja, dividir: dividir, quadro: quadro, pessoas: pessoas, limitar: limitar, extremos: extremos },
     loja: function (k) { E.loja = k; E.val = null; if (E.lim && E.esc === 'esta') { acertar(); refazLimite(); } guardar(); renderDashboard(); },
     comparar: function (k) { E.com = k; atualizar(); },
