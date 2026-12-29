@@ -162,5 +162,5 @@ const V = gerar(PUB), L = gerarOffline(PUB, V);
   check('o login do gerente na Home limpa os caches antigos, menos a cópia', /ks\.filter\(k => k\.indexOf\('gn-off\|'\) !== 0\)\.map\(k => caches\.delete/.test(home));
   check('sem erro de JavaScript', erros.length === 0, erros.slice(0, 5));
   await browser.close();
-  console.log('\n' + ok + ' ok, ' + falhou + ' falhas'); process.exit(falhou ? 1 : 0);
+  console.log('\n' + ok + ' ok, ' + falhou + ' falhou'); process.exit(falhou ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
