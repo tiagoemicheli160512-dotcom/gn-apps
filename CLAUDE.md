@@ -1431,6 +1431,17 @@ quase metade da falta do estoque do Rio era peso ou quantidade digitados errado 
   Norte 10/12 davam erro falso. Peso estranho aparece mesmo antes de a nota ser lançada.
 Testes: `e2e_entrega_peso_aviso.js`, `e2e_entrega_nota_painel.js`.
 
+## Preço da nota na Entrega (desde 29/12/2026)
+
+Pedido do dono (tilápia pedida a R$ 38,90, nota a R$ 37,90). `public/gn-entrega-preco.js`: em cada item, quantidade, **preço da nota** e total ligados.
+Mudou quantidade ou preço, o total acompanha; digitou o total, o preço se ajusta e a quantidade não apaga o total.
+- Nada novo no banco: pedido em `gn_provisoes.valor_previsto`, o que chegou em `gn_recebimentos.valor_recebido`. **O Catálogo nunca muda sozinho.**
+- Só avisa; preço e quantidade absurdos continuam travando no Confirmar. Como o total agora acompanha o peso, quem denuncia peso errado é a
+  nota: item que passa de 15% do valor da nota inteira pergunta (`passaDaNota`, em `_epPesoAviso`) e sai do "Chegou tudo certo".
+- Painel › Estoque › 💵 Preço da nota: último preço de cada loja (só de quem digitou diferente do pedido) × Catálogo de **hoje**; acertou o Catálogo,
+  o item sai. Embaixo, quantos itens cada loja confirma com preço diferente. Maglia fora. Sem o arquivo, a tela é a de antes.
+Teste: `e2e_entrega_preco_nota.js`.
+
 ## Foto da nota e número já usado (Lojas › Entrega, desde 28/12/2026)
 
 Pedido do dono depois das divergências de carne (Nova Iguaçu 23/12: a nota tinha 110 kg e a Entrega 100, com o número de uma
