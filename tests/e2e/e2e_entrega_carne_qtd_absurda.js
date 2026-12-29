@@ -68,7 +68,7 @@ const HOJE = '2026-12-13';
     carregarEntregas = async () => {};
     alert = (t) => { window.__alert = t; };
     confirm = (t) => { window.__confirmTxt.push(t); return opts.confirmar !== false; };
-    _epNotaSet('DESCARTAVEIS RIO', '123456', 50);
+    _epNotaSet('DESCARTAVEIS RIO', '123456', 99999);
     provs.forEach(p => {
       ['ep_qtd_', 'ep_val_'].forEach(pre => {
         let el = document.getElementById(pre + p.id);
