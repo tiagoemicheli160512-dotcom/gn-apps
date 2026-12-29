@@ -2640,7 +2640,6 @@ const NF_TRAVA_MINIMO = 0.5;                  // NF abaixo da metade do recebido
    Entrega tem que existir no campo NF de alguma nota das Entradas desta loja (rpc
    gn_nf_notas_faltando; só dígitos, sem zero à esquerda). POR ENQUANTO SÓ AVISO — não trava.
    O que já está lançado neste aparelho sai da lista na hora, sem esperar a nuvem. */
-const NF_NUM_PRAZO_DIAS = 2;      // recebida há menos que isso: aparece, mas ainda no prazo
 let _nfFaltando = { loja: null, ts: 0, rows: null, carregando: false };
 function _nfNumTokens(txt) {
   // Ponto, vírgula e espaço são do próprio número quando agrupam de 3 em 3 ("2.956.666",
@@ -2687,7 +2686,7 @@ function _nfFaltandoLista() {
   const hoje = wkKey(new Date());
   return _nfFaltando.rows.filter(r => (r.situacao || 'falta') === 'falta' && !lanc.has(String(r.numero))).map(r => {
     const dias = Math.round((new Date(hoje + 'T12:00:00') - new Date(String(r.recebido_em) + 'T12:00:00')) / 86400000);
-    return Object.assign({}, r, { dias, atrasada: dias >= NF_NUM_PRAZO_DIAS });
+    return Object.assign({}, r, { dias });
   });
 }
 // Lançada com VALOR muito diferente do que a Entrega registrou (07/12/2026). A Coca 317026 da
@@ -2750,38 +2749,67 @@ function _nfValorHtml() {
       </div>`).join('')}
   </div>`;
 }
+// Notas que faltam lançar, separadas pelo prazo (pedido do dono em 29/12/2026: "as mais novas ficam lá embaixo…
+// fica confuso"): a Boulevard tinha 123 antigas, que não travam, em cima das 8 que contam. Três partes: travando
+// agora, no prazo e antigas (fechada). Em cada uma, a recebida por último em cima. Só organiza; a trava é a mesma.
+let _nfSecAberta = {};   // o que a pessoa abriu ou fechou (a tela se redesenha sozinha)
+function _nfFaltandoPartes(lista) {
+  const g = window.gnNfSemana || {}, max = g.NOTAS_DIAS || 7;
+  const p = { trava: [], prazo: [], antigas: [] };
+  (lista || []).forEach(r => { (g.notaCobravel && !g.notaCobravel(r) ? p.antigas : r.dias > max ? p.trava : p.prazo).push(r); });
+  Object.keys(p).forEach(k => p[k].sort((a, b) => String(b.recebido_em).localeCompare(String(a.recebido_em)) || String(a.fornecedor || '').localeCompare(String(b.fornecedor || ''))));
+  return p;
+}
+function _nfSecAlternar(bt) {
+  const k = bt.dataset.sec, abrir = bt.getAttribute('aria-expanded') !== 'true';
+  _nfSecAberta[k] = abrir;
+  bt.setAttribute('aria-expanded', String(abrir));
+  bt.querySelector('.nf-sec-seta').textContent = abrir ? '▾' : '▸';
+  bt.nextElementSibling.style.display = abrir ? '' : 'none';
+}
 function _nfFaltandoHtml() {
   const lista = _nfFaltandoLista();
   if (!lista || !lista.length) return _nfValorHtml();
-  const atras = lista.filter(r => r.atrasada);
   const brl = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   // Campo com duas notas ("3687953-1241005") vira duas linhas com o MESMO valor digitado:
   // no total ele entra uma vez só.
-  const vistos = new Set();
-  const total = atras.reduce((s, r) => { const k = r.fornecedor + '|' + r.nota_digitada; if (vistos.has(k)) return s; vistos.add(k); return s + (Number(r.nota_valor) || Number(r.recebido) || 0); }, 0);
+  const soma = l => { const vistos = new Set(); return l.reduce((s, r) => { const k = r.fornecedor + '|' + r.nota_digitada; if (vistos.has(k)) return s; vistos.add(k); return s + (Number(r.nota_valor) || Number(r.recebido) || 0); }, 0); };
   const quando = d => d <= 0 ? 'hoje' : d === 1 ? 'ontem' : 'há ' + d + ' dias';
   const lib = _nfPodeLiberar();
-  // Aviso da trava que vem (ou que já vale): nota sem lançar há mais de N dias fecha os apps.
-  const g = window.gnNfSemana || {};
-  const trava = g.NOTAS_COMECA ? (g.notasValendo && g.notasValendo()
-    ? `🔒 Nota recebida a partir de ${_ddmm(g.NOTAS_RECEBIDAS_DESDE || g.NOTAS_COMECA)} e sem lançar há mais de ${g.NOTAS_DIAS} dias trava os apps da gerência.`
-    : `🔒 A partir de ${_ddmm(g.NOTAS_COMECA)}, nota recebida desse dia em diante e sem lançar há mais de ${g.NOTAS_DIAS} dias trava os apps da gerência. As de antes ficam só no aviso.`) : '';
-  return `<div id="nfFaltando" class="alert-box ${atras.length ? 'alert-red' : ''}" style="padding:12px;margin-bottom:10px">
-    <div style="font-weight:800;margin-bottom:3px">🧾 ${atras.length ? atras.length + ' nota' + (atras.length > 1 ? 's' : '') + ' recebida' + (atras.length > 1 ? 's' : '') + ' na Entrega e não lançada' + (atras.length > 1 ? 's' : '') + (total > 0 ? ' · ' + brl(total) : '') : 'Notas recebidas nos últimos dias, ainda não lançadas'}</div>
-    <div style="font-size:11px;color:var(--t2);margin-bottom:8px;line-height:1.4">Número digitado pelo estoquista na Entrega que não aparece em nenhuma NF lançada aqui. Já lançou e continua na lista? O número está diferente nos dois lugares — confira a nota e corrija o que estiver errado.</div>
-    <div style="max-height:260px;overflow-y:auto">
-    ${lista.map(r => `<div class="nf-faltando-linha" data-numero="${escapeHtml(String(r.numero))}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(0,0,0,.06);border-radius:10px;padding:7px 10px;margin-bottom:5px;${r.atrasada ? '' : 'opacity:.75'}">
+  const g = window.gnNfSemana || {}, max = g.NOTAS_DIAS || 7;
+  const p = _nfFaltandoPartes(lista), nova = p.trava.concat(p.prazo);
+  const n = (q, um, mais) => q + ' ' + (q === 1 ? um : mais);
+  // Quantos dias faltam para travar: a nota trava quando passa de NOTAS_DIAS dias.
+  const prazo = r => { const f = max + 1 - r.dias; if (f <= 0) return '<b style="color:var(--txt-red)">travando</b>';
+    const d = new Date(String(r.recebido_em).slice(0, 10) + 'T12:00:00'); d.setDate(d.getDate() + max + 1);
+    return f === 1 ? '<b style="color:var(--txt-red)">trava amanhã</b>' : '<b' + (f <= 3 ? ' style="color:var(--txt-amber)"' : '') + '>trava em ' + _ddmm(wkKey(d)) + '</b>'; };
+  const linha = (r, antiga) => `<div class="nf-faltando-linha" data-numero="${escapeHtml(String(r.numero))}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--s1);border-radius:10px;padding:8px 10px;margin-bottom:5px">
         <div style="min-width:0">
           <div style="font-size:12px;font-weight:800;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(r.fornecedor || 'SEM FORNECEDOR')}</div>
-          <div style="font-size:10.5px;color:var(--t2)">NF ${escapeHtml(String(r.numero))}${String(r.nota_digitada || '') !== String(r.numero) ? ' <span style="color:var(--t3)">(digitada "' + escapeHtml(r.nota_digitada) + '")</span>' : ''} · recebida ${_ddmm(r.recebido_em)} (${quando(r.dias)})${r.atrasada ? '' : ' · no prazo'}</div>
+          <div style="font-size:10.5px;color:var(--t2)">NF ${escapeHtml(String(r.numero))}${String(r.nota_digitada || '') !== String(r.numero) ? ' <span style="color:var(--t3)">(digitada "' + escapeHtml(r.nota_digitada) + '")</span>' : ''} · recebida ${_ddmm(r.recebido_em)} (${quando(r.dias)})</div>
+          ${antiga ? '' : '<div style="font-size:11px;color:var(--t1);margin-top:1px">' + prazo(r) + '</div>'}
         </div>
         <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-          <div style="font-size:11px;font-weight:800;color:${r.atrasada ? 'var(--txt-red)' : 'var(--t2)'}">${brl(Number(r.nota_valor) || Number(r.recebido) || 0)}</div>
+          <div style="font-size:11px;font-weight:800;color:${antiga ? 'var(--t2)' : 'var(--t1)'}">${brl(Number(r.nota_valor) || Number(r.recebido) || 0)}</div>
           ${lib ? `<button class="nf-liberar" onclick="_nfLiberarNota('${escapeHtml(String(r.numero))}')" style="background:none;border:1px solid var(--txt-green);border-radius:8px;color:var(--txt-green);font-size:11px;font-weight:700;padding:5px 8px;cursor:pointer">🔓</button>` : ''}
         </div>
-      </div>`).join('')}
-    </div>
-    ${trava ? `<div style="font-size:11px;font-weight:700;color:var(--txt-red);margin-top:6px">${trava}</div>` : ''}
+      </div>`;
+  const parte = (k, titulo, cor, l, aberta) => {
+    if (!l.length) return '';
+    const ab = _nfSecAberta[k] != null ? _nfSecAberta[k] : aberta, tot = soma(l);
+    return `<button type="button" class="nf-sec" data-sec="${k}" aria-expanded="${ab}" onclick="_nfSecAlternar(this)" style="display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin-top:6px;padding:8px 10px;border:1.5px solid ${cor};border-radius:11px;background:var(--s1);color:var(--t1);font-family:inherit;font-size:12.5px;font-weight:800;text-align:left;cursor:pointer">
+        <span class="nf-sec-seta" aria-hidden="true" style="color:${cor}">${ab ? '▾' : '▸'}</span><span style="flex:1;min-width:0">${titulo} (${l.length})</span><span style="font-size:11px;font-weight:700;color:var(--t2);white-space:nowrap">${tot > 0 ? brl(tot) : ''}</span></button>
+      <div class="nf-sec-lista" style="padding-top:6px;${ab ? '' : 'display:none'}">
+        ${k === 'antigas' ? '<div style="font-size:11px;color:var(--t2);margin-bottom:6px;line-height:1.4">Recebidas antes de ' + _ddmm(g.NOTAS_RECEBIDAS_DESDE || g.NOTAS_COMECA) + '. Não travam a loja.</div>' : ''}
+        ${l.map(r => linha(r, k === 'antigas')).join('')}</div>`;
+  };
+  return `<div id="nfFaltando" class="alert-box ${p.trava.length ? 'alert-red' : ''}" style="padding:12px;margin-bottom:10px;${p.trava.length ? '' : 'border:1px solid rgba(0,0,0,.12);background:var(--fill-sutil2)'}">
+    <div style="font-weight:800;margin-bottom:3px">🧾 ${nova.length ? n(nova.length, 'nota para lançar', 'notas para lançar') + (soma(nova) > 0 ? ' · ' + brl(soma(nova)) : '') : 'Nenhuma nota no prazo para lançar'}</div>
+    ${nova.length ? `<div style="font-size:11px;color:var(--t2);margin-bottom:4px;line-height:1.4">Chegaram na Entrega e ainda não estão lançadas aqui. Já lançou e continua na lista? O número está diferente nos dois lugares: confira na nota e corrija o que estiver errado.</div>` : ''}
+    ${parte('trava', '🔒 Travando agora', 'var(--txt-red)', p.trava, true)}
+    ${parte('prazo', '⏳ No prazo', 'var(--txt-green)', p.prazo, true)}
+    ${parte('antigas', '📁 Antigas', 'var(--t3)', p.antigas, false)}
+    ${nova.length ? `<div style="font-size:11px;font-weight:700;color:var(--t2);margin-top:6px">🔒 Nota sem lançar há mais de ${max} dias trava os apps da gerência.</div>` : ''}
   </div>` + _nfValorHtml();
 }
 

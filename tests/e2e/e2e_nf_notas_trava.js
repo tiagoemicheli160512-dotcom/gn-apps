@@ -118,7 +118,7 @@ const cenario = () => ({ linhas: JSON.parse(JSON.stringify(LINHAS)), pedidos: []
   });
   check('Lojas 29/12: só a nota NOVA atrasada vira item da trava (leve); a de 18/12 não', lj.pend.length === 1 && lj.pend[0].nota && lj.pend[0].numero === '3686000' && lj.pend[0].dias === 8, lj.pend);
   check('…barra o Pedido e mostra a nota com valor e data', !lj.foiPedido && /NOGMIX - JBS · NF 3686000/.test(lj.texto) && /R\$ 7\.402,46 · recebida 21\/12 \(há 8 dias\) e não lançada/.test(lj.texto) && /quando o número de cada nota aparecer nas Entradas/.test(lj.texto), lj.texto);
-  check('Entradas avisa que já é trava, só para nota recebida a partir de 21/12', /Nota recebida a partir de 21\/12 e sem lançar há mais de 7 dias trava os apps da gerência/.test(lj.falta), lj.falta);
+  check('Entradas avisa que já é trava, só para nota recebida a partir de 21/12', /Travando agora \(1\).*NF 3686000.*Antigas \(1\).*Nota sem lançar há mais de 7 dias trava os apps da gerência/.test(lj.falta), lj.falta);
   check('aviso de valor: Entrega R$ 3.375,22 × lançado R$ 10.126,67', /1 nota lançada com valor diferente da Entrega/.test(lj.valor) && /NF 3692727/.test(lj.valor) && /Entrega: R\$ 3\.375,22 · lançado aqui: R\$ 10\.126,67/.test(lj.valor), lj.valor);
   check('gerente NÃO vê botão de liberar', lj.botoesLiberar === 0, lj.botoesLiberar);
   check('lançou a nota (mesmo com pontos no número) → trava cai e o Pedido abre', lj.depois === 0 && lj.foiPedidoDepois, lj);

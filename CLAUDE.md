@@ -158,6 +158,9 @@ semana corrente e virava entrada fantasma (Carnes do Check-list, picanha da Boul
   **Número repetido** (28/12/2026, pedido do dono): para o recebido a partir de 04/01/2027 o prazo conta das entregas novas, não da
   primeira vez que o número apareceu ("1212" toda semana ficava com data de novembro e nunca travava), e a liberação do mestre vale só
   para o que chegou até o dia dela. Só no banco; antes de 04/01, tudo igual. Teste: `tests/sql/nf_numero_repetido_teste.sql`.
+- **A lista das Entradas separa pelo prazo** (29/12/2026, pedido do dono; `_nfFaltandoPartes`, Lojas): 🔒 Travando agora, ⏳ No prazo (diz o dia em
+  que trava) e 📁 Antigas (antes de 21/12, fechada; a Boulevard tinha 123 em cima das 8 que contam). A recebida por último em cima; título e soma só
+  das que contam. Só organiza, a trava não mudou. Teste: `e2e_nf_faltando_prazo.js`.
 - **Valor diferente** (só aviso, nunca trava): `gn_nf_notas_faltando(..., p_incluir_valor
   true)` devolve também `situacao='valor'` — nota lançada (número único no campo) cujo total
   fica fora de 70–130% e a mais de R$ 50 tanto da soma quanto do maior valor da Entrega (a
