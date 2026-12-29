@@ -1482,6 +1482,19 @@ quase metade da falta do estoque do Rio era peso ou quantidade digitados errado 
   Norte 10/12 davam erro falso. Peso estranho aparece mesmo antes de a nota ser lançada.
 Testes: `e2e_entrega_peso_aviso.js`, `e2e_entrega_nota_painel.js`.
 
+## 🥬 Conferir o hortifruti (Lojas › Hortifruti, desde 29/12/2026)
+
+Pedido do dono: a loja pede o hortifruti ela mesma e não tinha onde conferir. O pedido só aparecia no dia do envio e, depois, só na
+Entrega e se o Compras confirmasse (8 de 17 pedidos de nov/dez nunca foram). `public/gn-horti-conferir.js`, nos dois apps. **Só registra e
+avisa, não trava.** Maglia fora.
+- Lojas: o pedido (de `DESDE`, 28/12, em diante; 12 dias) fica à mão até conferir: Certo, Diferente (quanto + motivo; "estragado" = quanto deu
+  para usar) ou Não veio. Aviso no Início e na Entrega a partir do dia seguinte. Rascunho, fila e último pedido lido ficam no aparelho.
+- Grava só por `gn_horti_conferir` (tabela `gn_horti_conferencia`, uma linha por pedido × loja): envio velho não cobre o novo. Não é
+  recebimento: estoque, nota e preço continuam vindo da **Entrega**, que abre com a quantidade conferida quando o pedido é confirmado.
+- Pedidos: painel "O que veio" na aba Hortifruti, sino (`horti_conf`) e, em todas as abas (compras, mestre, administrador), faixa do pedido que
+  passou do dia sem confirmar ou da loja que mandou **depois** de confirmado (Nova Iguaçu, 14/12: 11 itens nunca viraram entrega).
+Testes: `e2e_horti_conferir.js` e `tests/sql/horti_conferencia_teste.sql`.
+
 ## Preço da nota na Entrega (desde 29/12/2026)
 
 Pedido do dono (tilápia pedida a R$ 38,90, nota a R$ 37,90). `public/gn-entrega-preco.js`: em cada item, quantidade, **preço da nota** e total ligados.
