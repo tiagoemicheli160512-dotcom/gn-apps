@@ -1552,6 +1552,11 @@ inteira (+0,45 s) e grava o instante em que começou; o ffmpeg põe cada fala no
 (`adelay` + `amix` + `alimiter`) e corta o carregamento do começo. Valores digitados são sempre de
 exemplo e não vão pro banco.
 
+## 🎬 Vídeo do fechamento da semana (desde 29/12/2026)
+
+Toda semana, narrado, com os números do Painel: `tools/video-semanal/` (passo a passo no `LEIAME.md`). Usa as funções das próprias abas, só lê, e não
+publica nada no app. Número real nunca entra no repositório. Mudou o nome de uma função do Painel que o `dados.js` usa = mudar lá também.
+
 ## Painel de Gestão — Visão geral × Aba a aba (12/12/2026)
 
 O Painel (Todas as lojas) abre na **📊 Visão geral** (`public/gn-painel-geral.js`). Desde
