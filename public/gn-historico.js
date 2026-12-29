@@ -12,10 +12,10 @@
   function novo() { return { perda: true, loja: '', tab: '', dia: 'hoje', data: '', txt: '', linhas: null, fim: false, carregando: false, erro: '', senha: false, pedido: 0, abertos: {}, itens: null, chave: '' }; }
   var ASSUNTO = {
     contagem: ['Contagem', ['gn_contagens_pedido']], pedido: ['Pedido', ['gn_pedido_itens']], entrega: ['Entrega', ['gn_provisoes', 'gn_recebimentos']],
-    lojas: ['Notas e app Lojas', ['gn_lojas']], caixa: ['Caixa', ['gn_caixa_fechamento', 'gn_caixa_comprovante', 'gn_caixa_despesa', 'gn_caixa_suprimento', 'gn_caixa_cancelamento', 'gn_caixa_transferencia', 'gn_caixa_gorjeta']],
+    lojas: ['Notas e app Lojas', ['gn_lojas']], caixa: ['Caixa', ['gn_caixa_fechamento', 'gn_caixa_comprovante', 'gn_caixa_despesa', 'gn_caixa_suprimento', 'gn_caixa_cancelamento', 'gn_caixa_refeito', 'gn_caixa_transferencia', 'gn_caixa_gorjeta']],
     vendidos: ['Vendidos', ['gn_vendidos_diario']], carnes: ['Carnes', ['checklist_carnes']], chk: ['Check-list', ['checklist_diario']], gorjetas: ['Escala e gorjetas', ['gn_comissoes']]
   };
-  var PECA = { gn_caixa_comprovante: 'Comprovante', gn_caixa_despesa: 'Despesa', gn_caixa_suprimento: 'Suprimento', gn_caixa_cancelamento: 'Cancelamento', gn_caixa_transferencia: 'Transferência', gn_caixa_gorjeta: 'Nota sem 10%', gn_recebimentos: 'Recebimento', gn_provisoes: 'Item da entrega' };
+  var PECA = { gn_caixa_comprovante: 'Comprovante', gn_caixa_despesa: 'Despesa', gn_caixa_suprimento: 'Suprimento', gn_caixa_cancelamento: 'Cancelamento', gn_caixa_refeito: 'Prato refeito', gn_caixa_transferencia: 'Transferência', gn_caixa_gorjeta: 'Nota sem 10%', gn_recebimentos: 'Recebimento', gn_provisoes: 'Item da entrega' };
   var CAMPO = {
     atual: 'contado', atual_cx: 'caixas contadas', atual_und: 'unidades contadas', qtd_pedida: 'quantidade pedida', custo_unitario: 'preço', qtd_cx: 'caixas', qtd_und: 'unidades', qtd_recebida: 'recebido', valor_recebido: 'valor recebido',
     nota_numero: 'nº da nota', nota_valor: 'valor da nota', observacao: 'observação', qtd_prevista: 'previsto', valor_previsto: 'valor previsto', status: 'situação', data_entrega: 'data da entrega', chegou_em: 'dia em que chegou',
