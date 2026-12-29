@@ -586,6 +586,9 @@ loja "em formação" mostra "Falta 1 até 12/02 · restam 46 dias" no Painel ›
 o último dia em que ela conta; passou, a contagem segue da visita seguinte. Âmbar com 15 dias ou menos (`VCK_PRAZO_PERTO`). "Hoje" é a
 data do aparelho, a mesma da consulta: mudar uma é mudar a outra. Conta também o check-list fechado no app Check-list antes de
 14/11/2026 (Norte Shopping 14/10). Cada check-list finalizado conta 1 "visita", mesmo dois na mesma ida à loja (regra antiga).
+**Validade da posição** (29/12/2026, "Mostrar a validade"): quem já tem 3 visitas mostra "Vale até 12/01 · restam 14 dias"
+(`_vckValidadePosicao`): a data da **3ª mais recente** (`l.segura`) + 90, o último dia com 3 visitas na janela. Com 4 ou mais não é o
+vencimento da mais antiga. No Painel aparece em todas as lojas com posição; na Home, cada loja vê só a sua.
 Teste: `e2e_visita_ranking_prazo.js`.
 
 ## Notas do Google na Home e no Painel (desde 22/12/2026)

@@ -12378,26 +12378,41 @@ function _vckSomaDias(iso, n) {
   const [a, m, d] = String(iso).split('-').map(Number);
   return new Date(Date.UTC(a, m - 1, d + n)).toISOString().slice(0, 10);
 }
-function _vckPrazoFormacao(l, hojeISO) {
-  if (!l || !l.emFormacao || !l.primeira) return null;
+// Último dia em que a visita desta data ainda conta, e quantos dias faltam pra ele.
+function _vckAteQuando(data, hojeISO) {
   const h = new Date();
   const hoje = hojeISO || h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0') + '-' + String(h.getDate()).padStart(2, '0');
-  const ate = _vckSomaDias(l.primeira, VIS_REINC_DIAS);
-  const dias = Math.round((Date.parse(ate) - Date.parse(hoje)) / 86400000);
-  const falta = VCK_RANK_MIN - l.visitas, dm = ate.slice(8) + '/' + ate.slice(5, 7);
+  const ate = _vckSomaDias(data, VIS_REINC_DIAS);
+  return { ate, dm: ate.slice(8) + '/' + ate.slice(5, 7), dias: Math.round((Date.parse(ate) - Date.parse(hoje)) / 86400000) };
+}
+function _vckPrazoFormacao(l, hojeISO) {
+  if (!l || !l.emFormacao || !l.primeira) return null;
+  const { ate, dm, dias } = _vckAteQuando(l.primeira, hojeISO);
+  const falta = VCK_RANK_MIN - l.visitas;
   const quem = `${falta === 1 ? 'Falta' : 'Faltam'} ${falta}`;   // "2 de 3 visitas" já está na linha de cima
   return { falta, ate, dias, perto: dias <= VCK_PRAZO_PERTO,
     txt: dias < 0 ? `O prazo terminou em ${dm}`
       : dias === 0 ? `${quem} até hoje, último dia`
       : `${quem} até ${dm} · ${dias === 1 ? 'resta 1 dia' : `restam ${dias} dias`}` };
 }
+// Validade de quem já tem posição (29/12/2026, "Mostrar a validade"): último dia em que a loja ainda
+// tem VCK_RANK_MIN visitas nos 90 dias. Com mais de 3 visitas NÃO é o vencimento da mais antiga: é o
+// da 3ª mais recente (l.segura). Vale pra ficar no ranking; o lugar pode mudar com a nota das outras.
+function _vckValidadePosicao(l, hojeISO) {
+  if (!l || !l.pos || !l.segura) return null;
+  const { ate, dm, dias } = _vckAteQuando(l.segura, hojeISO);
+  return { ate, dias, perto: dias <= VCK_PRAZO_PERTO,
+    txt: dias < 0 ? `A posição valeu até ${dm}`
+      : dias === 0 ? 'Vale até hoje, último dia'
+      : `Vale até ${dm} · ${dias === 1 ? 'resta 1 dia' : `restam ${dias} dias`}` };
+}
 function _vckPrazoHtml(l, tam) {
-  const p = _vckPrazoFormacao(l);
+  const p = _vckPrazoFormacao(l) || _vckValidadePosicao(l);
   // Cada pedaço inteiro numa linha: no celular estreito quebra no "·", nunca no meio de "restam 46 dias".
   const partes = p ? p.txt.split(' · ').map((t, i, a) => `<span style="white-space:nowrap">${i ? '' : '⏳ '}${t}${i < a.length - 1 ? ' ·' : ''}</span>`).join(' ') : '';
   return p ? `<span class="vck-prazo" style="display:block;font-size:${tam}px;line-height:1.35;font-weight:${p.perto ? 800 : 600};color:${p.perto ? 'var(--txt-amber)' : 'var(--t2)'}">${partes}</span>` : '';
 }
-const VCK_PRAZO_REGRA = `⏳ O prazo de ${VIS_REINC_DIAS} dias começa na 1ª visita com check-list finalizado. Se passar, a conta segue da visita seguinte.`;
+const VCK_PRAZO_REGRA = `⏳ O prazo de ${VIS_REINC_DIAS} dias começa na 1ª visita com check-list finalizado. Se passar, a conta segue da visita seguinte.<br>⏳ Com ${VCK_RANK_MIN} visitas ou mais, "Vale até" é o último dia com ${VCK_RANK_MIN} visitas dentro dos ${VIS_REINC_DIAS} dias. Sem visita nova até lá, a loja volta para "em formação".`;
 function _vckNotasRegistro(r) {
   const G = window.GNVck, d = r.dados || {};
   if (r.tipo === 'salao') { const n = G.calcSalao(d).nota; return n == null ? [] : [n]; }
@@ -12408,10 +12423,15 @@ function _vckRanking(regs) {
   const reinc = _vckReincidencia(regs);
   const linhas = _vckLojasRanking().map(loja => {
     const notas = [];
-    let visitas = 0, primeira = null;   // primeira = data da visita avaliada mais antiga ainda nos 90 dias
-    (regs || []).filter(r => r.loja === loja).forEach(r => { const ns = _vckNotasRegistro(r); if (ns.length) { visitas++; notas.push(...ns); if (!primeira || r.data < primeira) primeira = r.data; } });
+    let visitas = 0;
+    const datas = [];
+    (regs || []).filter(r => r.loja === loja).forEach(r => { const ns = _vckNotasRegistro(r); if (ns.length) { visitas++; notas.push(...ns); datas.push(r.data); } });
+    datas.sort();
+    // primeira = visita avaliada mais antiga ainda nos 90 dias; segura = a que mantém a posição
+    // (a 3ª mais recente: quando ela sai da janela, sobram menos de 3).
+    const primeira = datas[0] || null, segura = datas[datas.length - VCK_RANK_MIN] || null;
     return {
-      loja, visitas, primeira, avaliacoes: notas.length,
+      loja, visitas, primeira, segura, avaliacoes: notas.length,
       media: notas.length ? Math.round(notas.reduce((a, b) => a + b, 0) / notas.length * 10) / 10 : null,
       reincidentes: reinc.filter(x => x.loja === loja && x.seguidas >= 2).length,
     };
@@ -12450,18 +12470,23 @@ async function _carregarVisReincidencia() {
   }
 }
 // destaque = a própria loja, no card da Home: o prazo dela já está no resumo logo acima da lista.
+// A validade das OUTRAS lojas só aparece no Painel (sem destaque): na Home cada uma vê só a sua.
 function _vckRankingHtml(rk, destaque) {
   const esc = s => window.escapeHtml ? window.escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s);
   const nome = l => LOJA_DISPLAY[_normLoja(l)] || l;
   const medalha = p => p === 1 ? '🥇' : p === 2 ? '🥈' : p === 3 ? '🥉' : p + 'º';
   const cor = m => m >= 90 ? '#16a34a' : m >= 75 ? '#2563eb' : m >= 60 ? '#d97706' : '#dc2626';
+  const validade = l => l.pos && !destaque ? _vckPrazoHtml(l, 10) : '';
+  const quantas = l => `${l.visitas} visita${l.visitas > 1 ? 's' : ''}${l.reincidentes ? ` · <span style="color:#dc2626;font-weight:800">🔁 ${l.reincidentes}</span>` : ''}`;
   return rk.map(l => `<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:9px;${l.loja === destaque ? 'background:rgba(99,102,241,.12);' : ''}border-top:1px solid rgba(0,0,0,.05)">
       <span style="width:30px;text-align:center;font-size:${l.pos && l.pos <= 3 ? '16px' : '11.5px'};font-weight:900;color:var(--t2)">${l.pos ? medalha(l.pos) : '—'}</span>
       ${l.emFormacao ? `<span style="flex:1;min-width:0"><span style="display:block;font-size:12px;font-weight:${l.loja === destaque ? 900 : 700};color:var(--t1)">${esc(nome(l.loja))}</span>
         <span style="display:block;font-size:10px;line-height:1.35;color:var(--t3)">em formação · ${l.visitas} de ${VCK_RANK_MIN} visitas</span>${l.loja === destaque ? '' : _vckPrazoHtml(l, 10)}</span>`
+      : validade(l) ? `<span style="flex:1;min-width:0"><span style="display:block;font-size:12px;font-weight:700;color:var(--t1)">${esc(nome(l.loja))}</span>
+        <span style="display:block;font-size:10px;line-height:1.35;color:var(--t3)">${quantas(l)}</span>${validade(l)}</span>`
       : `<span class="let-quebra" style="flex:1;min-width:0;font-size:12px;font-weight:${l.loja === destaque ? 900 : 700};color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nome(l.loja))}</span>`}
       ${l.emFormacao ? `<span style="min-width:38px;text-align:right;font-size:12px;font-weight:800;color:var(--t4);font-variant-numeric:tabular-nums">${String(l.media).replace('.', ',')}</span>`
-      : l.media != null ? `<span style="font-size:10px;color:var(--t3);white-space:nowrap">${l.visitas} visita${l.visitas > 1 ? 's' : ''}${l.reincidentes ? ` · <span style="color:#dc2626;font-weight:800">🔁 ${l.reincidentes}</span>` : ''}</span>
+      : l.media != null ? `${validade(l) ? '' : `<span style="font-size:10px;color:var(--t3);white-space:nowrap">${quantas(l)}</span>`}
         <span style="min-width:38px;text-align:right;font-size:13px;font-weight:900;color:${cor(l.media)};font-variant-numeric:tabular-nums">${String(l.media).replace('.', ',')}</span>`
         : '<span style="font-size:10px;color:var(--t4)">sem visita avaliada</span>'}
     </div>`).join('');
