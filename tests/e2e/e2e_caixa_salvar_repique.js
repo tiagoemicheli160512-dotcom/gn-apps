@@ -35,6 +35,7 @@ async function abrir(browser, largura) {
     if (/checklist_diario/.test(u) && /venda_salao,venda_delivery/.test(u)) return j([{ venda_salao: 40000, venda_delivery: 2000 }, { venda_salao: 5000, venda_delivery: 0 }]);
     return j([]);
   });
+  await C.caixaComCracha(ctx);   // o caixa grava pela função com crachá (22/12/2026)
   const page = await ctx.newPage(), erros = []; page.on('pageerror', e => erros.push(String(e.message || e)));
   page.on('dialog', d => { dialogos.push(d.message()); responde ? d.accept() : d.dismiss(); });
   await page.addInitScript(ts => { localStorage.setItem('gn_session_v1', JSON.stringify({ id: 1, nome: 'Bia', cargo: 'mestre', loja: 'BANGU', permissoes: { caixa: true, master: true }, ts })); localStorage.setItem('gn_aviso_guia_v1', '1'); }, Date.parse('2026-12-24T22:00:00-03:00'));
