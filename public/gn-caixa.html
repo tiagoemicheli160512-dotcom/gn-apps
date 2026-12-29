@@ -3256,11 +3256,20 @@ async function fecharCaixa() {
     const n = _pfLoad().length;
     if (n && !confirm(`⚠️ ${n} lançamento(s) ainda estão só neste aparelho, sem subir pro banco.\n\nSe fechar agora, o Check-list fica sem eles até a internet voltar.\n\nFechar mesmo assim?`)) return;
   }
+  // Sobra ou falta grande de dinheiro: pergunta e pede o motivo (gn-caixa-gaveta.js). Sem o arquivo, fecha como antes.
+  let gav = {};
+  if (window.gnCaixaGaveta) {
+    const app = {}; ENTRADAS.forEach(b => { app[b.k] = totEntradaK(b.k); });
+    const g = await gnCaixaGaveta.perguntar(S.loja, { encontrado: real, dinheiro: app.Dinheiro || 0, saidas: totSaidas(), app, sis: S.fech.conferencia_loja || {},
+      dinheiros: S.comprovantes.filter(c => c.bandeira === 'Dinheiro').map(c => c.valor), lista: S.saidas });
+    if (!g) { $('valorEncontrado').scrollIntoView({ block: 'center' }); return; }
+    gav = { dif_caixa: g.valor, dif_motivo: g.motivo };
+  }
   try {
     const u = await sb(`gn_caixa_fechamento?id=eq.${S.fech.id}`, {
       method: 'PATCH', prefer: 'return=representation',
       body: Object.assign(
-        { total_real: real || null, total_sistema: sistema || null, status: 'FECHADO', fechado_por: S.user?.nome || null, fechado_em: new Date().toISOString(), repique: rq, venda_ifood: ifoodVal(), venda_online: onlineVal() },
+        { total_real: real || null, total_sistema: sistema || null, status: 'FECHADO', fechado_por: S.user?.nome || null, fechado_em: new Date().toISOString(), repique: rq, venda_ifood: ifoodVal(), venda_online: onlineVal() }, gav,
         buffetLojaUsa() ? buffetPayload() : {})
     });
     S.fech = u[0];
@@ -3674,6 +3683,7 @@ const GUIA_SECOES = [
       'Venda do Dia = soma de tudo lançado em Recebido.',
       'Venda Salão = Venda do Dia − Repique − (iFood + Online).',
       'Diferença de Caixa = compara o Valor Encontrado com o que deveria sobrar (dinheiro recebido − saídas).',
+      'Sobrou ou faltou R$ 20 ou mais em dinheiro: ao fechar, o app pergunta, mostra o que conferir e pede o motivo. Não impede fechar.',
       'Diferença com Sistema = compara a venda registrada no app com o Total Real do Sistema.',
     ]) + _guiaCallout('danger','🚫','Pra marcar como FECHADO, o app exige: repique preenchido, valor encontrado preenchido, total do sistema preenchido, foto do sistema anexada, e toda saída com foto de comprovante. Falta algo? o botão lista exatamente o que falta.')
       + _guiaCallout('warn','🔒','Depois de FECHADO, só reabre com senha de gestão (gerente, sub-gerente, supervisor, administrador ou mestre) — mesmo pra corrigir um erro pequeno.')
@@ -3837,7 +3847,7 @@ function _buildTextoCaixa(fromDb) {
   // onde a tela do Fechar nem chegou a ser aberta nessa sessão.
   const real = fromDb ? (Number(S.fech.total_real) || 0) : parseMoney($('valorEncontrado').value);
   const saldoRealWA = totEntradaK('Dinheiro');
-  const dif = (saldoRealWA - totSaidas()) - real;
+  const dif = real - (saldoRealWA - totSaidas());   // positivo = sobrou (até 29/12/2026 saía trocado)
   const difTxt = Math.abs(dif) < 0.01 ? 'Conferido ✓' : (dif > 0 ? `Sobra ${money(Math.abs(dif))}` : `Falta ${money(Math.abs(dif))}`);
   const cart = ENTRADAS.filter(b => !NAO_CARTAO.includes(b.k) && totEntradaK(b.k) > 0)
     .map(b => `  ${b.k}: ${money(totEntradaK(b.k))}`).join('\n');
@@ -3849,7 +3859,7 @@ function enviarWhats() {
   }
   const real = parseMoney($('valorEncontrado').value);
   const saldoRealWA = totEntradaK('Dinheiro');
-  const dif = (saldoRealWA - totSaidas()) - real;
+  const dif = real - (saldoRealWA - totSaidas());   // positivo = sobrou (até 29/12/2026 saía trocado)
   const difTxt = Math.abs(dif) < 0.01 ? 'Conferido ✓' : (dif > 0 ? `Sobra ${money(Math.abs(dif))}` : `Falta ${money(Math.abs(dif))}`);
   const cart = ENTRADAS.filter(b => !NAO_CARTAO.includes(b.k) && totEntradaK(b.k) > 0)
     .map(b => `  ${b.k}: ${money(totEntradaK(b.k))}`).join('\n');
@@ -5544,7 +5554,7 @@ async function _carregarHistoricoMes() {
     // "Dinheiro") separados por fechamento_id, além das despesas do turno — pra o card
     // mostrar mais que só o Valor Encontrado (que sozinho não dizia se era o total do
     // turno, quanto disso era espécie, ou quanto foi gasto em despesas).
-    let fechamentoPorFech = {}, dinheiroPorFech = {}, despesaPorFech = {};
+    let fechamentoPorFech = {}, dinheiroPorFech = {}, despesaPorFech = {}, somasOk = false;
     try {
       const ids = rows.map(f => f.id).join(',');
       const [comprovantes, despesas] = await Promise.all([
@@ -5556,6 +5566,7 @@ async function _carregarHistoricoMes() {
         if (c.bandeira === 'Dinheiro') dinheiroPorFech[c.fechamento_id] = (dinheiroPorFech[c.fechamento_id] || 0) + Number(c.valor || 0);
       });
       (despesas || []).forEach(d => { despesaPorFech[d.fechamento_id] = (despesaPorFech[d.fechamento_id] || 0) + Number(d.valor || 0); });
+      somasOk = true;
     } catch(_) {}
 
     const fechados = rows.filter(f => f.status === 'FECHADO');
@@ -5591,17 +5602,15 @@ async function _carregarHistoricoMes() {
         <div><div style="font-size:9px;color:var(--mut)">Despesas</div><div style="font-size:11px;font-weight:700;color:var(--erro)">${money(despesaVal)}</div></div>
       </div>`;
 
-      // Positivo (sobra) / negativo (falta) = Valor Encontrado (dinheiro contado no fim
-      // do turno) menos o Total do Sistema (o que o sistema esperava ter em caixa) —
-      // mesma diferença já calculada ao vivo no fechamento (calcDif()).
+      // Sobra ou falta de DINHEIRO: contado − (dinheiro lançado − saídas), a conta do fechamento. Até 29/12/2026
+      // comparava o dinheiro com o total do sistema, cartão incluído, e dava negativo com o caixa certo.
       const realN = f.total_real != null ? parseFloat(f.total_real) : null;
-      const sistemaN = f.total_sistema != null ? parseFloat(f.total_sistema) : null;
-      const dif = (realN != null && sistemaN != null) ? Math.round((realN - sistemaN) * 100) / 100 : null;
+      const dif = realN != null && somasOk ? Math.round((realN - (dinheiroVal - despesaVal)) * 100) / 100 : null;
       let difBadge = '';
       if (dif != null) {
-        if (Math.abs(dif) < 0.01) difBadge = `<div style="font-size:10px;color:var(--mut);margin-top:2px">= Bateu certinho (${money(realN)})</div>`;
-        else if (dif > 0) difBadge = `<div style="font-size:10px;color:#16A34A;font-weight:700;margin-top:2px">🔺 Positivo: +${money(dif)} (${money(realN)})</div>`;
-        else difBadge = `<div style="font-size:10px;color:#DC2626;font-weight:700;margin-top:2px">🔻 Negativo: ${money(dif)} (${money(realN)})</div>`;
+        if (Math.abs(dif) < 0.01) difBadge = `<div style="font-size:10px;color:var(--mut);margin-top:2px">Dinheiro certo (${money(realN)})</div>`;
+        else difBadge = `<div style="font-size:10px;color:${Math.abs(dif) >= 20 ? '#DC2626' : 'var(--mut)'};font-weight:700;margin-top:2px">${dif > 0 ? 'Sobrou' : 'Faltou'} ${money(Math.abs(dif))} em dinheiro</div>`
+          + (f.dif_motivo ? `<div style="font-size:10px;color:var(--mut);margin-top:1px;overflow-wrap:anywhere">Motivo: ${escHtmlCx(f.dif_motivo)}</div>` : '');
       } else if (realN != null) {
         difBadge = `<div style="font-size:10px;color:var(--mut);margin-top:2px">Valor encontrado: ${money(realN)}</div>`;
       }
@@ -5937,6 +5946,7 @@ if ('serviceWorker' in navigator) {
 </script>
 <script src="gn-caixa-prato.js"></script>
 <script src="gn-caixa-cover.js"></script>
+<script src="gn-caixa-gaveta.js"></script>
 <script src="gn-caixa-menu.js"></script>
 <!-- A informação abre por cima, com voltar (pedido do Tiago em 26/12/2026). -->
 <script src="gn-folha.js"></script>

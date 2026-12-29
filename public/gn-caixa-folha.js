@@ -34,6 +34,7 @@
     ['paneConferir', function () { voltarDoConferir(); }]].forEach(function (j) {
     gnFolha.janela(j[0], id(j[0]), function () { return !some(id(j[0])) && (j[0] !== 'paneConferir' || !some(id('modalBand'))); }, j[1], F.ligado);
   });
+  gnFolha.avulsa('cxGaveta', function () { var e = document.querySelector('#cxGaveta [data-g=voltar]'); if (e) e.click(); }, F.ligado);
   var mais = function (e) { gnFolha.janela('cxm-veu', e, function () { return e.classList.contains('on'); }, function () { e.classList.remove('on'); }, F.ligado); };
   if (id('cxm-veu')) mais(id('cxm-veu')); else { var o = new MutationObserver(function () { var e = id('cxm-veu'); if (e) { o.disconnect(); mais(e); } }); o.observe(document.body, { childList: true }); }
 })();

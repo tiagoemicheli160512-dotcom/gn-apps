@@ -82,7 +82,8 @@ const campos = p => p.evaluate(() => ['repiqueInput', 'valorEncontrado', 'totalS
     S.fech.status = 'ABERTO'; irPara('fechar');
     window.confBandeirasFaltando = () => []; window.cancelamentoPendente = window.transferenciaPendente = window.nota10Pendente = window.deliveryPendente = () => false;
     window.buffetFaltando = () => []; window.trioPendenteNoFechamento = async () => []; window._confirmarTotalSistema = async () => true;
-    await fecharCaixa();
+    const _f = fecharCaixa(); for (let i = 0; i < 40 && !document.getElementById('cxGaveta'); i++) await new Promise(r => setTimeout(r, 25));   // sobra de dinheiro: o app pergunta (29/12/2026)
+    document.getElementById('cxg-m').value = 'fundo contado junto'; document.querySelector('#cxGaveta [data-g=fechar]').click(); await _f;
   });
   const f = t.db.caixas[0];
   check('ao fechar fica gravado quem fechou e quando', f.status === 'FECHADO' && f.fechado_por === 'Bia' && Math.abs(Date.parse(f.fechado_em) - Date.parse('2026-12-24T22:00:00-03:00')) < 6e4, [f.status, f.fechado_por, f.fechado_em, await p.evaluate(() => document.getElementById('fecharErro').textContent)]);

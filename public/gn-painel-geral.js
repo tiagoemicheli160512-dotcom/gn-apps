@@ -156,6 +156,9 @@
     // no dobro da média. Uma linha só, com a foto do cupom. Erro nele não derruba os outros.
     try { var canc = window.gnPainelCancel && window.gnPainelCancel.aviso(); if (canc) out.push(canc); }
     catch (e) { window.gnLogError && window.gnLogError('dash:cancelAlto', e); }
+    // Sobra ou falta de dinheiro no caixa (gn-painel-gaveta.js).
+    try { var gv = window.gnPainelGaveta && window.gnPainelGaveta.aviso(); if (gv) out.push(gv); }
+    catch (e) { window.gnLogError && window.gnLogError('dash:gaveta', e); }
     // 3 faltas seguidas em andamento (gn-painel-faltas.js).
     try { var fs = window.gnPainelFaltas && window.gnPainelFaltas.aviso(); if (fs) out.push(fs); }
     catch (e) { window.gnLogError && window.gnLogError('dash:faltasSeguidas', e); }
@@ -301,6 +304,7 @@
       : '<div class="vg-ok">✅ Nada pedindo você agora.</div>';
     // Sem conseguir ler os cancelamentos, diz isso: silêncio não é "está tudo certo".
     if (window.gnPainelCancel && window.gnPainelCancel.falhou()) avHtml += '<div class="vg-nota">🧾 Não deu para conferir os cancelamentos agora. Tento de novo sozinho.</div>';
+    if (window.gnPainelGaveta && window.gnPainelGaveta.falhou()) avHtml += '<div class="vg-nota">💵 Não deu para conferir as diferenças de caixa agora. Tento de novo sozinho.</div>';
 
     // Lojas contra a meta
     var fat = _dashFat || {};
@@ -380,6 +384,7 @@
     if (ir.recados) { try { window.gnPainelRecados.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:recados', e); } return; }
     if (ir.faltas) { try { window.gnPainelFaltas.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:faltasSeguidas', e); } return; }
     if (ir.bandas) { try { window.gnPainelBandas.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:agendaBandas', e); } return; }
+    if (ir.gaveta) { try { window.gnPainelGaveta.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:gaveta', e); } return; }
     if (ir.cancel) { try { window.gnPainelCancel.abrir(); } catch (e) { window.gnLogError && window.gnLogError('dash:cancelAlto', e); } return; }
     if (ir.chip) { try { _openChipDetail(ir.chip); } catch (e) {} return; }
     gravar(CHAVE_MODO, 'abas');
