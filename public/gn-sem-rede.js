@@ -24,7 +24,7 @@
     return d.toDateString() === h.toDateString() ? 'hoje, ' + hora : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ', ' + hora;
   }
   var TXT = {
-    'gn-lojas.html': 'O que você contar ou lançar fica guardado neste aparelho e sobe quando a internet voltar. Não limpe os dados do navegador.',
+    'gn-lojas.html': 'O que você contar fica guardado neste aparelho e sobe quando a internet voltar. Não limpe os dados do navegador.',
     'gn-home.html': 'Os números e avisos podem não aparecer.'
   };
   function faixa() {
