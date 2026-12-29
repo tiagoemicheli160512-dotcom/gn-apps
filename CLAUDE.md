@@ -892,7 +892,9 @@ Testes: `e2e_conferencia.js` e `tests/sql/conferencia_teste.sql`.
 A semana do Natal ficou sem resultado nas carnes: o fechamento exigia 7 dias de vendidos. Dia marcado em **🚫 Loja fechada no dia** vale venda
 zero já respondida: espera-se 7 − `gnDiasFechadosNaSemana(diasISO, loja, temLanc)` (`gn-lojas-config.js`), por loja. Dia **aberto** sem lançar
 continua segurando. Vale nas Carnes (tela, ranking, WhatsApp e PDF), Acompanhamento, Coca, Chopp, 🧮 Estoque e nos "N de 7 dias".
-Conta nova que feche semana pergunta a essa função, nunca `=== 7`. Teste: `e2e_semana_dia_fechado.js`.
+Conta nova que feche semana pergunta a essa função, nunca `=== 7`.
+**Salga no fechamento** (mesmo dia, ok do dono): `_carnesVendidos` tira da saída a perda da carne que chegou (`PERDA_SALGA`: sol 6%, seca 30%),
+porque o vendido já vem em peso depois da salga. "Início + compras − contagem" e o kg por R$ mil continuam em peso cru. Teste: `e2e_semana_dia_fechado.js`.
 
 ## 📖 Cardápio novo — rascunho e botão Começar, loja por loja (desde 17/12/2026)
 
