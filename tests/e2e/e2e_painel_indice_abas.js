@@ -131,7 +131,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   await page.click('#dash-section [data-pi="trocar"]'); await espera();
   e = await estado();
   check('Trocar abre a folha', e.folha);
-  check('folha com todas as abas de DASH_GRUPOS', e.ids.length === 38 && e.ids.every(i => e.folhaIds.includes(i)) && e.folhaIds.length === e.ids.length, `${e.folhaIds.length}/${e.ids.length}`);
+  check('folha com todas as abas de DASH_GRUPOS', e.ids.length === 39 && e.ids.every(i => e.folhaIds.includes(i)) && e.folhaIds.length === e.ids.length, `${e.folhaIds.length}/${e.ids.length}`);
   check('aba atual marcada na folha', e.folhaOn.length === 1 && e.folhaOn[0] === 'fat', e.folhaOn.join(','));
   const folhaLarga = await page.evaluate(() => { const f = document.querySelector('#pi-ov .pi-folha'); return f ? f.scrollWidth - f.clientWidth : 99; });
   check('folha cabe na largura', folhaLarga <= 0, folhaLarga);
