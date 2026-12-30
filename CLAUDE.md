@@ -2292,6 +2292,7 @@ Pedido do dono: "sem ligar a nada na loja, só ficasse mesmo como um simulador".
 `abas` do grupo Equipe é um `get`), só lê e não fala com o banco: usa `_dashComissoesAll` e a `calcSemana` do Gorjetas por `gnExtraPool.poolDaLoja`
 (`calc`). Os pontos ficam no aparelho (`gn_pontos_sim`). Nenhuma regra daqui vale nas lojas.
 - WhatsApp e PDF saem por setor, **sem nome de pessoa** (`rel()`).
+- **Propostas guardadas** (30/12/2026): até 10, com nome, em `gn_pontos_prop` (só no aparelho); duas lado a lado na loja aberta, com WhatsApp e PDF próprios.
 - 4 últimas semanas fechadas. Valor do ponto = líquido da semana ÷ pontos de todos; falta e meia cota pesam na proporção de hoje (`cota` ÷ maior cota).
 - Pontos de garçom, gerente, cozinha e ASG são do dono; os outros setores (`SUG`) e setor novo (5) são sugestão, e a tela diz.
 - Balizador (`limitar`): sobe de meio em meio ponto só o setor que cairia mais que o limite, sem inverter a ordem dos setores.
