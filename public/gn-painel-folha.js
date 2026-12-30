@@ -89,6 +89,7 @@
     nota: junta(umaSo(function () { return _notaAberta; }, function (k) { _notaAberta = k; }), '.nota-loja', '.nota-itens', de('.nota-val', 'nota ')),
     ocor: junta(varias(function () { return _ocorAbertas; }), '.ocor-loja', '.ocor-det', function (r) { return txt(r.querySelector('.ocor-sub')).split(' · ').slice(0, 2).join(' · '); }),
     dom: junta(umaSo(function () { return gnDomingos.estado.aberta; }, function (k) { gnDomingos.estado.aberta = k; }), '.dom-loja', '.dom-det', de('.dom-sub')),
+    fx: junta(umaSo(function () { return gn5x2.estado.aberta; }, function (k) { gn5x2.estado.aberta = k; }), '.fx-loja', '.fx-det', function (r) { return r.getAttribute('data-sub') || ''; }),
     utens: junta(varias(function () { return _utensEstAberta; }), '.utensest-loja', '.utensest-pecas', function (r) { return txt(r.firstElementChild.lastElementChild.firstElementChild) + ' unidades'; }),
     sem10: pl('sem10'), cancel: pl('cancel'), transf: pl('transf'), avarias: pl('avarias')
   };
@@ -256,7 +257,7 @@
         return orig.apply(this, arguments);
       };
     };
-    [['_bloqToggle', 'bloq'], ['_divToggle', 'div'], ['_notaToggle', 'nota'], ['_ocorToggle', 'ocor'], ['_domToggle', 'dom'], ['_utensEstToggle', 'utens']].forEach(function (t) {
+    [['_bloqToggle', 'bloq'], ['_divToggle', 'div'], ['_notaToggle', 'nota'], ['_ocorToggle', 'ocor'], ['_domToggle', 'dom'], ['_fxToggle', 'fx'], ['_utensEstToggle', 'utens']].forEach(function (t) {
       toque(t[0], function (k) { return { L: LISTAS[t[1]], k: k, fecha: true }; });
     });
     toque('_plToggle', function (p, k) { return { L: LISTAS[p], k: k, fecha: true }; });
