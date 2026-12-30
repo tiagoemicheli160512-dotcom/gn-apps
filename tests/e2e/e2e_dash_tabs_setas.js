@@ -92,8 +92,9 @@ const estado = page => page.evaluate(() => {
     // 27/12/2026: + 'domingos' (Equipe › ☀️ Domingos) — 35.
     // 28/12/2026: + 'historico' (Operação › 🕓 Histórico) — 36; + 'cadeias' (🔎 Conferência) — 37; + 'carnesdia' (🥩 Carnes do dia) — 38.
     // 29/12/2026: + 'pontos' (Equipe › 🎯 Pontos, só o mestre vê; esta suíte entra como mestre) — 39.
-    const esperadas = ['pontos', 'carnesdia', 'cadeias', 'historico', 'domingos', 'google', 'comp27', 'efeito', 'custo', 'estoque', 'cmvteo', 'fichas', 'nota', 'fat', 'att', 'diverg', 'cancel', 'sem10', 'presenca', 'folgas', 'ocorr', 'ferias', 'xadrez', 'bi', 'acomp', 'bloqueios', 'vinculos', 'barris', 'carnes', 'vendidos', 'avarias', 'trios', 'semlanc', 'utensent', 'emprest', 'banco', 'extra', 'dre', 'metas'];
-    check('as 39 abas (38 de antes + Pontos) estão nos grupos, cada uma uma vez só', ids.length === 39 && esperadas.every(x => ids.filter(y => y === x).length === 1), JSON.stringify(ids));
+    // 30/12/2026: + 'efeito5x2' (Equipe › 🩺 Faltas × 5x2) — 40.
+    const esperadas = ['efeito5x2', 'pontos', 'carnesdia', 'cadeias', 'historico', 'domingos', 'google', 'comp27', 'efeito', 'custo', 'estoque', 'cmvteo', 'fichas', 'nota', 'fat', 'att', 'diverg', 'cancel', 'sem10', 'presenca', 'folgas', 'ocorr', 'ferias', 'xadrez', 'bi', 'acomp', 'bloqueios', 'vinculos', 'barris', 'carnes', 'vendidos', 'avarias', 'trios', 'semlanc', 'utensent', 'emprest', 'banco', 'extra', 'dre', 'metas'];
+    check('as 40 abas (39 de antes + Faltas × 5x2) estão nos grupos, cada uma uma vez só', ids.length === 40 && esperadas.every(x => ids.filter(y => y === x).length === 1), JSON.stringify(ids));
     // Cada aba abre e marca o grupo certo.
     const r = await page.evaluate(esp => esp.map(t => { _setDashTab(t); const on = document.querySelector('.dash-grupo.on'); const aba = document.querySelector('#dash-tabs .dash-tab.on');
       return { t, grupo: on && on.dataset.grupo, abaOk: _dashGrupoDe(t).abas.length < 2 || !!aba }; }), esperadas);

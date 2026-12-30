@@ -2286,6 +2286,16 @@ Pedido do dono, prévia aprovada: 33 faltas seguidas de uma pessoa (Pedreira) s�
 - Só lê semana **salva**. Dia que a loja não mexe fica PRESENTE: loja que não marca falta não aparece no aviso.
 Teste: `e2e_faltas_seguidas.js`.
 
+## 🩺 Faltas × 5x2 (Painel › Equipe, desde 30/12/2026)
+
+Pedido do dono: saber se a escala 5x2 (14/12/2026) trouxe mais atestado e menos falta, semana a semana e com relatório. `public/gn-painel-5x2.js`, **só lê** a
+Escala que o Painel já baixou. Antes = 8 semanas fixas (19/10 a 13/12); depois = semanas fechadas (todas, 4 últimas ou a última).
+- Compara por 100 dias de trabalho: na 5x2 se trabalha menos dias. "Caiu"/"subiu" exige 15% na taxa **e** 10% nas pessoas (`REGRA`): um caso longo
+  sozinho não muda o resultado. Com menos de 4 semanas a tela diz que é cedo.
+- Loja que não marcou nada antes fica fora do total (Itaquera). Semana sem escala salva não é zero. Dia de loja fechada não conta, e falta marcada nele é avisada.
+- Lê `gn_lojas_fechadas` inteira (a cópia dos apps só vai 60 dias); sem ela não mostra a conta. WhatsApp e PDF **sem nome**. Maglia fora.
+Teste: `e2e_painel_5x2.js`.
+
 ## 🎯 Pontos: simulador de comissão por pontos (Painel › Equipe, desde 29/12/2026)
 
 Pedido do dono: "sem ligar a nada na loja, só ficasse mesmo como um simulador". `public/gn-comissao-pontos.js`. **Só o cargo mestre vê a aba** (o
