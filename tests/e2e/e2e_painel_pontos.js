@@ -99,11 +99,43 @@ const srv = require('http').createServer((q, r) => {
   check('nenhum nome de pessoa sai no WhatsApp nem no PDF', !/Gil|Sara|Caio|Beto|Rui|Ada/.test(rl.w + rl.o.html + rl.o.titulo));
   check('botões de WhatsApp e PDF na tela', await p.evaluate(() => ['gerarWppPontos', 'gerarPDFPontos', 'enviarPDFPontosWpp'].every(f => !!document.querySelector('#dash-section [onclick*="' + f + '"]'))));
   if (process.env.GN_FOTOS) fs.writeFileSync(process.env.GN_FOTOS + '/rel.html', rl.html);
+  // Propostas guardadas (30/12/2026)
+  const dlg = []; let aceita = true; p.on('dialog', d => { dlg.push(d.message()); return aceita ? d.accept() : d.dismiss(); });
+  const props = () => p.evaluate(() => JSON.parse(localStorage.getItem('gn_pontos_prop') || '[]')), asg = () => p.inputValue('.st[data-s="ASG"] input');
+  check('sem proposta: explica e não mostra comparação', /Nenhuma guardada ainda/.test(await txt(p, '#pts-prop')) && !(await p.$('.cmp')));
+  await p.tap('#pts-guardar'); check('sem nome: guarda como Proposta A e diz que é a da tela', (await props()).map(x => x.n).join() === 'Proposta A' && /Proposta A · na tela agora/.test(await txt(p, '#pts-prop')), await props());
+  for (let i = 0; i < 3; i++) await p.tap('.st[data-s="ASG"] button:last-child');
+  await p.fill('#pts-nome', 'Com <b>ASG</b> 5'); await p.evaluate(() => { document.activeElement.blur(); renderDashboard(); }); await p.waitForTimeout(150);
+  check('redesenho não apaga o nome digitado', (await p.inputValue('#pts-nome')) === 'Com <b>ASG</b> 5'); await p.tap('#pts-guardar');
+  let cmp = await txt(p, '.cmp');
+  check('duas guardadas: comparadas sozinhas, com os pontos de cada uma', (await props()).length === 2 && /Caxias Proposta A Com <b>ASG<\/b> 5/.test(cmp) && /ASG R\$ [\d.]+ 2 pontos − \d+% R\$ [\d.]+ 5 pontos − \d+%/.test(cmp), cmp);
+  const esp = await p.evaluate(() => { const l = JSON.parse(localStorage.gn_pontos_prop), d = gnPontos.estado.base.L.find(x => x.k === 'CAXIAS').d, w = gnPontos.estado.sem === 'soma' ? d : d.filter(x => x.i === gnPontos.estado.sem); return l.map(x => { const q = gnPontos.puro.quadro(w, x.P); return 'R$ ' + Math.round(q.som * x.P.ASG).toLocaleString('pt-BR'); }); });
+  check('valores iguais aos da conta da tela', new RegExp('ASG ' + esp[0].replace(/[$.]/g, '\\$&') + ' .*' + esp[1].replace(/[$.]/g, '\\$&')).test(cmp), [esp, cmp]);
+  await p.tap('#pts-prop .st:first-child button:first-child'); check('usar uma proposta põe os pontos dela na tela, sem mexer nas guardadas', (await asg()) === '2' && (await props()).map(x => x.P.ASG).join() === '2,5', [await asg(), await props()]);
+  await p.tap('.st[data-s="ASG"] button:last-child'); check('mudar a tela não muda a proposta', (await props())[0].P.ASG === 2 && !/na tela agora/.test((await txt(p, '#pts-prop .lista'))));
+  await p.selectOption('#pts-cA', 'tela'); cmp = await txt(p, '.cmp'); check('compara o que está na tela com a guardada', /Na tela agora Com <b>/.test(cmp) && /ASG R\$ [\d.]+ 3 pontos/.test(cmp), cmp);
+  await p.selectOption('#pts-cB', 'tela'); check('nunca compara com ela mesma: troca de lado', (await p.inputValue('#pts-cA')) !== 'tela' && (await p.inputValue('#pts-cB')) === 'tela');
+  aceita = false; await p.fill('#pts-nome', 'proposta a'); await p.tap('#pts-guardar'); check('nome repetido pergunta; Cancelar não troca', /Já existe "Proposta A"/.test(dlg.pop()) && (await props())[0].P.ASG === 2);
+  aceita = true; await p.tap('#pts-guardar'); check('OK troca os pontos, sem criar outra', (await props()).length === 2 && (await props())[0].P.ASG === 3);
+  // Digitou os pontos e tocou direto em Guardar: vale o número novo, e o toque não se perde.
+  await p.fill('.st[data-s="ASG"] input', '4,5'); await p.tap('#pts-guardar'); await p.waitForTimeout(350); check('digitou e guardou direto', (await props()).length === 3 && (await props())[2].P.ASG === 4.5 && (await props())[2].n === 'Proposta B', await props());
+  await p.fill('.st[data-s="ASG"] input', '6'); await p.tap('#pts-prop .st:first-child button:first-child'); await p.waitForTimeout(350); check('digitou e tocou em Usar: o toque não se perde', (await asg()) === '3', await asg());
+  const rc = await p.evaluate(() => { let o = null, u = ''; const g = window.gnRelatorioPDF, w = window.open; window.gnRelatorioPDF = x => { o = x; }; window.open = x => { u = x; }; gnPontos.pdfComparacao(); gnPontos.wppComparacao(); window.gnRelatorioPDF = g; window.open = w; return { o, w: decodeURIComponent(u.split('text=')[1] || ''), html: gnRelatorioHtml(o) }; });
+  check('comparação no WhatsApp e no PDF, sem nome de pessoa e com o HTML do nome escapado', /DUAS PROPOSTAS/.test(rc.w) && (rc.w.match(/Maior queda/g) || []).length === 2 && (rc.o.html.match(/Maior queda/g) || []).length === 2 && ['Proposta B (4,5)', '\u2212'].every(s => rc.o.html.includes(s)) && !/Gil|Sara|Caio|Beto|Rui|Ada/.test(rc.w + rc.o.html) && !/Com <b>/.test(rc.o.html) && /Com &lt;b&gt;/.test(rc.o.html), rc);
+  if (process.env.GN_FOTOS) { fs.writeFileSync(process.env.GN_FOTOS + '/cmp.html', rc.html); await p.evaluate(() => document.getElementById('pts-nome').scrollIntoView()); await p.screenshot({ path: process.env.GN_FOTOS + '/prop1.png' }); await p.evaluate(() => document.querySelector('.par').scrollIntoView({ block: 'start' })); await p.evaluate(() => scrollBy(0, -140)); await p.screenshot({ path: process.env.GN_FOTOS + '/prop2.png' }); }
+  check('propostas cabem em 360 px', await p.evaluate(() => [...document.querySelectorAll('#pts *')].every(e => e.getBoundingClientRect().right <= 361) && [...document.querySelectorAll('#pts button')].every(e => e.offsetHeight >= 44)));
+  aceita = false; await p.tap('#pts-prop .st:last-child button:last-child'); check('apagar pergunta; Cancelar mantém', /Apagar "Proposta B"/.test(dlg.pop()) && (await props()).length === 3);
+  aceita = true; await p.tap('#pts-prop .st:last-child button:last-child'); check('OK apaga só ela', (await props()).map(x => x.n).join() === 'Proposta A,Com <b>ASG</b> 5');
+  dlg.length = 0; await p.evaluate(() => { for (let i = 0; i < 9; i++) gnPontos.guardarProp(); }); check('no máximo 10, com aviso', (await props()).length === 10 && /no máximo 10/.test(dlg.pop()), dlg);
+  dlg.length = 0; await p.evaluate(() => { const s = Storage.prototype.setItem; Storage.prototype.setItem = function (k) { if (k === 'gn_pontos_prop') throw new Error('cheia'); return s.apply(this, arguments); }; gnPontos.nome('Proposta A'); gnPontos.guardarProp(); Storage.prototype.setItem = s; gnPontos.nome(''); });
+  check('memória cheia: avisa, as de antes ficam', /Não deu para guardar/.test(dlg.pop()) && (await props()).length === 10);
+  await p.tap('text=Voltar aos pontos iniciais');
   // A nota de disciplina é gravada pelo Painel ao abrir, em qualquer aba.
   const gravou = a.rede.filter(u => !/^GET|gn_nota_gravar/.test(u));
   check('nada foi gravado, e o simulador nem fala com o banco', !gravou.length && !/fetch|rpc|SB_URL/.test(fs.readFileSync(C.pub('gn-comissao-pontos.js'), 'utf8')), gravou);
   await p.tap('.st[data-s="ASG"] button:last-child'); await p.reload(); await C.esperarApp(p, ['LOJAS_LISTA', '_dashTab', 'DASH_GRUPOS'], ['renderDashboard', '_setDashTab']); await a.montar(); await p.waitForTimeout(500);
   check('reabriu o app: loja e pontos como ficaram', (await p.inputValue('#pts-loja')) === 'CAXIAS' && (await p.inputValue('.st[data-s="ASG"] input')) === '3', await p.evaluate(() => [localStorage.getItem('gn_pontos_sim'), document.getElementById('pts-loja').value, gnPontos.estado.P.ASG]));
+  check('e as propostas continuam guardadas', (await props()).length === 10 && /Com <b>ASG<\/b> 5/.test(await txt(p, '#pts-prop')));
   await p.evaluate(() => { _dashComissoesAll = null; renderDashboard(); }); check('sem os dados ainda: carregando, sem erro', !(await p.$('#pts')));
   await p.evaluate(() => { _dashComissoesAll = []; renderDashboard(); }); check('sem leitura: diz que não deu', /Não deu para ler as gorjetas/.test(await txt(p)));
   check('sem erro de JavaScript', !a.erros.length, a.erros); await a.x.close();

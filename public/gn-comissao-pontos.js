@@ -2,10 +2,10 @@
 // Pedido do dono (29/12/2026): "somente no painel de gestão (…) sem ligar a nada na loja, só ficasse mesmo como um
 // simulador". Só o cargo mestre vê. SÓ LÊ: usa as gorjetas que o Painel já carregou e a calcSemana() de verdade
 // (por gnExtraPool.poolDaLoja, com o mesmo saldo do app Gorjetas). Nada vai para o banco; os pontos que ele escolhe
-// ficam só no aparelho (gn_pontos_sim).
+// ficam só no aparelho (gn_pontos_sim), e as propostas guardadas com nome também (gn_pontos_prop, desde 30/12/2026).
 (function () {
   'use strict';
-  var N_SEM = 4, CHAVE = 'gn_pontos_sim', SOMA = 'soma', SEM_SETOR = 'Sem setor';
+  var N_SEM = 4, CHAVE = 'gn_pontos_sim', CHAVE_PROP = 'gn_pontos_prop', MAX_PROP = 10, TELA = 'tela', SOMA = 'soma', SEM_SETOR = 'Sem setor';
   // Garçom, gerente, cozinha e ASG vieram do dono; os outros são sugestão.
   var INI = { 'Gerente': 10, 'Sub Gerente': 8, 'Salão': 10, 'Chefe de Cozinha': 8, 'Cozinha': 5, 'Ajudante de Cozinha': 5, 'Copa / Bar': 5, 'Caixa': 5, 'Estoque': 5, 'ASG': 2 };
   var SUG = ['Sub Gerente', 'Chefe de Cozinha', 'Ajudante de Cozinha', 'Copa / Bar', 'Caixa', 'Estoque'], PADRAO = 5;
@@ -87,13 +87,41 @@
   }
 
   // ── Estado ──
-  var E = { loja: '', com: '', sem: SOMA, val: null, P: null, B: null, lim: 0, esc: 'todas', ab: {}, base: null, fonte: null };
+  var E = { loja: '', com: '', sem: SOMA, val: null, P: null, B: null, lim: 0, esc: 'todas', ab: {}, base: null, fonte: null, props: null, nome: '', cA: '', cB: '' };
   function ehMestre() { try { return String((session && session.cargo) || '').toLowerCase() === 'mestre'; } catch (e) { return false; } }
   function guardar() { try { localStorage.setItem(CHAVE, JSON.stringify({ loja: E.loja, com: E.com, P: E.P, B: E.B, lim: E.lim, esc: E.esc })); } catch (e) {} }
+  function limpo(o) { var r = Object.assign({}, INI); Object.keys(o || {}).forEach(function (s) { if (o[s] != null && isFinite(o[s]) && o[s] >= 0 && o[s] <= 100) r[s] = +o[s]; }); return r; }
+  // Propostas: [{ id, n: nome, P: pontos }], da mais antiga para a mais nova. Sempre relidas: outra aba do app pode ter guardado.
+  function lerProps() {
+    var g = null; try { g = JSON.parse(localStorage.getItem(CHAVE_PROP) || '[]'); } catch (e) { return E.props || []; }
+    return (Array.isArray(g) ? g : []).filter(function (x) { return x && x.id && x.n && x.P; }).map(function (x) { return { id: String(x.id), n: String(x.n), P: limpo(x.P) }; });
+  }
+  function gravarProps(l) {
+    try { localStorage.setItem(CHAVE_PROP, JSON.stringify(l)); } catch (e) { alert('Não deu para guardar: a memória deste aparelho está cheia. As propostas de antes continuam.'); return false; }
+    E.props = l; return true;
+  }
+  var iguaisP = function (a, b) { return base().setores.every(function (s) { return pts(a, s) === pts(b, s); }); };
+  var props = function () { return E.props || (E.props = lerProps()); };
+  function sugerido() { for (var i = 0; i < 26; i++) { var n = 'Proposta ' + String.fromCharCode(65 + i); if (!props().some(function (x) { return x.n.toLowerCase() === n.toLowerCase(); })) return n; } return 'Proposta'; }
+  var umaProp = function (id) { return id === TELA ? { id: TELA, n: 'Na tela agora', P: E.P } : props().filter(function (x) { return x.id === id; })[0]; };
+  // As duas que se comparam. Sem escolha: as duas últimas guardadas, ou a tela com a única que existe.
+  function par() {
+    var l = props(); if (!l.length) return null;
+    if (!umaProp(E.cB)) E.cB = l[l.length - 1].id;
+    if (!umaProp(E.cA) || E.cA === E.cB) E.cA = l.length > 1 ? l.filter(function (x) { return x.id !== E.cB; }).pop().id : E.cB === TELA ? l[0].id : TELA;
+    return [umaProp(E.cA), umaProp(E.cB)];
+  }
+  function comparacao() {
+    var p = par(); if (!p) return null;
+    var ws = semanas(achar(E.loja)), q = p.map(function (x) { return quadro(ws, x.P, E.val); });
+    return { p: p, q: q, igual: iguaisP(p[0].P, p[1].P),
+      set: base().setores.filter(function (s) { return q[0].set[s]; }).map(function (s) { return { s: s, c: p.map(function (x, i) { var v = q[i].som * pts(x.P, s); return { p: pts(x.P, s), v: v, pc: v / q[i].hj - 1 }; }) }; }),
+      menos: p.map(function (x) { return pessoas(ws, x.P, E.val).filter(function (y) { return y.h - y.v >= .5; }).length; }),
+      cai: p.map(function (x) { return extremos(base().L, x.P).cai; }) };
+  }
   function lembrar() {
     if (E.P) return;
     var g = null; try { g = JSON.parse(localStorage.getItem(CHAVE) || 'null'); } catch (e) {}
-    var limpo = function (o) { var r = Object.assign({}, INI); Object.keys(o || {}).forEach(function (s) { if (isFinite(o[s]) && o[s] >= 0 && o[s] <= 100) r[s] = +o[s]; }); return r; };
     E.P = limpo(g && g.P); E.B = limpo(g && (g.B || g.P));
     if (g) { E.loja = g.loja || ''; E.com = g.com || ''; E.lim = LIMITES.indexOf(g.lim) >= 0 ? g.lim : 0; E.esc = g.esc === 'esta' ? 'esta' : 'todas'; }
   }
@@ -144,9 +172,27 @@
     '#pts .res{margin-top:10px;font-weight:700}#pts table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}#pts th,#pts td{text-align:right;padding:10px 12px;border-top:1px solid var(--b1);font-size:14px;font-weight:700}#pts th{color:var(--t2);border-top:0}#pts th:first-child,#pts td:first-child{text-align:left;font-weight:600}' +
     '#pts details{border-top:1px solid var(--b1)}#pts details:first-child{border-top:0}#pts summary{padding:13px 14px;font-weight:800;min-height:46px;cursor:pointer}#pts summary span{font-weight:500;color:var(--t2);font-size:13.5px}#pts .tot{background:var(--s2)}#pts ul{margin:6px 0 0;padding-left:20px;color:var(--t2);font-size:14px}#pts li{margin-bottom:6px}' +
     '#pts .lj{display:flex;width:100%;gap:10px;align-items:center;justify-content:space-between;text-align:left;background:none;border:0;border-top:1px solid var(--b1);padding:11px 14px;min-height:56px;color:var(--t1);font-family:inherit;font-size:14px;cursor:pointer}#pts .lj:first-child{border-top:0}#pts .lj[aria-current=true]{background:var(--s2)}#pts .lj>span:last-child{text-align:right;font-weight:700;flex-shrink:0}' +
+    '#pts .quebra,#pts .cmp th{overflow-wrap:anywhere}#pts .par{display:grid;grid-template-columns:1fr 1fr;gap:10px}#pts .par>div{min-width:0}#pts .cmp{table-layout:fixed}#pts .cmp th,#pts .cmp td{padding:10px 8px;vertical-align:top}#pts button:disabled{opacity:.5;cursor:default}' +
     '#pts .aviso{background:var(--s2);border-radius:10px;padding:10px 12px;font-size:14px;color:var(--t2)}#pts :focus-visible{outline:3px solid var(--cor,#CA8A04);outline-offset:2px}</style>';
 
   var partes = {
+    prop: function () {
+      var l = props(); if (!l.length) return '<p style="margin-top:10px">Nenhuma guardada ainda. Acerte os pontos em cima, dê um nome e guarde.</p>';
+      var h = '<div class="lista" style="margin-top:12px">' + l.map(function (x) {
+        var on = iguaisP(x.P, E.P);
+        return '<div class="st" data-id="' + esc(x.id) + '"><div class="nm quebra">' + esc(x.n) + (on ? ' <span class="up">· na tela agora</span>' : '') + '</div><div class="sub">' + base().setores.filter(function (s) { return quadro(achar(E.loja).d, x.P).set[s]; }).map(function (s) { return nomeSet(s) + ' ' + N(pts(x.P, s)); }).join(' · ') + '</div>' +
+          '<div class="bt dois"><button type="button" onclick="gnPontos.usar(this)"' + (on ? ' disabled' : '') + '>Usar estes pontos</button><button type="button" onclick="gnPontos.apagar(this)">Apagar</button></div></div>'; }).join('') + '</div>';
+      var c = comparacao(), sel = function (k, rot) { return '<div><label for="pts-' + k + '">' + rot + '</label><select id="pts-' + k + '" onchange="gnPontos.escolher(\'' + k + '\',this.value)">' + [umaProp(TELA)].concat(l).map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === E[k] ? ' selected' : '') + '>' + esc(x.n) + '</option>'; }).join('') + '</select></div>'; };
+      var lin = function (t, f) { return '<tr><td>' + t + '</td><td>' + f(0) + '</td><td>' + f(1) + '</td></tr>'; };
+      return h + '<div class="par">' + sel('cA', 'Comparar') + sel('cB', 'com') + '</div>' + (c.igual ? '<p style="margin-top:10px">As duas estão com os mesmos pontos.</p>' : '') +
+        '<div class="lista" style="margin-top:10px"><table class="cmp"><tr><th>' + esc(achar(E.loja).n) + '</th>' + c.p.map(function (x) { return '<th>' + esc(x.n) + '</th>'; }).join('') + '</tr>' +
+        lin('1 ponto vale', function (i) { return R(c.q[i].vp); }) +
+        c.set.map(function (x) { return lin(nomeSet(x.s), function (i) { return R0(x.c[i].v) + '<small>' + N(x.c[i].p) + (x.c[i].p === 1 ? ' ponto' : ' pontos') + '</small><small>' + pc(x.c[i].pc) + '</small>'; }); }).join('') +
+        lin('Recebem menos que hoje', function (i) { return c.menos[i] + (c.menos[i] === 1 ? ' pessoa' : ' pessoas'); }) +
+        lin('Maior queda em todas as lojas', function (i) { return pc(c.cai[i].v) + '<small>' + nomeSet(c.cai[i].s) + ', ' + esc(achar(c.cai[i].k).n) + '</small>'; }) + '</table></div>' +
+        '<p style="margin-top:8px">Hoje, cada pessoa sem falta recebe ' + R(c.q[0].hj) + ' (' + esc(periodo()) + ').</p>' +
+        '<div class="bt dois"><button type="button" onclick="gnPontos.wppComparacao()">📲 Mandar a comparação</button><button type="button" onclick="gnPontos.pdfComparacao()">📄 Comparação em PDF</button></div>';
+    },
     ponto: function () {
       var q = quadro(semanas(achar(E.loja)), E.P, E.val);
       return '<span>1 ponto vale</span><b>' + R(q.vp) + '</b><span>' + R(q.L) + ' ÷ ' + N(q.T) + ' pontos' + (E.sem === SOMA && achar(E.loja).d.length > 1 ? ' (média das ' + achar(E.loja).d.length + ' semanas)' : '') + '</span>';
@@ -219,22 +265,25 @@
       '<h3>Pontos de cada setor</h3><p>Mude os pontos e veja na hora. O valor é de uma pessoa sem falta.</p><div class="lista" id="pts-setores">' + B.setores.map(setorHtml).join('') + '</div>' +
       '<div class="bt dois"><button type="button" onclick="gnPontos.iniciais()">Voltar aos pontos iniciais</button><button type="button" onclick="gnPontos.iguais()">Todos iguais (como é hoje)</button></div>' +
       '<h3>Balizador</h3><p>Hoje todos ganham igual. Escolha o máximo que um setor pode cair e o simulador sobe só os pontos de quem cairia mais que isso, nas últimas ' + N_SEM + ' semanas fechadas.</p><div id="pts-limite">' + partes.limite() + '</div>' +
-      '<h3>Lado a lado</h3>' + (E.com ? '<label for="pts-com">Comparar com</label><select id="pts-com" onchange="gnPontos.comparar(this.value)">' + B.L.filter(function (x) { return x.k !== E.loja; }).map(function (x) { return op(x.k, x.n, x.k === E.com); }).join('') + '</select>' : '') +
+      '<h3>Propostas guardadas</h3><p>Guarde os pontos que estão na tela com um nome, para testar outros sem perder estes.</p><label for="pts-nome">Nome da proposta</label><input id="pts-nome" autocomplete="off" maxlength="30" placeholder="' + esc(sugerido()) + '" value="' + esc(E.nome) + '" oninput="gnPontos.nome(this.value)" onkeydown="if(event.key===\'Enter\')gnPontos.guardarProp()">' +
+      '<div class="bt"><button type="button" id="pts-guardar" onclick="gnPontos.guardarProp()">Guardar estes pontos</button></div><div id="pts-prop">' + partes.prop() + '</div>' +
+      '<h3>Loja com loja</h3>' + (E.com ? '<label for="pts-com">Comparar com</label><select id="pts-com" onchange="gnPontos.comparar(this.value)">' + B.L.filter(function (x) { return x.k !== E.loja; }).map(function (x) { return op(x.k, x.n, x.k === E.com); }).join('') + '</select>' : '') +
       '<div class="lista" id="pts-lado" style="margin-top:10px">' + partes.lado() + '</div>' +
       '<h3>Todas as lojas</h3><p>Com estes pontos, o setor que mais cai em cada loja. Toque para abrir a loja.</p><div class="lista" id="pts-lojas">' + partes.lojas() + '</div>' + (B.fora.length ? '<p style="margin-top:8px">Sem semana fechada para simular: ' + esc(B.fora.join(', ')) + '.</p>' : '') +
       '<h3>Quanto cada pessoa recebe</h3><div id="pts-pessoas">' + partes.pessoas() + '</div>' +
       '<h3>Como a conta é feita</h3><ul><li>O valor é o líquido da semana no Gorjetas, já sem os 10% e sem a taxa da administração.</li><li>Divide pelo total de pontos de todo mundo. O resultado é o valor de 1 ponto.</li>' +
       '<li>Falta, atestado e férias pesam igual a hoje. Quem perderia metade da comissão fica com metade dos pontos.</li><li>Jovem aprendiz entra no setor dele, com a parte que já recebe hoje. Horista entra só com os dias que trabalhou, como hoje.</li>' +
-      '<li>Seus pontos ficam guardados só neste aparelho.</li>' + guardou.map(function (x) { return '<li>' + esc(l.n) + ' deixou ' + R(x.retido) + ' guardados na semana de ' + rotSem(x.i) + '. Esse valor só entra na conta da semana em que for pago.</li>'; }).join('') + '</ul></div>';
+      '<li>Seus pontos e as propostas ficam guardados só neste aparelho.</li>' + guardou.map(function (x) { return '<li>' + esc(l.n) + ' deixou ' + R(x.retido) + ' guardados na semana de ' + rotSem(x.i) + '. Esse valor só entra na conta da semana em que for pago.</li>'; }).join('') + '</ul></div>';
   }
 
   // ── WhatsApp e PDF: o que está na tela, por setor. SEM o nome das pessoas, porque sai do app. ──
   var sinal = function (v) { var n = Math.round(v * 100); return n === 0 ? 'igual' : (n > 0 ? '+' : '−') + Math.abs(n) + '%'; };
+  function periodo() { var l = achar(E.loja); return E.sem !== SOMA ? 'semana de ' + rotSem(E.sem) : l.d.length > 1 ? l.d.length + ' semanas, ' + rotSem(l.d[0].i).split(' a ')[0] + ' a ' + rotSem(l.d[l.d.length - 1].i).split(' a ')[1] : rotSem(l.d[0].i); }
   function rel() {
     if (!ehMestre() || !_dashComissoesAll || !base().L.length) { alert('Aguarde os dados carregarem.'); return null; }
     acertar();
     var l = achar(E.loja), ws = semanas(l), q = quadro(ws, E.P, E.val);
-    var per = E.sem === SOMA ? (l.d.length > 1 ? l.d.length + ' semanas, ' + rotSem(l.d[0].i).split(' a ')[0] + ' a ' + rotSem(l.d[l.d.length - 1].i).split(' a ')[1] : rotSem(l.d[0].i)) : 'semana de ' + rotSem(E.sem);
+    var per = periodo();
     return { l: l, q: q, per: per, val: E.val != null,
       set: base().setores.filter(function (s) { return q.set[s]; }).map(function (s) { var n = Object.keys(q.set[s]).length, v = q.som * pts(E.P, s); return { n: ROT[s] || s, p: N(pts(E.P, s)), g: n + (n > 1 ? ' pessoas' : ' pessoa'), v: v, d: v - q.hj, pc: v / q.hj - 1 }; }),
       lojas: base().L.map(function (x) { var y = quadro(x.d, E.P), e = extremos([x], E.P); return { n: x.n, vp: y.vp, hj: y.hj, cai: e.cai, sobe: e.sobe }; }) };
@@ -256,6 +305,21 @@
   };
   window.enviarPDFPontosWpp = function () { return _pdfWppComo(window.gerarPDFPontos); };
 
+  function textoComparacao() {
+    if (!rel()) return null; var c = comparacao(); if (!c) return null;
+    return '🎯 *SIMULAÇÃO: DUAS PROPOSTAS DE PONTOS*\n' + achar(E.loja).n + ' · ' + periodo() + '\n_É só simulação. Hoje todos recebem igual._\n\nHoje, cada pessoa sem falta: *' + R(c.q[0].hj) + '*\n' + (E.val != null ? 'Valor simulado a distribuir: ' + R(c.q[0].L) + '\n' : '') +
+      c.p.map(function (x, i) { return '\n*' + x.n.replace(/[*_~`]/g, '') + '*\n1 ponto vale ' + R(c.q[i].vp) + '\n' + c.set.map(function (s) { return (ROT[s.s] || s.s) + ' (' + N(s.c[i].p) + (s.c[i].p === 1 ? ' ponto' : ' pontos') + '): *' + R(s.c[i].v) + '* · ' + sinal(s.c[i].pc); }).join('\n') +
+        '\nRecebem menos que hoje: ' + c.menos[i] + (c.menos[i] === 1 ? ' pessoa' : ' pessoas') + '\nMaior queda em todas as lojas: ' + sinal(c.cai[i].v) + ' (' + (ROT[c.cai[i].s] || c.cai[i].s) + ', ' + achar(c.cai[i].k).n + ')'; }).join('\n');
+  }
+  function pdfComparacao() {
+    if (!rel()) return; var c = comparacao(), e = window.gnPdfEsc; if (!c) return;
+    window.gnRelatorioPDF({ titulo: 'Simulação: duas propostas de pontos · ' + achar(E.loja).n + ' · ' + periodo(),
+      kpis: [{ label: 'Hoje, por pessoa', valor: R(c.q[0].hj) }, { label: E.val != null ? 'Valor simulado' : 'A distribuir', valor: R(c.q[0].L) }],
+      html: window.gnPdfCartoes(c.p.map(function (x, i) { return { titulo: e(x.n), valor: R(c.q[i].vp), sub: '1 ponto vale', linhas: [['Recebem menos que hoje', c.menos[i] + (c.menos[i] === 1 ? ' pessoa' : ' pessoas')], ['Maior queda em todas as lojas', sinal(c.cai[i].v)], [e(ROT[c.cai[i].s] || c.cai[i].s) + ', ' + e(achar(c.cai[i].k).n), '']] }; })) + '<div style="height:14px"></div>' +
+        window.gnPdfCartoes(c.set.map(function (s) { return { titulo: e(ROT[s.s] || s.s), linhas: c.p.map(function (x, i) { var y = s.c[i]; return [e(x.n) + ' (' + N(y.p) + ')', R(y.v), '<span style="color:' + (y.pc > .005 ? '#15803d' : y.pc < -.005 ? '#b91c1c' : '#555') + '">' + sinal(y.pc) + '</span>']; }) }; }),
+          { leg: '&nbsp;<br>Por setor, pessoa sem falta. Entre parênteses, os pontos; a porcentagem é contra o que se paga hoje. É só simulação.' }) });
+  }
+
   // ── Toques ──
   function mao() { E.B = Object.assign({}, E.P); E.lim = 0; }
   function refazLimite() { E.P = limitar(noLimite(), E.B, E.lim, base().setores); }
@@ -269,11 +333,33 @@
     valor: function (t) { var v = ler(t); E.val = v > 0 ? v : null; atualizar(); },
     passo: function (el, d) { var s = setorDe(el); E.P[s] = Math.max(0, Math.min(100, pts(E.P, s) + d)); mao(); atualizar(); },
     digitou: function (el) { E.P[setorDe(el)] = Math.min(100, ler(String(el.value).replace('.', ','))); mao(); atualizar(); },
-    saiu: function () { setTimeout(atualizar, 0); },
+    saiu: function () { setTimeout(atualizar, 250); },   // depois do toque: redesenhar no meio dele perdia o clique
     limite: function (n) { E.lim = n; refazLimite(); atualizar(); },
     escopo: function (e) { E.esc = e; if (E.lim) refazLimite(); atualizar(); },
     iniciais: function () { E.P = Object.assign({}, INI); mao(); atualizar(); },
     iguais: function () { base().setores.forEach(function (s) { E.P[s] = 10; }); mao(); atualizar(); },
+    nome: function (t) { E.nome = t; },
+    guardarProp: function () {
+      E.props = lerProps();
+      var n = E.nome.trim().replace(/\s+/g, ' ').slice(0, 30) || sugerido(), l = props().slice(), i = l.findIndex(function (x) { return x.n.toLowerCase() === n.toLowerCase(); });
+      if (i >= 0 && !confirm('Já existe "' + l[i].n + '". Trocar os pontos dela pelos que estão na tela?')) return;
+      if (i < 0 && l.length >= MAX_PROP) { alert('São no máximo ' + MAX_PROP + ' propostas. Apague uma para guardar outra.'); return; }
+      var x = { id: i >= 0 ? l[i].id : 'p' + Date.now() + Math.floor(Math.random() * 1e4), n: i >= 0 ? l[i].n : n, P: {} };
+      base().setores.forEach(function (s) { x.P[s] = pts(E.P, s); });
+      if (i >= 0) l[i] = x; else l.push(x);
+      if (!gravarProps(l)) return;
+      E.nome = ''; if (i < 0) E.cA = E.cB = '';
+      var el = $('nome'); if (el) { el.value = ''; el.placeholder = sugerido(); }
+      atualizar();
+    },
+    usar: function (el) { var x = umaProp(el.closest('.st').dataset.id); if (!x) return; E.P = Object.assign({}, x.P); mao(); atualizar(); },
+    apagar: function (el) {
+      E.props = lerProps(); var id = el.closest('.st').dataset.id, x = umaProp(id); if (!x) { atualizar(); return; }
+      if (!confirm('Apagar "' + x.n + '"? Os pontos que estão na tela não mudam.')) return;
+      if (gravarProps(props().filter(function (y) { return y.id !== id; }))) { var c = $('nome'); if (c) c.placeholder = sugerido(); atualizar(); }
+    },
+    escolher: function (k, v) { var o = k === 'cA' ? 'cB' : 'cA'; if (E[o] === v) E[o] = E[k]; E[k] = v; atualizar(); },
+    wppComparacao: function () { var t = textoComparacao(); if (t) window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank'); }, pdfComparacao: pdfComparacao,
     abriu: function (el) { E.ab[el.dataset.s] = el.open; }
   };
 })();
