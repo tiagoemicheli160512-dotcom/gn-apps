@@ -129,7 +129,9 @@
 
   function ler(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function celular() { try { return window.matchMedia('(max-width: 767px)').matches; } catch (e) { return window.innerWidth < 768; } }
-  function ligado() { return ler(CHAVE) !== 'todas' && celular(); }
+  // No computador, com a central (gn-checklist-central.js), o menu fica ligado sem aparecer: é ele que sabe a parte aberta.
+  function noPc() { return !!(window._chkCentral && window._chkCentral.ligado()); }
+  function ligado() { return (ler(CHAVE) !== 'todas' && celular()) || noPc(); }
   function abaAtiva() { try { return _activeTab; } catch (e) { return 'dados'; } }
   // Só mexe na classe quando muda: classList.remove/toggle reescrevem o atributo class mesmo
   // sem mudança, e cada escrita no <body> conta como uma troca (e2e_colapso_abas mede isso).
@@ -243,7 +245,8 @@
     if (g.innerHTML !== html) g.innerHTML = html;
   }
 
-  function atualizar() {
+  function atualizar() { desenhar(); if (window._chkCentral) window._chkCentral.aplicar(); }
+  function desenhar() {
     var ok = ligado();
     var body = document.body;
     if (!body) return;
@@ -283,6 +286,7 @@
       return;
     }
     classe(body, 'clm-on', true);
+    if (noPc()) grade = null;   // lá as abas da parte ficam no topo, sem grade
     var ativa = abaAtiva();
     var parte = grade || parteDaAba(ativa);
     classe(body, 'clm-grade-on', !!grade);
@@ -369,6 +373,12 @@
     if (parte === 'operacao' || parte === 'equipe') { grade = parte; topo(); atualizar(); }
   };
   window._chkMenuAtualizar = atualizar;
+  // O que a central do computador usa: as mesmas partes, permissões, números e troca de aba.
+  window._chkMenu = {
+    abas: { rotina: ROTINA, operacao: OPER, equipe: GEST }, visivel: abaVisivel, ir: irAba,
+    avisos: function () { var a = avisosEquipe(), m = manutConta(); return { manutencao: m.conserto, utensilios: m.louca, faltas: faltasDoDia(), equipe: a.cad, loja: a.docs }; },
+    numeros: function () { var a = avisosEquipe(), f = faseDeAgora(); return { rotina: f ? f.falta : 0, operacao: abaVisivel('manutencao') ? manutConta().conserto : 0, equipe: abaVisivel('dados') ? a.cad + a.docs : 0 }; }
+  };
   window._chkMenuParte = function () { return document.body.classList.contains('clm-on') ? (grade || parteDaAba(abaAtiva())) : 'todas'; };
 
   // Toda troca de aba (do menu, da trava, de um link "Resolver", do Guia) passa por aqui.
