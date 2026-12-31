@@ -2517,7 +2517,11 @@ logo depois do `gn-tema.js` (que não mudou), no `gn-home.html`, no `gn-lojas.ht
   Lojas não tem `--cor`: o destaque segue sendo `--gn` (laranja), e o topo mostra a cor da loja por baixo da camada de metal (`.hero::before`; o medidor de contraste não enxerga essa camada).
 - **Check-list**: `data-app="checklist"`. Tem tokens próprios (`--green`, `--blue`, `--purple`...), com valor para o metal claro; na coluna e no menu escuros eles voltam a ser claros.
   Brilho só em `.dados-prog`, `.dados-hoje` e nos três números do topo; item da rotina é liso.
-Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js`, `e2e_metal_checklist.js` (`GN_FOTOS=pasta` guarda as telas).
+- **Botões e números numa cor só** (pedido dele, 31/12/2026: "todos os botões na mesma cor, exemplo laranja, ou a cor da loja"): `data-destaque` = `laranja` | `loja`,
+  guardado em `gn_destaque`; sem escolha nada muda. Só vale nos metais e a escolha fica na mesma janela dos tons. Tokens `--dq` (a cor), `--dq-txt` (letra e número),
+  `--dq-cheio`/`--dq-sobre` (botão cheio e a letra dele), legíveis a 4,5:1 com a cor de qualquer loja. Número em vermelho/verde/âmbar de aviso, faixa de alerta e botão
+  de apagar **não** entram: a cor deles é informação. No Lojas a cor da loja chega por `--cor-loja` (`render()`).
+Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js`, `e2e_metal_checklist.js` e o que elas dividem em `tests/fixtures/metal_cor.js` (`GN_FOTOS=pasta` guarda as telas).
 
 ## RH no computador — central com avisos (layout 2027, 31/12/2026)
 
