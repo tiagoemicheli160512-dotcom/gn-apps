@@ -1,0 +1,232 @@
+/* ── TONS DE METAL (2027) ─────────────────────────────────────────────────────────────
+   Pedido do Tiago (31/12/2026), com duas imagens: "quero colocar como opção de cor para 2027.
+   Já temos escuro e claro." Viu a prévia ("ficou perfeito") e escolheu manter a COR DA LOJA nos
+   botões e gráficos, em vez do laranja das imagens.
+
+   São duas opções por cima do que já existe, não dois temas novos:
+     metal escuro = data-tema="escuro" + data-acabamento="metal"  (herda todo acerto do escuro)
+     metal claro  = sem data-tema      + data-acabamento="metal"
+   A escolha claro/escuro continua em gn_tema (gn-tema.js, que não muda). O metal mora em
+   gn_acabamento. App que ainda não carrega este arquivo mostra o claro ou o escuro de sempre.
+   Sem gn_acabamento nenhuma regra daqui vale: quem não escolher não vê diferença na tela.
+
+   O brilho é só degradê de CSS (nenhuma imagem) e fica nos cartões de NÚMERO GRANDE. Lista,
+   tabela, aviso e campo usam cor lisa: é onde se lê muito, e no sol o brilho atrapalha.
+   Relatório (WhatsApp, PDF, impressão) não leva metal.
+
+   Incluir no <head>, logo depois do gn-tema.js e antes do <style> do app.
+   Teste: tests/e2e/e2e_metal_home.js                                                        */
+(function (raiz, doc) {
+  'use strict';
+  var CHAVE = 'gn_acabamento', R = doc.documentElement;
+
+  var ESC = ':root[data-tema="escuro"][data-acabamento="metal"]';
+  var CLA = ':root:not([data-tema="escuro"])[data-acabamento="metal"]';
+  var M = ':root[data-acabamento="metal"]';
+  var CONE_ESC = 'conic-gradient(from 20deg at 50% 46%,#434A53 0deg,#2B2F36 28deg,#2E333A 62deg,#4A515B 88deg,#2F343B 118deg,#2A2E34 150deg,#474E58 182deg,#2D3138 214deg,#2B2F36 248deg,#4C545E 280deg,#2D3239 318deg,#434A53 360deg)';
+  var CONE_CLA = 'conic-gradient(from 20deg at 50% 46%,#F2F3F5 0deg,#CDD1D6 28deg,#D3D6DB 62deg,#F6F7F8 88deg,#D2D5DA 118deg,#CACED4 150deg,#F3F4F6 182deg,#D0D4D9 214deg,#CDD1D6 248deg,#F7F8F9 280deg,#D1D5DA 318deg,#F2F3F5 360deg)';
+
+  /* Cor escrita à mão no app, como TEXTO, vai para o tom que se lê em cada metal. Fica de fora
+     quem tem fundo próprio, ou está dentro de quem tem: ali a cor já foi escolhida pro fundo. */
+  var TINTAS = [
+    ['--mt-cor-txt', ['var(--cor)']],
+    ['--txt-orange', ['var(--gn)']],
+    ['--txt-orange', ['#E8580A', '#EA580C', '#F97316', '#C2410C']],
+    ['--txt-green', ['#15803d', '#16a34a', '#22c55e', '#059669', '#10b981', '#0f766e', '#047857', '#166534']],
+    ['--txt-red', ['#dc2626', '#ef4444', '#f87171', '#b91c1c', '#991b1b', '#c0392b', '#cf222e']],
+    ['--txt-amber', ['#b45309', '#d97706', '#f59e0b', '#92400e', '#ca8a04']],
+    ['--txt-blue', ['#2563eb', '#1d4ed8', '#4f46e5', '#4338ca', '#3b82f6', '#0369a1', '#0e7490', '#0891b2', '#0284c7']],
+    ['--txt-purple', ['#7c3aed', '#6d28d9', '#8b5cf6', '#a855f7']],
+    ['--t3', ['#888', '#888888', '#777', '#6b7280', '#64748b', '#949dac', '#a8afbb', '#9aa0a6']]
+  ];
+  function rgb(h) {
+    if (h.length === 4) h = '#' + h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
+    return 'rgb(' + [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); }).join(', ') + ')';
+  }
+  function tintas() {
+    /* porteiro: só quem tem cor escrita à mão passa pela lista comprida (celular simples agradece) */
+    var mao = ':is([style*="olor:#"],[style*="olor: #"],[style*="olor: rgb("])';
+    var fundo = '[style*="background:#" i],[style*="background: rgb("],[style*="gradient(" i]';
+    return TINTAS.map(function (t) {
+      var alvos = [], veus = [];
+      function cor(c) { return ['[style^="color:' + c, '[style*=";color:' + c, '[style*=" color:' + c, '[style*=" color: ' + c, '[style^="color: ' + c].map(function (x) { return x + '" i]'; }); }
+      t[1].forEach(function (c) {
+        alvos = alvos.concat(cor(c));
+        if (c[0] !== '#') return;
+        /* cor posta pelo JS (el.style.color='#15803d') vira rgb() no atributo */
+        alvos.push('[style^="color: ' + rgb(c) + '"]', '[style*="; color: ' + rgb(c) + '"]');
+        /* fundo da MESMA cor da letra só pode ser véu transparente ("#dc262614"): a letra troca junto */
+        if (c.length === 7) veus.push(':is(' + cor(c).join(',') + ')[style*="background:' + c + '" i]');
+      });
+      var troca = '{color:var(' + t[0] + ')!important}';
+      return M + ' ' + (t[1][0][0] === '#' ? mao : '') + ':is(' + alvos.join(',') + '):not(' + fundo + ',:is(' + fundo + ') *,.hero-ilustra *)' + troca +
+        (veus.length ? '\n' + M + ' ' + mao + ':is(' + veus.join(',') + '):not(:is(' + fundo + ') *)' + troca : '');
+    }).join('\n');
+  }
+
+  var CSS = `
+  ${M}{--mt-sulco:repeating-radial-gradient(circle at 50% 46%,rgba(255,255,255,.022) 0 1px,rgba(0,0,0,.02) 1px 2px,transparent 2px 5px);
+    --mt-cor-barra:color-mix(in srgb,var(--cor) 45%,#fff)}
+  ${ESC}{
+    --s0:#15181C;--s1:#1D2025;--s2:#2A2E35;--s3:#30353D;--s4:#363C45;--s5:#434A55;
+    --b1:rgba(222,230,240,.13);--b2:rgba(222,230,240,.20);--b3:rgba(222,230,240,.32);
+    --t1:#F6F7F9;--t2:#DDE2E9;--t3:#C3CAD4;--t4:#A9B2BF;
+    --fill-sutil:rgba(255,255,255,.06);--fill-sutil2:rgba(255,255,255,.11);
+    --txt-amber:#FFCB57;--txt-orange:#FFA25C;--txt-red:#FFB9B9;--txt-blue:#B3CAFF;--txt-green:#7FEDB3;--txt-purple:#D8C0FF;
+    --chrome-bg:#1D2025;--chrome-bg2:#1D2025;--chrome-btn:#343A43;--hero-mix:#2A2E35;--hero-mix2:#30353D;
+    --mt-fundo:linear-gradient(165deg,#30353C 0%,#1E2126 45%,#17191D 100%);
+    --mt-cone:${CONE_ESC};--mt-borda:#6A727D;--mt-cor-txt:var(--mt-cor-barra);
+    --mt-sobe:inset 0 1px 0 rgba(255,255,255,.34),inset 0 -1px 0 rgba(0,0,0,.35),0 3px 8px rgba(0,0,0,.42);
+    --mt-liso:inset 0 1px 0 rgba(255,255,255,.13),0 2px 5px rgba(0,0,0,.32)}
+  ${CLA}{
+    --s0:#BFC4CB;--s1:#CBCFD5;--s2:#E9EBEE;--s3:#F1F2F4;--s4:#DBDEE3;--s5:#C4C9D0;
+    --b1:rgba(28,34,44,.16);--b2:rgba(28,34,44,.24);--b3:rgba(28,34,44,.38);
+    --t1:#14171C;--t2:#2B313A;--t3:#3E454F;--t4:#444B56;
+    --fill-sutil:rgba(20,26,36,.06);--fill-sutil2:rgba(20,26,36,.13);
+    --txt-amber:#713600;--txt-orange:#8A3300;--txt-red:#8C1212;--txt-blue:#17358F;--txt-green:#0A5226;--txt-purple:#4A1D9A;
+    --chrome-bg:#D5D8DD;--chrome-bg2:#D5D8DD;--chrome-btn:#F1F2F4;--hero-mix:#E9EBEE;--hero-mix2:#F1F2F4;
+    --mt-fundo:linear-gradient(165deg,#D9DCE1 0%,#C6CAD0 50%,#B6BBC3 100%);
+    --mt-cone:${CONE_CLA};--mt-borda:#A3A9B2;--mt-cor-txt:color-mix(in srgb,var(--cor) 45%,#000);
+    --mt-sobe:inset 0 0 0 1px rgba(255,255,255,.75),0 2px 6px rgba(30,38,50,.28);
+    --mt-liso:inset 0 1px 0 #FFF,0 1px 4px rgba(30,38,50,.2)}
+  ${M} body{background:var(--s1) var(--mt-fundo) no-repeat;background-size:100% 100vh}
+
+  /* brilho: só onde há número grande */
+  ${M} :is(.home-tile,.vg-kpi),${M} body.pc-on :is(.vg-loja,.vg-loja:first-child){
+    background:var(--mt-sulco),var(--mt-cone)!important;border:1px solid var(--mt-borda)!important;box-shadow:var(--mt-sobe)!important}
+  ${M} .kpi-tile{background:var(--mt-sulco),var(--mt-cone);border-top-color:var(--mt-borda);border-right-color:var(--mt-borda);border-bottom-color:var(--mt-borda);box-shadow:var(--mt-sobe)}
+  ${M} .kpi-tile :is(.kpi-tile-lbl,.kpi-tile-sub){color:var(--t3)}
+  ${M} .hero{border:1px solid var(--mt-borda);box-shadow:var(--mt-sobe)}
+  ${M} .hero:not(.hero-maglia) .hero-bg{background:linear-gradient(105deg,color-mix(in srgb,var(--cor) 34%,transparent),transparent 34%),var(--mt-sulco),var(--mt-cone)}
+  ${M} .hero-blob{display:none}
+  ${M} :is(.hero-date,.hero-sub){color:var(--t2)}
+
+  /* liso: cartão de lista, tabela e gráfico */
+  ${M} :is(.vg-card,#pc-vendas,#pc-vendas.on){border-color:var(--mt-borda)!important;box-shadow:var(--mt-liso)!important}
+  ${M} body.pc-on .vg-p-lojas > .vg-card{box-shadow:none!important}
+  ${M} ::placeholder{color:var(--t3);opacity:1}
+
+  /* menu de baixo e coluna do computador: escuros nos dois metais, como na imagem */
+  ${M} :is(#hb-menu,#pa-menu,#sidebar-nav){
+    --s1:#1D2025;--s2:#2A2E35;--s4:#363C45;--b1:rgba(222,230,240,.13);--b2:rgba(222,230,240,.2);--b3:rgba(222,230,240,.32);
+    --t1:#F6F7F9;--t2:#DDE2E9;--t3:#C3CAD4;--t4:#A9B2BF;--fill-sutil:rgba(255,255,255,.06);
+    background:linear-gradient(180deg,#32373F,#22262C)!important;color:var(--t2)}
+  ${M} #sidebar-nav{background:linear-gradient(90deg,#22262C,#2B3037)!important;border-right:1px solid #565E69!important}
+  @media (max-width:767px){
+    ${M} :is(#hb-menu,#pa-menu){left:8px;right:8px;width:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));padding-bottom:8px;border:1px solid #6A727D;border-radius:28px;
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 18px rgba(0,0,0,.45);backdrop-filter:none;-webkit-backdrop-filter:none}
+  }
+  ${M} :is(#hb-menu,#pa-menu) button.on{color:var(--mt-cor-barra)}
+  ${M} :is(#hb-menu,#pa-menu) button.on b{background:color-mix(in srgb,var(--cor) 34%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--cor) 70%,#fff)}
+  ${M} :is(#hb-menu,#pa-menu,.pc-acoes) i{background:#C81E1E}
+  ${M} #sidebar-nav .sbn-gn{color:var(--mt-cor-barra)}
+  ${ESC} .hdr-gn{color:var(--mt-cor-txt)}
+  ${CLA} .hdr-gn{color:color-mix(in srgb,var(--cor) 62%,#000)}
+  ${ESC} #hb-anel circle + circle{stroke:color-mix(in srgb,var(--cor) 70%,#fff)}
+  ${M} .ts-lbl{color:var(--t3)}
+  /* o t4 dos metais é cor de letra; como fundo (dia do calendário, chip) o texto sumia em cima */
+  ${M} [style*="background:var(--t4)"]{background-color:var(--s5)!important}
+  ${tintas()}
+
+  /* escolha do tom (não depende do metal estar ligado) */
+  #gn-tons{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}
+  #gn-tons > div{width:100%;max-width:520px;max-height:92vh;overflow-y:auto;background:var(--s2);color:var(--t1);border:1px solid var(--b2);border-radius:24px 24px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));box-sizing:border-box}
+  #gn-tons h2{margin:0 0 4px;font-size:19px;font-weight:800;line-height:1.2}
+  #gn-tons p{margin:0 0 14px;font-size:14px;line-height:1.35;color:var(--t2)}
+  #gn-tons .op{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  #gn-tons button{font-family:inherit;cursor:pointer;color:var(--t1);background:var(--s1);border:2px solid var(--b2);border-radius:18px;min-height:46px}
+  #gn-tons .op button{padding:8px 8px 11px;font-size:15px;font-weight:700;line-height:1.2}
+  #gn-tons .op button[aria-checked="true"]{border-color:var(--t1)}
+  #gn-tons .op button[aria-checked="true"] b::before{content:'✓ '}
+  #gn-tons .op i{display:block;height:56px;border-radius:11px;margin-bottom:9px;border:1px solid rgba(127,127,127,.5)}
+  #gn-tons .op b{font-weight:700}
+  #gn-tons .fecha{width:100%;margin-top:12px;font-size:15px;font-weight:700;background:none}
+  #gn-tons button:focus-visible{outline:3px solid var(--t1);outline-offset:2px}
+  @media (min-width:768px){#gn-tons{align-items:center}#gn-tons > div{border-radius:24px}}
+  `;
+  (function () {
+    if (doc.getElementById('gn-metal-css')) return;
+    var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS;
+    (doc.head || R).appendChild(st);
+  })();
+
+  function ler() { try { return raiz.localStorage.getItem(CHAVE) === 'metal'; } catch (e) { return false; } }
+  function marcar(liga) { if (liga) R.setAttribute('data-acabamento', 'metal'); else R.removeAttribute('data-acabamento'); }
+  // Antes da primeira pintura, como o gn-tema.js.
+  if (ler()) marcar(true);
+
+  var T = raiz.gnTema;
+  if (!T) return;                       // sem o gn-tema.js não há claro/escuro pra acompanhar
+  var aplicarTema = T.aplicar;
+
+  function tom() { return (R.getAttribute('data-acabamento') === 'metal' ? 'metal-' : '') + T.atual(); }
+  // Barra do sistema no celular na cor do metal, e o botão dizendo o que ele abre.
+  function acertar() {
+    if (R.getAttribute('data-acabamento') === 'metal') {
+      var m = doc.querySelector('meta[name="theme-color"]');
+      if (m) m.setAttribute('content', T.atual() === 'escuro' ? '#1D2025' : '#D5D8DD');
+    }
+    var bs = doc.querySelectorAll('[data-botao-tema]');
+    for (var i = 0; i < bs.length; i++) { bs[i].title = 'Escolher a cor do app'; bs[i].setAttribute('aria-label', 'Escolher a cor do app'); }
+  }
+  T.aplicar = function (t) { aplicarTema(t); acertar(); };
+  var trocarTema = T.trocar;
+  T.trocar = raiz.gnTrocarTema = function () { var n = trocarTema(); acertar(); return n; };
+  T.tom = tom;
+  T.escolher = function (t) {
+    var metal = /^metal-/.test(t), base = /escuro$/.test(t) ? 'escuro' : 'claro';
+    marcar(metal);
+    try {
+      raiz.localStorage.setItem('gn_tema', base);
+      if (metal) raiz.localStorage.setItem(CHAVE, 'metal'); else raiz.localStorage.removeItem(CHAVE);
+    } catch (e) {}                      // aparelho sem espaço: vale até fechar
+    T.aplicar(base);
+  };
+
+  var TONS = [['claro', 'Claro', '#F5F6F8'], ['escuro', 'Escuro', '#14171C'], ['metal-claro', 'Metal claro', CONE_CLA], ['metal-escuro', 'Metal escuro', CONE_ESC]];
+  var volta = null;
+  function fechar() {
+    var j = doc.getElementById('gn-tons'); if (!j) return;
+    j.remove(); doc.removeEventListener('keydown', tecla, true);
+    if (volta && volta.isConnected) try { volta.focus({ preventScroll: true }); } catch (e) {}
+    volta = null;
+  }
+  function tecla(e) {
+    var j = doc.getElementById('gn-tons'); if (!j) return;
+    e.stopPropagation();                // atalhos da tela de trás (/, Ctrl+K) não abrem por baixo
+    if (e.key === 'Escape') { e.preventDefault(); fechar(); return; }
+    var l = [].slice.call(j.querySelectorAll('button')), i = l.indexOf(doc.activeElement);
+    var passo = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key] || (e.key === 'Tab' ? (e.shiftKey ? -1 : 1) : 0);
+    if (passo) { e.preventDefault(); l[(i + passo + l.length) % l.length].focus(); }
+  }
+  function abrir(quem) {
+    fechar(); volta = quem || null;
+    var j = doc.createElement('div'); j.id = 'gn-tons';
+    j.innerHTML = '<div role="dialog" aria-modal="true" aria-labelledby="gn-tons-t"><h2 id="gn-tons-t">Cor do app</h2><p>Vale para este aparelho. O metal está no Painel e na Home; nos outros apps fica o claro ou o escuro.</p>' +
+      '<div class="op" role="radiogroup" aria-labelledby="gn-tons-t">' + TONS.map(function (t) {
+        return '<button type="button" role="radio" aria-checked="false" data-tom="' + t[0] + '"><i style="background:' + t[2] + '"></i><b>' + t[1] + '</b></button>'; }).join('') +
+      '</div><button type="button" class="fecha">Pronto</button></div>';
+    function pinta() { var a = tom(); [].forEach.call(j.querySelectorAll('[data-tom]'), function (b) { b.setAttribute('aria-checked', String(b.getAttribute('data-tom') === a)); }); }
+    j.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (e.target === j || (b && b.className === 'fecha')) { fechar(); return; }
+      if (b && b.getAttribute('data-tom')) { T.escolher(b.getAttribute('data-tom')); pinta(); }
+    });
+    pinta(); doc.body.appendChild(j); doc.addEventListener('keydown', tecla, true);
+    var on = j.querySelector('[aria-checked="true"]'); if (on) on.focus({ preventScroll: true });
+  }
+  T.abrir = abrir;
+  // O botão 🌙/☀️ de sempre passa a abrir a escolha. Na captura, porque cada app escreve o onclick à mão.
+  doc.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest && e.target.closest('[data-botao-tema]');
+    if (!b) return;
+    e.preventDefault(); e.stopImmediatePropagation(); abrir(b);
+  }, true);
+
+  // Papel é branco: imprimir sai sem metal e volta depois.
+  var imprimindo = false;
+  raiz.addEventListener('beforeprint', function () { if (R.getAttribute('data-acabamento') === 'metal') { imprimindo = true; marcar(false); } });
+  raiz.addEventListener('afterprint', function () { if (imprimindo) { imprimindo = false; marcar(true); } });
+
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', acertar); else acertar();
+})(window, document);

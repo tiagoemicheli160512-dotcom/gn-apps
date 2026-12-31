@@ -133,7 +133,8 @@ const FOTOS = process.env.GN_FOTOS;
     await page.evaluate(() => [...document.querySelectorAll('.pc-lado .vg-av')].find(a => /com trava/.test(a.textContent)).focus()); await page.keyboard.press('Enter'); await page.waitForTimeout(200); e = await est(page);
     check('Enter no aviso da trava leva para o aba a aba, com a linha aberta', e.modo === 'abas' && await page.evaluate(() => _painelTopoAbertos.size === 1), e);
     // Tema
-    await page.evaluate(() => _vgModo('geral')); await page.click('.pc-acoes [data-pc="tema"]'); e = await est(page);
+    await page.evaluate(() => _vgModo('geral')); await page.click('.pc-acoes [data-pc="tema"]');   // abre a escolha dos 4 tons (gn-metal.js)
+    await page.click('#gn-tons [data-tom="claro"]'); await page.click('#gn-tons .fecha'); e = await est(page);
     check('trocar o tema grava claro, e claro fica', e.tema === 'claro' && e.gnTema === 'claro' && e.tema2 === '🌙', e);
     await page.evaluate(() => renderDashboard()); check('o redesenho respeita a escolha', (await est(page)).tema === 'claro');
     if (FOTOS) { await page.waitForTimeout(600); await page.screenshot({ path: FOTOS + '/central-claro.png' }); }
