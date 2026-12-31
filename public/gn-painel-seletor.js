@@ -15,7 +15,9 @@
        Painel já carregou. Sem isso carregado (ou para quem não vê o Painel de Gestão), o
        cartão mostra só o nome;
      • um único aviso, e só quando existe: "💵 caixa de ontem aberto" — o mesmo que o chip
-       "💵 cx" do topo cobra (_renderHealthChips guarda a lista em window._chipsSemCx);
+       "💵 cx" do topo cobra (_renderHealthChips guarda a lista em window._chipsSemCx).
+       Ao abrir, confere o caixa de novo (_chipsCxConferir): lista com mais de 1 minuto não
+       é mostrada, porque com uma loja aberta ela para de se atualizar (31/12/2026);
      • Inativas e as ferramentas do mestre ficam recolhidas embaixo, abrindo num toque.
 
    Fica tudo igual: quem vê quais lojas (rota do supervisor, Loja Teste só sem rota,
@@ -33,6 +35,7 @@
   window.__gnPainelSeletor = true;
 
   var CHAVE = 'gn_painel_sel';   // 'antigo' desliga
+  var CX_VALE_MS = 60000;
   var abertos = { inat: null, ferr: false };
 
   var css = `
@@ -119,7 +122,8 @@
   }
   function semCxHoje() {
     var x = window._chipsSemCx;
-    try { if (x && typeof window._chipsDatas === 'function' && x.dia === window._chipsDatas(new Date()).cxDia) return x.lojas || []; } catch (e) {}
+    if (!x || !(Date.now() - (x.em || 0) < CX_VALE_MS)) return [];
+    try { if (typeof window._chipsDatas === 'function' && x.dia === window._chipsDatas(new Date()).cxDia) return x.lojas || []; } catch (e) {}
     return [];
   }
 
@@ -229,6 +233,17 @@
     grid.innerHTML = html();
   }
 
+  // Confere o caixa na hora em que a folha abre; só redesenha se o aviso mudou, sem perder a rolagem.
+  function conferirCaixa() {
+    if (desligado() || !celular() || typeof window._chipsCxConferir !== 'function' || !dados()) return;
+    var antes = semCxHoje().join('|');
+    Promise.resolve(window._chipsCxConferir()).then(function (leu) {
+      var ov = document.getElementById('picker-overlay'), grid = document.getElementById('picker-grid');
+      if (!leu || !ov || !ov.classList.contains('open') || !grid || semCxHoje().join('|') === antes) return;
+      var y = grid.scrollTop; desenhar(); grid.scrollTop = y;
+    }).catch(function (e) { try { window.gnLogError && window.gnLogError('painel:seletor-caixa', e); } catch (x) {} });
+  }
+
   function embrulhar() {
     var orig = window.renderLojaPickerGrid;
     if (typeof orig !== 'function' || orig.__ps) return false;
@@ -242,7 +257,7 @@
     // Ao abrir de novo, Inativas volta a seguir a loja aberta e as ferramentas recolhidas.
     var abrir = window.openLojaPicker;
     if (typeof abrir === 'function' && !abrir.__ps) {
-      var novoAbrir = function () { abertos.inat = null; abertos.ferr = false; return abrir.apply(this, arguments); };
+      var novoAbrir = function () { abertos.inat = null; abertos.ferr = false; var r = abrir.apply(this, arguments); conferirCaixa(); return r; };
       novoAbrir.__ps = true;
       window.openLojaPicker = novoAbrir;
     }

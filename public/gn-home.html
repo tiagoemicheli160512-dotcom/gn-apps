@@ -11416,12 +11416,42 @@ function _chipsLojasOk({ lojas, cxFechado, chkOntem, chkHoje, cobraChk, hoje, cx
            semCx: porLoja.filter(x => x.semCx).map(x => x.k) };
 }
 
+// Quem fechou o caixa cobrado e quem abriu naquele dia. Com lojas em dias diferentes, cada uma só responde pelo dia dela.
+function _chipsCxLido(cxRows, clOntemRows, { cxVarios, cxDiaDe }) {
+  return {
+    cxFechado: new Set((cxRows || []).filter(r => r.status === 'FECHADO' && (!cxVarios || r.data === cxDiaDe[r.loja])).map(r => r.loja)),
+    chkOntem: Array.isArray(clOntemRows) ? new Set(clOntemRows.filter(r => !cxVarios || r.data_operacao === cxDiaDe[_normLoja(r.loja)]).map(r => _normLoja(r.loja))) : null,
+  };
+}
+// Guarda para o seletor de lojas (gn-painel-seletor.js). `em` = quando a leitura COMEÇOU: leitura lenta não cobre uma mais nova.
+function _chipsSemCxGuardar(em, dia, lojas, diaDe) {
+  if (window._chipsSemCx && window._chipsSemCx.em > em) return;
+  window._chipsSemCx = { em, dia, lojas, diaDe };
+}
+// Só o caixa, para o seletor conferir na hora em que abre (31/12/2026): com uma loja aberta os chips param de se atualizar e o
+// cartão mostrava "caixa de ontem aberto" de horas antes. true = leu; false = não deu para ler.
+async function _chipsCxConferir() {
+  const em = Date.now(), { cxDia } = _chipsDatas(new Date());
+  await _homeFechadasPronto();
+  const dias = _chipsCxDias(LOJAS_LISTA, cxDia), { cxDiaDe, cxFiltro, cxVarios } = dias;
+  const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
+  const [cxRows, clOntemRows] = await Promise.all([
+    window.gnFetchJson(`${SB_URL}/rest/v1/gn_caixa_fechamento?data=${cxFiltro}&select=loja,status${cxVarios ? ',data' : ''}`, H, 'seletor:cxRows', null),
+    window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?data_operacao=${cxFiltro}&select=loja${cxVarios ? ',data_operacao' : ''}`, H, 'seletor:clOntemRows', null),
+  ]);
+  if (!Array.isArray(cxRows)) return false;
+  const st = _chipsLojasOk({ lojas: LOJAS_LISTA, ..._chipsCxLido(cxRows, clOntemRows, dias), chkHoje: new Set(), cobraChk: false, cxDia: k => cxDiaDe[k] });
+  _chipsSemCxGuardar(em, cxDia, st.semCx, cxDiaDe);
+  return true;
+}
+
 async function _renderHealthChips() {
   const el = document.getElementById('health-chips');
   if (!el) return;
   if (_healthChipsTimer) { clearTimeout(_healthChipsTimer); _healthChipsTimer = null; }
   el.innerHTML = '<span style="font-size:10px;color:var(--t4)">⟳ verificando…</span>';
 
+  const cxEm = Date.now();
   const { hoje, cxDia, cobraChk } = _chipsDatas(new Date());
   await _homeFechadasPronto();
   const { cxDiaDe, cxFiltro, cxVarios } = _chipsCxDias(LOJAS_LISTA, cxDia);
@@ -11430,8 +11460,8 @@ async function _renderHealthChips() {
 
   try {
     const [cxRows, clRows, clOntemRows, fatData, visitasChkRows, visitasManutRows, manutRede] = await Promise.all([
-      window.gnFetchJson(`${SB_URL}/rest/v1/gn_caixa_fechamento?data=${cxFiltro}&select=loja,status${cxVarios ? ',data' : ''}`, H, 'chips:cxRows', []),
-      window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?data_operacao=eq.${hoje}&select=loja,manutencao`, H, 'chips:clRows', []),
+      window.gnFetchJson(`${SB_URL}/rest/v1/gn_caixa_fechamento?data=${cxFiltro}&select=loja,status${cxVarios ? ',data' : ''}`, H, 'chips:cxRows', null),
+      window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?data_operacao=eq.${hoje}&select=loja,manutencao`, H, 'chips:clRows', null),
       window.gnFetchJson(`${SB_URL}/rest/v1/checklist_diario?data_operacao=${cxFiltro}&select=loja${cxVarios ? ',data_operacao' : ''}`, H, 'chips:clOntemRows', null),
       _fetchFat(weekDates).catch(e=>{ window.gnLogError('chips:fatData', e); return null; }),
       window.gnFetchJson(`${SB_URL}/rest/v1/gn_chk_visitas?data=eq.${hoje}&select=id,loja,visitante,cargo,hora_chegada,hora_saida,tipo_visita`, H, 'chips:visitasChkRows', []),
@@ -11448,8 +11478,9 @@ async function _renderHealthChips() {
       ...(visitasManutRows || []).map(r => ({ loja: r.loja, nome: r.oficial, cargo: 'Manutenção', horaChegada: r.hora_chegada, horaSaida: r.hora_saida, origem: 'Manutenção' })),
     ].filter(r => LOJAS_LISTA.includes(_normLoja(r.loja)));
 
-    // Com lojas em dias diferentes, cada uma só responde pelo dia dela.
-    const lojasComCaixa = new Set((cxRows || []).filter(r => r.status === 'FECHADO' && (!cxVarios || r.data === cxDiaDe[r.loja])).map(r => r.loja));
+    // Leitura que falhou não é "ninguém fechou" (31/12/2026): sem ela não se cobra ninguém, e o chip diz que não conferiu.
+    const cxLeu = Array.isArray(cxRows), chkLeu = Array.isArray(clRows);
+    const { cxFechado: lojasComCaixa, chkOntem } = _chipsCxLido(cxRows, clOntemRows, { cxVarios, cxDiaDe });
     const lojasComChk   = new Set((clRows  || []).map(r => _normLoja(r.loja)));
     // Mesmo número do card de manutenção do Painel e do atalho do app (_manutRedeResumo).
     // Sem ele (consulta falhou), o chip simplesmente não aparece — melhor que outro número.
@@ -11460,10 +11491,9 @@ async function _renderHealthChips() {
 
     const fatTotal = fatData ? _lojasFatConsolidado().reduce((s,k) => s + (fatData[k]||0), 0) : null;
 
-    const chkOntem = Array.isArray(clOntemRows) ? new Set(clOntemRows.filter(r => !cxVarios || r.data_operacao === cxDiaDe[_normLoja(r.loja)]).map(r => _normLoja(r.loja))) : null;
-    const st = _chipsLojasOk({ lojas: LOJAS_LISTA, cxFechado: lojasComCaixa, chkOntem, chkHoje: lojasComChk, cobraChk, hoje, cxDia: k => cxDiaDe[k] });
+    const st = _chipsLojasOk({ lojas: LOJAS_LISTA, cxFechado: cxLeu ? lojasComCaixa : new Set(LOJAS_LISTA), chkOntem, chkHoje: lojasComChk, cobraChk: cobraChk && chkLeu, hoje, cxDia: k => cxDiaDe[k] });
     // O seletor de lojas no celular (gn-painel-seletor.js) mostra "💵 caixa de ontem aberto" nas mesmas lojas.
-    window._chipsSemCx = { dia: cxDia, lojas: st.semCx.slice(), diaDe: cxDiaDe };
+    if (cxLeu) _chipsSemCxGuardar(cxEm, cxDia, st.semCx.slice(), cxDiaDe);
     const totalLojas = st.total;
     const chkOk = LOJAS_LISTA.filter(l => lojasComChk.has(l)).length;
     const verdes = st.ok;
@@ -11503,13 +11533,15 @@ async function _renderHealthChips() {
     const okBg  = verdes===totalLojas?'rgba(34,197,94,.15)':verdes===0?'rgba(239,68,68,.15)':'rgba(251,191,36,.12)';
     const okClr = verdes===totalLojas?'#22c55e':verdes===0?'#f87171':'#fbbf24';
     const okIco = verdes===totalLojas?'✅':verdes===0?'⛔':'⚠️';
-    chips.push(atencao > 0 ? chipLink(`${okIco} ${verdes}/${totalLojas} lojas ok`, okBg, okClr, "_openChipDetail('ok')") : chip(`${okIco} ${verdes}/${totalLojas} lojas ok`, okBg, okClr));
+    const naoConferiu = [cxLeu ? '' : 'caixa', chkLeu || !cobraChk ? '' : 'check-list'].filter(Boolean).join(' e ');
+    if (naoConferiu) chips.push(chip(`📡 ${naoConferiu} não conferido (internet)`, 'var(--t4)', 'var(--t2)'));
+    else chips.push(atencao > 0 ? chipLink(`${okIco} ${verdes}/${totalLojas} lojas ok`, okBg, okClr, "_openChipDetail('ok')") : chip(`${okIco} ${verdes}/${totalLojas} lojas ok`, okBg, okClr));
     // "N atenção" era o mesmo número do "lojas ok" ao lado (12 − 0 = 12): saiu. Com o
     // Painel na tela, o "N/12 chk" também — o KPI "CHK Hoje" logo abaixo diz o mesmo e abre
     // a mesma lista no toque (07/11/2026).
     // Só aparece quando há caixa do dia anterior em aberto — o de hoje fecha à noite e não é atraso.
     if (st.semCx.length) chips.push(chipLink(`💵 ${st.semCx.length} sem caixa de ${cxDiaTxt}`, 'rgba(251,191,36,.12)', '#fbbf24', "_openChipDetail('cx')"));
-    if (chkOk < totalLojas && !painelNaTela) chips.push(chipLink(`📋 ${chkOk}/${totalLojas} chk`, 'var(--t4)', '#64748B', "_openChipDetail('chk')"));
+    if (chkLeu && chkOk < totalLojas && !painelNaTela) chips.push(chipLink(`📋 ${chkOk}/${totalLojas} chk`, 'var(--t4)', '#64748B', "_openChipDetail('chk')"));
     if (manutPend > 0) chips.push(chipLink(`🔧 ${manutPend} manut.`, 'rgba(249,115,22,.12)', '#f97316', "_openChipDetail('manut')"));
     const visitasHoje = (visitasRows||[]).length;
     const andamentoCount = visitasAndamento.length;

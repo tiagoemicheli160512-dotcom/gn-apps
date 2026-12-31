@@ -54,7 +54,9 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
     _dashMetaDe = k => (k === LOJA_FORA_CONSOLIDADO ? 0 : 75000);
     _dashRitmoDe = () => 1;
     _lojasInativasVisiveis = () => (x.lista ? [] : ['CAMPO GRANDE']);
-    window._chipsSemCx = x.cx === false ? undefined : { dia: x.cxDiaVelho ? '2026-01-01' : _chipsDatas(new Date()).cxDia, lojas: [window.__LISTA0[1]] };
+    window.__conferir0 = window.__conferir0 || window._chipsCxConferir;
+    window._chipsCxConferir = x.conferir ? window.__conferir0 : async () => false;   // sem isto a leitura vazia do teste apaga o aviso
+    window._chipsSemCx = x.cx === false ? undefined : { em: Date.now() - (x.idade || 0), dia: x.cxDiaVelho ? '2026-01-01' : _chipsDatas(new Date()).cxDia, lojas: [window.__LISTA0[1]] };
     openLojaPicker();
   }, extra || {});
 
@@ -144,6 +146,29 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   await montar({ cxDiaVelho: true }); await espera();
   e = await estado();
   check('aviso de caixa de outro dia não aparece', !e.cards.some(c => c.av));
+  await page.evaluate(() => closeLojaPicker());
+
+  // 31/12/2026 (Tiago: "aparece como se tivesse ainda os caixas pendentes"): com uma loja aberta a lista guardada fica velha.
+  // `fechou` = quem tem o caixa fechado no banco; 'cai' = a internet falha.
+  let fechou = [];
+  await page.route('**/rest/v1/gn_caixa_fechamento*', rt => fechou === 'cai' ? rt.abort() : rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fechou.map(loja => ({ loja, status: 'FECHADO' }))) }));
+  const chkK = await page.evaluate(() => Object.fromEntries(GN_LOJAS.map(l => [l.userKey, l.chkKey])));
+  await page.route('**/rest/v1/checklist_diario*', rt => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(L.map(k => ({ loja: chkK[k] || k }))) }));
+  const comAviso = async () => (await estado()).cards.filter(c => c.av).map(c => c.k).join('|');
+  await montar({ loja: L[2], idade: 3600e3 }); await espera();
+  check('lista guardada há 1 hora não é mostrada como se fosse de agora', await comAviso() === '', await comAviso());
+  await page.evaluate(() => closeLojaPicker());
+  fechou = L.slice();
+  await montar({ loja: L[2], conferir: true }); await espera(400);
+  check('ao abrir, confere de novo: todos fecharam, o aviso some sem precisar tocar em nada', await comAviso() === '', await comAviso());
+  await page.evaluate(() => closeLojaPicker());
+  fechou = L.filter(k => k !== L[4]);
+  await montar({ loja: L[2], idade: 3600e3, conferir: true }); await espera(400);
+  check('loja que está mesmo com o caixa aberto continua avisada', await comAviso() === L[4], await comAviso());
+  await page.evaluate(() => closeLojaPicker());
+  fechou = 'cai';
+  await montar({ loja: L[2], idade: 3600e3, conferir: true }); await espera(400);
+  check('sem internet: não acusa ninguém', await comAviso() === '', await comAviso());
   await page.evaluate(() => closeLojaPicker());
 
   // Supervisor de rota: só a rota, sem Loja Teste, sem ferramentas

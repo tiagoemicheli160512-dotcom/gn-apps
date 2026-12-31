@@ -50,7 +50,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   const chips = cargo => page.evaluate(async cargo => {
     session = { id: 1, nome: 'Tiago', cargo, loja: 'GERAL', permissoes: { master: true } }; masterLoja = null;
     _fetchFat = async () => ({});
-    window.gnFetchJson = async (u, h, c, fb) => fb;   // nenhuma loja com caixa nem checklist
+    window.gnFetchJson = async (u, h, c, fb) => /^chips:(cx|cl)Rows$/.test(c) ? [] : fb;   // o banco respondeu: nenhuma loja com caixa nem checklist (falha de leitura é outra coisa)
     _manutRedeCache = null;
     await _renderHealthChips();
     return [...document.querySelectorAll('#health-chips > span')].map(e => e.textContent.trim());
