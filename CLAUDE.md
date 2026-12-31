@@ -242,6 +242,11 @@ aparelho baixava as linhas de todas as lojas (~15 MB) e regravava a própria. Ag
 - `pedidoConfs` agora é mesclado no envio, como o resto (abrir o app apagava o histórico da nuvem).
 Teste: `e2e_lojas_puxada_leve.js` (dois aparelhos, nuvem de mentira).
 
+**Nota apagada não volta** (31/12/2026, pedido do dono): a repetida de São Gonçalo voltou por um celular com a cópia antiga. A marca fica em
+`gn_lojas.all_data.entradasApagadas` (`{ id: { k: 'LOJA|semana', em, por } }`, 120 dias): o app a põe no envio (`_entradasApagadas`) e o banco tira
+o marcado em toda gravação (gatilho `gn_entradas_apagadas`), também de app em versão velha. **Apagar lançamento por SQL = pôr a marca junto.**
+Restaurar = tirar a marca antes. Só Entradas; o estoque não é mexido. Testes: `e2e_lojas_puxada_leve.js` e `tests/sql/nota_apagada_teste.sql`.
+
 **Abertura leve** (26/12/2026): quem é de uma loja só (`_sbLojaLeve`: `lojaForcada`) lê por `rpc gn_lojas_leve(p_loja, p_desde, p_lojas)` a linha da loja
 inteira e, das outras, só transferências, avarias, mínimos, configurações e o estoque da semana passada em diante: 15,9 MB → 2 MB. Função fora do ar = leitura
 completa. Mestre, compras e supervisão trocam de loja e continuam com tudo.
@@ -2285,6 +2290,9 @@ Só o Patrimônio é usado (5 lojas, setembro). A linha `gn_inventario_cloud` gu
 - **Comandas** saiu da Página Inicial e do Usuários: tabelas fechadas desde 19/12. Para voltar, precisa ler o cardápio por loja.
 - No celular os botões do item quebram de linha (a linha tinha 650 px em tela de 360 e o + ficava fora).
 Teste: `e2e_inventario_varredura.js`.
+
+**Relatório: um item por linha** (31/12/2026): a mesma mesa no Salão e no Estoque saía em duas linhas iguais, sem o setor. `_relPatLinhas` soma pelo nome e
+diz onde está ("53 (Salão 51 · Estoque 2)"), na tela, no WhatsApp e no PDF; na comparação entre lojas a chave é só o nome. Teste: `e2e_inventario_relatorio.js`.
 
 **Patrimônio em lista no celular** (26/12/2026, opção A da prévia): `public/gn-inventario-lista.js`. O app abre no Patrimônio, todos os
 setores juntos, uma linha por item, com busca; tocar abre por cima − número +, Transferir, Manutenção e Excluir. Só desenha: embrulha

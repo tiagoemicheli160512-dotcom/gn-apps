@@ -1524,6 +1524,31 @@ function _mergeListaPorLojaSemana(localFiltrado, cloudMapa, deletedIds) {
   return r;
 }
 
+// Nota apagada não volta (31/12/2026): um celular com cópia antiga regravava a nota que outro tinha apagado.
+// A marca mora na linha da loja: all_data.entradasApagadas = { id: { k: 'LOJA|semana', em, por } }, e o banco também
+// a respeita (gatilho gn_entradas_apagadas), por causa de aparelho em versão velha. Aqui: junta as da nuvem com o que
+// este aparelho apagou e tira o marcado da cópia local. null = nada marcado (não manda o campo).
+const ENT_APAGADA_DIAS = 120;
+function _entradasApagadas(base) {
+  const nuvem = base.entradasApagadas && typeof base.entradasApagadas === 'object' ? base.entradasApagadas : {}, r = {};
+  const corte = new Date(Date.now() - ENT_APAGADA_DIAS * 86400000).toISOString();
+  Object.keys(nuvem).forEach(id => { if (nuvem[id] && !(nuvem[id].em < corte)) r[id] = nuvem[id]; });
+  const tirados = new Set([..._pendingDelIds.entradasAll].map(String));
+  if (tirados.size) Object.keys(base.entradasAll || {}).forEach(k => (Array.isArray(base.entradasAll[k]) ? base.entradasAll[k] : []).forEach(e => {
+    if (e && tirados.has(String(e.id)) && !r[e.id]) r[e.id] = { k, em: new Date().toISOString(), por: (usuarioAtual && usuarioAtual.nome) || loja };
+  }));
+  Object.keys(r).forEach(id => {
+    const l = entradasAll[r[id].k];
+    if (Array.isArray(l) && l.some(e => e && String(e.id) === id)) entradasAll[r[id].k] = l.filter(e => !(e && String(e.id) === id));
+  });
+  return Object.keys(r).length ? r : null;
+}
+// Entradas já unidas, sem as marcadas.
+function _semEntradasApagadas(mapa, marcas) {
+  Object.keys(marcas || {}).forEach(id => { const k = marcas[id].k; if (Array.isArray(mapa[k])) mapa[k] = mapa[k].filter(e => !(e && String(e.id) === id)); });
+  return mapa;
+}
+
 // Entradas: a mesma união por id, mas o NÚMERO da nota segue a correção mais nova (nfHist, ver
 // gn-lojas-nf-numero.js). Só com "local prevalece", um aparelho desatualizado devolvia o número
 // velho por cima da correção feita em outro.
@@ -1669,6 +1694,7 @@ async function _sbPushAgora(loja) {
     let estIniAllMerged, estFoto, retrato = null;
     for (let tent = 0; ; tent++) {
     const { allData: baseAllData, rev } = await _fetchLinhaAtual(loja);
+    const apagadas = _entradasApagadas(baseAllData);
     estFoto = _fotoEst(estIniAll);
     estIniAllMerged = _mergeEstIniAllPorDelta(filterByLoja(estIniAll, loja), baseAllData.estIniAll);
     const payload = {
@@ -1685,7 +1711,7 @@ async function _sbPushAgora(loja) {
       // criado nesse meio-tempo — foi o que sumiu com uma Saída pra Terceiros do Nova
       // América), mescla por id com o que já está na nuvem: mantém tudo dos dois lados,
       // com a versão local prevalecendo só quando o mesmo id existe nos dois.
-      entradasAll: _mergeEntradasPorId(filterByLoja(entradasAll, loja), baseAllData.entradasAll, _pendingDelIds.entradasAll),
+      entradasAll: _semEntradasApagadas(_mergeEntradasPorId(filterByLoja(entradasAll, loja), baseAllData.entradasAll, _pendingDelIds.entradasAll), apagadas),
       transferAll: _mergeTransferAllPorId(filterByLoja(transferAll, loja), baseAllData.transferAll, _pendingDelIds.transferAll),
       pedidoAll:   _mergeMapaAninhadoPorLoja(filterByLoja(pedidoAll, loja), baseAllData.pedidoAll),
       minAll: { [loja]: { ...((baseAllData.minAll||{})[loja]), ...(minAll[loja] || {}) } },
@@ -1702,6 +1728,7 @@ async function _sbPushAgora(loja) {
       // atualiza a cada sbPull (20s) — ele podia sobrescrever de volta uma marcação feita
       // minutos antes no outro app.
     };
+    if (apagadas) payload.entradasApagadas = apagadas;
     if (window.gnPend) retrato = gnPend.retrato(loja, payload);
     const mergedAllData = { ...baseAllData, ...payload };
     if (rev != null && _sbNadaMudou(baseAllData, payload)) break;   // igual ao que está na nuvem
@@ -1752,13 +1779,14 @@ async function _sbPushLojaAgora(lojaAlvo) {
   let estIniAllMergedAlvo, estFoto;
   for (let tent = 0; ; tent++) {
   const { allData: baseAllData, rev } = await _fetchLinhaAtual(lojaAlvo);
+  const apagadas = _entradasApagadas(baseAllData);
   estFoto = _fotoEst(estIniAll);
   estIniAllMergedAlvo = _mergeEstIniAllPorDelta(filterByLoja(estIniAll, lojaAlvo), baseAllData.estIniAll);
   const payload = {
     estIniAll:   estIniAllMergedAlvo,
     vendasAll:   _mergeMapaAninhadoPorLoja(filterByLoja(vendasAll, lojaAlvo), baseAllData.vendasAll),
     contAll:     _mergeMapaAninhadoPorLoja(filterByLoja(contAll,   lojaAlvo), baseAllData.contAll),
-    entradasAll: _mergeEntradasPorId(filterByLoja(entradasAll, lojaAlvo), baseAllData.entradasAll, _pendingDelIds.entradasAll),
+    entradasAll: _semEntradasApagadas(_mergeEntradasPorId(filterByLoja(entradasAll, lojaAlvo), baseAllData.entradasAll, _pendingDelIds.entradasAll), apagadas),
     transferAll: _mergeTransferAllPorId(filterByLoja(transferAll, lojaAlvo), baseAllData.transferAll, _pendingDelIds.transferAll),
     pedidoAll:   _mergeMapaAninhadoPorLoja(filterByLoja(pedidoAll, lojaAlvo), baseAllData.pedidoAll),
     minAll: { [lojaAlvo]: { ...((baseAllData.minAll||{})[lojaAlvo]), ...(minAll[lojaAlvo] || {}) } },
@@ -1771,6 +1799,7 @@ async function _sbPushLojaAgora(lojaAlvo) {
     // Supabase e o Financeiro nunca via a pendência.
     avariasAll: { [lojaAlvo]: (avariasAll[lojaAlvo] = _mergeAvariasPorId(avariasAll[lojaAlvo], (baseAllData.avariasAll||{})[lojaAlvo], _pendingDelIds.avariasAll)) },
   };
+  if (apagadas) payload.entradasApagadas = apagadas;
   // Quem é de uma loja só não tem o resto da outra atualizado aqui: fica o que está na nuvem.
   if (_sbLojaLeve() && lojaAlvo !== loja) ['vendasAll', 'contAll', 'entradasAll', 'pedidoAll', 'pedidoConfs', 'minAll'].forEach(c => delete payload[c]);
   const mergedAllData = { ...baseAllData, ...payload };

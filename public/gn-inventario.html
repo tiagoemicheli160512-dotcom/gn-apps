@@ -1289,9 +1289,25 @@ function relSoLojaAtual(){ S.relLojas=[S.lojaAtiva]; render(); }
 // pelo nome (setor+nome no Inventário/Patrimônio): o id do item de marketing customizado,
 // por exemplo, é criado por loja, então comparar por id deixaria "Banner" da Bangu e
 // "Banner" da Caxias em linhas separadas.
+// O setor NÃO entra na chave (31/12/2026): a mesma mesa no Salão e no Estoque saía em duas linhas iguais, sem dizer
+// o setor, e quem lia via só a primeira ("2" no lugar de 53).
 function _relItensInv(d){
-  return (d.items||[]).map(i=>({chave:(i.setor||'')+'|'+String(i.nome||'').trim().toLowerCase(),
-    nome:i.nome, icon:setorIcon(i.setor), setor:i.setor||'', qtd:Number(i.quantidade)||0}));
+  return (d.items||[]).map(i=>({chave:_relChaveNome(i.nome),
+    nome:i.nome, icon:'', setor:'', qtd:Number(i.quantidade)||0}));
+}
+function _relChaveNome(n){ return String(n||'').trim().replace(/\s+/g,' ').toLowerCase(); }
+// Patrimônio de uma loja, um item por linha: o total e onde está. Pura. Usam a tela, o WhatsApp e o PDF.
+function _relPatLinhas(lista){
+  const m={};
+  (lista||[]).forEach(p=>{
+    const k=_relChaveNome(p.nome), q=Number(p.quantidade)||0, s=p.setor||'Sem setor';
+    if(!m[k]) m[k]={nome:String(p.nome||'').trim().replace(/\s+/g,' '), total:0, setores:{}};
+    m[k].total+=q; m[k].setores[s]=(m[k].setores[s]||0)+q;
+  });
+  return Object.values(m).map(l=>{
+    const todos=Object.entries(l.setores), com=todos.filter(x=>x[1]), st=(com.length?com:todos).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+    return {nome:l.nome, total:l.total, onde:st.length>1?st.map(x=>x[0]+' '+x[1]).join(' · '):st[0][0]};
+  }).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
 }
 function _relItensMkt(d){
   const base=MKT_ITEMS.map(m=>({id:m.key,nome:m.key,icon:m.icon}));
@@ -1300,8 +1316,8 @@ function _relItensMkt(d){
     nome:m.nome, icon:m.icon, setor:'', qtd:Number((d.mkt||{})[m.id])||0}));
 }
 function _relItensPat(d){
-  return (d.patrimonio||[]).map(i=>({chave:(i.setor||'')+'|'+String(i.nome||'').trim().toLowerCase(),
-    nome:i.nome, icon:setorIcon(i.setor), setor:i.setor||'', qtd:Number(i.quantidade)||0}));
+  return (d.patrimonio||[]).map(i=>({chave:_relChaveNome(i.nome),
+    nome:i.nome, icon:'', setor:'', qtd:Number(i.quantidade)||0}));
 }
 
 function _relMatriz(extrator){
@@ -1440,11 +1456,10 @@ function renderRelatorio(c){
     </div>`).join('');
   const totalMkt=allMkt.reduce((a,m)=>a+(S.data.mkt[m.id]||0),0);
 
-  const patRows=(S.data.patrimonio||[]).slice()
-    .sort((a,b)=>String(a.setor||'').localeCompare(String(b.setor||''))||String(a.nome).localeCompare(String(b.nome)))
+  const patRows=_relPatLinhas(S.data.patrimonio)
     .map(p=>`<div class="relat-row">
-      <div class="relat-name">${setorIcon(p.setor)} ${esc(p.nome)}</div>
-      <div class="relat-val">${Number(p.quantidade)||0}</div>
+      <div class="relat-name">${esc(p.nome)}<small style="display:block;font-size:11px;font-weight:500;color:var(--mut)">${esc(p.onde)}</small></div>
+      <div class="relat-val">${p.total}</div>
     </div>`).join('');
   const totalPat=(S.data.patrimonio||[]).reduce((a,p)=>a+(Number(p.quantidade)||0),0);
 
@@ -1493,7 +1508,7 @@ function _relTextoSecao(titulo, linhas, wpp){
   if(!linhas.length){ return txt+(wpp?'_(nada lançado)_\n':'(nada lançado)\n'); }
   linhas.forEach(l=>{
     const det=lojas.map(lj=>`${_relLojaNome(lj)} ${l.porLoja[lj]||0}`).join(' · ');
-    txt+=`${l.icon||''} ${l.nome}: ${det} → ${b('Total '+l.total)}\n`;
+    txt+=`${l.icon?l.icon+' ':''}${l.nome}: ${det} → ${b('Total '+l.total)}\n`;
   });
   txt+=`${b('Total geral')}: ${linhas.reduce((a,l)=>a+l.total,0)}\n`;
   return txt;
@@ -1529,8 +1544,8 @@ function _buildTextoInventario(){
   txt+=`\n─ MARKETING ─\n`;
   allMktList().forEach(m=>{ txt+=`${m.icon} ${m.nome}: ${S.data.mkt[m.id]||0}\n`; });
   txt+=`\n─ PATRIMÔNIO ─\n`;
-  const pat=(S.data.patrimonio||[]).slice().sort((a,b)=>String(a.setor||'').localeCompare(String(b.setor||''))||String(a.nome).localeCompare(String(b.nome)));
-  if(pat.length) pat.forEach(p=>{ txt+=`${setorIcon(p.setor)} ${p.nome}: ${Number(p.quantidade)||0}\n`; });
+  const pat=_relPatLinhas(S.data.patrimonio);
+  if(pat.length) pat.forEach(p=>{ txt+=`${p.nome}: ${p.total} (${p.onde})\n`; });
   else txt+=`(sem itens cadastrados)\n`;
   txt+=`\nGerado em ${new Date().toLocaleString('pt-BR')}`;
   return txt;
@@ -1560,8 +1575,8 @@ function compartilharWpp(){
 
   // Patrimônio
   txt+=`\n*─ PATRIMÔNIO ─*\n`;
-  const patW=(S.data.patrimonio||[]).slice().sort((a,b)=>String(a.setor||'').localeCompare(String(b.setor||''))||String(a.nome).localeCompare(String(b.nome)));
-  if(patW.length) patW.forEach(p=>{ txt+=`${setorIcon(p.setor)} ${p.nome}: *${Number(p.quantidade)||0}*\n`; });
+  const patW=_relPatLinhas(S.data.patrimonio);
+  if(patW.length) patW.forEach(p=>{ txt+=`${p.nome}: *${p.total}* (${p.onde})\n`; });
   else txt+=`_(sem itens cadastrados)_\n`;
 
   txt+=`\n_Gerado em ${new Date().toLocaleString('pt-BR')}_`;
