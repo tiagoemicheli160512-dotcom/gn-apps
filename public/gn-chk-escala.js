@@ -78,24 +78,31 @@
       }).join('') + '<div class="es-nota">FG folga · ✕ falta · AT atestado · FE férias · BH banco de horas</div>';
   }
   async function mensal(w) {
-    var dias = [], pessoas = {};
+    var dias = [], pessoas = {}, dono = {};   // dono: cada nome já visto → a pessoa
     for (var k = 0; k < COMISSOES_CAL.length; k++) {
       var s = COMISSOES_CAL[k]; if (!s.days.some(function (d) { return d.m === w.month && d.y === w.ano; })) continue;
       var wd = await semana(k);
-      _escalaFuncsAtivos(wd.funcs).forEach(function (f) {
-        var n = String(f.nome).trim(), p = pessoas[n] = pessoas[n] || { setor: '', horario: '', d: {} };
+      var fs = _escalaFuncsAtivos(wd.funcs), usados = {}, atuais = {}, antigos = {};
+      var ant = function (f) { return (f._nomesAnteriores || []).map(function (a) { return String(a).trim(); }); };
+      fs.forEach(function (f) { atuais[String(f.nome).trim()] = 1; ant(f).forEach(function (a) { antigos[a] = (antigos[a] || 0) + 1; }); });
+      // Quem mudou de nome no meio do mês é uma pessoa só. Nome antigo que é de outra pessoa, ou de duas, não junta.
+      fs.forEach(function (f) {
+        var nome = String(f.nome).trim(), meus = [nome].concat(ant(f).filter(function (a) { return a !== nome && !atuais[a] && antigos[a] === 1; }));
+        var n = meus.map(function (x) { return dono[x]; }).find(function (x) { return x && !usados[x]; }) || (pessoas[nome] ? nome + ' ·' : nome);
+        usados[n] = 1; meus.forEach(function (x) { if (!dono[x]) dono[x] = n; });
+        var p = pessoas[n] = pessoas[n] || { setor: '', horario: '', d: {} }; p.nome = nome;
         p.setor = p.setor || f.setor || ''; p.horario = p.horario || f.horario || '';
         s.days.forEach(function (d, i) { if (d.m === w.month && d.y === w.ano) p.d[d.d] = st(f, i); });
       });
       s.days.forEach(function (d) { if (d.m === w.month && d.y === w.ano) dias.push(d); });
     }
-    var nomes = Object.keys(pessoas).sort(gnCmpNome); if (!nomes.length) return '<div class="es-nota">Sem funcionários no mês.</div>';
-    if (!pessoas[quem]) quem = nomes[0];
+    var nomes = Object.keys(pessoas).sort(function (a, b) { return gnCmpNome(pessoas[a].nome, pessoas[b].nome); }); if (!nomes.length) return '<div class="es-nota">Sem funcionários no mês.</div>';
+    if (!pessoas[quem]) quem = dono[quem] || nomes[0];
     var p = pessoas[quem], antes = dias[0].idxSem != null ? dias[0].idxSem : (new Date(dias[0].y, dias[0].m - 1, dias[0].d, 12).getDay() + 6) % 7;
     var t = dias.filter(function (d) { return trab(p.d[d.d] || ''); }).length, conta = {};
     dias.forEach(function (d) { var x = p.d[d.d]; if (x && !trab(x)) conta[x] = (conta[x] || 0) + 1; });
     var hd = _parseHorasHorario(p.horario), h0 = hojeLocal();
-    return '<label class="es-quem">Pessoa<select id="es-quem">' + nomes.map(function (n) { return '<option' + (n === quem ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
+    return '<label class="es-quem">Pessoa<select id="es-quem">' + nomes.map(function (n) { return '<option value="' + esc(n) + '"' + (n === quem ? ' selected' : '') + '>' + esc(pessoas[n].nome) + '</option>'; }).join('') + '</select></label>' +
       '<div class="es-p"><div class="es-7 sem">' + ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map(function (x) { return '<span>' + x + '</span>'; }).join('') + Array(antes).fill('<span></span>').join('') +
       dias.map(function (d) { var s = p.d[d.d]; return '<i class="' + (s ? classe(s) : '') + (iso(d) === h0 ? ' hj' : '') + '" title="' + esc(s ? nomeSt(s) : 'sem escala') + '">' + d.d + '<br>' + (!s ? '—' : s === 'PRESENTE' ? '✓' : s === 'FALTA' ? '✕' : COMISSOES_STATUS_ABREV[s] || esc(s.slice(0, 2))) + '</i>'; }).join('') + '</div></div>' +
       '<div class="es-nota forte">' + t + (t === 1 ? ' dia' : ' dias') + ' de trabalho' + Object.keys(conta).map(function (s) { return ' · ' + conta[s] + ' ' + esc(nomeSt(s).toLowerCase() + (conta[s] > 1 && /^(FOLGA|FALTA|ATESTADO)$/.test(s) ? 's' : '')); }).join('') + (hd ? '<br>Cerca de ' + String(Math.round(hd * t)).replace('.', ',') + 'h pelo horário do contrato' : '') + '</div>';

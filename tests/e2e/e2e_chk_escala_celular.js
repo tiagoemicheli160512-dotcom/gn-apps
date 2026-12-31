@@ -111,6 +111,18 @@ const passada = () => [...equipe().slice(0, 4), pes(7, 'Saiu Antes Teste', 'ASG'
   await pg.selectOption('#es-quem', 'Carla Modelo Dias'); await b.espera(); t = await b.txt();
   check('mês: soma dias, folgas e faltas', /6 dias de trabalho/.test(t) && /3 folgas/.test(t) && /2 faltas/.test(t), t.slice(-160));
   check('mês: o dia 1 cai no dia certo da semana (terça)', await pg.evaluate(() => { const c = [...document.querySelector('.es-7.sem').children]; return (c.findIndex(e => e.tagName === 'I') - 7) === 1; }));
+  // Bangu, 31/12: escrita "ACAROLINA" em duas semanas, a mesma pessoa aparecia em duas linhas, cada uma com metade do mês.
+  const mudou = await pg.evaluate(async () => {
+    const guarda = escalaAllData, c = JSON.parse(JSON.stringify(guarda)), w = c['50'].funcs;
+    w[0].nome = 'Carlinha'; w[0]._nomesAnteriores = ['Carla Modelo Dias'];
+    w[1].nome = 'Ana T.'; w[1]._nomesAnteriores = ['Bruno Exemplo Lima'];   // nome antigo que hoje é de outra pessoa
+    escalaAllData = c; setEscalaModo('mensal'); await new Promise(r => setTimeout(r, 300));
+    const nomes = [...document.querySelectorAll('#es-quem option')].map(o => o.textContent), dias = document.querySelector('#escala-container').innerText;
+    escalaAllData = guarda; return { nomes, dias };
+  });
+  check('mês: quem mudou de nome é uma pessoa só, com o mês inteiro', !mudou.nomes.includes('Carlinha') && mudou.nomes.filter(n => n === 'Carla Modelo Dias').length === 1 && /6 dias de trabalho · 2 faltas · 3 folgas/.test(mudou.dias), mudou);
+  check('mês: nome antigo que é de outra pessoa não junta', mudou.nomes.includes('Ana T.') && mudou.nomes.filter(n => n === 'Bruno Exemplo Lima').length === 1, mudou.nomes);
+  await b.toque('#escala-modo-mensal');
   await b.toque('[data-es="1"]');
   check('mês: › vai para janeiro de 2027', /Janeiro de 2027/i.test(await b.txt()));
   await v.ctx.close();
