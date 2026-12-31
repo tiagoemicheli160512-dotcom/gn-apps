@@ -2503,7 +2503,7 @@ Desliga: `gn_pd_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `t
 ## Tons de metal no Painel e na Home (2027, desde 31/12/2026)
 
 Pedido do dono, com duas imagens: metal escuro e metal claro como opção de cor, ao lado do claro e do escuro. `public/gn-metal.js`, no `<head>`
-logo depois do `gn-tema.js` (que não mudou), no `gn-home.html` e no `gn-lojas.html`. Os outros apps entram um de cada vez, com o ok dele.
+logo depois do `gn-tema.js` (que não mudou), no `gn-home.html`, no `gn-lojas.html` e no `gn-checklist.html`. Os outros apps entram um de cada vez, com o ok dele.
 
 - Metal **não é tema novo**: é `data-acabamento="metal"` por cima do claro ou do escuro (`gn_acabamento` = `metal`; `gn_tema` continua só
   `claro`/`escuro`). App sem o `gn-metal.js` abre no claro ou escuro de sempre. Toda regra da tela começa por `[data-acabamento="metal"]`: quem
@@ -2515,11 +2515,13 @@ logo depois do `gn-tema.js` (que não mudou), no `gn-home.html` e no `gn-lojas.h
 - App novo no metal: incluir o arquivo, dar valor aos tokens próprios dele nos dois metais e tirar o texto "está no Painel e na Home" da escolha.
 - **Lojas** (depois do Painel e da Home): `<script src="gn-metal.js" data-app="lojas">`. O que é só de um app mora em `SO_DO_APP[app]` e entra só nele.
   Lojas não tem `--cor`: o destaque segue sendo `--gn` (laranja), e o topo mostra a cor da loja por baixo da camada de metal (`.hero::before`; o medidor de contraste não enxerga essa camada).
+- **Check-list**: `data-app="checklist"`. Tem tokens próprios (`--green`, `--blue`, `--purple`...), com valor para o metal claro; na coluna e no menu escuros eles voltam a ser claros.
+  Brilho só em `.dados-prog`, `.dados-hoje` e nos três números do topo; item da rotina é liso.
 - **Botões e números numa cor só** (pedido dele, 31/12/2026: "todos os botões na mesma cor, exemplo laranja, ou a cor da loja"): `data-destaque` = `laranja` | `loja`,
   guardado em `gn_destaque`; sem escolha nada muda. Só vale nos metais e a escolha fica na mesma janela dos tons. Tokens `--dq` (a cor), `--dq-txt` (letra e número),
   `--dq-cheio`/`--dq-sobre` (botão cheio e a letra dele), legíveis a 4,5:1 com a cor de qualquer loja. Número em vermelho/verde/âmbar de aviso, faixa de alerta e botão
   de apagar **não** entram: a cor deles é informação. Por isso `--txt-orange` não muda; laranja que é marca usa `--mt-marca`. No Lojas a cor da loja chega por `--cor-loja` (`render()`).
-Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js` e o que as duas dividem em `tests/fixtures/metal_cor.js` (`GN_FOTOS=pasta` guarda as telas).
+Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js`, `e2e_metal_checklist.js` e o que elas dividem em `tests/fixtures/metal_cor.js` (`GN_FOTOS=pasta` guarda as telas).
 
 ## RH no computador — central com avisos (layout 2027, 31/12/2026)
 
