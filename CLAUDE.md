@@ -2515,7 +2515,11 @@ logo depois do `gn-tema.js` (que não mudou), no `gn-home.html` e no `gn-lojas.h
 - App novo no metal: incluir o arquivo, dar valor aos tokens próprios dele nos dois metais e tirar o texto "está no Painel e na Home" da escolha.
 - **Lojas** (depois do Painel e da Home): `<script src="gn-metal.js" data-app="lojas">`. O que é só de um app mora em `SO_DO_APP[app]` e entra só nele.
   Lojas não tem `--cor`: o destaque segue sendo `--gn` (laranja), e o topo mostra a cor da loja por baixo da camada de metal (`.hero::before`; o medidor de contraste não enxerga essa camada).
-Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js` (`GN_FOTOS=pasta` guarda as telas).
+- **Botões e números numa cor só** (pedido dele, 31/12/2026: "todos os botões na mesma cor, exemplo laranja, ou a cor da loja"): `data-destaque` = `laranja` | `loja`,
+  guardado em `gn_destaque`; sem escolha nada muda. Só vale nos metais e a escolha fica na mesma janela dos tons. Tokens `--dq` (a cor), `--dq-txt` (letra e número),
+  `--dq-cheio`/`--dq-sobre` (botão cheio e a letra dele), legíveis a 4,5:1 com a cor de qualquer loja. Número em vermelho/verde/âmbar de aviso, faixa de alerta e botão
+  de apagar **não** entram: a cor deles é informação. No Lojas a cor da loja chega por `--cor-loja` (`render()`).
+Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js` e o que as duas dividem em `tests/fixtures/metal_cor.js` (`GN_FOTOS=pasta` guarda as telas).
 
 ## RH no computador — central com avisos (layout 2027, 31/12/2026)
 

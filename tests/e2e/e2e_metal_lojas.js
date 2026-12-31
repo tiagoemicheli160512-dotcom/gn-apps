@@ -10,6 +10,7 @@
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
 const { MEDIDOR } = require('../fixtures/medidor_contraste');
+const COR = require('../fixtures/metal_cor');
 const LOJAS = process.env.ARQ_LOJAS || CAMINHOS.pub('gn-lojas.html');
 const FOTOS = process.env.GN_FOTOS;
 let ok = 0, falhou = 0;
@@ -74,13 +75,18 @@ const TONS = ['claro', 'escuro', 'metal-claro', 'metal-escuro'];
       check(n + 'quem já escolheu na Home abre no metal, antes da primeira pintura', await page.evaluate(() => window.__aoNascer) === 'metal');
       const abas = await page.evaluate(() => [...new Set([...document.querySelectorAll('#nav .nav-btn')].map(x => (/goTab\('(\w+)'/.exec(x.getAttribute('onclick') || '') || [])[1] || (x.id || '').replace(/^nav-/, '')).filter(Boolean))]);
       check(n + 'todas as abas entram na medida', abas.length >= 12, abas);
-      const piorou = [];
+      const piorou = [], fracoCor = [];
       for (const a of abas) { await ir(page, a); await page.waitForTimeout(60); const r = {};
         for (const t of TONS) { await page.evaluate(t => gnTema.escolher(t), t); r[t] = await page.evaluate(MEDIDOR);
           if (FOTOS && /metal/.test(t) && ['home', 'pedido', 'entrega', 'estoque'].includes(a)) await page.screenshot({ path: FOTOS + '/lojas-' + a + '-' + t + '-' + w + '.png' }); }
         // O rótulo dentro do topo fica sobre a camada de metal (::before), que o medidor não enxerga: conferido à parte, abaixo.
-        for (const t of ['claro', 'escuro']) { const tem = new Set(r[t].map(x => x.txt)); r['metal-' + t].filter(x => !tem.has(x.txt) && !(a === 'home' && /^(Insumos|Entradas|Alertas)$/.test(x.txt))).forEach(x => piorou.push([a, t, x.txt, x.cor, x.fundo, x.r])); } }
+        for (const t of ['claro', 'escuro']) { const tem = new Set(r[t].map(x => x.txt)); r['metal-' + t].filter(x => !tem.has(x.txt) && !(a === 'home' && /^(Insumos|Entradas|Alertas)$/.test(x.txt))).forEach(x => piorou.push([a, t, x.txt, x.cor, x.fundo, x.r])); } 
+        // Números do topo: mesma camada (::before) que o medidor não vê; a leitura deles está em COR.conferir (texto sobre o metal).
+        await COR.medir(page, a, r, fracoCor, x => a === 'home' && /^(\d+\/\d+|\d+)$/.test(x.txt)); }
       check(n + 'nenhum texto ficou ilegível por causa do metal, em ' + abas.length + ' abas', !piorou.length, piorou.slice(0, 6));
+      check(n + 'nem com botões e números numa cor só', !fracoCor.length, fracoCor.slice(0, 6));
+      await ir(page, 'home'); await COR.conferir(page, check, n); await page.evaluate(() => gnTema.escolher('metal-escuro'));
+      check(n + 'a cor da loja chega ao gn-metal.js', await page.evaluate(() => document.documentElement.style.getPropertyValue('--cor-loja').toLowerCase()) === '#7c3aed');
       await ir(page, 'home'); await page.evaluate(() => gnTema.escolher('metal-claro')); await page.waitForTimeout(100);
       const v = await page.evaluate(() => { const g = (q, ps) => { const e = document.querySelector(q); return e ? getComputedStyle(e, ps || null) : {}; }; const r = getComputedStyle(document.documentElement);
         return { gn: r.getPropertyValue('--gn').trim(), topo: g('.hero', '::before').backgroundImage, loja: g('.hero').backgroundImage, num: g('.stat-box').backgroundImage, lista: g('.flow-btn').backgroundImage, rot: g('.stat-lbl').color, tit: g('.hero > div').color, sobra: document.documentElement.scrollWidth - innerWidth }; });

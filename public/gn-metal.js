@@ -146,6 +146,61 @@
   #gn-tons button:focus-visible{outline:3px solid var(--t1);outline-offset:2px}
   @media (min-width:768px){#gn-tons{align-items:center}#gn-tons > div{border-radius:24px}}
   `;
+  /* UMA COR SÓ (Tiago, 31/12/2026: "todos os botões na mesma cor, exemplo laranja, ou a cor da loja. Digo os números também").
+     data-destaque = laranja | loja, guardado em gn_destaque; só vale no metal, e sem ele nada muda.
+     Número ou aviso em vermelho/verde/âmbar fica como está: é ele que diz ruim, bom ou pendente. Botão de apagar também. */
+  var D = M + '[data-destaque]', DL = M + '[data-destaque="laranja"]', DJ = M + '[data-destaque="loja"]';
+  var TELA = ' :is(#home-screen,#header,#content,#ljc-lado,#sidebar-nav,#ljc-abas) ';
+  var FORA = ':not(:where(.flow-btn,.loja-btn,.pi-acomp,.pi-qual,.sc-det-btn,.sc-det-todos,.vg-rec,#hb-menu button,#pa-menu button,#ljm-menu button,[onclick*="exclu" i],[onclick*="remov" i],[onclick*="apag" i],[onclick*="delet" i],[style*="background:rgba(255,255,255,."],:is([style*="background:#"],[style*="gradient("]):not(button,.section) button))';
+  var UMA_COR = `
+  ${DL} body{--cor:#E8580A;--gn:#E8580A;--dq:#E8580A;--dq-cheio:#C24704;--dq-sobre:#FFF}
+  ${ESC}[data-destaque="laranja"] body{--dq-txt:#FF9F66}
+  ${CLA}[data-destaque="laranja"] body{--dq-txt:#983502}
+  ${DJ} body{--dq:var(--cor-loja,var(--cor));--dq-cheio:color-mix(in srgb,var(--dq) 62%,#000);--dq-sobre:#FFF}
+  ${ESC}[data-destaque="loja"] body{--dq-txt:color-mix(in srgb,var(--dq) 45%,#FFF)}
+  ${CLA}[data-destaque="loja"] body{--dq-txt:color-mix(in srgb,var(--dq) 45%,#000)}
+  @supports (color:oklch(from red l c h)){
+    ${DJ} body{--dq-cheio:oklch(from var(--dq) min(l,.54 + clamp(0,(l - .62) * 1000,1)) c h);--dq-sobre:oklch(from var(--dq) clamp(0,(.62 - l) * 1000,1) 0 0)}
+    ${ESC}[data-destaque="loja"] body{--dq-txt:oklch(from var(--dq) max(l,.8) min(c,.14) h)}
+    ${CLA}[data-destaque="loja"] body{--dq-txt:oklch(from var(--dq) min(l,.4) c h)}
+  }
+  ${D} body{--mt-cor-barra:var(--dq-txt);--mt-cor-txt:var(--dq-txt);--txt-orange:var(--dq-txt)}
+  /* menu de baixo e coluna do computador são escuros nos dois metais: ali a cor é a clara */
+  ${DL} :is(#hb-menu,#pa-menu,#ljm-menu,#ljc-col,#sidebar-nav){--dq-txt:#FF9F66;--mt-cor-barra:#FF9F66;--txt-orange:#FF9F66}
+  ${DJ} :is(#hb-menu,#pa-menu,#ljm-menu,#ljc-col,#sidebar-nav){--dq-txt:color-mix(in srgb,var(--dq) 40%,#FFF);--mt-cor-barra:var(--dq-txt);--txt-orange:var(--dq-txt)}
+  ${D} :is(#hb-menu,#pa-menu,#ljm-menu) button.on{color:var(--mt-cor-barra)}
+
+  /* botão com cor própria: a mesma cor, em véu */
+  ${D}${TELA}button${FORA}:is([style*="background:rgba("],[style*="background: rgba("],[class~="btn-inc"]){
+    background:color-mix(in srgb,var(--dq) 20%,var(--s2))!important;border-color:color-mix(in srgb,var(--dq) 60%,transparent)!important;color:var(--dq-txt)!important}
+  /* botão neutro: cinza do metal com o contorno da cor */
+  ${D}${TELA}button${FORA}:is(.hdr-chave,.hdr-sair,.hero-sel-btn,.period-arrow,.let-fixa,[style*="background:var(--fill-sutil"],[style*="background:var(--s2)"],[data-pc],[title^="Sair"],[data-botao-tema]){
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dq) 55%,transparent);color:var(--dq-txt)!important}
+  ${D} #header button[style*="background:none"]{border-radius:10px!important}
+  /* botão cheio: escolhido agora, ou a ação principal */
+  ${D}${TELA}button${FORA}:is(.on,.active,.btn-plus-amber,.btn-plus-blue,.btn-plus-green,[style*="background:#"],[style*="background: rgb("],[style*="gradient("]):not([style*="background:rgba("]){
+    background:var(--dq-cheio)!important;border-color:var(--dq-cheio)!important;color:var(--dq-sobre)!important;box-shadow:none}
+
+  /* números: só os que não estão em cor de aviso */
+  ${D} :is(.vg-kpi .v:not(.ruim):not(.bom),.home-tile > div[style*="color:var(--t1)"],.kpi-tile-val:not([style*="--txt-"]):not([style*="color:#"]),.stat-num:not([style*="#B91C1C"]),.count-badge){color:var(--dq-txt)!important}
+  ${D} .kpi-tile:not([style*="border-left-color"]){border-left-color:var(--dq)}
+  ${D} .hero > div:nth-child(2) ~ .stats-grid .stat-num[style*="#fff"]{color:var(--dq-txt)!important}
+  ${D} body.ljc-on #content .stat-num:not([style*="#B91C1C"]){color:var(--dq-txt)!important}
+  ${D} #ljc-col button.on{background:color-mix(in srgb,var(--dq) 30%,var(--s2));border-color:color-mix(in srgb,var(--dq) 65%,transparent)}
+
+  /* Lojas: setas da semana, passo do fluxo, risco do topo e item do menu trazem o laranja escrito na folha */
+  ${D} :is(#btnPrev,#btnNext,.flow-num:not(.done):not([style])){background:color-mix(in srgb,var(--dq) 20%,var(--s2));border-color:color-mix(in srgb,var(--dq) 55%,transparent);color:var(--dq-txt)}
+  ${D} #header{border-bottom-color:var(--dq)}
+  ${D} #ljm-menu button.on b{background:color-mix(in srgb,var(--dq) 34%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dq) 70%,#FFF)}
+
+  #gn-tons .cor{display:none}
+  ${M} #gn-tons .cor{display:block;margin-top:14px}
+  #gn-tons .cor h3{margin:0 0 8px;font-size:15px;font-weight:800;line-height:1.2}
+  #gn-tons .cor .op{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #gn-tons .cor .op i{height:26px;border-radius:999px}
+  #gn-tons .cor .op button{padding:8px 6px 10px;font-size:14px}
+  `;
+
   // Regras que só um app usa: entram só nele.
   var SO_DO_APP = { lojas: `
   /* Lojas não tem --cor: o destaque dele é o laranja de --gn; a cor da loja já vem escrita no topo e na semana */
@@ -188,14 +243,18 @@
   ` };
   (function () {
     if (doc.getElementById('gn-metal-css')) return;
-    var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS + (SO_DO_APP[APP] || '');
+    var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS + (SO_DO_APP[APP] || '') + UMA_COR;
     (doc.head || R).appendChild(st);
   })();
 
   function ler() { try { return raiz.localStorage.getItem(CHAVE) === 'metal'; } catch (e) { return false; } }
   function marcar(liga) { if (liga) R.setAttribute('data-acabamento', 'metal'); else R.removeAttribute('data-acabamento'); }
+  var DESTAQUE = 'gn_destaque';
+  function destaque() { try { var v = raiz.localStorage.getItem(DESTAQUE); return v === 'laranja' || v === 'loja' ? v : ''; } catch (e) { return ''; } }
+  function pintar(v) { if (v) R.setAttribute('data-destaque', v); else R.removeAttribute('data-destaque'); }
   // Antes da primeira pintura, como o gn-tema.js.
   if (ler()) marcar(true);
+  pintar(destaque());
 
   var T = raiz.gnTema;
   if (!T) return;                       // sem o gn-tema.js não há claro/escuro pra acompanhar
@@ -225,6 +284,13 @@
     T.aplicar(base);
   };
 
+  T.destaque = function (v) {
+    if (v === undefined) return R.getAttribute('data-destaque') || '';
+    v = v === 'laranja' || v === 'loja' ? v : ''; pintar(v);
+    try { if (v) raiz.localStorage.setItem(DESTAQUE, v); else raiz.localStorage.removeItem(DESTAQUE); } catch (e) {}
+    return v;
+  };
+  var CORES = [['', 'Como é hoje', 'linear-gradient(90deg,#16A34A,#2563EB,#E8580A)'], ['loja', 'Cor da loja', 'var(--cor-loja,var(--cor))'], ['laranja', 'Laranja', '#E8580A']];
   var TONS = [['claro', 'Claro', '#F5F6F8'], ['escuro', 'Escuro', '#14171C'], ['metal-claro', 'Metal claro', CONE_CLA], ['metal-escuro', 'Metal escuro', CONE_ESC]];
   var volta = null;
   function fechar() {
@@ -237,7 +303,7 @@
     var j = doc.getElementById('gn-tons'); if (!j) return;
     e.stopPropagation();                // atalhos da tela de trás (/, Ctrl+K) não abrem por baixo
     if (e.key === 'Escape') { e.preventDefault(); fechar(); return; }
-    var l = [].slice.call(j.querySelectorAll('button')), i = l.indexOf(doc.activeElement);
+    var l = [].slice.call(j.querySelectorAll('button')).filter(function (b) { return b.offsetParent; }), i = l.indexOf(doc.activeElement);
     var passo = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key] || (e.key === 'Tab' ? (e.shiftKey ? -1 : 1) : 0);
     if (passo) { e.preventDefault(); l[(i + passo + l.length) % l.length].focus(); }
   }
@@ -247,11 +313,15 @@
     j.innerHTML = '<div role="dialog" aria-modal="true" aria-labelledby="gn-tons-t"><h2 id="gn-tons-t">Cor do app</h2><p>Vale para este aparelho. O metal está no Painel, na Home e no Lojas; nos outros apps fica o claro ou o escuro.</p>' +
       '<div class="op" role="radiogroup" aria-labelledby="gn-tons-t">' + TONS.map(function (t) {
         return '<button type="button" role="radio" aria-checked="false" data-tom="' + t[0] + '"><i style="background:' + t[2] + '"></i><b>' + t[1] + '</b></button>'; }).join('') +
-      '</div><button type="button" class="fecha">Pronto</button></div>';
-    function pinta() { var a = tom(); [].forEach.call(j.querySelectorAll('[data-tom]'), function (b) { b.setAttribute('aria-checked', String(b.getAttribute('data-tom') === a)); }); }
+      '</div><div class="cor"><h3 id="gn-tons-c">Botões e números</h3><div class="op" role="radiogroup" aria-labelledby="gn-tons-c">' + CORES.map(function (c) {
+        return '<button type="button" role="radio" aria-checked="false" data-destaque-cor="' + c[0] + '"><i style="background:' + c[2] + '"></i><b>' + c[1] + '</b></button>'; }).join('') +
+      '</div></div><button type="button" class="fecha">Pronto</button></div>';
+    function pinta() { var a = tom(); [].forEach.call(j.querySelectorAll('[data-tom]'), function (b) { b.setAttribute('aria-checked', String(b.getAttribute('data-tom') === a)); });
+      var d = T.destaque(); [].forEach.call(j.querySelectorAll('[data-destaque-cor]'), function (b) { b.setAttribute('aria-checked', String(b.getAttribute('data-destaque-cor') === d)); }); }
     j.addEventListener('click', function (e) {
       var b = e.target.closest('button');
       if (e.target === j || (b && b.className === 'fecha')) { fechar(); return; }
+      if (b && b.hasAttribute('data-destaque-cor')) { T.destaque(b.getAttribute('data-destaque-cor')); pinta(); }
       if (b && b.getAttribute('data-tom')) { T.escolher(b.getAttribute('data-tom')); pinta(); }
     });
     pinta(); doc.body.appendChild(j); doc.addEventListener('keydown', tecla, true);
