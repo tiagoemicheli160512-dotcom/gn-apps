@@ -48,10 +48,14 @@ const BANCO = [
       if (q.method() !== 'GET' && /gn_comissoes/.test(u)) b.grav++;
       if (b.cai && /\/gn_comissoes\?/.test(u)) return r.abort();
       if (/\/gn_lojas_fechadas/.test(u)) return json([{ data: '2027-01-01', loja_slug: '*' }]);
+      if (/rpc\/gn_banco_lancar/.test(u)) {
+        const c = q.postDataJSON(); let l = b.bh.find(x => x.mes === c.p_mes); if (!l) b.bh.push(l = { mes: c.p_mes, registros: [] });
+        const k = l.registros.findIndex(x => x.nome === c.p_reg.nome); if (k >= 0) l.registros[k] = c.p_reg; else l.registros.push(c.p_reg);
+        b.gravou = (b.gravou || 0) + 1; return json({ ok: true, aplicou: true, registros: l.registros });
+      }
       if (/\/gn_banco_horas/.test(u)) {
         if (b.cai) return r.abort();
-        if (q.method() === 'GET') return json(b.bh);
-        [].concat(q.postDataJSON()).forEach(l => { const v = b.bh.find(x => x.mes === l.mes); if (v) v.registros = l.registros; else b.bh.push({ mes: l.mes, registros: l.registros }); }); b.gravou = (b.gravou || 0) + 1; return json([]);
+        return json(b.bh);
       }
       if (/\/gn_comissoes\?/.test(u)) return json([b.linha]);
       if (/pgrst\.object/.test(String(q.headers()['accept'] || ''))) return r.fulfill({ status: 200, contentType: 'application/vnd.pgrst.object+json', body: 'null' });

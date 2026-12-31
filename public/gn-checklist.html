@@ -1791,6 +1791,8 @@
     </div>
   </div>
 
+  <div id="bh-pend" role="status" style="display:none;margin-bottom:10px;padding:11px 13px;border-radius:12px;background:rgba(234,88,12,.12);border:1px solid rgba(234,88,12,.35);font-size:13px;line-height:1.45;font-weight:600;color:var(--t1)"></div>
+
   <!-- Ciclo do Banco — leitura. O cadastro do 1º ciclo (bloco abaixo) só aparece enquanto a
        loja não tiver nenhum ciclo gravado: depois disso a data vira âncora de todo o
        histórico, e editá-la reescreve o passado. Foi o que aconteceu com a Bangu em 27/09,
@@ -4895,6 +4897,7 @@ function _highlight(text, q){
 let _bhConfig   = null;   // {periodo_inicio:'YYYY-MM-DD', periodo_fim:'YYYY-MM-DD'}
 let _bhRegistros = {};    // {'YYYY-MM': [{nome, horas, obs}]}
 let _bhLoaded   = false;
+let _bhLojaLida = '';
 let _bhModalFunc = '';
 let _bhSinal     = 1;     // 1 = positivo, -1 = negativo
 
@@ -5241,22 +5244,17 @@ function fecharModalBancoHoras(){
 // `semBanco` marca quem não tem banco de horas naquele mês (férias, afastamento). Fica
 // gravado como um lançamento de 0h com o motivo: a pessoa deixa de aparecer como pendente,
 // o saldo não muda, e a grade mostra o motivo em vez de um "0,0h" que ninguém entenderia.
+// Devolve 'ok', 'antigo' (outro aparelho lançou depois e valeu o de lá), 'fila' (sem internet: guardado no
+// aparelho, vai sozinho), 'recusado' ou 'falhou'. Só a linha da pessoa é gravada (gn-banco-fila.js).
 async function _salvarBancoHorasFunc(nome, mes, horas, obs, semBanco){
-  if(!_bhRegistros[mes]) _bhRegistros[mes] = [];
-  const reg = semBanco ? {nome, horas: 0, obs: obs||'', semBanco} : {nome, horas, obs};
-  const idx = _bhRegistros[mes].findIndex(x=>_bhNormNome(x.nome)===_bhNormNome(nome));
-  if(idx>=0) _bhRegistros[mes][idx] = reg;
-  else _bhRegistros[mes].push(reg);
-  try{
-    const {error} = await sb.from('gn_banco_horas').upsert(
-      {loja:LOJA, mes, registros:_bhRegistros[mes], updated_at:new Date().toISOString()},
-      {onConflict:'loja,mes'}
-    );
-    if(error) throw error;
-    return true;
-  }catch(e){
-    return false;
-  }
+  return gnBhFila.salvar(LOJA, nome, mes, semBanco ? 0 : horas, obs, semBanco);
+}
+function _bhSalvou(r){ return r==='ok' || r==='antigo' || r==='fila'; }
+function _bhAvisoSalvar(r, okTxt){
+  if(r==='ok') return showToast(okTxt,'success');
+  if(r==='fila') return showToast('⏳ Sem internet: guardado neste aparelho. Vai sozinho quando ela voltar.','success');
+  if(r==='antigo') return showToast('Outro aparelho lançou depois para esta pessoa neste mês. Valeu o mais novo: confira.','error');
+  showToast(r==='recusado' ? 'O banco não aceitou este valor. Confira as horas e o mês.' : 'Não foi possível salvar. Tente de novo antes de fechar.','error');
 }
 
 // "Tem pessoas que não entram no banco, como no caso de férias ou afastamento; nesses casos
@@ -5270,11 +5268,11 @@ async function marcarSemBancoHoras(motivo){
   if(!mes){ showToast('Selecione o mês','error'); return; }
   const label = BH_SEM_BANCO_MOTIVOS[motivo] || motivo;
   const ok = await _salvarBancoHorasFunc(_bhModalFunc, mes, 0, '', motivo);
-  showToast(ok ? '✓ '+label+' registrado em '+_bhMesLabel(mes)
-               : '⚠️ Salvo localmente — erro no servidor', ok ? 'success' : 'error');
+  _bhAvisoSalvar(ok, '✓ '+label+' registrado em '+_bhMesLabel(mes));
+  if(!_bhSalvou(ok)) return;   // a janela fica aberta: nada se perde
   fecharModalBancoHoras();
   const tabEl = document.getElementById('tab-banco');
-  if(tabEl && tabEl.classList.contains('active')) renderBancoHoras();
+  if(_bhLoaded && tabEl && tabEl.classList.contains('active')) renderBancoHoras();
   _bhAtualizarBadge();
   if(_pendenciasEssenciaisAtivas.some(p=>p.chave==='banco')) _atualizarPendenciasEssenciais();
 }
@@ -5289,12 +5287,13 @@ async function salvarRegistroBancoHoras(){
   if(isNaN(horas)){ showToast('Informe as horas','error'); return; }
 
   const ok = await _salvarBancoHorasFunc(_bhModalFunc, mes, horas, obs);
-  showToast(ok ? '✓ Banco de horas salvo' : '⚠️ Salvo localmente — erro no servidor', ok ? 'success' : 'error');
+  _bhAvisoSalvar(ok, '✓ Banco de horas salvo');
+  if(!_bhSalvou(ok)) return;   // a janela fica aberta: nada se perde
 
   fecharModalBancoHoras();
   // Atualizar tab se estiver aberta
   const tabEl = document.getElementById('tab-banco');
-  if(tabEl && tabEl.classList.contains('active')) renderBancoHoras();
+  if(_bhLoaded && tabEl && tabEl.classList.contains('active')) renderBancoHoras();
   // Atualizar badge do tab
   _bhAtualizarBadge();
   if(_pendenciasEssenciaisAtivas.some(p=>p.chave==='banco')) _atualizarPendenciasEssenciais();
@@ -5302,13 +5301,16 @@ async function salvarRegistroBancoHoras(){
 
 /* ─── Carregar do Supabase ─── */
 async function carregarBancoHoras(forcar){
+  const loja = LOJA;
+  if(_bhLojaLida !== loja) _bhLoaded = false;   // trocou de loja: os números da outra não servem
   if(_bhLoaded && !forcar){ renderBancoHoras(); return; }
   document.getElementById('bh-tabela').innerHTML =
     '<div style="text-align:center;padding:30px;color:var(--t2);font-size:12px;">Carregando...</div>';
 
   try{
     const {data,error} = await sb.from('gn_banco_horas')
-      .select('mes,registros').eq('loja',LOJA);
+      .select('mes,registros').eq('loja',loja);
+    if(loja !== LOJA) return;
     if(error) throw error;
     _bhConfig = null;
     _bhRegistros = {};
@@ -5319,7 +5321,8 @@ async function carregarBancoHoras(forcar){
         _bhRegistros[row.mes] = row.registros||[];
       }
     });
-    _bhLoaded = true;
+    gnBhFila.sobrepor(loja, _bhRegistros);   // o que está guardado sem internet continua na tela
+    _bhLoaded = true; _bhLojaLida = loja;
     // Preencher campos de config
     if(_bhConfig){
       const ei=document.getElementById('bh-config-inicio');
@@ -5330,12 +5333,15 @@ async function carregarBancoHoras(forcar){
     // Atualizar card de salários na aba escala (se já estiver visível)
     renderSalariosSetorCard();
   }catch(e){
+    if(loja !== LOJA) return;
+    gnBhFila.aviso();
     document.getElementById('bh-tabela').innerHTML =
       '<div style="text-align:center;padding:30px;color:var(--t1);font-size:12px;">Falha ao carregar dados</div>';
     return;
   }
   renderBancoHoras();
   _bhAtualizarBadge();
+  gnBhFila.aviso();
 }
 
 /* ─── Gravação da linha CONFIG do banco de horas ─── */
@@ -5371,6 +5377,7 @@ async function salvarConfigBancoHoras(){
     showToast('O ciclo já está cadastrado. Para corrigir a data, fale com a gestão.','error');
     return;
   }
+  if(!_bhLoaded){ showToast('Ainda não li o banco de horas. Toque em Atualizar e tente de novo.','error'); return; }
   const inicio = document.getElementById('bh-config-inicio').value;
   if(!inicio){ showToast('Preencha o início do ciclo','error'); return; }
   // O fim não é mais digitado: ele É início + 6 meses − 1 dia. Digitar os dois foi como a
@@ -20009,6 +20016,7 @@ async function _checarBancoHorasPendente() {
       if (r.mes === 'CONFIG') cfg = r.registros || null;
       else porMes[r.mes] = Array.isArray(r.registros) ? r.registros : [];
     });
+    gnBhFila.sobrepor(LOJA, porMes);   // lançado sem internet já conta
   } catch (e) { return null; }
   // Sem ciclo cadastrado não há período pra cobrar — a exigência de cadastrar o ciclo é outra
   // pendência (Salário/CONFIG), não esta.
@@ -20810,7 +20818,7 @@ async function _semBancoInlineHard(i, motivo) {
   const nome = _bancoHardFaltandoNomes[i];
   if (!nome) return;
   const ok = await _salvarBancoHorasFunc(nome, _bancoHardMes, 0, '', motivo);
-  if (!ok) { showToast('⚠️ Não consegui salvar — tente de novo', 'error'); return; }
+  if (!_bhSalvou(ok)) { _bhAvisoSalvar(ok); return; }
   _bancoHardSemBanco[i] = motivo;
   const linha = document.querySelector('[data-banco-hard-linha="' + i + '"]');
   if (linha) linha.innerHTML = `<div style="font-size:11px;font-weight:700;color:var(--txt-blue);padding:4px 0">
@@ -20832,14 +20840,16 @@ async function _salvarInlineHardBanco() {
     pares.push({ nome: _bancoHardFaltandoNomes[parseInt(i, 10)], horas: rawH, obs: (inpO.value || '').trim() });
   });
   if (algumVazio || !pares.length) { showToast('Preencha as horas de todos os funcionários.', 'error'); return; }
-  // Sequencial (não Promise.all) — cada _salvarBancoHorasFunc lê e regrava
-  // _bhRegistros[mes] inteiro; em paralelo, uma gravação sobrescreveria a outra.
+  let pior = 'ok';
   for (const { nome, horas, obs } of pares) {
-    await _salvarBancoHorasFunc(nome, _bancoHardMes, horas, obs);
+    const r = await _salvarBancoHorasFunc(nome, _bancoHardMes, horas, obs);
+    if (!_bhSalvou(r)) { showToast(nome + ' não foi salvo. Confira as horas e tente de novo.', 'error'); return; }   // os campos ficam na tela
+    if (r !== 'ok') pior = r;
   }
+  if (pior !== 'ok') _bhAvisoSalvar(pior);
   _bhAtualizarBadge();
   const tabEl = document.getElementById('tab-banco');
-  if (tabEl && tabEl.classList.contains('active')) renderBancoHoras();
+  if (_bhLoaded && tabEl && tabEl.classList.contains('active')) renderBancoHoras();
   _atualizarPendenciasEssenciais();
 }
 
@@ -23703,6 +23713,7 @@ function _gestaoNavDia(delta){
 <script src="gn-checklist-folha.js"></script>
 <script src="gn-chk-equipe.js"></script>
 <script src="gn-chk-escala.js"></script>
+<script src="gn-banco-fila.js"></script>
 <script src="gn-chk-banco.js"></script>
 <script>
 // Força atualização do SW em todas as entradas (inclusive acesso direto ao checklist)

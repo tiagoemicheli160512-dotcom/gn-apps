@@ -1891,6 +1891,17 @@ Mesmo pedido e mesma prévia da Equipe. **Só desenham**; computador e `gn_ck_es
   de sempre. A tabela fica no HTML: "Carregando" e "Falha ao carregar" são escritos nela, e só com tabela de verdade (`body.bk-tem`) a lista aparece.
 Testes: `e2e_chk_escala_celular.js` e `e2e_chk_banco_celular.js`.
 
+## Banco de horas: cada lançamento vai sozinho (desde 31/12/2026)
+
+Pedido do dono. O app regravava o mês inteiro com a cópia da tela (dois aparelhos no mesmo mês apagavam o lançamento um do outro) e, sem internet, dizia
+"Salvo localmente" guardando só na memória. Agora `public/gn-banco-fila.js` (`gnBhFila`), no celular e no computador:
+- Grava por `rpc gn_banco_lancar(p_loja, p_mes, p_reg, p_idade_ms)`, que troca só a linha da pessoa. **Nunca voltar ao upsert do mês inteiro.** Quem lança
+  usa `_salvarBancoHorasFunc`, que devolve `ok`, `antigo`, `fila`, `recusado` ou `falhou` (não é mais true/false: usar `_bhSalvou` e `_bhAvisoSalvar`).
+- O lançamento fica em `gn_bh_pend_<loja>` até o banco responder; `sobrepor` o mantém na tela e na trava. Vai a idade, não a hora do celular: o guardado não
+  cobre um mais novo de outro aparelho (campo `em` do registro). Recusado pelo valor sai da fila, com aviso.
+- A linha CONFIG (ciclo e salários) segue por `_bhConfigGravar`.
+Testes: `e2e_banco_fila.js` e `tests/sql/banco_horas_lancar_teste.sql`.
+
 ## Caixa — menu de baixo (layout 2027, escolhido em 20/12/2026)
 
 Entre 3 prévias (menu embaixo, passo a passo, painel do caixa) o dono escolheu o **menu
