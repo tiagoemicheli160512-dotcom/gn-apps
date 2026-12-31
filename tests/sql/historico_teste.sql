@@ -1,5 +1,5 @@
 -- Teste da migração 20261228220000_historico_lancamentos.sql num Postgres descartável (NUNCA no banco da rede). Termina com "TUDO OK".
--- Uso: psql -v ON_ERROR_STOP=1 -v mig=<as duas migrações do histórico, juntas> -f historico_teste.sql <banco vazio>
+-- Uso: psql -v ON_ERROR_STOP=1 -v mig=<as três migrações do histórico, juntas (20261228220000, 20261228230000 e 20261231130000)> -f historico_teste.sql <banco vazio>
 do $$ begin create role anon; exception when duplicate_object then null; end $$;
 do $$ begin create role authenticated; exception when duplicate_object then null; end $$;
 grant usage on schema public to anon;

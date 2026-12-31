@@ -103,7 +103,7 @@
 
   function linhaItem(x) {
     var cor = function (v) { return v > ALTO ? C.bad : C.t1; };
-    var det = x.acao === 'sai' ? '<span style="color:' + C.mut + '">sai do cardápio · ficha ' + String(x.ficha || '').padStart(3, '0') + ' fica no histórico</span>'
+    var det = x.acao === 'sai' ? '<span style="color:' + C.mut + '">sai do cardápio' + (x.ficha ? ' · ficha ' + String(x.ficha).padStart(3, '0') + ' fica no histórico' : '') + '</span>'
       : (x.acao === 'novo' ? brl(x.para) : brl(x.de) + ' → <b>' + brl(x.para) + '</b>' + (x.var != null ? ' <span style="color:' + (x.var >= 0 ? C.ok : C.warn) + '">(' + (x.var >= 0 ? '+' : '') + x.var.toFixed(1).replace('.', ',') + '%)</span>' : '')) +
         ' · custo ' + brl(x.unit) + ' · CMV ' + (x.acao === 'novo' ? '' : '<span style="color:' + cor(x.cmvAntes) + '">' + pct(x.cmvAntes) + '</span> → ') + '<b style="color:' + cor(x.cmvDepois) + '">' + pct(x.cmvDepois) + '</b>';
     var av = [];
