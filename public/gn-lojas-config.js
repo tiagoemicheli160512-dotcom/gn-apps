@@ -1224,9 +1224,15 @@ window.gnLinhaMudar = async function (o) {
       await pedir(o.tabela, { method: 'POST', headers: Object.assign({ Prefer: 'return=minimal' }, H), body: JSON.stringify(novo) });
       return novo;
     }
-    const rev = linha.rev;
+    const rev = linha.rev, lido = o.tabela === 'gn_comissoes' && rev != null ? JSON.stringify(linha.all_data || {}) : null;
     const corpo = await o.mudar(linha);
     if (!corpo) return null;
+    if (lido && corpo.all_data && o.loja) {      // Escala: só a semana que mudou
+      const ctl = new AbortController(), rel = setTimeout(() => ctl.abort(), 30000);
+      let g; try { g = await window.gnComissoesGravar({ url: o.url, key: o.key, loja: o.loja, rev: rev, antes: lido, depois: corpo.all_data, por: corpo.updated_by, signal: ctl.signal }); } finally { clearTimeout(rel); }
+      if (g && g.ok) return corpo;
+      if (g) { await new Promise(z => setTimeout(z, 60 + Math.random() * 240 * (i + 1))); continue; }
+    }
     const cond = rev != null;
     const res = await pedir(o.tabela + '?' + o.filtro + (cond ? '&rev=eq.' + rev + '&select=rev' : ''),
       { method: 'PATCH', headers: Object.assign({ Prefer: cond ? 'return=representation' : 'return=minimal' }, H), body: JSON.stringify(corpo) });
@@ -1235,10 +1241,41 @@ window.gnLinhaMudar = async function (o) {
   }
   throw new Error('outro aparelho está gravando ao mesmo tempo — tente de novo');
 };
+// ── ESCALA: SÓ A SEMANA QUE MUDOU (31/12/2026) ──────────────────────────────────────
+// Cada toque reenviava as semanas todas (Bangu: 2,9 MB). Agora vão só as chaves de cima do all_data
+// que mudaram, por rpc gn_comissoes_gravar, com a mesma trava do `rev`.
+//   antes = o que foi LIDO do banco (texto ou objeto que ninguém mexeu depois); depois = como tem que ficar.
+// Devolve { ok:true, rev } (gravou, ou não havia o que gravar), { ok:false } (alguém gravou antes: reler)
+// ou null (função fora do ar: quem chamou grava a linha inteira, como sempre). Erro de rede é exceção.
+window.gnMudouDeCima = function (antes, depois) {
+  const a = (typeof antes === 'string' ? JSON.parse(antes) : antes) || {}, d = JSON.parse(JSON.stringify(depois || {}));
+  const igual = (x, y) => {
+    if (x === y) return true;
+    if (!x || !y || typeof x !== 'object' || typeof y !== 'object' || Array.isArray(x) !== Array.isArray(y)) return false;
+    if (Array.isArray(x)) return x.length === y.length && x.every((v, i) => igual(v, y[i]));
+    const k = Object.keys(x);
+    return k.length === Object.keys(y).length && k.every(c => c in y && igual(x[c], y[c]));
+  };
+  const mudou = {};
+  Object.keys(d).forEach(k => { if (!(k in a) || !igual(a[k], d[k])) mudou[k] = d[k]; });
+  return { mudou: mudou, tirar: Object.keys(a).filter(k => !(k in d)) };
+};
+window.gnComissoesGravar = async function (o) {
+  const m = window.gnMudouDeCima(o.antes, o.depois);
+  if (!Object.keys(m.mudou).length && !m.tirar.length) return { ok: true, rev: o.rev, nada: true };
+  const r = await fetch(o.url + '/rest/v1/rpc/gn_comissoes_gravar', Object.assign({
+    method: 'POST', headers: { apikey: o.key, Authorization: 'Bearer ' + o.key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_loja: o.loja, p_rev: o.rev, p_mudou: m.mudou, p_tirar: m.tirar, p_por: o.por || null }),
+  }, o.signal ? { signal: o.signal } : {}));
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json().catch(() => null);
+  return j && typeof j.ok === 'boolean' ? j : null;
+};
 // O mesmo, pra all_data de uma loja. mudar(allData) devolve o all_data novo (ou null).
 window.gnAllDataMudar = function (o) {
   return window.gnLinhaMudar({
-    url: o.url, key: o.key, tabela: o.tabela || 'gn_lojas', filtro: 'loja=eq.' + encodeURIComponent(o.loja), colunas: 'all_data',
+    url: o.url, key: o.key, loja: o.loja, tabela: o.tabela || 'gn_lojas', filtro: 'loja=eq.' + encodeURIComponent(o.loja), colunas: 'all_data',
     mudar: async linha => { const n = await o.mudar(linha.all_data || {}); return n ? Object.assign({ all_data: n }, o.extra || {}) : null; },
     criar: o.criar ? () => ({ loja: o.loja, all_data: o.mudar({}) }) : null,
   });

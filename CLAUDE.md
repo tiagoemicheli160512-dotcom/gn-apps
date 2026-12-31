@@ -399,6 +399,15 @@ carne), sem aviso. A coluna `rev` sobe 1 a cada UPDATE (trigger `gn_rev`): o app
   `URGENCIA`. A coluna tem que existir ANTES de o app subir (SELECT de coluna que não existe derruba tudo).
 Testes: `e2e_gravar_sem_apagar.js`, `e2e_chk_internet_lenta.js`, `e2e_gorjetas_internet_lenta.js`.
 
+**Escala: vai só a semana que mudou** (31/12/2026, pedido do dono): cada toque reenviava o `all_data` inteiro de `gn_comissoes` (Bangu 2,9 MB,
+porque já tem 2027) e, em 3 dos 4 reinícios do banco de 28 a 30/12, foi essa gravação a primeira a travar (indício forte, não prova). Agora
+`gnComissoesGravar` (`gn-lojas-config.js`) compara com o que foi **lido** e manda só as chaves de cima mudadas (~40 KB) por
+`rpc gn_comissoes_gravar`, com a mesma trava do `rev`. Usam: Gorjetas, Check-list e `gnAllDataMudar` com `tabela:'gn_comissoes'`.
+- `antes` tem que ser o texto que veio do banco: objeto que a tela já mexeu faz a mudança parecer enviada e ela se perde. O retrato guardado
+  depois do envio é o que **foi**, não o que está na tela.
+- Nada mudou = nada é enviado. Função fora do ar (404) = linha inteira, como antes. Teste que simula gravação da escala precisa responder à função.
+Testes: `e2e_escala_so_o_que_mudou.js` e `tests/sql/comissoes_gravar_teste.sql`.
+
 ## Caixa — o Salvar não zera o repique (desde 25/12/2026)
 
 No computador, abrir um caixa e tocar em 💾 Salvar antes da aba Fechar gravava repique 0 (o campo só era preenchido lá);
