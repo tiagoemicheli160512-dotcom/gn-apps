@@ -13,7 +13,7 @@ const SB_LIB = require('fs').readFileSync(C.fix('supabase.min.js'), 'utf8');
 let ok = 0, falhou = 0;
 const check = (n, c, x) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c || x === undefined ? '' : ' → ' + JSON.stringify(x).slice(0, 600))); c ? ok++ : falhou++; };
 const P = 'PRESENTE', F = 'FOLGA', HOJE = '2026-12-30', SEM = 51;
-const h = (e, s) => ({ entrada: e, saida: s }), V = h('', ''), A = h('08:00', '17:00'), B = h('14:40', '23:00');
+const h = (e, s) => ({ entrada: e, saida: s }), V = h('', ''), A = h('08:00', '17:00'), B = h('15:00', '00:00');
 const pes = (id, nome, setor, hh, dias, x) => ({ id, nome, setor, tipo: 'CLT / MENSALISTA', turno: '', horario: '', sexo: 'F', dias, horario_dias: dias.map(d => d === F ? V : hh), inicio_contrato: '2025-01-10', ...x });
 const equipe = () => JSON.parse(JSON.stringify([
   pes(0, 'Carla Modelo Dias', 'Salão', B, [P, 'FALTA', F, P, P, P, F]),
@@ -72,7 +72,7 @@ const passada = () => [...equipe().slice(0, 4), pes(7, 'Saiu Antes Teste', 'ASG'
   const pessoasDia = await pg.locator('.es-dias button').allInnerTexts();
   check('cada dia diz quantas pessoas trabalham', [3, 1, 3, 5].every((n, d) => new RegExp('\\b' + n + ' 👤').test(pessoasDia[d])), pessoasDia);
   check('loja fechada aparece no dia', /🚫/.test(pessoasDia[4]) && !/🚫/.test(pessoasDia[3]), pessoasDia[4]);
-  check('horário do dia; sem ele, diz que é o do contrato', /Bruno Exemplo Lima\s*8–17/.test(t) && /Dora\s*contrato 10:00-18:00/.test(t), t);
+  check('horário do dia; sem ele, diz que é o do contrato', /Bruno Exemplo Lima\s*08:00–17:00/.test(t) && /Dora\s*contrato 10:00-18:00/.test(t), t);
   check('quem não trabalha vem no fim, com o motivo', /Não trabalham neste dia[\s\S]*Carla Modelo Dias\s*Folga/.test(t), t);
   await b.toque('[data-dia="1"]'); t = await b.txt();
   check('troca o dia com um toque: falta e folga', /Carla Modelo Dias\s*Falta/.test(t) && /Ana Teste Souza\s*Folga/.test(t) && /Ninguém neste dia/.test(t), t);
@@ -93,7 +93,8 @@ const passada = () => [...equipe().slice(0, 4), pes(7, 'Saiu Antes Teste', 'ASG'
   const semN = await pg.evaluate(() => [...document.querySelectorAll('.es-p')].map(p => [p.querySelector('b').textContent, [...p.querySelectorAll('i')].map(i => i.className === 'p' ? 'P' : i.textContent).join(' ')]).sort());
   const norm = l => JSON.stringify(l.map(([n, d]) => [n, d.split(' ').map(x => /^(P|MT|✓|½)$/.test(x) ? 'P' : /^(F|FT|FA|✕)$/.test(x) ? '✕' : x).join(' ')]));
   check('semana: a mesma situação dos 7 dias de cada pessoa', semA.length === 5 && norm(semA) === norm(semN), { antigo: norm(semA), novo: norm(semN) });
-  check('semana: o horário de cada dia no quadradinho', /14:40\s*23/.test(await pg.locator('.es-p', { hasText: 'Carla' }).innerText()));
+  const carla = await pg.locator('.es-p', { hasText: 'Carla' }).innerText();
+  check('semana: o horário inteiro no quadradinho, também de quem sai à meia-noite, e o total (31/12/2026)', /15:00\s*00:00/.test(carla) && /40h/.test(carla), carla);
   await v.pg.evaluate(() => setEscalaModo('mensal')); await v.espera(500);
   const mesA = await v.pg.evaluate(() => Object.fromEntries([...document.querySelectorAll('#escala-container tbody tr')].filter(r => r.cells.length > 30 && r.cells[0].querySelector('div')).map(r => [r.cells[0].querySelector('div').textContent.trim(), [...r.cells].slice(1, 32).map(c => c.textContent.trim()).join('|')])));
   await b.toque('#escala-modo-mensal'); await b.espera(300);

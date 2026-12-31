@@ -16,7 +16,7 @@ const equipe = () => JSON.parse(JSON.stringify([
   pes(0, 'Carla Modelo Dias', 'Salão', B, [P, 'FALTA', F, P, P, P, F]),
   pes(1, 'Ana Teste Souza', 'Cozinha', A, [P, F, P, P, 'MEIO TURNO', P, F]),
   pes(2, 'Bruno Exemplo Lima', 'Salão', A, [F, F, P, P, P, P, P]),
-  pes(3, 'Dora', '', A, [F, P, P, P, P, P, F]),
+  pes(3, 'Dora', '', h('15:00', '00:00'), [F, P, P, P, P, P, F]),
   { id: 4, nome: '', tipo: 'CLT / MENSALISTA', setor: '', dias: Array(7).fill(P) },
 ]));
 const HORAS = { '2026-10': [2, -8.5, 3], '2026-11': [-1, -3, 0], '2026-12': [4, 0, -2] };
@@ -124,11 +124,15 @@ const HORAS = { '2026-10': [2, -8.5, 3], '2026-11': [-1, -3, 0], '2026-12': [4, 
   // ── Escala
   b = await abrir(); pg = b.pg; await b.ir('escala');
   check('a semana de todos, com quantos trabalham em cada dia', (await pg.locator('#escala-container button.p3-r').count()) === 4 && /Qua 30\s*4/.test(await b.txt('.p3-cab [aria-pressed=true]').then(t => t.replace(/3$/, '4'))), await b.txt('.p3-cab'));
+  // Tiago, 31/12/2026: quem sai à meia-noite aparecia "15 / 0", como se estivesse cortado, e sem o total da semana.
+  const lin = await pg.evaluate(() => Object.fromEntries([...document.querySelectorAll('#escala-container button.p3-r')].map(r => [r.querySelector('b').textContent, { d: [...r.querySelectorAll('i')].map(i => i.innerText.replace(/\s+/g, ' ')), s: r.querySelector('.p3-h').textContent, corta: [...r.querySelectorAll('i,.p3-h')].some(i => i.scrollWidth > i.clientWidth + 1) }])));
+  check('saída à meia-noite inteira, igual aos outros', lin.Dora.d[1] === '15:00 00:00' && lin['Bruno Exemplo Lima'].d[2] === '08:00 17:00' && lin['Carla Modelo Dias'].d[0] === '14:40 23:00', lin);
+  check('e com o total da semana (5 dias de 8h); os outros iguais a antes', lin.Dora.s === '40h' && lin['Bruno Exemplo Lima'].s === '40h' && !Object.values(lin).some(l => l.corta), lin);
   const n = async d => Number((await pg.locator('.p3-cab button').nth(d).locator('b').innerText()));
   check('contas certas: segunda 2, quarta 3, sábado 4', (await n(0)) === 2 && (await n(2)) === 3 && (await n(5)) === 4, [await n(0), await n(2), await n(5)]);
   check('ao lado, o dia de hoje', /Qua, 30\/12 · hoje/.test(await b.txt('#es-lado')) && /3 trabalham, 1 não/.test(await b.txt('#es-lado')), await b.txt('#es-lado'));
   await pg.locator('.p3-cab button').nth(1).click(); await b.espera();
-  check('clicar no dia mostra quem vem e quem não vem', /Ter, 29\/12/.test(await b.txt('#es-lado')) && /Carla Modelo Dias\s*Falta/.test(await b.txt('#es-lado')) && /Dora\s*8–17/.test(await b.txt('#es-lado')), await b.txt('#es-lado'));
+  check('clicar no dia mostra quem vem e quem não vem', /Ter, 29\/12/.test(await b.txt('#es-lado')) && /Carla Modelo Dias\s*Falta/.test(await b.txt('#es-lado')) && /Dora\s*15:00–00:00/.test(await b.txt('#es-lado')), await b.txt('#es-lado'));
   await b.clique('[data-es="1"]');
   check('› olha a semana seguinte sem mudar a do Check-list', /04\/01/.test(await b.txt('.es-nav b')) && await pg.evaluate(() => comissoesWeekIdx) === SEM && (await pg.locator('#escala-container button.p3-r').count()) === 0, await b.txt('.es-nav b'));
   await b.clique('[data-es="0"]'); await b.clique('#escala-modo-mensal');

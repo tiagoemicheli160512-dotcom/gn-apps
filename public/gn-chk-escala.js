@@ -16,7 +16,7 @@
   var sel = null;   // computador: o dia mostrado ao lado, { k: semana, d: dia }
   function trab(s) { return ESCALA_PRESENTE_SET.has(s); }
   function st(f, d) { return (f.dias || [])[d] || 'PRESENTE'; }
-  function hora(h) { return String(h || '').replace(/^0(\d)/, '$1').replace(':00', ''); }
+  function hora(h) { return String(h || ''); }   // inteira: "00:00" encurtado virava "0" e parecia cortado (Tiago, 31/12/2026)
   function doDia(f, d) { var h = (f.horario_dias || [])[d] || {}; return h.entrada && h.saida ? h : null; }
   function nomeSt(s) { return s === 'BANCO DE HORAS' ? 'Banco de horas' : s === 'NÃO TRABALHADO' ? 'Não trabalhado' : s.charAt(0) + s.slice(1).toLowerCase(); }
   function classe(s) { return trab(s) ? 'p' : /^(FALTA|ATESTADO|SUSPENSÃO)$/.test(s) ? 'x' : 'f'; }
@@ -227,6 +227,7 @@
     .es-7 i,.es-7 span{font-style:normal;text-align:center;font-size:12.5px;font-weight:700;line-height:1.25;letter-spacing:-.3px;color:var(--t1)}
     .es-7 i{display:grid;place-content:center;min-height:38px;border-radius:7px;background:rgba(148,163,184,.12)}
     .es-7 i.p{background:rgba(16,185,129,.16)}.es-7 i.f{background:rgba(6,182,212,.16)}.es-7 i.x{background:rgba(239,68,68,.2)}
+    @media (max-width:345px){.es-7{gap:2px}.es-7 i{font-size:11.5px;letter-spacing:-.5px}}
     .es-7 i.hj{box-shadow:inset 0 0 0 2px var(--t1)}
     .es-quem{display:block;font-size:14px;font-weight:600;margin:0 0 10px;color:var(--t1)}
     .es-quem select{display:block;width:100%;height:46px;margin-top:4px;border:1px solid var(--b2);border-radius:10px;background:var(--s2);color:var(--t1);padding:0 12px;font-size:16px;font-family:inherit;box-sizing:border-box}

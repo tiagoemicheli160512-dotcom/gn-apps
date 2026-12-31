@@ -1907,6 +1907,8 @@ dividem (quando vale, linha da semana, cabeçalho dos dias); cada tela continua 
 - A linha da pessoa aberta é um retrato: o que muda na ficha chama `refazerRetrato`. Equipe vem por função, alfabética em cada uma.
 - A Escala não grava; clicar na pessoa abre a ficha em Equipe. O Lançar horas é o `#bh-modal` de sempre, encostado embaixo à direita.
 - "Antigo" na coluna, tela abaixo de 1100 px ou `gn_ck_* = 'antigo'` = como antes. Teste: `e2e_chk_pc.js`.
+- **Horário sempre inteiro** ("08:00", "00:00") em Equipe e Escala, no celular e no computador. Encurtar deixava a meia-noite como "0" (dono, 31/12/2026:
+  "números do horário cortado"). `_calcHorasSemanais` conta quem sai depois da meia-noite; antes o dia sumia do total da semana.
 
 ## Banco de horas: cada lançamento vai sozinho (desde 31/12/2026)
 

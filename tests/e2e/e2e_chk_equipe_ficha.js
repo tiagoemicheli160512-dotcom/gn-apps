@@ -72,7 +72,7 @@ const equipe = () => JSON.parse(JSON.stringify([
   let b = await abrir(), pg = b.pg;
   const l = await pg.locator('#func-lista .ce-linha').allInnerTexts();
   check('uma linha por pessoa, em ordem alfabética', l.length === 4 && /^Ana/.test(l[0]) && /^Dora/.test(l[3]), l);
-  check('diz como cada um está hoje', /Hoje 8–17/.test(l[0]) && /Folga hoje/.test(l[2]), l);
+  check('diz como cada um está hoje', /Hoje 08:00–17:00/.test(l[0]) && /Folga hoje/.test(l[2]), l);
   check('avisa o cadastro incompleto na linha', /Falta/.test(l[3]), l[3]);
   const st = await pg.locator('#cf-0 .ce-st i').allInnerTexts();
   check('a semana inteira em 7 quadradinhos, com falta e folga', st.length === 7 && /✕/.test(st[1]) && /FG/.test(st[2]) && /✓/.test(st[0]), st);
