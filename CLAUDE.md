@@ -1873,6 +1873,14 @@ documentos vencidos ou perto de vencer, com o motivo na grade) e o Progresso vir
 para a chave da Rotina. É CSS (`body.clm-hoje`): nada saiu do HTML. `switchTab('dados')` de fora do menu (trava, "Resolver", "Marcar a folga") e a rolagem até um
 cartão de Equipe ou Loja abrem a aba **inteira** (`inteira`) — não tirar, senão a trava leva a um bloco escondido. Teste: `e2e_checklist_uma_parte.js`.
 
+## Check-list › Equipe no celular: ficha por pessoa (desde 31/12/2026)
+
+Pedido do dono (os horários passavam da borda), prévia aprovada. `public/gn-chk-equipe.js`: uma linha por pessoa (hoje e a semana), busca, e a ficha por
+cima (`gn-folha.js`, `#ce-folha`) em Semana, Cadastro e Papéis. **Só desenho**: o cartão é o do `renderComissoesFuncs`; os dias viram linhas por CSS
+(`.cf-sem`, `.cf-ps-d`, `.cf-hd-d`) e cada pedaço ganha `data-p`. Campo novo no cartão cai em Cadastro sozinho.
+- Trava ou "Resolver" que põe `comissoesExpanded[i]` abre no lugar, com tudo à vista. A semana continua a da data do Hoje. Trocar a situação não redesenha.
+- Computador e `gn_ck_equipe = 'antigo'` (padrão das suítes) ficam como antes. Teste: `e2e_chk_equipe_ficha.js`.
+
 ## Caixa — menu de baixo (layout 2027, escolhido em 20/12/2026)
 
 Entre 3 prévias (menu embaixo, passo a passo, painel do caixa) o dono escolheu o **menu
