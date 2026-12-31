@@ -114,6 +114,21 @@ const jsonb = o => Array.isArray(o) ? o.map(jsonb) : o && typeof o === 'object' 
   await poll(B);
   check('nota apagada some da nuvem e do outro aparelho', !nuvem[N].all_data.entradasAll[kN].some(x => x.id === 'n2') && !(await ver(B)).includes('n2'), await ver(B));
 
+  // …e não volta por um aparelho que ainda tem a cópia de antes (31/12/2026: celular aberto há horas regravou a nota)
+  const marca = nuvem[N].all_data.entradasApagadas || {};
+  check('apagada: fica marcada na linha da loja, com a semana e quem apagou', marca.n2 && marca.n2.k === kN && marca.n2.por === 'Loja' && !!marca.n2.em, marca);
+  const estAntes = nuvem[N].all_data.estIniAll[kN].ARROZ;
+  await B.evaluate(async k => { entradasAll[k] = entradasAll[k].concat({ id: 'n2', insumo: 'ARROZ', qtd: 4 }); entradasAll[k].push({ id: 'b9', qtd: 1 }); autoSave(); await __calmo(); }, kN);
+  check('aparelho com a cópia velha lança outra coisa: a nova sobe, a apagada não volta', nuvem[N].all_data.entradasAll[kN].some(x => x.id === 'b9') && !nuvem[N].all_data.entradasAll[kN].some(x => x.id === 'n2') && !(await ver(B)).includes('n2'), nuvem[N].all_data.entradasAll[kN]);
+  check('…e o estoque não muda', nuvem[N].all_data.estIniAll[kN].ARROZ === estAntes);
+  await poll(A); check('…nem no outro aparelho', (await ver(A)).includes('b9') && !(await ver(A)).includes('n2'), await ver(A));
+  check('loja que nunca apagou nota: a linha não ganha o campo', !('entradasApagadas' in nuvem.BANGU.all_data) && !('entradasApagadas' in nuvem.CAXIAS.all_data));
+  log = []; for (let i = 0; i < 3; i++) { await poll(A); await poll(B); } check('com marca na linha: ninguém fica regravando', !conta('PATCH'), log);
+  // Emprestar mexe na linha de outra loja: a marca dela também vale
+  nuvem.CAXIAS.all_data.entradasApagadas = { 'c-certa': { k: kC, em: new Date().toISOString(), por: 'X' }, antiga: { k: kC, em: '2026-01-01T00:00:00Z' } }; nuvem.CAXIAS.rev++;
+  await A.evaluate(() => sbPushLoja('CAXIAS'));
+  check('envio para a linha de outra loja respeita a marca dela e larga a marca antiga', !nuvem.CAXIAS.all_data.entradasAll[kC].length && nuvem.CAXIAS.all_data.entradasApagadas['c-certa'] && !nuvem.CAXIAS.all_data.entradasApagadas.antiga, nuvem.CAXIAS.all_data);
+
   // Queda do banco no meio
   fora = true; await poll(A);
   await A.evaluate(async k => { estIniAll[k].ARROZ += 3; autoSave(); await __calmo(); }, kN);
