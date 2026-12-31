@@ -9,6 +9,7 @@
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
 const { MEDIDOR } = require('../fixtures/medidor_contraste');
+const COR = require('../fixtures/metal_cor');
 const CHK = process.env.ARQ_CHK || CAMINHOS.pub('gn-checklist.html');
 const FOTOS = process.env.GN_FOTOS;
 let ok = 0, falhou = 0;
@@ -68,12 +69,19 @@ const TONS = ['claro', 'escuro', 'metal-claro', 'metal-escuro'];
       check(n + 'quem já escolheu em outro app abre no metal, antes da primeira pintura', await page.evaluate(() => window.__aoNascer) === 'metal');
       const abas = await page.evaluate(() => [...new Set([...document.querySelectorAll('.tab-content')].map(x => x.id.replace(/^tab-/, '')).filter(Boolean))]);
       check(n + 'todas as abas entram na medida', abas.length >= 20, abas);
-      const piorou = [];
+      const piorou = [], fracoCor = [];
       for (const a of abas) { await ir(page, a); await page.waitForTimeout(60); const r = {};
         for (const t of TONS) { await page.evaluate(t => gnTema.escolher(t), t); r[t] = await page.evaluate(MEDIDOR);
           if (FOTOS && /metal/.test(t) && ['dados', 'abertura', 'gestao'].includes(a)) await page.screenshot({ path: FOTOS + '/chk-' + a + '-' + t + '-' + w + '.png' }); }
-        for (const t of ['claro', 'escuro']) { const tem = new Set(r[t].map(x => x.txt)); r['metal-' + t].filter(x => !tem.has(x.txt)).forEach(x => piorou.push([a, t, x.txt, x.cor, x.fundo, x.r])); } }
+        for (const t of ['claro', 'escuro']) { const tem = new Set(r[t].map(x => x.txt)); r['metal-' + t].filter(x => !tem.has(x.txt)).forEach(x => piorou.push([a, t, x.txt, x.cor, x.fundo, x.r])); }
+        await COR.medir(page, a, r, fracoCor); }
       check(n + 'nenhum texto ficou ilegível por causa do metal, em ' + abas.length + ' abas', !piorou.length, piorou.slice(0, 6));
+      check(n + 'nem com botões e números numa cor só', !fracoCor.length, fracoCor.slice(0, 6));
+      await ir(page, 'dados'); await COR.conferir(page, check, n);
+      const st = await page.evaluate(() => { switchTab('abertura'); gnTema.escolher('metal-escuro'); const c = () => ['.btn-problema', '.btn-naoconf'].map(q => { const g = getComputedStyle(document.querySelector('#tab-abertura ' + q)); return g.backgroundColor + g.color; }).join(); const a = c(); gnTema.destaque('laranja'); const b = c(); gnTema.destaque(''); return a === b; });
+      check(n + 'Problema e Não conforme ficam com a cor deles', st);
+      const cl = await page.evaluate(() => { try { setLojaAtiva('PEDREIRA', { nome: 'Teste', cargo: 'gerente', loja: 'PEDREIRA' }); } catch (e) {} const c = document.documentElement.style.getPropertyValue('--cor-loja'); LOJA = 'BANGU'; return [c, GN_LOJAS.find(l => l.chkKey === 'PEDREIRA').cor]; });
+      check(n + 'a cor da loja chega ao gn-metal.js', cl[0] && cl[0] === cl[1], cl);
       await ir(page, 'dados'); await page.evaluate(() => gnTema.escolher('metal-claro')); await page.waitForTimeout(100);
       const v = await page.evaluate(() => { const g = q => { const e = document.querySelector(q); return e ? getComputedStyle(e) : {}; };
         return { gn: getComputedStyle(document.documentElement).getPropertyValue('--gn').trim(), dia: g('.dados-hoje').backgroundImage, item: g('.check-row').backgroundImage, sobra: document.documentElement.scrollWidth - innerWidth }; });

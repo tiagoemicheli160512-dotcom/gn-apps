@@ -266,6 +266,19 @@
     ${M} .clm-menu button i{background:#C81E1E}
     ${M} body.clm-on #clm-espaco{margin-bottom:12px}
   }
+
+  /* uma cor só: aqui quase todo botão cheio já usa --gn. Problema, Não conforme, grade da Escala e tipo de ausência ficam com a cor deles */
+  ${D} body{--gn:var(--dq-cheio);--gn-color:var(--dq-cheio)}
+  ${D} body.cpc-on{--forte:var(--dq-cheio)}
+  ${D} #app button:is([style*="background: rgb(232, 88, 10)"],[style*="background:#E8580A"]){background:var(--dq-cheio)!important;color:var(--dq-sobre)!important}
+  ${D} .dados-data-linha input[type=date]{border-color:var(--dq)}
+  ${D} :is(#clm-menu,#sidebar-nav){--gn:var(--dq);--dq-txt:color-mix(in srgb,var(--dq) 40%,#FFF);--txt-orange:var(--dq-txt)}
+  ${D} #app button:not(:where(.btn-problema,.btn-naoconf,[onclick*="exclu" i],[onclick*="remov" i],[onclick*="apag" i],[onclick*="delet" i],#tab-escala td button,#escala-container td button)):is(.btn-secondary,.dados-data-btn,[style*="background:var(--fill-sutil"],[style*="background:var(--s4)"],[style*="background:var(--s5)"],[style*="background:var(--s2)"]){
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dq) 55%,transparent);color:var(--dq-txt)}
+  ${D} #app :is(.btn-primary,[style*="background:var(--gn)"]:is(button)){color:var(--dq-sobre)!important}
+  ${D} #clm-seg button.on{background:var(--dq-cheio);color:var(--dq-sobre)}
+  ${D} #clm-seg button.on *{color:inherit}
+  ${D} :is(.dados-hoje-item input,.kpi-value:not([style*="color:"])){color:var(--dq-txt)}
   ` };
   (function () {
     if (doc.getElementById('gn-metal-css')) return;
