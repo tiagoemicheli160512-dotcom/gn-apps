@@ -54,6 +54,22 @@ const check = (n, c, e) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c || e
   r = await p.evaluate(() => { salvarNota(); return Object.values(entradasAll).flat().filter(e => e.nf === '9871').map(e => [e.insumo, e.qtd, e.custoUnit]); });
   check('salvou como KIWI KG, 2 a R$ 28', JSON.stringify(r) === '[["KIWI KG",2,28]]', r);
 
+  // ── Nome do fornecedor no campo do nome do produto (31/12/2026) ──
+  r = await p.evaluate(() => { const f = gnNomeItem.ehFornecedor, k = ['VITOR', 'VMP FRUTAS LEGUMES HORTALIÇAS', 'COCA COLA'];
+    return { sim: [f('Vitor', '', k), f('VMP FRUTAS LEGUMES E HORTALICAS', '', k), f('VMP', 'VMP FRUTAS', []), f('JAMPAC ALIMENTOS LTDA', '', [])],
+      nao: [f('COCA COLA 350ML', 'COCA COLA', k), f('COUVE MANTEIGA MC', 'VITOR', k), f('TOMATE', 'VMP FRUTAS', k), f('', 'VITOR', k)] }; });
+  check('reconhece o nome do fornecedor e não confunde com produto', r.sim.every(x => x === true) && r.nao.every(x => x === false), r);
+  await p.evaluate(() => { nfMapeamentos['VITOR'] = 'KIWI KG'; nfMapeamentos['COUVE MANTEIGA MC'] = 'COUVE A MINEIRA AMARRADO C/ 10 UND'; });
+  await p.fill('#entFornecedor', 'Vitor'); await p.fill('#entItens .ent-insumo', 'Couve manteiga'); await p.fill('#entItens .ent-cod-forn', 'Vitor');
+  const dep = () => p.evaluate(() => { const l = document.querySelector('#entItens [data-ent-row]'); return [l.querySelector('.ent-insumo').value, l.querySelector('.ent-depara-hint').textContent]; });
+  r = await dep(); check('avisa e não troca o item', r[0] === 'Couve manteiga' && /nome do fornecedor/.test(r[1]), r);
+  if (process.env.FOTO_NI) { await p.evaluate(() => document.querySelector('.ent-depara-hint').scrollIntoView({ block: 'center' })); await p.screenshot({ path: process.env.FOTO_NI + '3.png' }); }
+  await p.fill('#entItens .ent-cod-forn', 'Couve manteiga MC'); r = await dep(); check('nome de produto continua trazendo o item', /^COUVE A MINEIRA/.test(r[0]) && /Mapeado/.test(r[1]), r);
+  await p.evaluate(() => { delete nfMapeamentos['VITOR']; }); await p.fill('#entItens .ent-insumo', 'KIWI KG'); await p.fill('#entItens .ent-cod-forn', 'Vitor');
+  await p.fill('#entDataNF', '2026-12-29'); await p.fill('#entNF', '9872'); await p.fill('.ent-venc-input', '2027-01-10'); await p.fill('#entItens .ent-qtd', '1'); await p.fill('#entItens .ent-custo', '28');
+  r = await p.evaluate(() => { salvarNota(); return [Object.values(entradasAll).flat().filter(e => e.nf === '9872').length, nfMapeamentos['VITOR'] || null]; });
+  check('a nota salva e o fornecedor não vira vínculo', r[0] === 1 && r[1] === null, r);
+
   // ── Vitor ──
   r = await p.evaluate(() => { const f = (s, v, n) => gnNotaFoto.pareceDePedido(s, v, n);
     return { sim: ['0002834', '0025849', '25853', '25589', '021018', '1256884', '002.253.2'].map(n => f('bangu', 'VITOR', n)), nao: ['1423', '1407', '0001423', '000.001.423', '1212'].map(n => f('bangu', 'VITOR', n)), fora: [f('bangu', 'ARCO', '25853'), f('maglia', 'VITOR', '25853'), f('itaquera', 'VITOR', '25853')] }; });

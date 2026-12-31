@@ -1552,6 +1552,8 @@ Teste: `e2e_entrega_preco_nota.js`.
 - **Nome parecido** (`public/gn-lojas-nome-item.js`): na nota lançada à mão, "KIWI" ou "BATATA INGLESA" mostra o nome do cadastro
   ("KIWI KG", "BATATA INGLESA SACO 25 KG") em botões. Só sugere; no toque, item comprado em KG já fica em KG (`EM_KG`: os que a lista fixa
   ainda diz SC ou CX). Nome da nota sem palavra em comum com o cadastro = `APELIDOS`.
+- **Nome do produto na nota** (campo opcional, 31/12/2026): nome de fornecedor ali é recusado com aviso e não vira vínculo (`ehFornecedor`). "VITOR" tinha
+  virado couve e trocava qualquer item por ela, em todas as lojas.
 - **Vitor**: o papel da entrega é o pedido (0025849); a nota fiscal é outra, da VERDE MESA PRIME, com 4 números (1423). Digitado o do
   pedido, a loja lança a nota certa e trava do mesmo jeito (Boulevard, 29/12: 0002834 era a 1423; números trocados na Entrega, backup 146).
   `pareceDePedido` (`gn-nota-foto.js`, 5 a 8 algarismos, só Rio, Maglia fora) **só avisa**. A série da nota chegando a 10000 = rever a regra.
