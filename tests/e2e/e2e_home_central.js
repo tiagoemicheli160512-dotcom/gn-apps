@@ -129,6 +129,7 @@ const MESTRE = { id: 1, nome: 'Tiago', cargo: 'mestre', loja: 'GERAL', permissoe
 
   { const { ctx, page, erros } = await abrir(1366, 650, MESTRE, 'CAXIAS'); let e = await est(page);
     if (FOTOS) await page.screenshot({ path: FOTOS + '/home-mestre.png' });
+    { const r = await page.evaluate(MEDIDOR); check('mestre: no escuro, nenhum texto abaixo de 3:1', !r.length, r.slice(0, 8)); }
     check('mestre olhando a loja: mesma central, com Trocar loja', e.on && e.lado && await page.evaluate(() => document.getElementById('hero-sel-btn').offsetWidth > 0), e);
     await page.keyboard.press('/'); await page.keyboard.type('todas'); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
     e = await page.evaluate(() => ({ ml: masterLoja, on: document.body.classList.contains('pc-on'), loja: document.body.classList.contains('pc-loja'), lado: !!document.getElementById('pc-lado-loja'), dono: document.getElementById('home-sec-acao').parentNode.id }));

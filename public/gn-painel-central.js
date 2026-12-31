@@ -171,6 +171,7 @@
     body.pc-on.pc-loja .home-tile > div:nth-child(2){font-size:23px!important;letter-spacing:-.6px}
     body.pc-on.pc-loja .home-tile .ht-det{font-size:12.5px!important;white-space:normal!important}
     body.pc-on.pc-loja .home-tile > span{font-size:12px!important}
+    body.pc-on.pc-loja #health-chips > span[style*="var(--t4)"]{background:var(--s2)!important;border:1px solid var(--b2)}
     #pc-vendas{display:none}
     body.pc-on.pc-loja #pc-vendas.on{display:block;margin:0 14px 14px;background:var(--s2);border:1px solid var(--b2);border-radius:18px;padding:14px;box-shadow:var(--pc-sobe)}
     #pc-vendas b{display:block;font-size:15px;color:var(--t1);margin-bottom:8px}
