@@ -80,8 +80,6 @@ const TONS = ['claro', 'escuro', 'metal-claro', 'metal-escuro'];
       await ir(page, 'dados'); await COR.conferir(page, check, n);
       const st = await page.evaluate(() => { switchTab('abertura'); gnTema.escolher('metal-escuro'); const c = () => ['.btn-problema', '.btn-naoconf'].map(q => { const g = getComputedStyle(document.querySelector('#tab-abertura ' + q)); return g.backgroundColor + g.color; }).join(); const a = c(); gnTema.destaque('laranja'); const b = c(); gnTema.destaque(''); return a === b; });
       check(n + 'Problema e Não conforme ficam com a cor deles', st);
-      const cl = await page.evaluate(() => { try { setLojaAtiva('PEDREIRA', { nome: 'Teste', cargo: 'gerente', loja: 'PEDREIRA' }); } catch (e) {} const c = document.documentElement.style.getPropertyValue('--cor-loja'); LOJA = 'BANGU'; return [c, GN_LOJAS.find(l => l.chkKey === 'PEDREIRA').cor]; });
-      check(n + 'a cor da loja chega ao gn-metal.js', cl[0] && cl[0] === cl[1], cl);
       await ir(page, 'dados'); await page.evaluate(() => gnTema.escolher('metal-claro')); await page.waitForTimeout(100);
       const v = await page.evaluate(() => { const g = q => { const e = document.querySelector(q); return e ? getComputedStyle(e) : {}; };
         return { gn: getComputedStyle(document.documentElement).getPropertyValue('--gn').trim(), dia: g('.dados-hoje').backgroundImage, item: g('.check-row').backgroundImage, sobra: document.documentElement.scrollWidth - innerWidth }; });
@@ -98,6 +96,8 @@ const TONS = ['claro', 'escuro', 'metal-claro', 'metal-escuro'];
       // Aqui só se cobra que escolher a cor não grave nada.
       await page.waitForTimeout(1500); const antes = escritas.length; for (const t of TONS) await page.evaluate(t => gnTema.escolher(t), t); await page.waitForTimeout(1500);
       check(n + 'escolher a cor não grava nada no banco, nenhum erro', escritas.length === antes && !erros.length, [escritas, erros]);
+      const cl = await page.evaluate(() => { const ch = GN_LOJAS.find(l => l.userKey === 'PEDREIRA').chkKey; try { setLojaAtiva(ch, { nome: 'Teste', cargo: 'gerente', loja: 'PEDREIRA' }); } catch (e) {} const c = document.documentElement.style.getPropertyValue('--cor-loja'); LOJA = 'BANGU'; return [c, (GN_LOJAS.find(l => l.chkKey === ch) || {}).cor]; });
+      check(n + 'a cor da loja chega ao gn-metal.js', cl[0] && cl[0] === cl[1], cl);
       await ctx.close();
     }
   }));

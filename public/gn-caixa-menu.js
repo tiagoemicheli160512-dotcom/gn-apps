@@ -305,6 +305,7 @@
     atualizar();
   };
   window._cxMenuAtualizar = atualizar;
+  window._cxFalta = { linhas: linhasPre, pendencias: pendencias, fechado: fechado, destino: destino };   // a central do computador lê a mesma lista (gn-caixa-central.js)
   window._cxMenuParte = function () { return document.body.classList.contains('cxm-on') ? abaAtiva() : 'todas'; };
 
   // Toda troca de aba (menu, tira, barra lateral, Guia, links do próprio app) passa por irPara;

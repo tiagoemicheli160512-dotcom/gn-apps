@@ -148,12 +148,13 @@
   `;
   /* UMA COR SÓ (Tiago, 31/12/2026: "todos os botões na mesma cor, exemplo laranja, ou a cor da loja. Digo os números também").
      data-destaque = laranja | loja, guardado em gn_destaque; só vale no metal, e sem ele nada muda.
+     --txt-orange não muda: letra laranja também é aviso ("no meio"); o que é marca usa --mt-marca.
      Número ou aviso em vermelho/verde/âmbar fica como está: é ele que diz ruim, bom ou pendente. Botão de apagar também. */
   var D = M + '[data-destaque]', DL = M + '[data-destaque="laranja"]', DJ = M + '[data-destaque="loja"]';
   var TELA = ' :is(#home-screen,#header,#content,#ljc-lado,#sidebar-nav,#ljc-abas) ';
   var FORA = ':not(:where(.flow-btn,.loja-btn,.pi-acomp,.pi-qual,.sc-det-btn,.sc-det-todos,.vg-rec,#hb-menu button,#pa-menu button,#ljm-menu button,[onclick*="exclu" i],[onclick*="remov" i],[onclick*="apag" i],[onclick*="delet" i],[style*="background:rgba(255,255,255,."],:is([style*="background:#"],[style*="gradient("]):not(button,.section) button))';
   var UMA_COR = `
-  ${DL} body{--cor:#E8580A;--gn:#E8580A;--dq:#E8580A;--dq-cheio:#C24704;--dq-sobre:#FFF}
+  ${DL} body{--cor:#E8580A;--dq:#E8580A;--dq-cheio:#C24704;--dq-sobre:#FFF}
   ${ESC}[data-destaque="laranja"] body{--dq-txt:#FF9F66}
   ${CLA}[data-destaque="laranja"] body{--dq-txt:#983502}
   ${DJ} body{--dq:var(--cor-loja,var(--cor));--dq-cheio:color-mix(in srgb,var(--dq) 62%,#000);--dq-sobre:#FFF}
@@ -164,10 +165,10 @@
     ${ESC}[data-destaque="loja"] body{--dq-txt:oklch(from var(--dq) max(l,.8) min(c,.14) h)}
     ${CLA}[data-destaque="loja"] body{--dq-txt:oklch(from var(--dq) min(l,.4) c h)}
   }
-  ${D} body{--mt-cor-barra:var(--dq-txt);--mt-cor-txt:var(--dq-txt);--txt-orange:var(--dq-txt)}
+  ${D} body{--mt-cor-barra:var(--dq-txt);--mt-cor-txt:var(--dq-txt);--mt-marca:var(--dq-txt)}
   /* menu de baixo e coluna do computador são escuros nos dois metais: ali a cor é a clara */
-  ${DL} :is(#hb-menu,#pa-menu,#ljm-menu,#ljc-col,#sidebar-nav){--dq-txt:#FF9F66;--mt-cor-barra:#FF9F66;--txt-orange:#FF9F66}
-  ${DJ} :is(#hb-menu,#pa-menu,#ljm-menu,#ljc-col,#sidebar-nav){--dq-txt:color-mix(in srgb,var(--dq) 40%,#FFF);--mt-cor-barra:var(--dq-txt);--txt-orange:var(--dq-txt)}
+  ${DL} :is(#hb-menu,#pa-menu,#ljm-menu,#ljc-col,#sidebar-nav){--dq-txt:#FF9F66;--mt-cor-barra:#FF9F66;--mt-marca:#FF9F66}
+  ${DJ} :is(#hb-menu,#pa-menu,#ljm-menu,#ljc-col,#sidebar-nav){--dq-txt:color-mix(in srgb,var(--dq) 40%,#FFF);--mt-cor-barra:var(--dq-txt);--mt-marca:var(--dq-txt)}
   ${D} :is(#hb-menu,#pa-menu,#ljm-menu) button.on{color:var(--mt-cor-barra)}
 
   /* botão com cor própria: a mesma cor, em véu */
@@ -207,9 +208,9 @@
   ${M}{--cor:var(--gn)}
   ${ESC}{--mt-fundo:none}
   ${CLA}{--mt-fundo:none}
-  ${M} :is(#calcTotalVal,#btnPrev,#btnNext,.week-range,#selLoja,.nav-btn.active,.flow-num:not(.done),.count-badge){color:var(--txt-orange)}
-  ${M} #weekBox .week-range{color:var(--txt-orange);opacity:1}
-  ${M} .guia-ui{color:var(--txt-orange)}
+  ${M} :is(#calcTotalVal,#btnPrev,#btnNext,.week-range,#selLoja,.nav-btn.active,.flow-num:not(.done),.count-badge){color:var(--mt-marca,var(--txt-orange))}
+  ${M} #weekBox .week-range{color:var(--mt-marca,var(--txt-orange));opacity:1}
+  ${M} .guia-ui{color:var(--mt-marca,var(--txt-orange))}
   ${M} :is(.inp-full,.search-inp)::placeholder{color:var(--t3)}
 
   /* topo da loja: metal com a cor dela entrando pela esquerda */
@@ -246,7 +247,7 @@
   ${ESC}{--mt-fundo:none;--sombra:rgba(0,0,0,.45)}
   ${CLA}{--mt-fundo:none;--green:#0F6B34;--yellow:#7A4B00;--red:#A51717;--blue:#1F45A8;--purple:#5B21B6}
   ${ESC} .app-header,${CLA} .app-header{background:var(--chrome-bg)}
-  ${M} :is(.t-gn,.tab-btn.active:not(.grp-op):not(.grp-ges),.tabs-collapsed-bar,.guia-ui,.badge-gn,.btn-secondary:hover){color:var(--txt-orange)}
+  ${M} :is(.t-gn,.semana-tag,.tab-btn.active:not(.grp-op):not(.grp-ges),.tabs-collapsed-bar,.guia-ui,.badge-gn,.btn-secondary:hover){color:var(--mt-marca,var(--txt-orange))}
 
   /* liso: cartões e itens da rotina (cartão dentro de grupo fica como é: o grupo já é o cartão) */
   ${M} :is(.card:not(:where(.dados-grupo .card)),.dados-grupo,.cpc-vez),${M} #clm-grade button{background:var(--s2);border-color:var(--mt-borda);box-shadow:var(--mt-liso)}
@@ -272,13 +273,13 @@
   ${D} body.cpc-on{--forte:var(--dq-cheio)}
   ${D} #app button:is([style*="background: rgb(232, 88, 10)"],[style*="background:#E8580A"]){background:var(--dq-cheio)!important;color:var(--dq-sobre)!important}
   ${D} .dados-data-linha input[type=date]{border-color:var(--dq)}
-  ${D} :is(#clm-menu,#sidebar-nav){--gn:var(--dq);--dq-txt:color-mix(in srgb,var(--dq) 40%,#FFF);--txt-orange:var(--dq-txt)}
+  ${D} :is(#clm-menu,#sidebar-nav){--gn:var(--dq);--dq-txt:color-mix(in srgb,var(--dq) 40%,#FFF);--mt-marca:var(--dq-txt)}
   ${D} #app button:not(:where(.btn-problema,.btn-naoconf,[onclick*="exclu" i],[onclick*="remov" i],[onclick*="apag" i],[onclick*="delet" i],#tab-escala td button,#escala-container td button)):is(.btn-secondary,.dados-data-btn,[style*="background:var(--fill-sutil"],[style*="background:var(--s4)"],[style*="background:var(--s5)"],[style*="background:var(--s2)"]){
     box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dq) 55%,transparent);color:var(--dq-txt)}
   ${D} #app :is(.btn-primary,[style*="background:var(--gn)"]:is(button)){color:var(--dq-sobre)!important}
   ${D} #clm-seg button.on{background:var(--dq-cheio);color:var(--dq-sobre)}
   ${D} #clm-seg button.on *{color:inherit}
-  ${D} :is(.dados-hoje-item input,.kpi-value:not([style*="color:"])){color:var(--dq-txt)}
+  ${D} :is(#display-total,.dados-hoje-item input,.kpi-value:not([style*="color:"])){color:var(--dq-txt)!important}
   ` };
   (function () {
     if (doc.getElementById('gn-metal-css')) return;
