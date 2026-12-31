@@ -242,6 +242,11 @@ aparelho baixava as linhas de todas as lojas (~15 MB) e regravava a própria. Ag
 - `pedidoConfs` agora é mesclado no envio, como o resto (abrir o app apagava o histórico da nuvem).
 Teste: `e2e_lojas_puxada_leve.js` (dois aparelhos, nuvem de mentira).
 
+**Nota apagada não volta** (31/12/2026, pedido do dono): a repetida de São Gonçalo voltou por um celular com a cópia antiga. A marca fica em
+`gn_lojas.all_data.entradasApagadas` (`{ id: { k: 'LOJA|semana', em, por } }`, 120 dias): o app a põe no envio (`_entradasApagadas`) e o banco tira
+o marcado em toda gravação (gatilho `gn_entradas_apagadas`), também de app em versão velha. **Apagar lançamento por SQL = pôr a marca junto.**
+Restaurar = tirar a marca antes. Só Entradas; o estoque não é mexido. Testes: `e2e_lojas_puxada_leve.js` e `tests/sql/nota_apagada_teste.sql`.
+
 **Abertura leve** (26/12/2026): quem é de uma loja só (`_sbLojaLeve`: `lojaForcada`) lê por `rpc gn_lojas_leve(p_loja, p_desde, p_lojas)` a linha da loja
 inteira e, das outras, só transferências, avarias, mínimos, configurações e o estoque da semana passada em diante: 15,9 MB → 2 MB. Função fora do ar = leitura
 completa. Mestre, compras e supervisão trocam de loja e continuam com tudo.
