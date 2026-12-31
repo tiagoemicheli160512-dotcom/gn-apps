@@ -2460,3 +2460,22 @@ endereço da consulta e por isso a deixava no registro de acessos do banco. Senh
 - Não troque por redirecionamento permanente (308): o aparelho guarda e não dá para desfazer.
 - `src/index.js` vazio existe só porque o `react-scripts build` exige.
 Teste: `e2e_raiz_abre_home.js`.
+
+## Lojas no computador — central com avisos (layout 2027, 31/12/2026)
+
+`public/gn-lojas-central.js` (depois do `gn-lojas-menu.js`, no `<head>`): em telas de 1100 px ou mais, o mesmo layout do Painel, da Home da
+loja e do Check-list. Coluna à esquerda (Início, Pedido, Entrega, Estoque, Barris, Gestão para mestre e compras, Buscar, Guia), as outras abas
+de cada parte em botões no topo e "Precisa de você" preso à direita. **É só layout**: o conteúdo de cada aba é o de sempre, letra por letra (a
+suíte compara), e a aparência muda por CSS em `body.ljc-on[data-ljc=<aba>]`. Os botões chamam `goTab()`, que decide as travas.
+
+- Quem vê cada aba e a cor de cada aviso vêm de `window._ljMenu` (`gn-lojas-menu.js`), que lê os botões do `#nav`. Aba nova entra em `MAIS` lá e
+  em `PARTES` na central.
+- Os avisos da direita usam as funções do Início (`getEntregasAtrasadas`, `getAvisosNotaFiscal`, `getAlertasEstoque`, `getAlertasRuptura`,
+  `getEmprestimosAbertos`, `_barrilCriticidade`): **nenhuma consulta nova**, e só da aba que a pessoa pode abrir. Sem aviso, o texto é neutro
+  de propósito (os dados chegam aos poucos). No Início os cartões de aviso do app mudam para `#ljc-avisos`; um comentário guarda o lugar e
+  `devolver()` desfaz (Antigo, tela estreita, impressão). Mudar a largura não chama `render()`: apagaria o que está digitado.
+- Cor escrita à mão no app segue o tema por `TINTAS` (fica de fora quem tem fundo próprio). Escuro só enquanto o aparelho não tem `gn_tema`.
+- Nota fiscal desde ontem (`_aplicarModoTelaCheiaNotaFiscal`): com o `#header` escondido, `ljc-cheia` tira também a coluna, a direita e a busca.
+- `body` com altura livre na central: com `height:100%` o cabeçalho preso ia embora depois de uma tela de rolagem (no antigo ainda vai).
+
+Desliga: `gn_lj_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_lojas_central.js`.
