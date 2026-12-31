@@ -35,11 +35,11 @@
     ['--txt-orange', ['var(--gn)']],
     ['--txt-orange', ['#E8580A', '#EA580C', '#F97316', '#C2410C']],
     ['--txt-green', ['#15803d', '#16a34a', '#22c55e', '#059669', '#10b981', '#0f766e', '#047857', '#166534']],
-    ['--txt-red', ['#dc2626', '#ef4444', '#f87171', '#b91c1c', '#991b1b', '#c0392b', '#cf222e']],
+    ['--txt-red', ['#dc2626', '#ef4444', '#f87171', '#b91c1c', '#991b1b', '#c0392b', '#cf222e', '#e85d5d']],
     ['--txt-amber', ['#b45309', '#d97706', '#f59e0b', '#92400e', '#ca8a04']],
-    ['--txt-blue', ['#2563eb', '#1d4ed8', '#4f46e5', '#4338ca', '#3b82f6', '#0369a1', '#0e7490', '#0891b2', '#0284c7']],
+    ['--txt-blue', ['#2563eb', '#1d4ed8', '#4f46e5', '#4338ca', '#3b82f6', '#0369a1', '#0e7490', '#0891b2', '#0284c7', '#7c83fd']],
     ['--txt-purple', ['#7c3aed', '#6d28d9', '#8b5cf6', '#a855f7']],
-    ['--t3', ['#888', '#888888', '#777', '#6b7280', '#64748b', '#949dac', '#a8afbb', '#9aa0a6']]
+    ['--t3', ['#888', '#888888', '#777', '#6b7280', '#64748b', '#949dac', '#a8afbb', '#9aa0a6', '#666', '#999', '#94a3b8', '#9ca3af']]
   ];
   function rgb(h) {
     if (h.length === 4) h = '#' + h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
@@ -185,6 +185,32 @@
     ${M} body.ljm-on #gn-vendahist-faixa{bottom:calc(92px + env(safe-area-inset-bottom,0px))!important}
     ${M} body.ljm-on #gn-deploy-update-banner{bottom:calc(98px + env(safe-area-inset-bottom,0px))!important}
   }
+  `, checklist: `
+  /* Check-list: o destaque é o laranja de --gn, como no Lojas */
+  ${M}{--cor:var(--gn)}
+  ${ESC}{--mt-fundo:none;--sombra:rgba(0,0,0,.45)}
+  ${CLA}{--mt-fundo:none;--green:#0F6B34;--yellow:#7A4B00;--red:#A51717;--blue:#1F45A8;--purple:#5B21B6}
+  ${ESC} .app-header,${CLA} .app-header{background:var(--chrome-bg)}
+  ${M} :is(.t-gn,.tab-btn.active:not(.grp-op):not(.grp-ges),.tabs-collapsed-bar,.guia-ui,.badge-gn,.btn-secondary:hover){color:var(--txt-orange)}
+
+  /* liso: cartões e itens da rotina (cartão dentro de grupo fica como é: o grupo já é o cartão) */
+  ${M} :is(.card:not(:where(.dados-grupo .card)),.dados-grupo,.cpc-vez),${M} #clm-grade button{background:var(--s2);border-color:var(--mt-borda);box-shadow:var(--mt-liso)}
+  ${M} body.cpc-on .check-row:not(.naoconf):not(.cpc-da-vez):not(.done){background:var(--s2);border-color:var(--b2)!important}
+
+  /* brilho: os números do dia */
+  ${M} body :is(.dados-hoje,.dados-prog),${M} body.cpc-on :is(.dados-hoje,#checklist-summary > div){background:var(--mt-sulco),var(--mt-cone);border-color:var(--mt-borda);box-shadow:var(--mt-sobe)}
+  ${M} body.cpc-on .dados-prog{background:none;box-shadow:none}
+  ${M} .dados-hoje-item{background:color-mix(in srgb,var(--s2) 62%,transparent);border-color:var(--b2)}
+
+  /* menu de baixo e coluna: escuros nos dois metais */
+  ${M} :is(#clm-menu,#sidebar-nav){--blue:#9DBBFF;--purple:#D3B1FF;--green:#7FEDB3;--red:#FFB9B9;--yellow:#FFCB57;--gn:#FF7A33;--s1:#1D2025;--s2:#2A2E35;--s4:#363C45;--b1:rgba(222,230,240,.13);--b2:rgba(222,230,240,.2);--b3:rgba(222,230,240,.32);
+    --t1:#F6F7F9;--t2:#DDE2E9;--t3:#C3CAD4;--t4:#A9B2BF}
+  @media (max-width:767px){
+    ${M} body.clm-on .clm-menu{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));padding-bottom:8px;border:1px solid #6A727D;border-radius:28px;background:linear-gradient(180deg,#32373F,#22262C);
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 18px rgba(0,0,0,.45)}
+    ${M} .clm-menu button i{background:#C81E1E}
+    ${M} body.clm-on #clm-espaco{margin-bottom:12px}
+  }
   ` };
   (function () {
     if (doc.getElementById('gn-metal-css')) return;
@@ -244,7 +270,7 @@
   function abrir(quem) {
     fechar(); volta = quem || null;
     var j = doc.createElement('div'); j.id = 'gn-tons';
-    j.innerHTML = '<div role="dialog" aria-modal="true" aria-labelledby="gn-tons-t"><h2 id="gn-tons-t">Cor do app</h2><p>Vale para este aparelho. O metal está no Painel, na Home e no Lojas; nos outros apps fica o claro ou o escuro.</p>' +
+    j.innerHTML = '<div role="dialog" aria-modal="true" aria-labelledby="gn-tons-t"><h2 id="gn-tons-t">Cor do app</h2><p>Vale para este aparelho. O metal está no Painel, na Home, no Lojas e no Check-list; nos outros apps fica o claro ou o escuro.</p>' +
       '<div class="op" role="radiogroup" aria-labelledby="gn-tons-t">' + TONS.map(function (t) {
         return '<button type="button" role="radio" aria-checked="false" data-tom="' + t[0] + '"><i style="background:' + t[2] + '"></i><b>' + t[1] + '</b></button>'; }).join('') +
       '</div><button type="button" class="fecha">Pronto</button></div>';
