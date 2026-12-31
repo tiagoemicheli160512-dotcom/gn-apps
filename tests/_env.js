@@ -211,6 +211,7 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_painel_aba')) localStorage.setItem('gn_painel_aba', 'todas');
   if (!localStorage.getItem('gn_home_aba')) localStorage.setItem('gn_home_aba', 'todas');   // idem, menu da Home da loja (gn-home-menu.js)
   if (!localStorage.getItem('gn_cl_menu')) localStorage.setItem('gn_cl_menu', 'todas');     // idem, menu de baixo do Check-list (gn-checklist-menu.js)
+  if (!localStorage.getItem('gn_cl_pc')) localStorage.setItem('gn_cl_pc', 'antigo');       // idem, Check-list no computador como central (gn-checklist-central.js)
   if (!localStorage.getItem('gn_cx_menu')) localStorage.setItem('gn_cx_menu', 'todas');     // idem, menu de baixo do Caixa (gn-caixa-menu.js)
   if (!localStorage.getItem('gn_gj_menu')) localStorage.setItem('gn_gj_menu', 'antigo');     // idem, menu de baixo do Gorjetas (gn-gorjeta-menu.js)
   if (!localStorage.getItem('gn_gj_saldo')) localStorage.setItem('gn_gj_saldo', 'antigo');   // idem, Saldo Pool como conta da semana (gn-gorjeta-saldo.js)
