@@ -190,6 +190,9 @@
     .pc-lado .home-acao-sub{font-size:13px!important;white-space:normal!important}
     .pc-lado .home-ok-linha{font-size:13px!important;line-height:1.45}
     .pc-lado .home-acao-gaveta > *,.pc-lado .home-ok-gaveta > *{max-width:100%}
+    /* cores fixas que não se liam no escuro (medidor de contraste): links roxos e o número âmbar */
+    :root[data-tema="escuro"] body.pc-on.pc-loja #home-screen :is(a,button,span,b)[style*="color:#4F46E5" i]{color:#A5B4FC!important}
+    .pc-lado .home-acao-row span[style*="#f59e0b"],.pc-lado .home-acao-row span[style*="245, 158, 11)"]{color:#1A1D23!important}
     .pc-nada{font-size:14px;color:var(--t2);padding:4px 0 14px}
 
     /* busca */

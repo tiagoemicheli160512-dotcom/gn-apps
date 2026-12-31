@@ -9,6 +9,7 @@
 // Contraprova: contra o origin/main (ARQ_HOME=public/_base_home.html) falha na espera.
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
+const { MEDIDOR } = require('../fixtures/medidor_contraste');
 const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
 let ok = 0, falhou = 0;
 const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ : falhou++;
@@ -94,6 +95,7 @@ const MESTRE = { id: 1, nome: 'Tiago', cargo: 'mestre', loja: 'GERAL', permissoe
     check(t + 'números ' + col + ' por linha, venda de 13 dias logo abaixo, traço no dia sem venda', e.porLinha === col && e.tiles === 10 && e.graf === 13 && e.sem === 1 && e.ordem[0] < e.ordem[1] && e.ordem[1] < e.ordem[2], e);
     check(t + 'Fechamentos e Equipe lado a lado, nenhum cartão fora da Home', e.lados && e.lados[0] && e.cards === 8, e);
     const c = await cortes(page); check(t + 'nada passa da largura, nem fica por baixo da direita', e.doc <= e.larg && !c.length, [e.doc, c]);
+    { const r = await page.evaluate(MEDIDOR); check(t + 'no escuro, nenhum texto abaixo de 3:1', !r.length, r.slice(0, 8)); }
     check(t + 'nada é gravado e nenhum erro de JavaScript', !escritas.length && !erros.length, [escritas, erros]); await ctx.close();
   }
 

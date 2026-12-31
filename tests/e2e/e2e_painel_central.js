@@ -11,6 +11,7 @@
 // Contraprova: contra o origin/main (ARQ_HOME=public/_base_home.html) falha na espera (não existe _pcLigado).
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
+const { MEDIDOR } = require('../fixtures/medidor_contraste');
 const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
 let ok = 0, falhou = 0;
 const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ : falhou++;
@@ -85,6 +86,7 @@ const FOTOS = process.env.GN_FOTOS;
     check(t + '4 números na mesma linha, dia a dia aberto e lojas ' + (w < 1280 ? 4 : 5) + ' por linha', e.kpis === 4 && e.kpiLinhas === 1 && e.barras === 7 && e.porLinha === (w < 1280 ? 4 : 5) && e.lojas >= 11, e);
     check(t + 'nada passa da largura nem sai cortado', e.doc <= e.larg && !(await cortes(page)).length, [e.doc, await cortes(page)]);
     check(t + 'escuro por não ter escolha, sem gravar a escolha', e.tema === 'escuro' && e.gnTema === null && e.tema2 === '☀️', e);
+    { const r = await page.evaluate(MEDIDOR); check(t + 'no escuro, nenhum texto abaixo de 3:1', !r.length, r.slice(0, 8)); }
     check(t + 'nada é gravado e nenhum erro de JavaScript', !escritas.length && !erros.length, [escritas, erros]);
     mods = e.mods; avisos = e.avisos; linhas = e.linhas;
     await ctx.close();
