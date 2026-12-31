@@ -2499,3 +2499,19 @@ em `body.pdc-on[data-pdc=<aba>]`. Os botões chamam `setTab()`; quem vê cada ab
   `:root[data-tema="escuro"] body.pdc-on`; cor escrita à mão segue por `TINTAS`. No celular, no Antigo e abaixo de 1100 px o `data-tema` sai.
 
 Desliga: `gn_pd_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_pedidos_central.js`.
+
+## RH no computador — central com avisos (layout 2027, 31/12/2026)
+
+`public/gn-rh-central.js` (fim do `gn-rh.html`): em telas de 1100 px ou mais, o mesmo layout do Painel, da Home da loja, do Check-list, do Lojas
+e do Pedidos. Coluna com Operações, Financeiro, Equipe e Mestra, as 13 abas em botões no topo e "Precisa de você" preso à direita. **É só
+layout**: o conteúdo de cada aba é o de sempre, letra por letra (a suíte compara), e a aparência muda por CSS em `body.rhc-on[data-rhc=<aba>]`.
+Os botões chamam `setTab()`; quem vê cada aba é o botão dela na `.nav-bottom`.
+
+- Aba nova: botão na `.nav-bottom`, uma linha em `ABAS` e outra em `PARTES`.
+- Avisos da direita: `S.avariasData`, `S.admissoes`, `S.vencimentosData`, `S.caixaSemana`/`S.caixaConferencias`. **Nenhuma consulta nova**:
+  Boletos e Fechamentos só são lidos quando a aba deles abre, e a direita diz isso em vez de parecer que está tudo em dia.
+- `#content` continua sendo quem rola. Nas listas em grade ele precisa de `grid-auto-rows:max-content`: cartão com `overflow:hidden` encolhia e
+  ficava um em cima do outro (a suíte mede sobreposição).
+- `--acc` não existia no RH: na janela de período dos relatórios o período escolhido ficava branco no branco, também no celular. Agora é o `--accent`.
+
+Desliga: `gn_rh_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_rh_central.js`.
