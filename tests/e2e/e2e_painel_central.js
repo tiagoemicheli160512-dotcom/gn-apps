@@ -6,7 +6,7 @@
 //  - nada some: os módulos, os avisos, as linhas do acompanhamento e os relatórios são os mesmos;
 //  - Buscar (/ e Ctrl+K) acha loja, app e aba; não abre digitando num campo nem com trava por cima;
 //  - escuro só enquanto o aparelho não escolheu tema, sem gravar; a escolha da pessoa manda;
-//  - "Antigo" volta na hora, e "Layout 2027" liga de novo; loja, celular e < 1100 px ficam como antes;
+//  - "Antigo" volta na hora, e "Layout 2027" liga de novo; celular e < 1100 px ficam como antes;
 //  - redesenho não perde a rolagem da direita; estreitar a janela devolve tudo ao lugar; nada passa da largura.
 // Contraprova: contra o origin/main (ARQ_HOME=public/_base_home.html) falha na espera (não existe _pcLigado).
 const CAMINHOS = require('../_env');
@@ -147,7 +147,7 @@ const FOTOS = process.env.GN_FOTOS;
     await page.setViewportSize({ width: 1366, height: 650 }); await page.waitForTimeout(150); check('alargou, volta a central', (await est(page)).on);
     // Loja
     await page.evaluate(() => document.querySelector('.vg-loja').click()); await page.waitForTimeout(250); e = await est(page);
-    check('tocar no cartão abre a loja, na Home de antes', !!e.loja && !e.on && e.nav === 224 && !e.voltar, e);
+    check('tocar no cartão abre a loja, na mesma central (e2e_home_central.js)', !!e.loja && e.on && e.nav === 96 && !e.voltar && await page.evaluate(() => document.body.classList.contains('pc-loja') && !document.body.classList.contains('pc-com-lado')), e);
     check('nenhum erro de JavaScript no percurso', !erros.length, erros); await ctx.close(); }
 
   // Os cartões de VERDADE do acompanhamento, abertos, na direita mais estreita que existe (1100 px)
@@ -172,7 +172,7 @@ const FOTOS = process.env.GN_FOTOS;
     check('cartões de verdade abertos cabem na direita de 270 px', c.n === 3 && c.abertos === 3 && c.sw <= c.cw && !c.fora.length && !erros.length, [c, erros]); await ctx.close(); }
 
   { const { ctx, page } = await abrir(1366, 650); await page.evaluate(() => document.querySelector('.vg-loja').click()); await page.waitForTimeout(250); const e = await est(page);
-    check('sem escolha de tema, sair do Painel devolve o claro', !e.on && e.tema === 'claro' && e.gnTema === null, e); await ctx.close(); }
+    check('abrir a loja segue no escuro, sem gravar escolha de tema', e.on && e.tema === 'escuro' && e.gnTema === null, e); await ctx.close(); }
   { const { ctx, page, erros } = await abrir(1366, 650); await page.click('.pc-acoes [data-pc="sair"]'); await page.waitForTimeout(200); const e = await est(page);
     const l = await page.evaluate(() => { const b = document.querySelector('.login-card').getBoundingClientRect(); return { vis: b.width > 0, meio: Math.round(b.left + b.width / 2), pr: getComputedStyle(document.body).paddingRight }; });
     check('Sair: tela de entrada no meio, clara, sem sobra da central', l.vis && Math.abs(l.meio - 683) <= 8 && l.pr === '0px' && !e.on && !e.lado && e.tema === 'claro' && !erros.length, [l, e, erros]); await ctx.close(); }

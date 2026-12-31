@@ -17,7 +17,13 @@
    É CSS em cima do HTML de sempre + UM agrupamento: a cada desenho, .vg-p-hoje e #painel-topo
    mudam para o <aside class="vg pc-lado"> dentro do MESMO .dash-wrap. Ids e funções iguais.
 
-   Onde NÃO vale: abaixo de 1100 px, loja específica, e gn_painel_pc = 'antigo' (o botão "Antigo"
+   HOME DA LOJA (mesmo layout, mesma chave): gerência, ou mestre/supervisão olhando uma loja. A coluna
+   e a busca são as mesmas; no meio, os quadradinhos de "Como a loja está" em linha, a venda dos últimos
+   14 dias (os números que _renderVendaMesHome já buscou, sem consulta nova) e os cartões de sempre; à
+   direita, "Precisa de você hoje" e "Em dia" (#home-sec-acao e #home-sec-ok mudam para o
+   <aside id="pc-lado-loja">, os mesmos elementos). Teste: tests/e2e/e2e_home_central.js.
+
+   Onde NÃO vale: abaixo de 1100 px, cargo que não é gerência na Home da loja, e gn_painel_pc = 'antigo' (o botão "Antigo"
    da coluna grava isso; na barra antiga aparece "Layout 2027" para voltar). 'antigo'
    também é o padrão das suítes (tests/_env.js). Teste: tests/e2e/e2e_painel_central.js. */
 (function () {
@@ -140,6 +146,52 @@
     body.pc-on .dash-tab:not(.on),body.pc-on .dash-grupo:not(.on){box-shadow:var(--pc-sobe)}
     body.pc-on .dash-tab:active,body.pc-on .dash-grupo:active{transform:translateY(2px)}
 
+    /* Home da loja */
+    body.pc-on.pc-loja{--pc-lado:340px}
+    body.pc-on.pc-loja.pc-tem-lado.home-active{padding-right:var(--pc-lado)}
+    #home-screen > .pc-lado{display:none}
+    body.pc-on.pc-tem-lado #home-screen > .pc-lado{display:block;padding:18px 16px 24px}
+    /* linha que quebra em vez de coluna: Fechamentos e Equipe ficam lado a lado */
+    body.pc-on.pc-loja #home-screen{flex-direction:row;flex-wrap:wrap;align-content:flex-start}
+    body.pc-on.pc-loja #home-screen > *{flex:1 1 100%;min-width:0}
+    body.pc-on.pc-loja #home-screen > #home-sec-fech,body.pc-on.pc-loja #home-screen > #home-sec-equipe{flex:1 1 calc(50% - 20px)}
+    body.pc-on.pc-loja #hero-plantao{order:3;flex:1 1 100%;margin:0}
+    body.pc-on.pc-loja #acessos-hoje{order:4}
+    body.pc-on.pc-loja .hero{margin:14px 14px 12px}
+    :root[data-tema="escuro"] body.pc-on.pc-loja .sbn-brand *{color:color-mix(in srgb,var(--cor) 60%,#fff)!important}
+    body.pc-on.pc-loja #home-sec-resultado{order:-2}
+    body.pc-on.pc-loja #pc-vendas{order:-1}
+    body.pc-on.pc-loja #hero,body.pc-on.pc-loja #aviso-guia-bar,body.pc-on.pc-loja #loja-inativa-card{order:-3}
+    body.pc-on.pc-loja .home-sec-rotulo{font-size:15px;letter-spacing:0;text-transform:none;color:var(--t1)}
+    body.pc-on.pc-loja .home-tiles{grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:10px!important;margin:0 14px 14px!important}
+    body.pc-on.pc-loja .home-tile{border-radius:18px!important;padding:12px 14px!important;box-shadow:var(--pc-sobe)!important}
+    body.pc-on.pc-loja .home-tile:hover{border-color:var(--b3)!important;background:var(--s4)!important}
+    body.pc-on.pc-loja .home-tile:active{transform:translateY(2px)}
+    body.pc-on.pc-loja .home-tile > div:nth-child(1){font-size:13px!important;letter-spacing:0!important;text-transform:none!important;color:var(--t2)!important}
+    body.pc-on.pc-loja .home-tile > div:nth-child(2){font-size:23px!important;letter-spacing:-.6px}
+    body.pc-on.pc-loja .home-tile .ht-det{font-size:12.5px!important;white-space:normal!important}
+    body.pc-on.pc-loja .home-tile > span{font-size:12px!important}
+    #pc-vendas{display:none}
+    body.pc-on.pc-loja #pc-vendas.on{display:block;margin:0 14px 14px;background:var(--s2);border:1px solid var(--b2);border-radius:18px;padding:14px;box-shadow:var(--pc-sobe)}
+    #pc-vendas b{display:block;font-size:15px;color:var(--t1);margin-bottom:8px}
+    #pc-vendas .bs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;height:clamp(150px,26vh,260px)}
+    #pc-vendas .bs > div{display:flex;flex-direction:column;justify-content:flex-end;min-width:0;text-align:center;font-size:13px;color:var(--t2);font-variant-numeric:tabular-nums}
+    #pc-vendas .bs i{display:block;border-radius:6px 6px 2px 2px;background:var(--cor);min-height:3px;margin:3px 0 5px}
+    :root[data-tema="escuro"] #pc-vendas .bs i{background:color-mix(in srgb,var(--cor) 78%,#fff)}
+    #pc-vendas .bs .sem i{background:var(--b3)!important}
+    #pc-vendas .bs small{font-size:12px;line-height:1.25;color:var(--t3)}
+    #pc-vendas p{margin:8px 0 0;font-size:13px;color:var(--t3)}
+    .pc-lado .home-sec-tit{margin:0 0 10px!important}
+    .pc-lado .home-sec-rotulo{font-size:19px!important;font-weight:850}
+    .pc-lado .home-sec-rotulo::after{display:none}
+    .pc-lado .home-acao-total{font-size:14px!important}
+    .pc-lado .home-acao-lista,.pc-lado .home-ok-linha{margin-left:0!important;margin-right:0!important}
+    .pc-lado .home-acao-row b{font-size:14.5px!important;line-height:1.25}
+    .pc-lado .home-acao-sub{font-size:13px!important;white-space:normal!important}
+    .pc-lado .home-ok-linha{font-size:13px!important;line-height:1.45}
+    .pc-lado .home-acao-gaveta > *,.pc-lado .home-ok-gaveta > *{max-width:100%}
+    .pc-nada{font-size:14px;color:var(--t2);padding:4px 0 14px}
+
     /* busca */
     .pc-busca.open{display:flex;position:fixed;inset:0;z-index:500;background:rgba(0,0,0,.55);justify-content:center;align-items:flex-start;padding:9vh 16px 16px}
     .pc-busca > div{width:min(620px,100%);max-height:78vh;background:var(--s2);color:var(--t1);border:1px solid var(--b2);border-radius:22px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
@@ -159,13 +211,17 @@
     body.pc-on .vg-kpi{padding:12px}
     body.pc-on .vg-kpi .v{font-size:23px}
     body.pc-on .vg-p-lojas > .vg-card{grid-template-columns:repeat(4,minmax(0,1fr))}
+    body.pc-on.pc-loja .home-tiles{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+    body.pc-on.pc-loja .home-tile > div:nth-child(2){font-size:20px!important}
+    #pc-vendas .bs{gap:5px}
   }
   @media (min-width:1700px){
-    body.pc-on{--pc-lado:380px}
+    body.pc-on,body.pc-on.pc-loja{--pc-lado:380px}
+    body.pc-on.pc-loja .home-tile > div:nth-child(2){font-size:28px!important}
     body.pc-on .vg-kpi .v{font-size:36px}
     body.pc-on .vg-loja .pc{font-size:29px}
   }
-  @media print{ body.pc-on{padding:0!important} body.pc-on .pc-lado{position:static;width:auto} }
+  @media print{ body.pc-on.home-active{padding:0!important} body.pc-on .pc-lado{position:static;width:auto} }
   `;
   function injetarCss() {
     if (document.getElementById('gn-painel-central-css')) return;
@@ -177,6 +233,15 @@
   function painelVisivel() {
     var ds = document.getElementById('dash-section'), hs = document.getElementById('home-screen');
     return !!(ds && hs && ds.style.display !== 'none' && hs.style.display !== 'none' && ds.querySelector('.dash-wrap'));
+  }
+  // Home de UMA loja, de quem cuida dela: a mesma regra do menu do celular (gn-home-menu.js).
+  function homeDeLoja() {
+    var hs = document.getElementById('home-screen'), ds = document.getElementById('dash-section');
+    if (!hs || hs.style.display === 'none' || (ds && ds.style.display !== 'none')) return false;
+    var s = null, ml = null; try { s = session; ml = masterLoja; } catch (e) {}
+    if (!s) return false;
+    if (s.loja === 'GERAL' || (s.permissoes || {}).master) return !!ml;
+    return ['gerente', 'sub_gerente'].indexOf(String(s.cargo || '').toLowerCase()) >= 0;
   }
   // A visão geral pergunta isto ANTES de o HTML novo existir (gn-painel-geral.js: dia a dia aberto).
   function escolhido() { return ler(CHAVE) !== 'antigo' && larga(); }
@@ -234,21 +299,24 @@
     b.addEventListener('click', function () { gravar(CHAVE, null); redesenhar(); });
     pe.insertBefore(b, pe.firstChild);
   }
-  function redesenhar() { fecharBusca(); try { window.renderDashboard(); } catch (e) { aplicar(); } try { window.scrollTo({ top: 0 }); } catch (e) {} }
+  function redesenhar() { fecharBusca(); if (!painelVisivel()) seguro(); else try { window.renderDashboard(); } catch (e) { aplicar(); } try { window.scrollTo({ top: 0 }); } catch (e) {} }
 
   // ── Busca ───────────────────────────────────────────────────────────────────────────
   function limpa(s) { return String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
   function partes(r) { var i = String(r).indexOf(' '); return i > 0 ? [r.slice(0, i), r.slice(i + 1)] : ['', r]; }
   function itens() {
-    var out = [];
-    try {
+    var out = [], noPainel = painelVisivel(), mestre = false;
+    try { mestre = session.loja === 'GERAL' || !!(session.permissoes || {}).master; } catch (e) {}
+    // Numa loja, só quem troca de loja (mestre/supervisão) acha loja aqui; abas são do Painel.
+    if (!noPainel && mestre) out.push({ e: '📊', n: 'Todas as lojas', t: 'painel', f: function () { selecionarLojaMestre(null); } });
+    if (noPainel || mestre) try {
       LOJAS_LISTA.forEach(function (k) { out.push({ e: '<i style="background:' + esc((typeof COR_LOJA !== 'undefined' && COR_LOJA[k]) || '#999') + '"></i>', n: LOJA_DISPLAY[k] || k, t: 'loja', f: function () { window._vgIr({ loja: k }); } }); });
     } catch (e) {}
     [].forEach.call(document.querySelectorAll('#sb-modules .sbn-mod'), function (b) {
       var ic = b.querySelector('.sbn-mod-icon'), e = ic ? ic.textContent : '';
       out.push({ e: esc(e), n: b.textContent.slice(e.length).trim(), t: 'app', f: function () { b.click(); } });
     });
-    try {
+    if (noPainel) try {
       DASH_GRUPOS.forEach(function (g) { g.abas.forEach(function (a) { var p = partes(a[1]); out.push({ e: esc(p[0]), n: p[1], t: 'aba de ' + partes(g.rot)[1], f: function () { window._vgIr({ aba: a[0] }); } }); }); });
     } catch (e) {}
     return out;
@@ -271,7 +339,7 @@
       ov.addEventListener('input', function () { sel = 0; listar(); });
       document.body.appendChild(ov);
     }
-    ov.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Buscar"><input id="pc-q" type="search" autocomplete="off" placeholder="Loja, app ou aba" aria-label="Loja, app ou aba"><div class="pc-res" id="pc-res"></div></div>';
+    ov.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Buscar"><input id="pc-q" type="search" autocomplete="off" placeholder="O que você procura?" aria-label="Buscar loja, app ou aba"><div class="pc-res" id="pc-res"></div></div>';
     ov.classList.add('open'); sel = 0; listar();
     document.getElementById('pc-q').focus();
   }
@@ -281,7 +349,7 @@
   // Trava, alerta urgente, login ou folha por cima do Painel: o teclado não passa por baixo deles.
   function painelNaFrente() {
     var pts = [[.5, .5], [.3, .35], [.6, .75]];
-    return pts.every(function (p) { var el = document.elementFromPoint(innerWidth * p[0], innerHeight * p[1]); return !el || el === document.body || el === document.documentElement || !!el.closest('#home-screen'); });
+    return pts.every(function (p) { var el = document.elementFromPoint(innerWidth * p[0], innerHeight * p[1]); return !el || el === document.body || el === document.documentElement || (!!el.closest('#home-screen') && !el.closest('#home-num,#home-folha')); });
   }
 
   function tecla(e) {
@@ -299,16 +367,72 @@
     } else if ((e.key === 'Enter' || e.key === ' ') && t && t.hasAttribute && t.hasAttribute('data-pc-tecla')) { e.preventDefault(); t.click(); }
   }
 
-  // ── A cada desenho do Painel ────────────────────────────────────────────────────────
+  // ── Home da loja ────────────────────────────────────────────────────────────────────
+  var LADO_LOJA = ['home-sec-acao', 'home-sec-ok'], praHojeAberto = false;
+  function ladoLoja() {
+    var hs = document.getElementById('home-screen'), lado = document.getElementById('pc-lado-loja');
+    if (!lado) {
+      lado = document.createElement('aside'); lado.id = 'pc-lado-loja'; lado.className = 'pc-lado'; lado.setAttribute('aria-label', 'Precisa de você hoje');
+      hs.appendChild(lado);
+    }
+    var nada = lado.querySelector('.pc-nada');
+    if (!nada) { nada = document.createElement('div'); nada.className = 'pc-nada'; nada.textContent = 'O que precisar de você aparece aqui.'; lado.appendChild(nada); }
+    LADO_LOJA.forEach(function (id) {
+      var el = document.getElementById(id); if (!el || el.parentNode === lado) return;
+      // Marca o lugar uma vez, para devolver quando a tela estreitar ou a pessoa escolher o Antigo.
+      if (!document.querySelector('[data-pc-lugar="' + id + '"]')) { var m = document.createElement('span'); m.hidden = true; m.setAttribute('data-pc-lugar', id); el.parentNode.insertBefore(m, el); }
+      lado.insertBefore(el, id === 'home-sec-acao' ? lado.firstChild : null);
+    });
+    var acao = document.getElementById('home-sec-acao'), ok = document.getElementById('home-sec-ok');
+    var temAcao = !!acao && acao.style.display !== 'none', temOk = !!ok && ok.style.display !== 'none';
+    nada.style.display = temAcao ? 'none' : '';
+    var inativa = document.getElementById('loja-inativa-card');
+    return temAcao || temOk || !(inativa && inativa.innerHTML.trim());   // loja inativa não tem cobrança: sem a direita
+  }
+  function devolverLoja() {
+    LADO_LOJA.forEach(function (id) {
+      var el = document.getElementById(id), m = document.querySelector('[data-pc-lugar="' + id + '"]');
+      if (el && m && el.previousSibling !== m) m.parentNode.insertBefore(el, m.nextSibling);
+    });
+    var lado = document.getElementById('pc-lado-loja'); if (lado) lado.remove();
+  }
+  // Venda por dia: os mesmos números do cartão "Venda do mês" (window._homeVendaDias). Sem cartão, sem gráfico.
+  function vendas() {
+    var cx = document.getElementById('pc-vendas'), sec = document.getElementById('home-sec-resultado'), v = window._homeVendaDias, loja = null;
+    try { loja = masterLoja || session.loja; } catch (e) {}
+    if (!cx) { cx = document.createElement('div'); cx.id = 'pc-vendas'; sec.parentNode.insertBefore(cx, sec.nextSibling); }
+    var card = document.getElementById('venda-mes-home-card');
+    var tem = !!(v && v.loja === loja && card && card.innerHTML.trim());
+    var dias = [], max = 0;
+    if (tem) for (var i = 13; i >= 0; i--) {
+      var d = new Date(v.hoje.getFullYear(), v.hoje.getMonth(), v.hoje.getDate() - i);
+      var k = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2), x = v.porDia[k] || 0;
+      if (!i && !x) continue;      // hoje só entra depois de lançado
+      dias.push([d, x]); max = Math.max(max, x);
+    }
+    cx.classList.toggle('on', max > 0);
+    if (!max) { cx.innerHTML = ''; return; }
+    var fora = dias.filter(function (d) { return !d[1]; }).length;
+    var h = '<b>Venda por dia, em R$ mil</b><div class="bs">' + dias.map(function (d) {
+      return '<div class="' + (d[1] ? '' : 'sem') + '">' + (d[1] ? (d[1] / 1000).toFixed(1).replace('.', ',') : '–') + '<i style="height:' + (d[1] / max * 68).toFixed(1) + '%"></i><small>' +
+        ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][d[0].getDay()] + '<br>' + d[0].getDate() + '</small></div>';
+    }).join('') + '</div>' + (fora ? '<p>O traço é dia sem venda lançada no Check-list.</p>' : '');
+    if (cx.innerHTML !== h) cx.innerHTML = h;
+  }
+
+  // ── A cada desenho do Painel ou da Home da loja ─────────────────────────────────────
   function aplicar() {
-    var vis = painelVisivel(), liga = vis && escolhido();
+    var pn = painelVisivel(), lj = !pn && homeDeLoja(), vis = pn || lj, liga = vis && escolhido();
     var wrap = document.querySelector('#dash-section .dash-wrap');
-    var geral = !!(liga && wrap && wrap.classList.contains('vg-geral') && wrap.querySelector('.vg-p-hoje'));
-    document.body.classList.toggle('pc-on', liga);
-    document.body.classList.toggle('pc-com-lado', geral);
+    var geral = !!(liga && pn && wrap && wrap.classList.contains('vg-geral') && wrap.querySelector('.vg-p-hoje'));
+    var cl = document.body.classList;
+    cl.toggle('pc-on', liga);
+    cl.toggle('pc-com-lado', geral);
+    cl.toggle('pc-loja', liga && lj);
     if (vis || !document.getElementById('login-screen') || document.getElementById('login-screen').style.display === 'none') gravar(CHAVE_VIU, liga ? '1' : null);
     tema(liga);
     voltar(vis && larga() && !liga);
+    if (!(liga && lj)) { cl.remove('pc-tem-lado'); devolverLoja(); }
     if (!liga) {
       fecharBusca();
       // Estreitou ou desligou sem redesenho: o que estava à direita volta para o lugar de sempre.
@@ -318,6 +442,15 @@
       return;
     }
     coluna();
+    if (lj) {
+      cl.toggle('pc-tem-lado', ladoLoja());
+      vendas();
+      teclas(document.querySelectorAll('.home-tile,#pc-lado-loja .home-acao-row > div,#pc-lado-loja .home-ok-linha'));
+      // "Pra fazer hoje" já aberto, uma vez por entrada: a lista é o que a pessoa veio ver.
+      var ph = document.getElementById('pra-hoje-card');
+      if (!praHojeAberto && ph && ph.dataset.homeEstado === 'acao' && ph.innerHTML.trim()) { praHojeAberto = true; if (!_homeOrgAbertos.has('pra-hoje-card')) _homeOrgToggle('pra-hoje-card'); }
+      return;
+    }
     if (!geral) return;
     var lado = wrap.querySelector(':scope > .pc-lado');
     if (!lado) {
@@ -330,7 +463,10 @@
       lado.scrollTop = rolagemLado;
       lado.addEventListener('scroll', function () { rolagemLado = lado.scrollTop; }, { passive: true });
     }
-    [].forEach.call(wrap.querySelectorAll('.vg-loja,.vg-kpi.toca,.vg-av,.vg-mais'), function (el) {
+    teclas(wrap.querySelectorAll('.vg-loja,.vg-kpi.toca,.vg-av,.vg-mais'));
+  }
+  function teclas(els) {
+    [].forEach.call(els, function (el) {
       if (el.hasAttribute('data-pc-tecla')) return;
       el.setAttribute('data-pc-tecla', ''); el.setAttribute('tabindex', '0'); el.setAttribute('role', 'button');
     });
@@ -338,7 +474,7 @@
   window._painelCentralAplicar = aplicar;
   function seguro() {
     try { aplicar(); }
-    catch (e) { window.gnLogError && window.gnLogError('painel:central', e); document.body.classList.remove('pc-on', 'pc-com-lado'); }
+    catch (e) { window.gnLogError && window.gnLogError('painel:central', e); document.body.classList.remove('pc-on', 'pc-com-lado', 'pc-loja', 'pc-tem-lado'); try { devolverLoja(); } catch (e2) {} }
   }
 
   function iniciar() {
@@ -352,9 +488,15 @@
     document.addEventListener('keydown', tecla);
     try { window.matchMedia(MEDIA).addEventListener('change', function () { if (painelVisivel()) { try { window.renderDashboard(); } catch (e) { seguro(); } } else seguro(); }); } catch (e) {}
   }
+  // A Home da loja termina cada arranjo (_homeOrganizar) chamando o menu de baixo dela.
   // Sair: a tela de entrada não passa pelo desenho do Painel. Sem isto ela ficava com a folga da direita e no
-  // escuro. Espera a página: showLoginScreen nasce no script principal, depois deste arquivo.
+  // escuro. Espera a página: as duas funções nascem depois deste arquivo.
   function ligarEntrada() {
+    var origH = window._homeMenuAtualizar;
+    if (typeof origH === 'function' && !origH.__pc) {
+      var novoH = function () { var r = origH.apply(this, arguments); seguro(); return r; };
+      novoH.__pc = true; window._homeMenuAtualizar = novoH;
+    }
     var entrada = window.showLoginScreen;
     if (typeof entrada !== 'function' || entrada.__pc) return;
     var nova = function () { var r = entrada.apply(this, arguments); seguro(); return r; };
