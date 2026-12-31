@@ -465,12 +465,14 @@
     classe('cpc-on', liga);
     tema(liga);
     voltar(larga() && !liga);
-    if (!liga) { classe('cpc-lado', false); classe('cpc-so-fase', false); fecharBusca(); devolver(); return; }
+    if (!liga) { classe('cpc-lado', false); classe('cpc-so-fase', false); fecharBusca(); devolver(); if (window._chkPc) window._chkPc.aplicar(''); return; }
     var parte = window._chkMenuParte();
     coluna(m, parte); abas(m, parte, vez);
     Object.keys(FASES).forEach(function (f) { if (f === vez) cartao(f); });
-    classe('cpc-lado', COM_LADO.indexOf(aba()) >= 0);
+    var pc = window._chkPc;               // Equipe, Escala e Banco têm o próprio lado (gn-chk-pc.js)
+    classe('cpc-lado', COM_LADO.indexOf(aba()) >= 0 || !!(pc && pc.tem(vez)));
     lado(vez);
+    if (pc) pc.aplicar(vez);
     // O dia (foto da gorjeta e banda) já aberto, uma vez: aqui cabe.
     var dia = id('dados-grupo-dia'); if (dia && !diaAberto) { diaAberto = true; dia.open = true; }
   }

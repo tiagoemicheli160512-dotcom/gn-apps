@@ -47,6 +47,7 @@
     estilo('bh-modal', function () { fecharModalBancoHoras(); });
     estilo('calc-carne-modal', function () { closeCalcCarne(); });
     ['_doc-lightbox', 'sim5x2-valida'].forEach(function (i) { gnFolha.avulsa(i, function () { var e = id(i); if (e) e.remove(); }, F.ligado); });
+    gnFolha.avulsa('gn-hor', function () { var e = document.querySelector('#gn-hor [data-hor-cancelar]'); if (e) e.click(); }, F.ligado);
     gnFolha.avulsa('gn-antigo', function () { var e = document.querySelector('#gn-antigo [data-novo]'); if (e) e.click(); }, F.ligado);
     gnFolha.avulsa('manut-excluir-ov', function () { var e = id('mxm-cancelar'); if (e) e.click(); }, F.ligado);
   }

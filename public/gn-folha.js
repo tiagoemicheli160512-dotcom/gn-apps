@@ -21,7 +21,10 @@
               sem por = <details>: abre e fecha o próprio elemento. sem refaz = a parte que abre já
               está no HTML, escondida: não precisa redesenhar para abrir.
    Desenho que busca no banco antes (async) mantém o cartão na folha até a tela nova chegar.
-   Vale só no celular (< 768 px): no computador abre no lugar, como antes. */
+     lado()   opcional, para o computador: verdadeiro = a folha fica PRESA à direita (largura var(--lado)), sem
+              cobrir a lista: tocar noutro cartão troca de cartão; não mexe na rolagem nem no voltar.
+     pode()   opcional, com lado(): falso = não deixa trocar de cartão agora (tem algo digitado ao lado)
+   Sem lado(), vale só no celular (< 768 px): no computador abre no lugar, como antes. */
 (function () {
   'use strict';
   if (window.gnFolha) return;
@@ -75,6 +78,14 @@
   ${f} .gav > [data-rf]{margin:0!important}
   ${f} .gav > [data-rf] > summary,${f} .gav > [data-rf] > .rf-cab{display:none!important}
   ${f} .gav > [data-rf] > .rf-det{border-top:0!important;display:block}
+  ${f}.lado{inset:0 0 0 auto;width:var(--lado,340px);background:none;z-index:45}
+  ${f}.lado .fl{max-width:none;max-height:none;height:100%;border-radius:0;border-left:1px solid ${borda}}
+  ${f}.lado .pega,${f}.lado .cab [data-rhf="-1"],${f}.lado .cab [data-rhf="1"]{display:none}
+  ${f}.lado .cab{padding:18px 16px 12px}
+  ${f}.lado .cab .tit{text-align:left}
+  ${f}.lado .cab b{font-size:20px;letter-spacing:-.3px}
+  ${f}.lado .cab small{font-size:13.5px}
+  @media print{${f}{display:none!important}}
   .rf-lugar{pointer-events:none}
   html.gn-folha-aberta{overflow:hidden}
   ${o.css || ''}`;
@@ -86,11 +97,12 @@
     estilo(o);
     var aberta = null;                       // { t: tipo, k: chave, vista }
     var lugar = null;                        // retrato fechado no lugar do cartão
-    var yPag = 0;
+    var yPag = 0, preso = false;             // preso: aberta ao lado, no computador
     var TIPOS = o.tipos, nome = o.id;
 
     function vista() { try { return o.vista(); } catch (e) { return ''; } }
-    function ligado() { var v = null; try { v = localStorage.getItem(o.chave); } catch (e) {} return v !== 'antigo' && celular(); }
+    function ligado() { var v = null; try { v = localStorage.getItem(o.chave); } catch (e) {} return v !== 'antigo' && (celular() || lado()); }
+    function lado() { try { return !!(o.lado && !celular() && o.lado()); } catch (e) { return false; } }
     function gaveta() { var f = el(o.id); return f ? f.querySelector('.gav') : null; }
     function naLista(t) { return [].slice.call(document.querySelectorAll(o.raiz + ' [data-rf="' + t + '"]')); }
     function cartaoDaLista(k) { return naLista(aberta.t).filter(function (x) { return x.getAttribute('data-k') === k && !x.classList.contains('rf-lugar'); })[0] || null; }
@@ -149,19 +161,35 @@
     }
     function rolo() { return o.rolagem ? document.querySelector(o.rolagem) : null; }
     function altura() { var r = rolo(); return r ? r.scrollTop : window.scrollY; }
-    function pagina() { var r = rolo(); if (r) r.scrollTop = yPag; else window.scrollTo(0, yPag); }
+    function pagina() { if (preso) return; var r = rolo(); if (r) r.scrollTop = yPag; else window.scrollTo(0, yPag); }
     function abrir(t, k) {
-      if (aberta || !TIPOS[t]) return false;
+      if (!TIPOS[t]) return false;
+      if (aberta) return preso && trocar(t, k);
+      if (o.pode && lado() && !o.pode()) return true;
       // No iPhone o toque não tira o foco: o campo da lista grava antes de a folha abrir.
       var a = document.activeElement; if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.closest(o.raiz)) a.blur();
       var na = naLista(t).filter(function (x) { return x.getAttribute('data-k') === k; })[0];
       if (!na || (TIPOS[t].vale && !TIPOS[t].vale(k, na))) return false;
-      criar(); yPag = altura();
+      var cx = criar(); yPag = altura(); preso = lado();
+      cx.classList.toggle('lado', preso); cx.firstChild.setAttribute('role', preso ? 'region' : 'dialog'); if (preso) cx.firstChild.removeAttribute('aria-modal'); else cx.firstChild.setAttribute('aria-modal', 'true');
       aberta = { t: t, k: k, vista: vista() };
       if (!mostrar(k)) { por(TIPOS[t], k, false); aberta = null; return false; }
       el(o.id).classList.add('on'); gaveta().scrollTop = 0; pagina();
+      if (preso) return true;
       document.documentElement.classList.add('gn-folha-aberta');
       camadaAbrir(nome, fechou);
+      return true;
+    }
+    // Ao lado, tocar noutro cartão troca o que está na folha. O campo em uso grava antes.
+    function trocar(t, k) {
+      if (t === aberta.t && k === aberta.k) return true;
+      if (o.pode && !o.pode()) return true;
+      soltarFoco();
+      var na = aberta && naLista(t).filter(function (x) { return x.getAttribute('data-k') === k; })[0];
+      if (!na || (TIPOS[t].vale && !TIPOS[t].vale(k, na))) return false;
+      devolver(); aberta.t = t;
+      if (!mostrar(k)) { fechar(); return false; }
+      gaveta().scrollTop = 0;
       return true;
     }
     function mover(d) {
@@ -209,7 +237,7 @@
     (o.toques || []).forEach(function (p) {
       embrulhar(p[0], function (orig) {
         return function (a) {
-          try { if (ligado() && !aberta && abrir(typeof p[1] === 'function' ? p[1](String(a)) : p[1], p[2] || String(a))) return; } catch (e) { falhou(e); }
+          try { if (ligado() && (!aberta || preso) && abrir(typeof p[1] === 'function' ? p[1](String(a)) : p[1], p[2] || String(a))) return; } catch (e) { falhou(e); }
           return orig.apply(this, arguments);
         };
       });
@@ -227,7 +255,7 @@
     document.addEventListener('keydown', function (e) { var t = camadas[camadas.length - 1]; if (e.key === 'Escape' && aberta && t && t.nome === nome) fechar(); });
     // Virou para a tela larga com a folha aberta: fecha.
     try { window.matchMedia('(max-width: 767px)').addEventListener('change', function (m) { if (!m.matches) fechar(); }); } catch (e) {}
-    return { aberta: function () { return aberta && aberta.t + ':' + aberta.k; }, abrir: abrir, fechar: fechar, ligado: ligado };
+    return { aberta: function () { return aberta && aberta.t + ':' + aberta.k; }, abrir: abrir, fechar: fechar, ligado: ligado, lado: lado };
   }
   // Janela do app que já abria por cima: o voltar do celular fecha a janela, não o app. aberto() olha a tela.
   function janela(nome, elemento, aberto, fechar, ligado) {

@@ -705,6 +705,16 @@ escala (26 semanas) abre uma pergunta. **Só pergunta, nunca trava**; Esc, volta
   quem saiu, e o excluído voltava sozinho para a escala.
 Teste: `e2e_chk_antigo.js`.
 
+## Horário mudado no Check-list: "só esta semana" ou "em diante" (desde 31/12/2026)
+
+Bangu: mudava o horário na Equipe e na segunda-feira voltava o antigo. O Efetivar 5x2 grava as semanas seguintes (e o `rev5x2.hd`, de onde nasce a
+semana nova) com o horário do plano, e a Equipe só muda a semana aberta. Agora o cartão pergunta (`gn-chk-horario.js`, `_horAdiante`).
+- Quem grava as outras semanas é o banco: `rpc gn_escala_horario_adiante` (a Escala de Bangu tem 2,9 MB). Só vai o horário por dia da semana.
+- **A folga nunca muda de dia** (cuidado pedido pelo dono): entra só no dia trabalhado de cada semana; o do domingo fica no `rev5x2.hd` para a semana
+  em que a pessoa trabalha domingo. Férias, falta, atestado e meio turno ficam. Nome repetido na semana = não mexe.
+- Corrigir na presença continua valendo só o dia. Semana passada e Maglia não perguntam. Auditoria `HORARIO_EM_DIANTE`.
+Testes: `e2e_chk_horario_adiante.js` e `tests/sql/escala_horario_adiante_teste.sql`.
+
 ## Horário do estoque: seg–sex 08h–17h24 (desde 18/12/2026)
 
 Decisão do dono: o estoquista folga **sábado e domingo** (não entra no app) e de segunda a sexta
@@ -1862,6 +1872,45 @@ Números do menu: Rotina = itens que faltam da primeira fase incompleta (mesma c
 documentos vencidos ou perto de vencer, com o motivo na grade) e o Progresso vira a linha `#clm-prog`. A hora de começo e conclusão de cada fase (`_selo`) foi
 para a chave da Rotina. É CSS (`body.clm-hoje`): nada saiu do HTML. `switchTab('dados')` de fora do menu (trava, "Resolver", "Marcar a folga") e a rolagem até um
 cartão de Equipe ou Loja abrem a aba **inteira** (`inteira`) — não tirar, senão a trava leva a um bloco escondido. Teste: `e2e_checklist_uma_parte.js`.
+
+## Check-list › Equipe no celular: ficha por pessoa (desde 31/12/2026)
+
+Pedido do dono (os horários passavam da borda), prévia aprovada. `public/gn-chk-equipe.js`: uma linha por pessoa (hoje e a semana), busca, e a ficha por
+cima (`gn-folha.js`, `#ce-folha`) em Semana, Cadastro e Papéis. **Só desenho**: o cartão é o do `renderComissoesFuncs`; os dias viram linhas por CSS
+(`.cf-sem`, `.cf-ps-d`, `.cf-hd-d`) e cada pedaço ganha `data-p`. Campo novo no cartão cai em Cadastro sozinho.
+- Trava ou "Resolver" que põe `comissoesExpanded[i]` abre no lugar, com tudo à vista. A semana continua a da data do Hoje. Trocar a situação não redesenha.
+- Computador e `gn_ck_equipe = 'antigo'` (padrão das suítes) ficam como antes. Teste: `e2e_chk_equipe_ficha.js`.
+
+## Check-list › Escala e Banco no celular (desde 31/12/2026)
+
+Mesmo pedido e mesma prévia da Equipe. **Só desenham**; computador e `gn_ck_escala` / `gn_ck_banco = 'antigo'` (padrão das suítes) ficam como antes.
+- **Escala** (`public/gn-chk-escala.js`): dia por função com quantas pessoas em cada dia, semana com os 7 dias na largura da tela, mês uma pessoa por vez.
+  ‹ › olha outra semana **sem** trocar a data do Check-list e sem gravar; semana que ainda não existe aparece como previsão. Sem horário do dia, mostra
+  o do contrato e diz que é o do contrato. O Relatório continua sendo o da semana aberta.
+- **Banco** (`public/gn-chk-banco.js`): quantos passam de 8 h, lista do maior saldo para o menor, pessoa mês a mês na folha `#bk-folha`, com o Lançar horas
+  de sempre. A tabela fica no HTML: "Carregando" e "Falha ao carregar" são escritos nela, e só com tabela de verdade (`body.bk-tem`) a lista aparece.
+Testes: `e2e_chk_escala_celular.js` e `e2e_chk_banco_celular.js`.
+
+## Check-list › Equipe, Escala e Banco no computador (desde 31/12/2026)
+
+Prévia aprovada pelo dono, dentro da central 2027 do Check-list (`gn-checklist-central.js`, `body.cpc-on`). `public/gn-chk-pc.js` guarda só o que as três
+dividem (quando vale, linha da semana, cabeçalho dos dias); cada tela continua no arquivo dela. Lista à esquerda, ficha ou dia **preso à direita**.
+- `gnFolha.ligar({ lado, pode })`: com `lado()` a folha fica presa (`var(--lado)`), sem fundo nem histórico, e tocar noutro cartão troca. É a mesma ficha e
+  a mesma gravação do celular. `pode()` falso = não troca (Banco com horas digitadas e não salvas).
+- A linha da pessoa aberta é um retrato: o que muda na ficha chama `refazerRetrato`. Equipe vem por função, alfabética em cada uma.
+- A Escala não grava; clicar na pessoa abre a ficha em Equipe. O Lançar horas é o `#bh-modal` de sempre, encostado embaixo à direita.
+- "Antigo" na coluna, tela abaixo de 1100 px ou `gn_ck_* = 'antigo'` = como antes. Teste: `e2e_chk_pc.js`.
+
+## Banco de horas: cada lançamento vai sozinho (desde 31/12/2026)
+
+Pedido do dono. O app regravava o mês inteiro com a cópia da tela (dois aparelhos no mesmo mês apagavam o lançamento um do outro) e, sem internet, dizia
+"Salvo localmente" guardando só na memória. Agora `public/gn-banco-fila.js` (`gnBhFila`), no celular e no computador:
+- Grava por `rpc gn_banco_lancar(p_loja, p_mes, p_reg, p_idade_ms)`, que troca só a linha da pessoa. **Nunca voltar ao upsert do mês inteiro.** Quem lança
+  usa `_salvarBancoHorasFunc`, que devolve `ok`, `antigo`, `fila`, `recusado` ou `falhou` (não é mais true/false: usar `_bhSalvou` e `_bhAvisoSalvar`).
+- O lançamento fica em `gn_bh_pend_<loja>` até o banco responder; `sobrepor` o mantém na tela e na trava. Vai a idade, não a hora do celular: o guardado não
+  cobre um mais novo de outro aparelho (campo `em` do registro). Recusado pelo valor sai da fila, com aviso.
+- A linha CONFIG (ciclo e salários) segue por `_bhConfigGravar`.
+Testes: `e2e_banco_fila.js` e `tests/sql/banco_horas_lancar_teste.sql`.
 
 ### Check-list no computador — central com avisos (31/12/2026)
 

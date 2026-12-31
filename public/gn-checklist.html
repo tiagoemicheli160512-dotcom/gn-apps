@@ -68,6 +68,7 @@
 <script src="gn-aval-acesso.js"></script>
 <script src="gn-comissoes-calendario.js"></script>
 <script src="gn-chk-antigo.js"></script>
+<script src="gn-chk-horario.js"></script>
 <script src="gn-avaliacoes-setores.js"></script>
 <script src="gn-avaliacoes-pesos.js"></script>
 <script src="gn-avisos.js"></script>
@@ -1791,6 +1792,8 @@
       <button class="btn-secondary" onclick="carregarBancoHoras(true)" style="font-size:10px;padding:5px 10px;">🔄 Atualizar</button>
     </div>
   </div>
+
+  <div id="bh-pend" role="status" style="display:none;margin-bottom:10px;padding:11px 13px;border-radius:12px;background:rgba(234,88,12,.12);border:1px solid rgba(234,88,12,.35);font-size:13px;line-height:1.45;font-weight:600;color:var(--t1)"></div>
 
   <!-- Ciclo do Banco — leitura. O cadastro do 1º ciclo (bloco abaixo) só aparece enquanto a
        loja não tiver nenhum ciclo gravado: depois disso a data vira âncora de todo o
@@ -4897,6 +4900,7 @@ function _highlight(text, q){
 let _bhConfig   = null;   // {periodo_inicio:'YYYY-MM-DD', periodo_fim:'YYYY-MM-DD'}
 let _bhRegistros = {};    // {'YYYY-MM': [{nome, horas, obs}]}
 let _bhLoaded   = false;
+let _bhLojaLida = '';
 let _bhModalFunc = '';
 let _bhSinal     = 1;     // 1 = positivo, -1 = negativo
 
@@ -5243,22 +5247,17 @@ function fecharModalBancoHoras(){
 // `semBanco` marca quem não tem banco de horas naquele mês (férias, afastamento). Fica
 // gravado como um lançamento de 0h com o motivo: a pessoa deixa de aparecer como pendente,
 // o saldo não muda, e a grade mostra o motivo em vez de um "0,0h" que ninguém entenderia.
+// Devolve 'ok', 'antigo' (outro aparelho lançou depois e valeu o de lá), 'fila' (sem internet: guardado no
+// aparelho, vai sozinho), 'recusado' ou 'falhou'. Só a linha da pessoa é gravada (gn-banco-fila.js).
 async function _salvarBancoHorasFunc(nome, mes, horas, obs, semBanco){
-  if(!_bhRegistros[mes]) _bhRegistros[mes] = [];
-  const reg = semBanco ? {nome, horas: 0, obs: obs||'', semBanco} : {nome, horas, obs};
-  const idx = _bhRegistros[mes].findIndex(x=>_bhNormNome(x.nome)===_bhNormNome(nome));
-  if(idx>=0) _bhRegistros[mes][idx] = reg;
-  else _bhRegistros[mes].push(reg);
-  try{
-    const {error} = await sb.from('gn_banco_horas').upsert(
-      {loja:LOJA, mes, registros:_bhRegistros[mes], updated_at:new Date().toISOString()},
-      {onConflict:'loja,mes'}
-    );
-    if(error) throw error;
-    return true;
-  }catch(e){
-    return false;
-  }
+  return gnBhFila.salvar(LOJA, nome, mes, semBanco ? 0 : horas, obs, semBanco);
+}
+function _bhSalvou(r){ return r==='ok' || r==='antigo' || r==='fila'; }
+function _bhAvisoSalvar(r, okTxt){
+  if(r==='ok') return showToast(okTxt,'success');
+  if(r==='fila') return showToast('⏳ Sem internet: guardado neste aparelho. Vai sozinho quando ela voltar.','success');
+  if(r==='antigo') return showToast('Outro aparelho lançou depois para esta pessoa neste mês. Valeu o mais novo: confira.','error');
+  showToast(r==='recusado' ? 'O banco não aceitou este valor. Confira as horas e o mês.' : 'Não foi possível salvar. Tente de novo antes de fechar.','error');
 }
 
 // "Tem pessoas que não entram no banco, como no caso de férias ou afastamento; nesses casos
@@ -5272,11 +5271,11 @@ async function marcarSemBancoHoras(motivo){
   if(!mes){ showToast('Selecione o mês','error'); return; }
   const label = BH_SEM_BANCO_MOTIVOS[motivo] || motivo;
   const ok = await _salvarBancoHorasFunc(_bhModalFunc, mes, 0, '', motivo);
-  showToast(ok ? '✓ '+label+' registrado em '+_bhMesLabel(mes)
-               : '⚠️ Salvo localmente — erro no servidor', ok ? 'success' : 'error');
+  _bhAvisoSalvar(ok, '✓ '+label+' registrado em '+_bhMesLabel(mes));
+  if(!_bhSalvou(ok)) return;   // a janela fica aberta: nada se perde
   fecharModalBancoHoras();
   const tabEl = document.getElementById('tab-banco');
-  if(tabEl && tabEl.classList.contains('active')) renderBancoHoras();
+  if(_bhLoaded && tabEl && tabEl.classList.contains('active')) renderBancoHoras();
   _bhAtualizarBadge();
   if(_pendenciasEssenciaisAtivas.some(p=>p.chave==='banco')) _atualizarPendenciasEssenciais();
 }
@@ -5291,12 +5290,13 @@ async function salvarRegistroBancoHoras(){
   if(isNaN(horas)){ showToast('Informe as horas','error'); return; }
 
   const ok = await _salvarBancoHorasFunc(_bhModalFunc, mes, horas, obs);
-  showToast(ok ? '✓ Banco de horas salvo' : '⚠️ Salvo localmente — erro no servidor', ok ? 'success' : 'error');
+  _bhAvisoSalvar(ok, '✓ Banco de horas salvo');
+  if(!_bhSalvou(ok)) return;   // a janela fica aberta: nada se perde
 
   fecharModalBancoHoras();
   // Atualizar tab se estiver aberta
   const tabEl = document.getElementById('tab-banco');
-  if(tabEl && tabEl.classList.contains('active')) renderBancoHoras();
+  if(_bhLoaded && tabEl && tabEl.classList.contains('active')) renderBancoHoras();
   // Atualizar badge do tab
   _bhAtualizarBadge();
   if(_pendenciasEssenciaisAtivas.some(p=>p.chave==='banco')) _atualizarPendenciasEssenciais();
@@ -5304,13 +5304,16 @@ async function salvarRegistroBancoHoras(){
 
 /* ─── Carregar do Supabase ─── */
 async function carregarBancoHoras(forcar){
+  const loja = LOJA;
+  if(_bhLojaLida !== loja) _bhLoaded = false;   // trocou de loja: os números da outra não servem
   if(_bhLoaded && !forcar){ renderBancoHoras(); return; }
   document.getElementById('bh-tabela').innerHTML =
     '<div style="text-align:center;padding:30px;color:var(--t2);font-size:12px;">Carregando...</div>';
 
   try{
     const {data,error} = await sb.from('gn_banco_horas')
-      .select('mes,registros').eq('loja',LOJA);
+      .select('mes,registros').eq('loja',loja);
+    if(loja !== LOJA) return;
     if(error) throw error;
     _bhConfig = null;
     _bhRegistros = {};
@@ -5321,7 +5324,8 @@ async function carregarBancoHoras(forcar){
         _bhRegistros[row.mes] = row.registros||[];
       }
     });
-    _bhLoaded = true;
+    gnBhFila.sobrepor(loja, _bhRegistros);   // o que está guardado sem internet continua na tela
+    _bhLoaded = true; _bhLojaLida = loja;
     // Preencher campos de config
     if(_bhConfig){
       const ei=document.getElementById('bh-config-inicio');
@@ -5332,12 +5336,15 @@ async function carregarBancoHoras(forcar){
     // Atualizar card de salários na aba escala (se já estiver visível)
     renderSalariosSetorCard();
   }catch(e){
+    if(loja !== LOJA) return;
+    gnBhFila.aviso();
     document.getElementById('bh-tabela').innerHTML =
       '<div style="text-align:center;padding:30px;color:var(--t1);font-size:12px;">Falha ao carregar dados</div>';
     return;
   }
   renderBancoHoras();
   _bhAtualizarBadge();
+  gnBhFila.aviso();
 }
 
 /* ─── Gravação da linha CONFIG do banco de horas ─── */
@@ -5373,6 +5380,7 @@ async function salvarConfigBancoHoras(){
     showToast('O ciclo já está cadastrado. Para corrigir a data, fale com a gestão.','error');
     return;
   }
+  if(!_bhLoaded){ showToast('Ainda não li o banco de horas. Toque em Atualizar e tente de novo.','error'); return; }
   const inicio = document.getElementById('bh-config-inicio').value;
   if(!inicio){ showToast('Preencha o início do ciclo','error'); return; }
   // O fim não é mais digitado: ele É início + 6 meses − 1 dia. Digitar os dois foi como a
@@ -8079,8 +8087,8 @@ function renderComissoesFuncs(){
           <option value="DIA"${gnTurnoDoDia(f,d)==='DIA'?' selected':''}>Dia 70%</option>
           <option value="NOITE"${gnTurnoDoDia(f,d)==='NOITE'?' selected':''}>Noite 30%</option>
         </select>`:'';
-      return `<div style="text-align:center;">
-        <div style="font-size:11px;color:var(--t3);margin-bottom:3px;">${day.nome}<br>${String(day.d).padStart(2,'0')}</div>
+      return `<div class="cf-ps-d" style="text-align:center;">
+        <div class="cf-ps-n" style="font-size:11px;color:var(--t3);margin-bottom:3px;">${day.nome}<br>${String(day.d).padStart(2,'0')}</div>
         <select class="dia-sel" data-s="${st}" onchange="updComissoesDia(${i},${d},this)">${opts}</select>
         ${turnoHtml}
       </div>`;
@@ -8090,14 +8098,15 @@ function renderComissoesFuncs(){
     const hd=f.horario_dias||[];
     const horarioDiasHtml=DIAS_NOMES_HD.map((dn,d)=>{
       const h=hd[d]||{entrada:'',saida:''};
-      return `<div style="display:flex;flex-direction:column;align-items:center;gap:2px;">
-        <div style="font-size:11px;color:var(--t3);font-weight:700;margin-bottom:1px;">${dn}</div>
+      const semHor=!h.entrada&&!h.saida&&!ESCALA_PRESENTE_SET.has((f.dias||[])[d]||'PRESENTE');
+      return `<div class="cf-hd-d${semHor?' cf-vazio':''}" style="display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;">
+        <div class="cf-hd-n" style="font-size:11px;color:var(--t3);font-weight:700;margin-bottom:1px;">${dn}</div>
         <input type="time" value="${h.entrada||''}" title="Entrada ${dn}"
-          onchange="updComissoesHorarioDia(${i},${d},'entrada',this.value)"
-          style="font-size:9px;width:100%;padding:2px 2px;text-align:center;box-sizing:border-box;">
+          onchange="_horMexeu(${i},${d});updComissoesHorarioDia(${i},${d},'entrada',this.value)"
+          style="font-size:9px;width:100%;padding:2px 2px;text-align:center;box-sizing:border-box;min-width:0;">
         <input type="time" value="${h.saida||''}" title="Saída ${dn}"
-          onchange="updComissoesHorarioDia(${i},${d},'saida',this.value)"
-          style="font-size:9px;width:100%;padding:2px 2px;text-align:center;box-sizing:border-box;">
+          onchange="_horMexeu(${i},${d});updComissoesHorarioDia(${i},${d},'saida',this.value)"
+          style="font-size:9px;width:100%;padding:2px 2px;text-align:center;box-sizing:border-box;min-width:0;">
       </div>`;
     }).join('');
 
@@ -8192,7 +8201,7 @@ function renderComissoesFuncs(){
     // ocupa a primeira linha inteira (com o ▼ ao lado) e os selos descem pra uma segunda,
     // menor. O campo continua editável ali mesmo — é assim que a loja corrige um nome.
     // data-setor alimenta o filtro por setor (_funcFiltroAplicar).
-    return `<div class="card-inner p-3 cf-card" id="cf-${i}" data-setor="${escHtml((f.setor||'').trim()||'Sem função')}" data-vaga="${f.nome&&f.nome.trim()?0:1}" data-aberto="${expI?1:0}">
+    return `<div class="card-inner p-3 cf-card" id="cf-${i}" data-rf="pessoa" data-k="${i}" data-setor="${escHtml((f.setor||'').trim()||'Sem função')}" data-vaga="${f.nome&&f.nome.trim()?0:1}" data-aberto="${expI?1:0}">
       <div class="cf-linha" onclick="toggleComissoesFunc(${i})">
         <div class="cf-num">${pos+1}</div>
         <input type="text" class="cf-nome" placeholder="Nome e sobrenome" value="${escHtml(f.nome)}" maxlength="${NOME_FUNC_MAX}"
@@ -8208,7 +8217,7 @@ function renderComissoesFuncs(){
           style="background:var(--green-dim);border:1px solid #1a5a3a;border-radius:7px;padding:4px 8px;color:var(--t1);font-size:11px;cursor:pointer;flex-shrink:0;font-weight:700;">⏱</button>`:''}
         <div class="cf-seta">${expI?'▲':'▼'}</div>
       </div>
-      ${expI?`<div style="margin-top:9px;">
+      ${expI?`<div class="rf-det" style="margin-top:9px;">
         ${faltaCad.length?`<div style="background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.3);border-radius:8px;padding:8px 10px;margin-bottom:9px;">
           <div style="font-size:11px;font-weight:700;color:var(--txt-red);">⚠️ Cadastro incompleto — falta ${faltaCad.join(' e ')}</div>
           <div style="font-size:11px;color:var(--t2);margin-top:2px;line-height:1.4;">Todo funcionário precisa de nome e sobrenome e de função cadastrada. É assim que os apps sabem que dois "${escHtml((f.nome||'').trim().split(/\\s+/)[0]||'Ana')}" são pessoas diferentes.</div>
@@ -8283,13 +8292,16 @@ function renderComissoesFuncs(){
           <input type="text" value="${escHtml(f.afastamento_just||'')}" placeholder="INSS, CID, motivo..."
             onblur="updComissoesAfastamentoJust(${i},this.value)" style="font-size:11px;width:100%;box-sizing:border-box;">
         </div>`:''}
-        <div style="margin-top:10px;">
-          <div style="font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px;">⏰ Horário por dia${horasSemanais?` — <span style="color:var(--gn-color,#E8580A);font-weight:700;">${horasSemanais}/sem</span>`:''}</div>
-          <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;">${horarioDiasHtml}</div>
+        <div class="cf-sem">
+        <div class="cf-hd" style="margin-top:10px;">
+          <div class="cf-sem-tit" style="font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px;">⏰ Horário por dia${horasSemanais?` — <span style="color:var(--gn-color,#E8580A);font-weight:700;">${horasSemanais}/sem</span>`:''}</div>
+          <div class="cf-hd-dias" style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;">${horarioDiasHtml}</div>
+          ${_horFaixaHtml(f,i)}
         </div>
-        <div style="margin-top:10px;">
-          <div style="font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px;">📅 Presença semana</div>
-          <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;">${diasHtml}</div>
+        <div class="cf-ps" style="margin-top:10px;">
+          <div class="cf-ps-tit" style="font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px;">📅 Presença semana</div>
+          <div class="cf-ps-dias" style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;">${diasHtml}</div>
+        </div>
         </div>
         ${expSection}
         ${encerramentoBanner}
@@ -8737,6 +8749,7 @@ function _oferecerPropagarHorarioGeral(i,v){
   };
   comissoesWD=mutator(comissoesWD);
   scheduleComissoesOp(mutator);
+  alvos.forEach(d=>_horMexeu(i,d,v));
   renderComissoesFuncs();
   _agendarRecheckEscalaPendencia();
   showToast(`⏱ Horário aplicado em ${alvos.length} dia${alvos.length>1?'s':''} — já vale na Escala`);
@@ -8819,6 +8832,54 @@ function updComissoesHorarioDia(i,diaIdx,campo,val){
   // Re-render para atualizar total de horas
   renderComissoesFuncs();
   _agendarRecheckEscalaPendencia();
+}
+/* ── "Só esta semana" ou "desta semana em diante" (gn-chk-horario.js, 31/12/2026) ─────────
+   Mudar o horário grava só a semana aberta. O que a loja mudou fica anotado aqui (loja|semana|pessoa) até ela responder
+   no próprio cartão. Semana passada e Maglia não perguntam. */
+const _horMexidos={};
+function _horChave(i){ const f=comissoesWD&&comissoesWD.funcs&&comissoesWD.funcs[i]; return f&&String(f.nome||'').trim() ? comissoesLojaKey()+'|'+comissoesWeekIdx+'|'+_comissoesNormNome(f.nome) : ''; }
+function _horMexeu(i,d,base){
+  const k=_horChave(i); if(!k) return;
+  const m=_horMexidos[k]=_horMexidos[k]||{dias:[],base:''};
+  if(!m.dias.includes(d)) m.dias.push(d);
+  if(base) m.base=base;
+}
+function _horFaixaHtml(f,i){
+  if(!window.gnChkHorario || comissoesWeekIdx==null || comissoesWeekIdx<comissoesSemIdx(hojeLocal()) || comissoesLojaKey()==='MAGLIA') return '';
+  if(!String(f.nome||'').trim() || !(f.horario_dias||[]).some(h=>gnChkHorario.vale(h))) return '';
+  return gnChkHorario.faixa(i, !!_horMexidos[_horChave(i)]);
+}
+function _horSoSemana(i){ delete _horMexidos[_horChave(i)]; renderComissoesFuncs(); showToast('⏱ Fica só nesta semana'); }
+async function _horAdiante(i){
+  const k=_horChave(i), f=comissoesWD&&comissoesWD.funcs&&comissoesWD.funcs[i]; if(!k||!f) return;
+  const m=_horMexidos[k]||{dias:[],base:''}, loja=comissoesLojaKey(), idx=comissoesWeekIdx, nome=f.nome;
+  const nomes=[nome,...(f._nomesAnteriores||[]).slice().reverse()];
+  let foi=null, enviado=null;
+  const ok=await gnChkHorario.perguntar(nome, gnChkHorario.padrao(f,m.dias), m.dias, async hd=>{
+    // O horário desta semana sobe antes: o que vai adiante não pode existir sem ele.
+    await flushComissoesOps();
+    if(comissoesOpsQueue.length) return 'Sem internet agora. O horário desta semana fica guardado com o app aberto; tente de novo quando a conexão voltar.';
+    let r;
+    try{
+      r=await fetch(`${SB_URL}/rest/v1/rpc/gn_escala_horario_adiante`,{ method:'POST', signal:AbortSignal.timeout?AbortSignal.timeout(25000):undefined,
+        headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json'},
+        body:JSON.stringify({p_loja:loja,p_idx:idx,p_nomes:nomes,p_hd:hd,p_base:m.base||null,p_por:(usuarioLogado&&usuarioLogado.nome)||LOJA}) });
+    }catch(e){ return 'A internet falhou no meio. Toque em gravar de novo: repetir não estraga nada.'; }
+    const j=r.ok ? await r.json().catch(()=>null) : null;
+    if(!j||!j.ok){ window.gnLogError&&window.gnLogError('checklist:horarioAdiante',new Error('HTTP '+r.status)); return 'Não gravou nas próximas semanas. Tente de novo.'; }
+    if(!j.aqui) return 'Não achei esta pessoa na escala (ou há dois nomes iguais). Nada foi mudado nas próximas semanas.';
+    foi=j; enviado=hd; return '';
+  });
+  if(!ok) return;
+  delete _horMexidos[k];
+  escalaAllData=null;
+  _logAuditoriaChk('HORARIO_EM_DIANTE',{nome,semana:idx,semanas:foi.semanas,horario:enviado});
+  if(comissoesLojaKey()===loja && comissoesWeekIdx===idx && comissoesWD){
+    // Só a cópia da tela (o banco já tem): sem isso a próxima pergunta mostraria o plano antigo.
+    comissoesWD={...comissoesWD, funcs:comissoesWD.funcs.map(x=>x&&x.nome===nome&&x.rev5x2&&Array.isArray(x.rev5x2.hd)?{...x,rev5x2:{...x.rev5x2,hd:x.rev5x2.hd.map((h,d)=>enviado[d]||h)}}:x)};
+  }
+  renderComissoesFuncs();
+  showToast('✅ Horário gravado desta semana em diante. As folgas não mudaram.','success');
 }
 // Debounce próprio (mais longo que o de scheduleComissoesOp/900ms) — só reavalia depois que
 // o horário digitado já teve tempo de sincronizar com a nuvem, senão a trava reapareceria
@@ -16053,6 +16114,7 @@ const HISTORICO_AUDIT_ACOES = {
   FOLGA_NO_BLOQUEIO:        { icon: '🌴', label: 'Marcou folga na tela de bloqueio', cor: '#22d3ee' },
   DOMINGO_SEM_FOLGA:        { icon: '☀️', label: 'Tirou a folga do domingo',        cor: '#f59e0b' },
   TROCA_DOMINGO_AUTORIZADA: { icon: '🔓', label: 'Autorizou troca de domingo',      cor: '#4ade80' },
+  HORARIO_EM_DIANTE:        { icon: '⏰', label: 'Mudou o horário em diante',      cor: '#4ade80' },
   EFETIVAR_ESCALA_5X2:      { icon: '✅', label: 'Efetivou a escala 5x2',            cor: '#4ade80' },
 };
 
@@ -16067,6 +16129,7 @@ function _formatarDetalhesAuditoriaChk(acao, d){
   if(!d) return '';
   try{
     if(acao==='EFETIVAR_ESCALA_5X2')      return `a partir de ${d.semana_ini||''} — ${d.pessoas||0} pessoas, validada por ${d.validado_por||''}`;
+    if(acao==='HORARIO_EM_DIANTE')        return `${d.nome||''} — ${Object.keys(d.horario||{}).map(k=>HORARIO_DIAS_NOMES[k]+' '+d.horario[k].entrada+'–'+d.horario[k].saida).join(', ')}`;
     if(acao==='DOMINGO_SEM_FOLGA')        return `${d.nome||''} — domingo ${fmtBR(d.domingo)}, ${d.seguidos} seguidos — ${d.motivo||''}`;
     if(acao==='TROCA_DOMINGO_AUTORIZADA') return `${d.nome||''} trabalha no domingo ${fmtBR(d.domingo)}${d.lugar?', '+d.lugar+' folga no lugar':''} — ${d.motivo||''}${d.detalhe?' ('+d.detalhe+')':''}`;
     if(acao==='FOLGA_NO_BLOQUEIO')        return `${d.dia||''} — ${(d.pessoas||[]).map(p=>p.nome).join(', ')}`;
@@ -19956,6 +20019,7 @@ async function _checarBancoHorasPendente() {
       if (r.mes === 'CONFIG') cfg = r.registros || null;
       else porMes[r.mes] = Array.isArray(r.registros) ? r.registros : [];
     });
+    gnBhFila.sobrepor(LOJA, porMes);   // lançado sem internet já conta
   } catch (e) { return null; }
   // Sem ciclo cadastrado não há período pra cobrar — a exigência de cadastrar o ciclo é outra
   // pendência (Salário/CONFIG), não esta.
@@ -20757,7 +20821,7 @@ async function _semBancoInlineHard(i, motivo) {
   const nome = _bancoHardFaltandoNomes[i];
   if (!nome) return;
   const ok = await _salvarBancoHorasFunc(nome, _bancoHardMes, 0, '', motivo);
-  if (!ok) { showToast('⚠️ Não consegui salvar — tente de novo', 'error'); return; }
+  if (!_bhSalvou(ok)) { _bhAvisoSalvar(ok); return; }
   _bancoHardSemBanco[i] = motivo;
   const linha = document.querySelector('[data-banco-hard-linha="' + i + '"]');
   if (linha) linha.innerHTML = `<div style="font-size:11px;font-weight:700;color:var(--txt-blue);padding:4px 0">
@@ -20779,14 +20843,16 @@ async function _salvarInlineHardBanco() {
     pares.push({ nome: _bancoHardFaltandoNomes[parseInt(i, 10)], horas: rawH, obs: (inpO.value || '').trim() });
   });
   if (algumVazio || !pares.length) { showToast('Preencha as horas de todos os funcionários.', 'error'); return; }
-  // Sequencial (não Promise.all) — cada _salvarBancoHorasFunc lê e regrava
-  // _bhRegistros[mes] inteiro; em paralelo, uma gravação sobrescreveria a outra.
+  let pior = 'ok';
   for (const { nome, horas, obs } of pares) {
-    await _salvarBancoHorasFunc(nome, _bancoHardMes, horas, obs);
+    const r = await _salvarBancoHorasFunc(nome, _bancoHardMes, horas, obs);
+    if (!_bhSalvou(r)) { showToast(nome + ' não foi salvo. Confira as horas e tente de novo.', 'error'); return; }   // os campos ficam na tela
+    if (r !== 'ok') pior = r;
   }
+  if (pior !== 'ok') _bhAvisoSalvar(pior);
   _bhAtualizarBadge();
   const tabEl = document.getElementById('tab-banco');
-  if (tabEl && tabEl.classList.contains('active')) renderBancoHoras();
+  if (_bhLoaded && tabEl && tabEl.classList.contains('active')) renderBancoHoras();
   _atualizarPendenciasEssenciais();
 }
 
@@ -23648,6 +23714,11 @@ function _gestaoNavDia(delta){
 <!-- A informação abre por cima, com voltar (pedido do Tiago em 26/12/2026). -->
 <script src="gn-folha.js"></script>
 <script src="gn-checklist-folha.js"></script>
+<script src="gn-chk-pc.js"></script>
+<script src="gn-chk-equipe.js"></script>
+<script src="gn-chk-escala.js"></script>
+<script src="gn-banco-fila.js"></script>
+<script src="gn-chk-banco.js"></script>
 <script>
 // Força atualização do SW em todas as entradas (inclusive acesso direto ao checklist)
 if ('serviceWorker' in navigator) {
