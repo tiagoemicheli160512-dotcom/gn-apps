@@ -2530,3 +2530,22 @@ Os botões chamam `setTab()`; quem vê cada aba é o botão dela na `.nav-bottom
 - `--acc` não existia no RH: na janela de período dos relatórios o período escolhido ficava branco no branco, também no celular. Agora é o `--accent`.
 
 Desliga: `gn_rh_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_rh_central.js`.
+
+## Caixa no computador — central com avisos (layout 2027, 31/12/2026)
+
+`public/gn-caixa-central.js` (fim do `gn-caixa.html`): em telas de 1100 px ou mais, o mesmo layout dos outros apps no computador. **É só layout**:
+contas, travas, senhas, gravação, `fecharCaixa()`, WhatsApp, PDF e impressão são os de sempre. A suíte faz um turno inteiro nos dois layouts e
+compara cada gravação, os três relatórios e o conteúdo das abas, letra por letra. **O módulo não troca nenhuma função do app**: só escuta
+(MutationObserver) e chama `irPara`, `renderFechar` e `renderPreFechamento`.
+
+- `body.cxc` = central ligada (também na tela de caixas, turno e trava); `body.cxc-on` = com um caixa aberto (coluna e direita).
+- **"Falta para fechar"** é LIDA do `#preFecharCheck`, por `window._cxFalta` (`gn-caixa-menu.js`, a mesma lista e os mesmos destinos do celular).
+  Pendência nova: linha no `renderPreFechamento` e em `DESTINOS`. Com a aba Fechar escondida o app não redesenhava essa lista; a central redesenha
+  a cada lançamento (só desenho), senão a direita ficaria velha.
+- **Fechar em duas colunas**: `arrumar()` leva as MESMAS seções para `#cxc-g-esq`, `-dir`, `-res`, `-pe` e `-rel`, e devolve a ordem de sempre
+  quando a central sai. Seção nova que não estiver em `GRUPOS` aparece embaixo, na largura toda. Não usar `#pane-fechar > x` em código novo.
+- Erro dentro da central volta sozinho ao layout antigo e registra `caixa:central`: o caixa nunca para por causa do layout.
+- Entrar e sair do campo Repique grava o valor que está nele (já era assim): o toque em "Repique informado" põe o cursor lá.
+- "Salvar observação" estava com letra branca em fundo claro no tema claro, em todos os aparelhos: agora usa `--txt`.
+
+Desliga: `gn_cx_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_caixa_central.js`.
