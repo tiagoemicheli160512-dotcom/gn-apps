@@ -249,6 +249,9 @@
   ${ESC} .app-header,${CLA} .app-header{background:var(--chrome-bg)}
   ${M} :is(.t-gn,.semana-tag,.tab-btn.active:not(.grp-op):not(.grp-ges),.tabs-collapsed-bar,.guia-ui,.badge-gn,.btn-secondary:hover){color:var(--mt-marca,var(--txt-orange))}
 
+  /* botão claro escrito à mão (abas de Carnes, + Add): ficava branco no metal escuro */
+  ${M} #app button:is([style*="background: rgb(235, 238, 242)"],[style*="background:#F7F1E9"]){background:var(--s2)!important;color:var(--t1)!important;border-color:var(--b3)!important}
+
   /* liso: cartões e itens da rotina (cartão dentro de grupo fica como é: o grupo já é o cartão) */
   ${M} :is(.card:not(:where(.dados-grupo .card)),.dados-grupo,.cpc-vez),${M} #clm-grade button{background:var(--s2);border-color:var(--mt-borda);box-shadow:var(--mt-liso)}
   ${M} body.cpc-on .check-row:not(.naoconf):not(.cpc-da-vez):not(.done){background:var(--s2);border-color:var(--b2)!important}
@@ -271,7 +274,7 @@
   /* uma cor só: aqui quase todo botão cheio já usa --gn. Problema, Não conforme, grade da Escala e tipo de ausência ficam com a cor deles */
   ${D} body{--gn:var(--dq-cheio);--gn-color:var(--dq-cheio)}
   ${D} body.cpc-on{--forte:var(--dq-cheio)}
-  ${D} #app button:is([style*="background: rgb(232, 88, 10)"],[style*="background:#E8580A"]){background:var(--dq-cheio)!important;color:var(--dq-sobre)!important}
+  ${D} #app button:is([style*="background: rgb(232, 88, 10)"],[style*="background:#"]:not([style*="background:#F7F1E9"],[style*="#dc2626" i],[style*="#7f1d1d" i],[style*="#450a0a" i],[style*="#ef4444" i],[style*="#163d24" i],[style*="background:#3a3a3a"],[style*="background:#1c1c3a"]),[style*="background:linear-gradient("]){background:var(--dq-cheio)!important;color:var(--dq-sobre)!important}
   ${D} .dados-data-linha input[type=date]{border-color:var(--dq)}
   ${D} :is(#clm-menu,#sidebar-nav){--gn:var(--dq);--dq-txt:color-mix(in srgb,var(--dq) 40%,#FFF);--mt-marca:var(--dq-txt)}
   ${D} #app button:not(:where(.btn-problema,.btn-naoconf,[onclick*="exclu" i],[onclick*="remov" i],[onclick*="apag" i],[onclick*="delet" i],#tab-escala td button,#escala-container td button)):is(.btn-secondary,.dados-data-btn,[style*="background:var(--fill-sutil"],[style*="background:var(--s4)"],[style*="background:var(--s5)"],[style*="background:var(--s2)"]){
