@@ -215,6 +215,22 @@ const ABAS = ['home', 'pedido', 'hortifruti', 'entrega', 'notas', 'entradas', 'v
       };
       await trava('trava da nota fiscal', () => { _notaFiscalPendenciasAtivas = [{ fornecedor: 'AMBEV', data: '2026-12-29', hard: false }]; }, 'entradas');
       await trava('trava da entrega vencida', () => { _entregasVencidasAtivas = [Object.assign({}, provisoesEntrega[2])]; }, 'entrega');
+      // nota desde ontem: o app esconde cabeçalho e fila e vira só a aba Entradas; a coluna e a direita também somem
+      await ir(page, 'home'); await page.evaluate(() => { _notaFiscalPendenciasAtivas = [{ fornecedor: 'AMBEV', data: '2026-12-28', hard: true }]; _renderTravaNotaFiscal(true); }); await page.waitForTimeout(150);
+      let d = await ler(page); await page.keyboard.press('/');
+      check('nota desde ontem: só a aba Entradas, sem coluna, sem direita e sem busca', d.tab === 'entradas' && !d.col && !d.lado && !d.nav && !(await page.locator('#ljc-busca.open').count()) && await page.evaluate(() => getComputedStyle(document.body).paddingLeft === '0px'), d);
+      await page.evaluate(() => { _notaFiscalPendenciasAtivas = []; _renderTravaNotaFiscal(); }); await page.waitForTimeout(150); d = await ler(page);
+      check('nota lançada: a coluna e a direita voltam', d.col && d.lado && !d.nav, d);
+      // janelas do app no escuro: o texto de aviso tinha cor escura fixa
+      const jan = [];
+      for (const [aba, abre, id] of [['pedido', "_abrirPreviaConfirmar('final')", '_pedidoPreviaModal'], ['pedido', '_abrirRelatorioValorEstoque()', '_relValorModal'], ['barris', "abrirModalFinalizarBarril('b1')", 'modalFinalizarBarril'],
+        ['entrega', "abrirModalNotaEntrega('a', 'AMBEV')", 'modalNotaEntrega'], ['pedido', "_abrirAvisoZeradosHortifruti([{ produto: 'Alface', und: 'KG' }])", 'avisoZeradosHortiModal']]) {
+        await ir(page, aba); await page.evaluate(x => (0, eval)(x), abre); await page.waitForTimeout(100);
+        const c = await page.evaluate(new Function('return (' + CONTRASTE.toString().replace("'#content *,#ljc-lado *,#ljc-col *,#header *'", "'#" + id + " *'").replace('z < 3.8', 'z < 3.5').replace(/\n.*letra '.*\n/, '\n') + ')()'));
+        if (c.length) jan.push(id + ': ' + c.join(' | ')); if (!(await page.locator('#' + id).count())) jan.push(id + ' não abriu');
+        await page.evaluate(i => { const e = document.getElementById(i); if (e) e.remove(); }, id);
+      }
+      check('escuro: nada ilegível nas janelas do Pedido, dos Barris e da Entrega', !jan.length, jan.join('\n'));
       check('sem erro na página', !erros.length, erros.join(' | '));
       await ctx.close();
     },

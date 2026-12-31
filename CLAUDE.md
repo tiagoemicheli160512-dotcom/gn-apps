@@ -2468,6 +2468,7 @@ suíte compara), e a aparência muda por CSS em `body.ljc-on[data-ljc=<aba>]`. O
   de propósito (os dados chegam aos poucos). No Início os cartões de aviso do app mudam para `#ljc-avisos`; um comentário guarda o lugar e
   `devolver()` desfaz (Antigo, tela estreita, impressão). Mudar a largura não chama `render()`: apagaria o que está digitado.
 - Cor escrita à mão no app segue o tema por `TINTAS` (fica de fora quem tem fundo próprio). Escuro só enquanto o aparelho não tem `gn_tema`.
+- Nota fiscal desde ontem (`_aplicarModoTelaCheiaNotaFiscal`): com o `#header` escondido, `ljc-cheia` tira também a coluna, a direita e a busca.
 - `body` com altura livre na central: com `height:100%` o cabeçalho preso ia embora depois de uma tela de rolagem (no antigo ainda vai).
 
 Desliga: `gn_lj_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_lojas_central.js`.

@@ -51,14 +51,16 @@
   }).concat([[9, 11.5], [10, 12], [11, 13], [12, 13.5]].map(function (t) { return 'body.ljc-on #content table :is([style*="font-size:' + t[0] + 'px"]){font-size:' + t[1] + 'px!important}'; })).join('\n');
 
   // Cor de letra escrita à mão no app (a mesma no claro e no escuro) segue o tema. Fica de fora quem tem fundo próprio.
-  var TINTAS = [['--txt-amber', '#B45309 #D97706 #92400E #78350F #F59E0B #C2410C #C04A08'], ['--txt-red', '#DC2626 #B91C1C #991B1B #EF4444'],
-    ['--txt-green', '#059669 #16A34A #047857 #065F46 #15803D #10B981'], ['--txt-blue', '#2563EB #1D4ED8 #0E7490 #3B82F6'], ['--txt-purple', '#6D28D9 #7C3AED #8B5CF6'],
-    ['--tinta', '#E8580A'], ['--t2', '#475569 #64748B #334155 #1E293B']];
+  var TINTAS = [['--txt-amber', '#B45309 #D97706 #92400E #78350F #F59E0B #C2410C #C04A08'], ['--txt-red', '#DC2626 #B91C1C #991B1B #EF4444 #7F1D1D'],
+    ['--txt-green', '#059669 #16A34A #047857 #065F46 #15803D #10B981'], ['--txt-blue', '#2563EB #1D4ED8 #0E7490 #3B82F6 #155E75 #3730A3'], ['--txt-purple', '#6D28D9 #7C3AED #8B5CF6'],
+    ['--tinta', '#E8580A'], ['--t1', '#1A1D23 #1A1A2E #0F172A'], ['--t2', '#475569 #64748B #334155 #1E293B']];
+  // Vale também nas janelas e travas do próprio app, que já seguem o tema. As dos módulos (gn-*.js) têm cor própria.
+  var ONDE = ':is(#content,#ljc-lado,[id^="modal"],#confSyncModal,#_relValorModal,#_relEstVigModal,#avisoZeradosHortiModal,#_pedidoPreviaModal,#avarAssinaModal,#avisoBarrisOverlay,[id*="trava" i])';
   function rgb(h) { return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); }).join(', '); }
   var tintas = TINTAS.map(function (t) {
-    return 'body.ljc-on :is(#content,#ljc-lado) :is(' + t[1].split(' ').map(function (h) {
+    return 'body.ljc-on ' + ONDE + ' :is(' + t[1].split(' ').map(function (h) {
       return [';color:' + h, '; color:' + h, ' color:' + h, '; color: rgb(' + rgb(h) + ')'].map(function (x) { return '[style*="' + x + '" i]'; }).concat('[style^="color:' + h + '" i]', '[style^="color: rgb(' + rgb(h) + ')"]').join(',');
-    }).join(',') + '):not([style*="background:#"],[style*="background: rgb("]){color:var(' + t[0] + ')!important}';
+    }).join(',') + '):not([style*="background:#"],[style*="background: rgb("],[style*="background:#"] *){color:var(' + t[0] + ')!important}';
   }).join('\n');
 
   var css = `
@@ -103,6 +105,10 @@
     #ljc-abas button.on{background:var(--forte);border-color:var(--forte);color:#fff}
     #ljc-abas i{width:10px;height:10px;border-radius:50%}
     #ljc-abas .on i{display:none}
+
+    /* nota fiscal desde ontem: o app vira só a aba Entradas, sem cabeçalho nem fila; aqui também */
+    body.ljc-on.ljc-cheia{padding-left:0;padding-right:0}
+    body.ljc-cheia :is(#ljc-col,#ljc-lado){display:none!important}
 
     /* centro */
     body.ljc-on > div[id^="aviso-"]{margin:12px max(22px,calc((100% - var(--larg)) / 2)) 0!important;border-radius:16px!important;font-size:14px!important}
@@ -182,6 +188,9 @@
     body.ljc-on #gn-vendahist-faixa{left:104px!important}
     body.ljc-on.ljc-lado #gn-vendahist-faixa{right:calc(var(--lado) + 8px)!important}
 
+    /* filtros do Valor do estoque: letra apagada sobre cinza no escuro */
+    body.ljc-on #_relValorModal button[style*="background:var(--t4)"]{background:var(--s4)!important;border-color:var(--b3)!important}
+
     /* direita */
     body.ljc-on.ljc-lado #ljc-lado{display:block;position:fixed;top:0;right:0;bottom:0;width:var(--lado);overflow-y:auto;overscroll-behavior:contain;background:var(--s2);border-left:1px solid var(--b2);padding:18px 16px 24px;z-index:29;scrollbar-width:thin}
     #ljc-lado h3{font-size:19px;font-weight:850;color:var(--t1);margin:0 0 6px;letter-spacing:-.3px}
@@ -212,7 +221,7 @@
     body.ljc-on #content :is(.guia-acc summary .guia-num,.guia-badge,.guia-sub){font-size:12.5px;color:var(--t2)}
     body.ljc-on #content [style*="background:#E8580A" i]{background:var(--forte)!important}
     body.ljc-on #content :is([style*="background:#16a34a" i],[style*="background:#059669" i])[style*="color:#fff" i]{background:#15803D!important}
-    body.ljc-on #content button:is([style*="gradient(135deg,#16a34a" i],[style*="gradient(135deg,#059669" i],[style*="gradient(135deg,#10b981" i]){background:#15803D!important}
+    body.ljc-on :is(#content,[id^="modal"],#_relValorModal,#_relEstVigModal,#syncModal) button:is([style*="gradient(135deg,#16a34a" i],[style*="gradient(135deg,#059669" i],[style*="gradient(135deg,#10b981" i]){background:#15803D!important}
     body.ljc-on #content button[style*="gradient(135deg,#E8580A" i]{background:var(--forte)!important}
     body.ljc-on .ep-badges > span[style*="color:#D97706"]{color:var(--txt-amber)!important}
     body.ljc-on .ep-badges > span[style*="color:#16A34A"]{color:var(--txt-green)!important}
@@ -284,7 +293,7 @@
     var nome = vez === 'usuarios' ? 'Usuários' : info(m, vez)[2];
     if (t.textContent !== nome) t.textContent = nome;
     if (l.indexOf(vez) >= 0) ultima[k] = vez;
-    document.body.style.setProperty('--cab', cab.offsetHeight + 'px');
+    document.body.style.setProperty('--cab', cab.offsetHeight + 'px');   // 0 com o cabeçalho escondido
   }
 
   // ── Direita ─────────────────────────────────────────────────────────────────────────────
@@ -398,7 +407,7 @@
       else if (e.key === 'Enter' && e.target.id === 'ljc-q') { e.preventDefault(); usar(sel); }
       return;
     }
-    if (!document.body.classList.contains('ljc-on')) return;
+    if (!document.body.classList.contains('ljc-on') || document.body.classList.contains('ljc-cheia')) return;
     var t = e.target, digitando = t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
     if ((e.key === '/' && !digitando) || ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k')) { if (livre()) { e.preventDefault(); abrirBusca(); } }
   }
@@ -423,6 +432,7 @@
     if (document.body.getAttribute('data-ljc') !== vez) document.body.setAttribute('data-ljc', vez);
     var comLado = SEM_LADO.indexOf(vez) < 0;
     classe('ljc-lado', comLado);
+    classe('ljc-cheia', id('header').style.display === 'none');   // _aplicarModoTelaCheiaNotaFiscal
     coluna(m, vez); topo(m, vez);
     if (comLado) { lado(m, vez); cartoes(vez); }
   }
