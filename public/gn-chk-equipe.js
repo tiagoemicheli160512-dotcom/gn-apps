@@ -4,7 +4,8 @@
      • Ficha (gn-folha.js), em três partes: Semana (um dia por linha: situação e horário), Cadastro e Papéis.
    É SÓ O DESENHO: o cartão é o de sempre (renderComissoesFuncs), com os mesmos campos e as mesmas gravações;
    aqui se arruma por CSS e por data-p em cada pedaço. Quem abre o cartão no lugar (trava, "Resolver") continua
-   abrindo no lugar, com tudo à vista. Computador e gn_ck_equipe = 'antigo' (padrão das suítes) ficam como antes.
+   abrindo no lugar, com tudo à vista. gn_ck_equipe = 'antigo' (padrão das suítes) fica como antes.
+   No computador com a central 2027 a mesma ficha fica presa à direita (gn-chk-pc.js); fora disso, como antes.
    Teste: tests/e2e/e2e_chk_equipe_ficha.js. */
 (function () {
   'use strict';
@@ -21,6 +22,8 @@
   function hoje() { try { return comissoesWeekIdx === comissoesSemIdx(hojeLocal()) ? comissoesDiaIdx(hojeLocal()) : null; } catch (e) { return null; } }
   function pessoa(k) { return (comissoesWD && comissoesWD.funcs[k]) || {}; }
 
+  function pc() { return !!(F && F.lado()); }
+
   function linha(card, f, d0) {
     var st = L.map(function (x, d) { return (f.dias || [])[d] || 'PRESENTE'; }), agora = '';
     if (d0 != null) {
@@ -32,7 +35,8 @@
       .filter(function (t) { return t && !/^(🚫|📄|⛔ Suspens)/.test(t); });
     var b = document.createElement('button');
     b.type = 'button'; b.className = 'ce-linha';
-    b.innerHTML = '<span class="ce-1"><b>' + esc(String(f.nome || '').trim() || 'Sem nome: toque para preencher') + '</b><span>' + esc(agora) + '</span></span>' +
+    if (pc()) { b.className = 'ce-linha p3-r'; b.innerHTML = '<span class="p3-n"><b>' + esc(String(f.nome || '').trim() || 'Sem nome: clique para preencher') + '</b><span>' + esc(agora || f.setor || '') + avisos.map(function (t) { return ' · <em>' + esc(t) + '</em>'; }).join('') + '</span></span>' + window._chkPc.semana(f, d0) + '<span class="p3-h">' + esc(_calcHorasSemanais(f) || '') + '</span>'; }
+    else b.innerHTML = '<span class="ce-1"><b>' + esc(String(f.nome || '').trim() || 'Sem nome: toque para preencher') + '</b><span>' + esc(agora) + '</span></span>' +
       '<span class="ce-2">' + esc(f.setor || 'Sem função') + avisos.map(function (t) { return ' · <em>' + esc(t) + '</em>'; }).join('') + '</span>' +
       '<span class="ce-st">' + st.map(function (s, d) {
         var ruim = /^(FALTA|ATESTADO|SUSPENSÃO)$/.test(s), t = trabalha(s);
@@ -66,19 +70,56 @@
   }
   function filtrar() {
     var q = sem(busca).trim();
+    var vista = {};
     [].forEach.call(document.querySelectorAll('#func-lista > .cf-card'), function (c) {
-      c.classList.toggle('ce-fora', !!q && c.getAttribute('data-vaga') !== '1' && c.getAttribute('data-aberto') !== '1' && sem(pessoa(c.getAttribute('data-k')).nome).indexOf(q) < 0);
+      c.classList.toggle('ce-fora', !!q && c.getAttribute('data-vaga') !== '1' && (c.getAttribute('data-aberto') !== '1' || c.classList.contains('rf-lugar')) && sem(pessoa(c.getAttribute('data-k')).nome).indexOf(q) < 0);
+      if (!c.classList.contains('ce-fora') && !c.hidden && c.style.display !== 'none') vista[funcao(c)] = (vista[funcao(c)] || 0) + 1;
     });
+    [].forEach.call(document.querySelectorAll('#func-lista > .p3-g'), function (g) { var n = vista[g.dataset.g] || 0; g.hidden = !n; g.lastChild.textContent = n; });
+  }
+  function funcao(c) { return String(pessoa(c.getAttribute('data-k')).setor || '').trim() || 'Sem função'; }
+  // No computador a lista vem por função (em cada uma, a ordem alfabética de sempre), com os dias em cima.
+  function agrupar(d0) {
+    var l = id('func-lista'), cab = id('ce-cab'), on = pc();
+    if (!cab) { cab = document.createElement('div'); cab.id = 'ce-cab'; l.parentNode.insertBefore(cab, l); }
+    cab.hidden = !on || !comissoesWD; if (!on) return;
+    if (comissoesWD) cab.innerHTML = window._chkPc.dias(COMISSOES_CAL[comissoesWeekIdx].days, d0);
+    var g = {}; [].forEach.call(l.querySelectorAll(':scope > .cf-card'), function (c) { var s = funcao(c); (g[s] = g[s] || []).push(c); });
+    window._chkPc.ordem(Object.keys(g)).forEach(function (s) {
+      var t = document.createElement('div'); t.className = 'p3-g'; t.dataset.g = s; t.innerHTML = '<span>' + esc(s) + '</span><span></span>'; l.appendChild(t);
+      g[s].forEach(function (c) { l.appendChild(c); });
+    });
+  }
+  // A ficha nunca fica vazia ao lado: abre na última pessoa vista, ou na primeira da lista.
+  var tAuto = 0, ultima = null;
+  function auto() {
+    if (tAuto || !pc() || !document.body.classList.contains('pc3-equipe')) return;
+    tAuto = setTimeout(function () {
+      tAuto = 0; if (!pc() || !document.body.classList.contains('pc3-equipe')) return;
+      if (!F.aberta()) {
+        var cs = [].slice.call(document.querySelectorAll('#func-lista > .cf-card[data-aberto="0"]:not(.ce-fora)')).filter(function (c) { return c.offsetParent; });
+        var c = cs.filter(function (x) { return x.getAttribute('data-k') === ultima; })[0] || cs[0];
+        if (c && F.abrir('pessoa', c.getAttribute('data-k'))) partes();
+      }
+      filtrar();
+    }, 0);
+  }
+  // O que muda na ficha aparece na hora na linha da pessoa: ali fica um retrato, e a troca não redesenha a lista.
+  function refazerRetrato() {
+    var l = pc() && F.aberta() && document.querySelector('#func-lista > .rf-lugar'); if (!l) return;
+    var v = l.querySelector('.ce-linha'), d0 = hoje(); if (v) v.remove();
+    linha(l, pessoa(l.getAttribute('data-k')), d0); topo(d0);
   }
   // Depois de cada desenho da lista.
   function pronto() {
     try {
       var on = !!F && F.ligado(); document.body.classList.toggle('ce-on', on); if (!on) return;
       var d0 = hoje(); topo(d0);
+      document.body.classList.toggle('ce-pc', pc());
       [].forEach.call(document.querySelectorAll('#func-lista > .cf-card'), function (c) {
         if (!c.classList.contains('rf-lugar') && !c.querySelector('.ce-linha')) { linha(c, pessoa(c.getAttribute('data-k')), d0); repartir(c); }
       });
-      filtrar();
+      agrupar(d0); filtrar(); auto();
     } catch (e) { if (window.gnLogError) window.gnLogError('chk-equipe', e); }
   }
   function partes() {
@@ -98,8 +139,8 @@
   }
 
   var css = `
-  @media (max-width:767px){
-    #ce-topo{display:none}
+  #ce-topo,#ce-cab,.ce-linha{display:none}
+  @media screen and (max-width:767px),screen and (min-width:1100px){
     .ce-on #ce-topo{display:block}
     #ce-res{font-size:14px;color:var(--t2);margin:0 0 8px}
     #ce-busca{width:100%;box-sizing:border-box;height:46px;border:1px solid var(--b2);border-radius:12px;background:var(--s1);color:var(--t1);padding:0 14px;font-size:16px;margin:0 0 8px}
@@ -157,7 +198,20 @@
     #ce-folha .rf-det .field-label{font-size:13px;letter-spacing:0;text-transform:none}
     #ce-folha [data-p="P"] button{min-height:44px;font-size:14px!important;padding:0 14px!important}
   }
-  @media (min-width:768px){#ce-topo,.ce-linha{display:none}}`;
+  @media screen and (min-width:1100px){
+    .ce-pc #ce-cab:not([hidden]){display:block}
+    .ce-pc #func-lista{display:block}
+    .ce-pc #func-lista > .cf-card{border:0;border-top:1px solid var(--b2);border-radius:0;margin:0;background:none;box-shadow:none}
+    .ce-pc #func-lista .ce-linha.p3-r{display:grid;padding:7px 12px}
+    .ce-pc #func-lista .ce-linha:hover{background:var(--s4)}
+    .ce-pc #func-lista > .rf-lugar:not(.ce-fora){display:block!important;padding:0!important;background:color-mix(in srgb,var(--gn) 20%,var(--s2))}
+    .ce-pc #func-lista > .rf-lugar > .ce-linha{display:grid!important}
+    .ce-pc #func-lista > .rf-lugar > .cf-linha{display:none!important}
+    .ce-pc .func-filtro{flex-wrap:wrap}
+    .ce-pc .func-filtro-chip{min-height:36px;font-size:13.5px}
+    .ce-pc #ce-busca{font-size:15px}
+    #ce-folha.lado .cf-linha > .cf-nome{cursor:text}
+  }`;
 
   function iniciar() {
     if (window.gnChkEquipe) return;
@@ -169,6 +223,7 @@
       id: 'ce-folha', chave: 'gn_ck_equipe', raiz: '#func-lista', z: 150,
       cores: { bg: 'var(--s1)', card: 'var(--s2)', borda: 'var(--b2)', txt: 'var(--t1)', mut: 'var(--t2)' },
       vista: function () { return _activeTab + '|' + LOJA + '|' + comissoesWeekIdx; },
+      lado: function () { return window._chkPc && window._chkPc.on(); },
       desenhos: ['renderComissoesFuncs'], toques: [['toggleComissoesFunc', 'pessoa']],
       tipos: { pessoa: {
         vale: function (k) { return !comissoesExpanded[k]; },
@@ -182,10 +237,10 @@
     });
     var alterna = window.toggleComissoesFunc;
     window.toggleComissoesFunc = function (i) {
-      if (F.aberta()) return;            // o nome, dentro da ficha, não recolhe nada
-      var r = alterna.apply(this, arguments); if (F.aberta()) partes(); return r;
+      if (F.aberta() && !pc()) return;   // o nome, dentro da ficha, não recolhe nada
+      var r = alterna.apply(this, arguments); if (F.aberta()) { ultima = F.aberta().split(':')[1]; partes(); } return r;
     };
-    var abrirEm = function (i, p) { if (!F.ligado() || i == null) return false; delete comissoesExpanded[i]; parte = p; if (!F.abrir('pessoa', String(i))) { comissoesExpanded[i] = true; return false; } partes(); return true; };
+    var abrirEm = function (i, p) { if (!F.ligado() || i == null) return false; if (F.aberta() !== 'pessoa:' + i) delete comissoesExpanded[i]; parte = p; if (!F.abrir('pessoa', String(i))) { comissoesExpanded[i] = true; return false; } partes(); return true; };
     var soma = window.addComissoesFunc;
     window.addComissoesFunc = function () {
       var antes = Object.keys(comissoesExpanded).filter(function (k) { return comissoesExpanded[k]; });
@@ -201,6 +256,8 @@
       var d = t.closest('.cf-ps-d'), n = [].indexOf.call(d.parentNode.children, d), h = d.closest('.cf-sem').querySelectorAll('.cf-hd-d')[n];
       if (h) h.classList.toggle('cf-vazio', !trabalha(t.value) && ![].some.call(h.querySelectorAll('input'), function (i) { return i.value; }));
     });
+    F.auto = auto;
+    document.addEventListener('change', function (e) { if (e.target.closest && e.target.closest('#ce-folha')) setTimeout(refazerRetrato, 0); });
     try { window.matchMedia('(max-width: 767px)').addEventListener('change', function () { window.renderComissoesFuncs(); }); } catch (e) {}
     pronto();
   }

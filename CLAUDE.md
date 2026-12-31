@@ -1891,6 +1891,16 @@ Mesmo pedido e mesma prévia da Equipe. **Só desenham**; computador e `gn_ck_es
   de sempre. A tabela fica no HTML: "Carregando" e "Falha ao carregar" são escritos nela, e só com tabela de verdade (`body.bk-tem`) a lista aparece.
 Testes: `e2e_chk_escala_celular.js` e `e2e_chk_banco_celular.js`.
 
+## Check-list › Equipe, Escala e Banco no computador (desde 31/12/2026)
+
+Prévia aprovada pelo dono, dentro da central 2027 do Check-list (`gn-checklist-central.js`, `body.cpc-on`). `public/gn-chk-pc.js` guarda só o que as três
+dividem (quando vale, linha da semana, cabeçalho dos dias); cada tela continua no arquivo dela. Lista à esquerda, ficha ou dia **preso à direita**.
+- `gnFolha.ligar({ lado, pode })`: com `lado()` a folha fica presa (`var(--lado)`), sem fundo nem histórico, e tocar noutro cartão troca. É a mesma ficha e
+  a mesma gravação do celular. `pode()` falso = não troca (Banco com horas digitadas e não salvas).
+- A linha da pessoa aberta é um retrato: o que muda na ficha chama `refazerRetrato`. Equipe vem por função, alfabética em cada uma.
+- A Escala não grava; clicar na pessoa abre a ficha em Equipe. O Lançar horas é o `#bh-modal` de sempre, encostado embaixo à direita.
+- "Antigo" na coluna, tela abaixo de 1100 px ou `gn_ck_* = 'antigo'` = como antes. Teste: `e2e_chk_pc.js`.
+
 ## Banco de horas: cada lançamento vai sozinho (desde 31/12/2026)
 
 Pedido do dono. O app regravava o mês inteiro com a cópia da tela (dois aparelhos no mesmo mês apagavam o lançamento um do outro) e, sem internet, dizia

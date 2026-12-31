@@ -4,14 +4,16 @@
      • Semana: os 7 dias de cada pessoa na largura da tela.   • Mês: o calendário de uma pessoa por vez.
      • ‹ › olha outra semana SEM mudar a semana aberta no Check-list.
    SÓ MOSTRA: nada daqui grava. A folga e o horário continuam se mudando em Equipe. Os botões Diária, Semanal, Mensal,
-   o Relatório e os Salários por setor são os de sempre. Computador e gn_ck_escala = 'antigo' (padrão das suítes)
-   ficam como antes. Teste: tests/e2e/e2e_chk_escala_celular.js. */
+   o Relatório e os Salários por setor são os de sempre. gn_ck_escala = 'antigo' (padrão das suítes)
+   fica como antes. No computador com a central 2027: a semana e o mês de todos numa tabela, e o dia ao lado (gn-chk-pc.js). Teste: tests/e2e/e2e_chk_escala_celular.js. */
 (function () {
   'use strict';
   var vista = null, aberta = null, quem = '', comecou = false, ped = 0, salarios = false;
   function id(i) { return document.getElementById(i); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
-  function ligado() { try { return localStorage.getItem('gn_ck_escala') !== 'antigo' && window.matchMedia('(max-width: 767px)').matches; } catch (e) { return false; } }
+  function ligado() { try { return localStorage.getItem('gn_ck_escala') !== 'antigo' && (window.matchMedia('(max-width: 767px)').matches || pc()); } catch (e) { return false; } }
+  function pc() { return !!(window._chkPc && window._chkPc.on()) && localStorage.getItem('gn_ck_escala') !== 'antigo'; }
+  var sel = null;   // computador: o dia mostrado ao lado, { k: semana, d: dia }
   function trab(s) { return ESCALA_PRESENTE_SET.has(s); }
   function st(f, d) { return (f.dias || [])[d] || 'PRESENTE'; }
   function hora(h) { return String(h || '').replace(/^0(\d)/, '$1').replace(':00', ''); }
@@ -49,6 +51,10 @@
     var html = '<div class="es-dias">' + w.days.map(function (x, i) {
       return '<button type="button" data-dia="' + i + '" aria-pressed="' + (i === d) + '"' + (iso(x) === hojeLocal() ? ' class="hj"' : '') + '>' + x.nome.slice(0, 3) + '<b>' + dois(x.d) + '</b><span>' + (fechada(x) ? '<span title="Loja fechada">🚫</span>' : conta(i) + ' 👤') + '</span></button>';
     }).join('') + '</div>';
+    return html + doDiaTodo(w, funcs, d);
+  }
+  function doDiaTodo(w, funcs, d) {
+    var html = '';
     if (fechada(w.days[d])) html += '<div class="es-nota forte">Loja fechada neste dia.</div>';
     porFuncao(funcs).forEach(function (g) {
       var t = g[1].filter(function (f) { return trab(st(f, d)); }).sort(function (a, b) {
@@ -77,7 +83,38 @@
         }).join('');
       }).join('') + '<div class="es-nota">FG folga · ✕ falta · AT atestado · FE férias · BH banco de horas</div>';
   }
-  async function mensal(w) {
+  // ── Computador ──
+  function semanaPc(w, funcs, k) {
+    var h0 = hojeLocal(), d0 = w.days.findIndex(function (d) { return iso(d) === h0; }), P = window._chkPc;
+    return '<div class="p3-t">' + P.dias(w.days, d0, function (x, i) { return { sel: sel && sel.k === k && sel.d === i, n: fechada(x) ? '🚫' : funcs.filter(function (f) { return trab(st(f, i)); }).length, k: k }; }) +
+      porFuncao(funcs).map(function (g) {
+        return '<div class="p3-g"><span>' + esc(g[0]) + '</span><span>' + g[1].length + '</span></div>' + g[1].slice().sort(function (a, b) { return gnCmpNome(a.nome, b.nome); }).map(function (f) {
+          var abre = k === comissoesWeekIdx, hs = _calcHorasSemanais(f), t = abre ? 'button' : 'div';
+          return '<' + t + (abre ? ' type="button" data-ficha="' + comissoesWD.funcs.indexOf(f) + '" title="Abrir a ficha em Equipe"' : '') + ' class="p3-r"><span class="p3-n"><b>' + esc(String(f.nome).trim()) + '</b></span>' + P.semana(f, d0) + '<span class="p3-h">' + esc(hs || '') + '</span></' + t + '>';
+        }).join('');
+      }).join('') + '</div><div class="es-nota" style="margin-top:10px">FG folga · ✕ falta · AT atestado · FE férias · BH banco de horas. Folga e horário se mudam em Equipe.</div>';
+  }
+  function mesPc(m) {
+    if (!m.nomes.length) return '<div class="es-nota">Sem funcionários no mês.</div>';
+    var h0 = hojeLocal(), L = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'], est = '--n:' + m.dias.length;
+    return '<div class="p3-t p3-mes" style="' + est + '"><div class="p3-r p3-cab"><span class="p3-n">Pessoa</span>' + m.dias.map(function (d) {
+      return '<button type="button" data-dk="' + d.k + '" data-dd="' + d.i + '" aria-pressed="' + !!(sel && sel.k === d.k && sel.d === d.i) + '"' + (iso(d) === h0 ? ' class="hj"' : '') + ' title="' + dois(d.d) + '/' + dois(d.m) + (fechada(d) ? ', loja fechada' : '') + '">' + L[new Date(d.y, d.m - 1, d.d, 12).getDay()] + '<b>' + d.d + '</b></button>';
+    }).join('') + '</div>' + m.nomes.map(function (n) {
+      var p = m.pessoas[n];
+      return '<div class="p3-r"><span class="p3-n"><b>' + esc(p.nome) + '</b></span>' + m.dias.map(function (d) {
+        var s = p.d[d.d]; return '<i class="' + (s ? classe(s) : '') + (iso(d) === h0 ? ' hj' : '') + '" title="' + esc(p.nome + ', ' + dois(d.d) + '/' + dois(d.m) + ': ' + (s ? nomeSt(s) : 'sem escala')) + '">' + (!s ? '–' : s === 'PRESENTE' ? '✓' : s === 'FALTA' ? '✕' : COMISSOES_STATUS_ABREV[s] || esc(s.slice(0, 2))) + '</i>';
+      }).join('') + '</div>';
+    }).join('') + '</div><div class="es-nota" style="margin-top:10px">✓ trabalha · FG folga · ✕ falta · AT atestado · FE férias · BH banco de horas</div>';
+  }
+  async function ladoPc(n) {
+    var el = id('es-lado'); if (!el) { el = document.createElement('aside'); el.id = 'es-lado'; el.setAttribute('aria-label', 'Quem trabalha no dia'); document.body.appendChild(el); }
+    if (!sel) { el.innerHTML = ''; return; }
+    var w = COMISSOES_CAL[sel.k], d = w.days[sel.d], fs = _escalaFuncsAtivos((await semana(sel.k)).funcs); if (n !== ped) return;
+    var t = fs.filter(function (f) { return trab(st(f, sel.d)); }).length, y = el.scrollTop;
+    el.innerHTML = '<h3>' + esc(d.nome) + ', ' + dois(d.d) + '/' + dois(d.m) + (iso(d) === hojeLocal() ? ' · hoje' : '') + '</h3><p class="es-nota">' + t + (t === 1 ? ' trabalha, ' : ' trabalham, ') + (fs.length - t) + ' não</p>' + doDiaTodo(w, fs, sel.d);
+    el.scrollTop = y;
+  }
+  async function dadosMes(w) {
     var dias = [], pessoas = {}, dono = {};   // dono: cada nome já visto → a pessoa
     for (var k = 0; k < COMISSOES_CAL.length; k++) {
       var s = COMISSOES_CAL[k]; if (!s.days.some(function (d) { return d.m === w.month && d.y === w.ano; })) continue;
@@ -94,9 +131,13 @@
         p.setor = p.setor || f.setor || ''; p.horario = p.horario || f.horario || '';
         s.days.forEach(function (d, i) { if (d.m === w.month && d.y === w.ano) p.d[d.d] = st(f, i); });
       });
-      s.days.forEach(function (d) { if (d.m === w.month && d.y === w.ano) dias.push(d); });
+      s.days.forEach(function (d) { if (d.m === w.month && d.y === w.ano) dias.push(Object.assign({ k: k, i: s.days.indexOf(d) }, d)); });
     }
-    var nomes = Object.keys(pessoas).sort(function (a, b) { return gnCmpNome(pessoas[a].nome, pessoas[b].nome); }); if (!nomes.length) return '<div class="es-nota">Sem funcionários no mês.</div>';
+    var nomes = Object.keys(pessoas).sort(function (a, b) { return gnCmpNome(pessoas[a].nome, pessoas[b].nome); });
+    return { dias: dias, pessoas: pessoas, dono: dono, nomes: nomes };
+  }
+  async function mensal(w) {
+    var m = await dadosMes(w), dias = m.dias, pessoas = m.pessoas, dono = m.dono, nomes = m.nomes; if (!nomes.length) return '<div class="es-nota">Sem funcionários no mês.</div>';
     if (!pessoas[quem]) quem = dono[quem] || nomes[0];
     var p = pessoas[quem], antes = dias[0].idxSem != null ? dias[0].idxSem : (new Date(dias[0].y, dias[0].m - 1, dias[0].d, 12).getDay() + 6) % 7;
     var t = dias.filter(function (d) { return trab(p.d[d.d] || ''); }).length, conta = {};
@@ -111,29 +152,32 @@
   async function desenhar() {
     var c = id('escala-container'); if (!c) return;
     if (!comissoesWD || comissoesWeekIdx == null) { c.innerHTML = '<div class="es-nota">Selecione uma semana para ver a escala.</div>'; return; }
-    if (aberta !== LOJA + '|' + comissoesWeekIdx) { aberta = LOJA + '|' + comissoesWeekIdx; vista = comissoesWeekIdx; escalaDiaIdx = null; }
+    if (aberta !== LOJA + '|' + comissoesWeekIdx) { aberta = LOJA + '|' + comissoesWeekIdx; vista = comissoesWeekIdx; escalaDiaIdx = null; sel = null; }
+    if (pc() && !sel) { var hj = COMISSOES_CAL[vista].days.findIndex(function (d) { return iso(d) === hojeLocal(); }); sel = { k: vista, d: Math.max(0, hj) }; }
     ['diaria', 'semanal', 'mensal'].forEach(function (m) { if (m !== escalaModo) id('escala-modo-' + m).style.color = 'var(--t1)'; });
     var n = ++ped, w = COMISSOES_CAL[vista], fora = vista !== comissoesWeekIdx, html, rot;
     try {
       if ((escalaModo === 'mensal' || fora) && !escalaAllData) c.innerHTML = '<div class="es-nota">Carregando…</div>';
-      if (escalaModo === 'mensal') { rot = w.mesNome + ' de ' + w.ano; html = nav(rot) + await mensal(w); }
+      if (escalaModo === 'mensal') { rot = w.mesNome + ' de ' + w.ano; html = nav(rot) + (pc() ? mesPc(await dadosMes(w)) : await mensal(w)); }
       else {
         var s = await semana(vista), funcs = _escalaFuncsAtivos(s.funcs), h = hojeIdx();
         rot = periodo(w) + (vista === h ? ' · esta semana' : vista === h + 1 ? ' · a próxima' : vista === h - 1 ? ' · a passada' : '');
         html = nav(rot, (s.salva ? '' : 'Esta semana ainda não foi aberta: é a previsão pela escala de agora. ') + (fora ? '<button type="button" data-es="0">Voltar para ' + esc(periodo(COMISSOES_CAL[comissoesWeekIdx])) + '</button> O relatório é sempre o dessa semana.' : '')) +
-          (funcs.length ? (escalaModo === 'diaria' ? dia(w, funcs) : semanal(w, funcs)) : '<div class="es-nota">Nenhum funcionário cadastrado.</div>');
+          (funcs.length ? (pc() ? semanaPc(w, funcs, vista) : escalaModo === 'diaria' ? dia(w, funcs) : semanal(w, funcs)) : '<div class="es-nota">Nenhum funcionário cadastrado.</div>');
       }
     } catch (e) {
       if (window.gnLogError) window.gnLogError('chk-escala', e);
       html = nav(periodo(w)) + '<div class="es-nota forte">Não deu para ler a escala agora. Confira a internet e toque de novo.</div>';
     }
-    if (n === ped && ligado()) c.innerHTML = html;
+    if (n !== ped || !ligado()) return;
+    c.innerHTML = html;
+    if (pc()) try { await ladoPc(n); } catch (e) { if (window.gnLogError) window.gnLogError('chk-escala-lado', e); }
   }
   function andar(n) {
     if (!n) vista = comissoesWeekIdx;
     else if (escalaModo !== 'mensal') vista = Math.min(COMISSOES_CAL.length - 1, Math.max(0, vista + n));
     else { var w = COMISSOES_CAL[vista], k = vista; while (COMISSOES_CAL[k] && COMISSOES_CAL[k].month === w.month && COMISSOES_CAL[k].ano === w.ano) k += n; if (COMISSOES_CAL[k]) vista = k; }
-    escalaDiaIdx = vista === hojeIdx() ? null : 0;
+    escalaDiaIdx = vista === hojeIdx() ? null : 0; sel = null;
     desenhar();
   }
   function botaoSalarios() {
@@ -148,7 +192,8 @@
 
   var css = `
   #es-sal{display:none}
-  @media (max-width:767px){
+  #es-lado{display:none}
+  @media screen and (max-width:767px),screen and (min-width:1100px){
     .es-on .es-some,.es-on #escala-dia-sel,.es-on #card-salarios-setor.es-fecha{display:none!important}
     .es-on #tab-escala [id^="escala-modo-"]{min-height:44px;font-size:14px!important;border-radius:12px!important}
     .es-on #tab-escala .btn-secondary{min-height:44px;font-size:13px!important}
@@ -185,6 +230,18 @@
     .es-7 i.hj{box-shadow:inset 0 0 0 2px var(--t1)}
     .es-quem{display:block;font-size:14px;font-weight:600;margin:0 0 10px;color:var(--t1)}
     .es-quem select{display:block;width:100%;height:46px;margin-top:4px;border:1px solid var(--b2);border-radius:10px;background:var(--s2);color:var(--t1);padding:0 12px;font-size:16px;font-family:inherit;box-sizing:border-box}
+  }
+  @media screen and (min-width:1100px){
+    .pc3-escala #es-lado{display:block;position:fixed;top:0;right:0;bottom:0;width:var(--lado);box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;background:var(--s2);border-left:1px solid var(--b2);padding:18px 16px 24px;z-index:42;scrollbar-width:thin}
+    .pc3-escala #cpc-lado{display:none!important}
+    #es-lado h3{font-size:20px;font-weight:850;margin:0 0 2px;color:var(--t1);letter-spacing:-.3px}
+    #es-lado .es-lista{border:0;border-radius:0;background:none}
+    #es-lado .es-lista > div{padding:7px 2px}
+    #es-lado .es-g{margin:16px 2px 2px}
+    .pc3-escala #escala-modo-diaria,.pc3-escala #tab-escala > div:first-child > div{display:none}
+    .pc3-escala #tab-escala > div:first-child{justify-content:flex-end!important;margin-bottom:-44px!important;height:44px}
+    .pc3-escala #tab-escala > div:nth-child(2){max-width:320px;margin-bottom:14px!important;position:relative}
+    .pc3-escala .es-nav{max-width:520px}
   }`;
 
   function iniciar() {
@@ -198,11 +255,13 @@
     });
     var r = window.renderEscala;
     window.renderEscala = function () {
-      if (ligado() && !comecou) { comecou = true; escalaModo = 'diaria'; }   // abre no dia de hoje
+      if (ligado() && !comecou) { comecou = true; if (!pc()) escalaModo = 'diaria'; }   // abre no dia de hoje
       var x = r.apply(this, arguments); if (ligado()) botaoSalarios(); return x;
     };
     id('escala-container').addEventListener('click', function (ev) {
       var b = ev.target.closest('button'); if (!b || !ligado()) return;
+      if (b.dataset.ficha) { window._chkPc.ficha(b.dataset.ficha); return; }
+      if (b.dataset.dk) { sel = { k: Number(b.dataset.dk), d: Number(b.dataset.dd) }; desenhar(); return; }
       if (b.dataset.es) andar(Number(b.dataset.es)); else if (b.dataset.dia) { escalaDiaIdx = Number(b.dataset.dia); desenhar(); }
     });
     id('escala-container').addEventListener('change', function (ev) { if (ev.target.id === 'es-quem') { quem = ev.target.value; desenhar(); } });
