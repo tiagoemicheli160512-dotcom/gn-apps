@@ -158,6 +158,8 @@
     atualizar();
   };
   window._ljMenuAtualizar = atualizar;
+  // O computador (gn-lojas-central.js) usa a mesma lista de abas, a mesma permissão e as mesmas cores de aviso.
+  window._ljMenu = { visivel: visivel, temAviso: temAviso, corAviso: corAviso, peso: peso, logado: logado, menu: MENU, mais: MAIS };
   window._ljMenuParte = function () { return document.body.classList.contains('ljm-on') ? abaAtual() : 'antigo'; };
 
   // O render() de sempre redesenha a aba, liga/desliga botões do #nav e acende os pontinhos;
