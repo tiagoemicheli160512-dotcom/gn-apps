@@ -283,6 +283,38 @@
   ${D} #clm-seg button.on{background:var(--dq-cheio);color:var(--dq-sobre)}
   ${D} #clm-seg button.on *{color:inherit}
   ${D} :is(#display-total,.dados-hoje-item input,.kpi-value:not([style*="color:"])){color:var(--dq-txt)!important}
+  `, rh: `
+  /* RH: nomes próprios de cor (--bg, --surf, --muted...). O destaque é o azul dele; é um app da rede, sem cor de loja */
+  ${M}{--cor:#1F6FEB}
+  ${ESC}{--mt-fundo:none;--bg:#1D2025;--surf:#2A2E35;--surf2:#363C45;--border:rgba(222,230,240,.2);--muted:#C3CAD4;--text:#F6F7F9;--cinza:#C3CAD4;
+    --green:#7FEDB3;--red:#FFB9B9;--amber:#FFCB57;--teal:#B3CAFF}
+  ${CLA}{--mt-fundo:none;--bg:#CBCFD5;--surf:#E9EBEE;--surf2:#DBDEE3;--border:rgba(28,34,44,.24);--muted:#3E454F;--text:#14171C;--cinza:#3E454F;
+    --accent:#0B57D0;--green:#0A5226;--red:#8C1212;--amber:#713600;--teal:#17358F}
+  ${M} body.rhc-on{--border:var(--b2);--b3:var(--b2);--muted:var(--t3);--mut2:var(--t3);--sobe:var(--mt-liso);--rhc-azul:var(--txt-blue);--rhc-amar:var(--txt-amber);--rhc-verm:var(--txt-red);--rhc-verd:var(--txt-green);--rhc-roxo:var(--txt-purple);--rhc-lar:var(--txt-orange)}
+  ${M} :is(.nav-btn.ativo,.sidebar-link.active,.fin-total,.stat.b .stat-val,.guia-ui,[style^="color:var(--accent)"],[style*=";color:var(--accent)"],[style*="; color:var(--accent)"]){color:var(--mt-marca,var(--txt-blue))!important}
+  ${ESC} [style*="color:#ec4899"]{color:#FFB3DA!important} ${CLA} [style*="color:#ec4899"]{color:#8A1458!important}
+  ${M} .day-BH{color:var(--txt-purple)} ${M} .day-S{color:var(--txt-orange)}
+  ${M} #toast.ok{background:#1A7F37} ${M} #toast.err{background:#B42318}
+
+  ${M} .stat,${M} body.rhc-on .stat{background:var(--mt-sulco),var(--mt-cone);border-color:var(--mt-borda);box-shadow:var(--mt-sobe)}
+  ${M} .stat[style*="background:rgba"]{background:var(--mt-sulco),var(--mt-cone)!important}
+  ${M} #content [style*="color:#e74c3c"]:not([style*="background:#"]){color:var(--txt-red)!important}
+  ${M} :is(.card,.loja-card,.comp-card,.doss-card,.week-nav){border-color:var(--mt-borda);box-shadow:var(--mt-liso)}
+
+  /* menu de baixo e colunas: escuros nos dois metais */
+  ${M} :is(.nav-bottom,#sidebar-nav,#rhc-col){--surf:#2A2E35;--surf2:#363C45;--border:rgba(222,230,240,.2);--muted:#C3CAD4;--text:#F6F7F9;--txt-blue:#B3CAFF;--accent:#5B9BFF;color:var(--text)}
+  ${M} .nav-bottom{background:linear-gradient(180deg,#32373F,#22262C);border-top-color:#565E69}
+  ${M} body.rhc-on #rhc-col{background:linear-gradient(90deg,#22262C,#2B3037);border-right-color:#565E69}
+
+  /* uma cor só */
+  ${D} body{--accent:var(--dq-cheio)}
+  ${DL} :is(.nav-bottom,#sidebar-nav,#rhc-col){--accent:#FF9F66;--mt-marca:#FF9F66}
+  ${DJ} :is(.nav-bottom,#sidebar-nav,#rhc-col){--accent:color-mix(in srgb,var(--dq) 60%,#FFF);--mt-marca:color-mix(in srgb,var(--dq) 40%,#FFF)}
+  ${D} :is(.btn-pri,.login-btn,.ftab.ativo,#rhc-abas button.on){color:var(--dq-sobre)!important}
+  ${D} #content button:not(:where(.btn-danger,.ftab,[onclick*="exclu" i],[onclick*="remov" i],[onclick*="apag" i],[onclick*="delet" i],[onclick*="recus" i])):is([style*="background:#"],[style*="background:linear"]){background:var(--dq-cheio)!important;color:var(--dq-sobre)!important}
+  ${D} #content button:not(:where(.btn-danger,.ftab,[onclick*="exclu" i],[onclick*="remov" i],[onclick*="apag" i],[onclick*="delet" i],[onclick*="recus" i]))[style*="background:rgba("]{background:color-mix(in srgb,var(--dq) 20%,var(--s2))!important;border-color:color-mix(in srgb,var(--dq) 60%,transparent)!important;color:var(--dq-txt)!important}
+  ${D} :is(.ftab:not(.ativo),.week-nav button,.hdr-refresh,.btn-sec,#rhc-abas button:not(.on)){color:var(--dq-txt);border-color:color-mix(in srgb,var(--dq) 45%,var(--b2))}
+  ${D} :is(.stat:not(.g):not(.r):not(.a) .stat-val:not([style*="color:"]),.loja-metric-val:not([style*="color:"]),.doss-stat-val:not([style*="color:"])){color:var(--dq-txt)}
   ` };
   (function () {
     if (doc.getElementById('gn-metal-css')) return;
@@ -353,7 +385,7 @@
   function abrir(quem) {
     fechar(); volta = quem || null;
     var j = doc.createElement('div'); j.id = 'gn-tons';
-    j.innerHTML = '<div role="dialog" aria-modal="true" aria-labelledby="gn-tons-t"><h2 id="gn-tons-t">Cor do app</h2><p>Vale para este aparelho. O metal está no Painel, na Home, no Lojas e no Check-list; nos outros apps fica o claro ou o escuro.</p>' +
+    j.innerHTML = '<div role="dialog" aria-modal="true" aria-labelledby="gn-tons-t"><h2 id="gn-tons-t">Cor do app</h2><p>Vale para este aparelho. O metal está no Painel, na Home, no Lojas, no Check-list e no RH; nos outros apps fica o claro ou o escuro.</p>' +
       '<div class="op" role="radiogroup" aria-labelledby="gn-tons-t">' + TONS.map(function (t) {
         return '<button type="button" role="radio" aria-checked="false" data-tom="' + t[0] + '"><i style="background:' + t[2] + '"></i><b>' + t[1] + '</b></button>'; }).join('') +
       '</div><div class="cor"><h3 id="gn-tons-c">Botões e números</h3><div class="op" role="radiogroup" aria-labelledby="gn-tons-c">' + CORES.map(function (c) {
