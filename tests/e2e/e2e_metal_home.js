@@ -125,6 +125,14 @@ const GERENTE = { id: 7, nome: 'Ana', cargo: 'gerente', loja: 'BANGU', permissoe
       for (const a of abas) { await page.evaluate(a => { _setDashTab(a); __dados(); renderDashboard(); }, a); await page.waitForTimeout(40); await medir(a); }
       check(n + abas.length + ' abas medidas', abas.length >= 30, abas);
     } else { await medir('home'); if (w < 768) for (const a of ['hoje', 'numeros', 'equipe', 'apps']) { await page.evaluate(a => _homeMenuIr(a), a); await medir(a); } }
+    // Jeitos de escrever cor que escapavam: posta pelo JS (vira rgb), quebra de linha antes, véu da mesma cor, fundo t4.
+    const escapa = await page.evaluate(() => { const h = document.createElement('div'); h.style.cssText = 'position:fixed;left:0;top:0;z-index:99999;background:var(--s2)';
+      h.innerHTML = '<p>js</p><p style="font-size:9px;\n      color:#B45309">linha</p><p style="color:#dc2626;background:#dc262614">véu</p><p style="background:var(--t4);color:var(--t1)">chip</p><p style="background:#fff;color:#dc2626">fundo próprio</p>';
+      document.body.appendChild(h); h.children[0].style.color = '#15803d'; const c = ['metal-claro', 'metal-escuro'].map(t => { gnTema.escolher(t); const g = [...h.children].map(e => getComputedStyle(e)); const r = getComputedStyle(document.documentElement);
+        const d = document.createElement('i'); document.body.appendChild(d); const tk = k => { d.style.color = 'var(' + k + ')'; return getComputedStyle(d).color; };
+        const ok = [g[0].color === tk('--txt-green'), g[1].color === tk('--txt-amber'), g[2].color === tk('--txt-red'), g[3].backgroundColor === tk('--s5'), g[4].color === 'rgb(220, 38, 38)']; d.remove(); return ok; });
+      h.remove(); return c; });
+    check(n + 'cor escrita de outro jeito também fica legível; fundo próprio não muda', escapa.every(l => l.every(Boolean)), escapa);
     check(n + 'nenhum texto ficou ilegível por causa do metal', !piorou.length, piorou.slice(0, 6));
     await page.evaluate(() => { gnTema.escolher('metal-claro'); dispatchEvent(new Event('beforeprint')); }); const imp = (await est(page)).ac;
     await page.evaluate(() => dispatchEvent(new Event('afterprint')));

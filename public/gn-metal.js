@@ -30,7 +30,8 @@
      quem tem fundo próprio, ou está dentro de quem tem: ali a cor já foi escolhida pro fundo. */
   var TINTAS = [
     ['--mt-cor-txt', ['var(--cor)']],
-    ['--txt-orange', ['var(--gn)', '#E8580A', '#EA580C', '#F97316', '#C2410C']],
+    ['--txt-orange', ['var(--gn)']],
+    ['--txt-orange', ['#E8580A', '#EA580C', '#F97316', '#C2410C']],
     ['--txt-green', ['#15803d', '#16a34a', '#22c55e', '#059669', '#10b981', '#0f766e', '#047857', '#166534']],
     ['--txt-red', ['#dc2626', '#ef4444', '#f87171', '#b91c1c', '#991b1b', '#c0392b', '#cf222e']],
     ['--txt-amber', ['#b45309', '#d97706', '#f59e0b', '#92400e', '#ca8a04']],
@@ -38,12 +39,28 @@
     ['--txt-purple', ['#7c3aed', '#6d28d9', '#8b5cf6', '#a855f7']],
     ['--t3', ['#888', '#888888', '#777', '#6b7280', '#64748b', '#949dac', '#a8afbb', '#9aa0a6']]
   ];
+  function rgb(h) {
+    if (h.length === 4) h = '#' + h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
+    return 'rgb(' + [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); }).join(', ') + ')';
+  }
   function tintas() {
+    /* porteiro: só quem tem cor escrita à mão passa pela lista comprida (celular simples agradece) */
+    var mao = ':is([style*="olor:#"],[style*="olor: #"],[style*="olor: rgb("])';
     var fundo = '[style*="background:#" i],[style*="background: rgb("],[style*="gradient(" i]';
     return TINTAS.map(function (t) {
-      var alvos = [];
-      t[1].forEach(function (c) { ['[style^="color:', '[style*=";color:', '[style*="; color:', '[style*=" color: ', '[style^="color: '].forEach(function (p) { alvos.push(p + c + '" i]'); }); });
-      return M + ' :is(' + alvos.join(',') + '):not(' + fundo + ',:is(' + fundo + ') *,.hero-ilustra *){color:var(' + t[0] + ')!important}';
+      var alvos = [], veus = [];
+      function cor(c) { return ['[style^="color:' + c, '[style*=";color:' + c, '[style*=" color:' + c, '[style*=" color: ' + c, '[style^="color: ' + c].map(function (x) { return x + '" i]'; }); }
+      t[1].forEach(function (c) {
+        alvos = alvos.concat(cor(c));
+        if (c[0] !== '#') return;
+        /* cor posta pelo JS (el.style.color='#15803d') vira rgb() no atributo */
+        alvos.push('[style^="color: ' + rgb(c) + '"]', '[style*="; color: ' + rgb(c) + '"]');
+        /* fundo da MESMA cor da letra só pode ser véu transparente ("#dc262614"): a letra troca junto */
+        if (c.length === 7) veus.push(':is(' + cor(c).join(',') + ')[style*="background:' + c + '" i]');
+      });
+      var troca = '{color:var(' + t[0] + ')!important}';
+      return M + ' ' + (t[1][0][0] === '#' ? mao : '') + ':is(' + alvos.join(',') + '):not(' + fundo + ',:is(' + fundo + ') *,.hero-ilustra *)' + troca +
+        (veus.length ? '\n' + M + ' ' + mao + ':is(' + veus.join(',') + '):not(:is(' + fundo + ') *)' + troca : '');
     }).join('\n');
   }
 
@@ -106,6 +123,9 @@
   ${ESC} .hdr-gn{color:var(--mt-cor-txt)}
   ${CLA} .hdr-gn{color:color-mix(in srgb,var(--cor) 62%,#000)}
   ${ESC} #hb-anel circle + circle{stroke:color-mix(in srgb,var(--cor) 70%,#fff)}
+  ${M} .ts-lbl{color:var(--t3)}
+  /* o t4 dos metais é cor de letra; como fundo (dia do calendário, chip) o texto sumia em cima */
+  ${M} [style*="background:var(--t4)"]{background-color:var(--s5)!important}
   ${tintas()}
 
   /* escolha do tom (não depende do metal estar ligado) */
