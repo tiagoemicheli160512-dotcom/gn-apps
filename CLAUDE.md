@@ -2158,6 +2158,8 @@ Testes: `e2e_home_letras.js`, `e2e_letras_chk_lojas.js`, `e2e_letras_outros_apps
   semana; cebola de Bangu e Coca da Boulevard (20/07) com preço de saco/caixa.
 - **Barril** (`_nfFatorItem`): a nota da Ambev já vem em litros; preço abaixo de `NF_BARRIL_LITRO_MAX` não multiplica por 50.
   A do chopp de vinho vem em barris e multiplica. 71 notas corrigidas (500 L no lugar de 25.000; o dinheiro não muda).
+- **Toucinho** (`FATOR_NUNCA`, 31/12/2026): é comprado e contado em quilo; um ×160 gravado numa loja se espalhou para todas (os fatores de todas as
+  linhas se juntam) e 100 kg viravam 16.000. 11 notas corrigidas (`TOUCINHO_QTD_CORRIGIDA`; o dinheiro não mudou). Teste: `e2e_nf_chopp_acento.js`.
 - Leituras de contagem e de recebidos passam por `_sbRequestTudo` (páginas de 1.000, ordem com desempate por `id`).
 - 185 recebimentos dobrados de jul/ago removidos (backup 119, `RECEBIMENTO_DOBRADO_REMOVIDO`): inflavam o 💲 Preços.
 Teste: `e2e_lojas_preco_da_caixa.js`.

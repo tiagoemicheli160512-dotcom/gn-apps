@@ -81,6 +81,17 @@ const xml = (itens) => `<?xml version="1.0" encoding="UTF-8"?><nfeProc><NFe><inf
   // (nome sem item no catálogo: com item, a sugestão do catálogo já leva pro nome cadastrado)
   check('XML "ZZ XPTÓ ÇAÇÁ" (sem vínculo) entra com a grafia mais lançada na Bangu', g.some(e => e.insumo === 'ZZ XPTO CACA') && g.length === 2, g);
 
+  // ── Toucinho (31/12/2026): vem em KG; um ×160 gravado numa loja se espalhou e 2 kg viravam 320 ──
+  await page.evaluate(() => { entradasAll = {}; estIniAll = {}; Object.assign(nfMapeamentos, { 'TOUCINHO C PELE TRAD RESF SEM OSSO': 'TOUCINHO FRESCO CX 20 KG', 'AGUA POUSO ALTO GAS': 'AGUA COM GAS' });
+    Object.assign(fatoresConversao, { 'TOUCINHO FRESCO CX 20 KG': 160, TOUCINHO: 160, 'AGUA COM GAS': 12 }); });
+  await importar(['TOUCINHO C PELE TRAD RESF SEM OSSO', 'AGUA POUSO ALTO GAS']);
+  const tc = await page.evaluate(() => {
+    document.querySelectorAll('#modalMatchNF input[id^=nfChk_]').forEach(c => { c.checked = true; }); confirmarMatchNF();
+    const k = 'BANGU|2026-11-30', a = n => (entradasAll[k] || []).find(e => e.insumo === n) || {}, t = a('TOUCINHO FRESCO CX 20 KG'), g = a('AGUA COM GAS');
+    return [t.qtd, t.custoUnit, (estIniAll[k] || {})['TOUCINHO FRESCO CX 20 KG'], g.qtd, getFator('TOUCINHO')];
+  });
+  check('toucinho entra nos quilos da nota mesmo com ×160 no aparelho; água em caixa continua ×12', JSON.stringify(tc) === '[2,650,2,24,1]', tc);
+
   // ── Lançamento à mão (addEntrada) ──
   const a = await page.evaluate(() => {
     const cad = _insumosCadastrados().find(n => /[ÁÉÍÓÚÂÊÔÃÕÇ]/.test(n));
