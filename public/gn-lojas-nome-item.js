@@ -70,5 +70,25 @@
     var kg = linha.querySelector('.ent-un-btn[data-un="KG"]');
     if (kg && emQuilo(nome)) window.setUnidadeEntrada(kg, 'KG');
   }
-  window.gnNomeItem = { sugerir: sugerir, desenhar: desenhar };
+  // Nome do FORNECEDOR escrito no campo do nome do produto na nota (31/12/2026: "VITOR" virou vínculo da couve e
+  // trocava qualquer item por ela, em todas as lojas). Pura. daNota = fornecedor digitado nesta nota (basta estar
+  // contido nele); conhecidos = outros fornecedores (só nome igual). "COCA COLA 350ML" é produto: tem palavra a mais.
+  function pal(s) { return limpo(s).split(' ').filter(function (p) { return p && !/^(E|DE|DA|DO|DAS|DOS)$/.test(p); }); }
+  function ehFornecedor(texto, daNota, conhecidos) {
+    var t = pal(texto); if (!t.length) return false;
+    if (/ (LTDA|EIRELI)( |$)/.test(' ' + limpo(texto))) return true;
+    var f = pal(daNota); if (f.length && t.every(function (p) { return f.indexOf(p) >= 0; })) return true;
+    var ch = t.slice().sort().join(' ');
+    return (conhecidos || []).some(function (c) { return pal(c).sort().join(' ') === ch; });
+  }
+  // Fornecedores que o aparelho já conhece: os do Catálogo e os das notas lançadas.
+  function conhecidos() {
+    var s = {};
+    try { getProdutosPedidoOrdenados().forEach(function (p) { if (p.fornecedor) s[p.fornecedor] = 1; }); } catch (e) { /* segue sem */ }
+    try { Object.keys(entradasAll).forEach(function (k) { (entradasAll[k] || []).forEach(function (e) { if (e && e.fornecedor) s[e.fornecedor] = 1; }); }); } catch (e) { /* segue sem */ }
+    return Object.keys(s);
+  }
+  function codigoEhFornecedor(texto) { return ehFornecedor(texto, (document.getElementById('entFornecedor') || {}).value || '', conhecidos()); }
+
+  window.gnNomeItem = { ehFornecedor: ehFornecedor, codigoEhFornecedor: codigoEhFornecedor, sugerir: sugerir, desenhar: desenhar };
 })();
