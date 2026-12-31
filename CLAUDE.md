@@ -705,6 +705,16 @@ escala (26 semanas) abre uma pergunta. **Só pergunta, nunca trava**; Esc, volta
   quem saiu, e o excluído voltava sozinho para a escala.
 Teste: `e2e_chk_antigo.js`.
 
+## Horário mudado no Check-list: "só esta semana" ou "em diante" (desde 31/12/2026)
+
+Bangu: mudava o horário na Equipe e na segunda-feira voltava o antigo. O Efetivar 5x2 grava as semanas seguintes (e o `rev5x2.hd`, de onde nasce a
+semana nova) com o horário do plano, e a Equipe só muda a semana aberta. Agora o cartão pergunta (`gn-chk-horario.js`, `_horAdiante`).
+- Quem grava as outras semanas é o banco: `rpc gn_escala_horario_adiante` (a Escala de Bangu tem 2,9 MB). Só vai o horário por dia da semana.
+- **A folga nunca muda de dia** (cuidado pedido pelo dono): entra só no dia trabalhado de cada semana; o do domingo fica no `rev5x2.hd` para a semana
+  em que a pessoa trabalha domingo. Férias, falta, atestado e meio turno ficam. Nome repetido na semana = não mexe.
+- Corrigir na presença continua valendo só o dia. Semana passada e Maglia não perguntam. Auditoria `HORARIO_EM_DIANTE`.
+Testes: `e2e_chk_horario_adiante.js` e `tests/sql/escala_horario_adiante_teste.sql`.
+
 ## Horário do estoque: seg–sex 08h–17h24 (desde 18/12/2026)
 
 Decisão do dono: o estoquista folga **sábado e domingo** (não entra no app) e de segunda a sexta

@@ -66,6 +66,7 @@
 <script src="gn-aval-acesso.js"></script>
 <script src="gn-comissoes-calendario.js"></script>
 <script src="gn-chk-antigo.js"></script>
+<script src="gn-chk-horario.js"></script>
 <script src="gn-avaliacoes-setores.js"></script>
 <script src="gn-avaliacoes-pesos.js"></script>
 <script src="gn-avisos.js"></script>
@@ -8090,10 +8091,10 @@ function renderComissoesFuncs(){
       return `<div style="display:flex;flex-direction:column;align-items:center;gap:2px;">
         <div style="font-size:11px;color:var(--t3);font-weight:700;margin-bottom:1px;">${dn}</div>
         <input type="time" value="${h.entrada||''}" title="Entrada ${dn}"
-          onchange="updComissoesHorarioDia(${i},${d},'entrada',this.value)"
+          onchange="_horMexeu(${i},${d});updComissoesHorarioDia(${i},${d},'entrada',this.value)"
           style="font-size:9px;width:100%;padding:2px 2px;text-align:center;box-sizing:border-box;">
         <input type="time" value="${h.saida||''}" title="Saída ${dn}"
-          onchange="updComissoesHorarioDia(${i},${d},'saida',this.value)"
+          onchange="_horMexeu(${i},${d});updComissoesHorarioDia(${i},${d},'saida',this.value)"
           style="font-size:9px;width:100%;padding:2px 2px;text-align:center;box-sizing:border-box;">
       </div>`;
     }).join('');
@@ -8283,6 +8284,7 @@ function renderComissoesFuncs(){
         <div style="margin-top:10px;">
           <div style="font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px;">⏰ Horário por dia${horasSemanais?` — <span style="color:var(--gn-color,#E8580A);font-weight:700;">${horasSemanais}/sem</span>`:''}</div>
           <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;">${horarioDiasHtml}</div>
+          ${_horFaixaHtml(f,i)}
         </div>
         <div style="margin-top:10px;">
           <div style="font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px;">📅 Presença semana</div>
@@ -8734,6 +8736,7 @@ function _oferecerPropagarHorarioGeral(i,v){
   };
   comissoesWD=mutator(comissoesWD);
   scheduleComissoesOp(mutator);
+  alvos.forEach(d=>_horMexeu(i,d,v));
   renderComissoesFuncs();
   _agendarRecheckEscalaPendencia();
   showToast(`⏱ Horário aplicado em ${alvos.length} dia${alvos.length>1?'s':''} — já vale na Escala`);
@@ -8816,6 +8819,54 @@ function updComissoesHorarioDia(i,diaIdx,campo,val){
   // Re-render para atualizar total de horas
   renderComissoesFuncs();
   _agendarRecheckEscalaPendencia();
+}
+/* ── "Só esta semana" ou "desta semana em diante" (gn-chk-horario.js, 31/12/2026) ─────────
+   Mudar o horário grava só a semana aberta. O que a loja mudou fica anotado aqui (loja|semana|pessoa) até ela responder
+   no próprio cartão. Semana passada e Maglia não perguntam. */
+const _horMexidos={};
+function _horChave(i){ const f=comissoesWD&&comissoesWD.funcs&&comissoesWD.funcs[i]; return f&&String(f.nome||'').trim() ? comissoesLojaKey()+'|'+comissoesWeekIdx+'|'+_comissoesNormNome(f.nome) : ''; }
+function _horMexeu(i,d,base){
+  const k=_horChave(i); if(!k) return;
+  const m=_horMexidos[k]=_horMexidos[k]||{dias:[],base:''};
+  if(!m.dias.includes(d)) m.dias.push(d);
+  if(base) m.base=base;
+}
+function _horFaixaHtml(f,i){
+  if(!window.gnChkHorario || comissoesWeekIdx==null || comissoesWeekIdx<comissoesSemIdx(hojeLocal()) || comissoesLojaKey()==='MAGLIA') return '';
+  if(!String(f.nome||'').trim() || !(f.horario_dias||[]).some(h=>gnChkHorario.vale(h))) return '';
+  return gnChkHorario.faixa(i, !!_horMexidos[_horChave(i)]);
+}
+function _horSoSemana(i){ delete _horMexidos[_horChave(i)]; renderComissoesFuncs(); showToast('⏱ Fica só nesta semana'); }
+async function _horAdiante(i){
+  const k=_horChave(i), f=comissoesWD&&comissoesWD.funcs&&comissoesWD.funcs[i]; if(!k||!f) return;
+  const m=_horMexidos[k]||{dias:[],base:''}, loja=comissoesLojaKey(), idx=comissoesWeekIdx, nome=f.nome;
+  const nomes=[nome,...(f._nomesAnteriores||[]).slice().reverse()];
+  let foi=null, enviado=null;
+  const ok=await gnChkHorario.perguntar(nome, gnChkHorario.padrao(f,m.dias), m.dias, async hd=>{
+    // O horário desta semana sobe antes: o que vai adiante não pode existir sem ele.
+    await flushComissoesOps();
+    if(comissoesOpsQueue.length) return 'Sem internet agora. O horário desta semana fica guardado com o app aberto; tente de novo quando a conexão voltar.';
+    let r;
+    try{
+      r=await fetch(`${SB_URL}/rest/v1/rpc/gn_escala_horario_adiante`,{ method:'POST', signal:AbortSignal.timeout?AbortSignal.timeout(25000):undefined,
+        headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json'},
+        body:JSON.stringify({p_loja:loja,p_idx:idx,p_nomes:nomes,p_hd:hd,p_base:m.base||null,p_por:(usuarioLogado&&usuarioLogado.nome)||LOJA}) });
+    }catch(e){ return 'A internet falhou no meio. Toque em gravar de novo: repetir não estraga nada.'; }
+    const j=r.ok ? await r.json().catch(()=>null) : null;
+    if(!j||!j.ok){ window.gnLogError&&window.gnLogError('checklist:horarioAdiante',new Error('HTTP '+r.status)); return 'Não gravou nas próximas semanas. Tente de novo.'; }
+    if(!j.aqui) return 'Não achei esta pessoa na escala (ou há dois nomes iguais). Nada foi mudado nas próximas semanas.';
+    foi=j; enviado=hd; return '';
+  });
+  if(!ok) return;
+  delete _horMexidos[k];
+  escalaAllData=null;
+  _logAuditoriaChk('HORARIO_EM_DIANTE',{nome,semana:idx,semanas:foi.semanas,horario:enviado});
+  if(comissoesLojaKey()===loja && comissoesWeekIdx===idx && comissoesWD){
+    // Só a cópia da tela (o banco já tem): sem isso a próxima pergunta mostraria o plano antigo.
+    comissoesWD={...comissoesWD, funcs:comissoesWD.funcs.map(x=>x&&x.nome===nome&&x.rev5x2&&Array.isArray(x.rev5x2.hd)?{...x,rev5x2:{...x.rev5x2,hd:x.rev5x2.hd.map((h,d)=>enviado[d]||h)}}:x)};
+  }
+  renderComissoesFuncs();
+  showToast('✅ Horário gravado desta semana em diante. As folgas não mudaram.','success');
 }
 // Debounce próprio (mais longo que o de scheduleComissoesOp/900ms) — só reavalia depois que
 // o horário digitado já teve tempo de sincronizar com a nuvem, senão a trava reapareceria
@@ -16050,6 +16101,7 @@ const HISTORICO_AUDIT_ACOES = {
   FOLGA_NO_BLOQUEIO:        { icon: '🌴', label: 'Marcou folga na tela de bloqueio', cor: '#22d3ee' },
   DOMINGO_SEM_FOLGA:        { icon: '☀️', label: 'Tirou a folga do domingo',        cor: '#f59e0b' },
   TROCA_DOMINGO_AUTORIZADA: { icon: '🔓', label: 'Autorizou troca de domingo',      cor: '#4ade80' },
+  HORARIO_EM_DIANTE:        { icon: '⏰', label: 'Mudou o horário em diante',      cor: '#4ade80' },
   EFETIVAR_ESCALA_5X2:      { icon: '✅', label: 'Efetivou a escala 5x2',            cor: '#4ade80' },
 };
 
@@ -16064,6 +16116,7 @@ function _formatarDetalhesAuditoriaChk(acao, d){
   if(!d) return '';
   try{
     if(acao==='EFETIVAR_ESCALA_5X2')      return `a partir de ${d.semana_ini||''} — ${d.pessoas||0} pessoas, validada por ${d.validado_por||''}`;
+    if(acao==='HORARIO_EM_DIANTE')        return `${d.nome||''} — ${Object.keys(d.horario||{}).map(k=>HORARIO_DIAS_NOMES[k]+' '+d.horario[k].entrada+'–'+d.horario[k].saida).join(', ')}`;
     if(acao==='DOMINGO_SEM_FOLGA')        return `${d.nome||''} — domingo ${fmtBR(d.domingo)}, ${d.seguidos} seguidos — ${d.motivo||''}`;
     if(acao==='TROCA_DOMINGO_AUTORIZADA') return `${d.nome||''} trabalha no domingo ${fmtBR(d.domingo)}${d.lugar?', '+d.lugar+' folga no lugar':''} — ${d.motivo||''}${d.detalhe?' ('+d.detalhe+')':''}`;
     if(acao==='FOLGA_NO_BLOQUEIO')        return `${d.dia||''} — ${(d.pessoas||[]).map(p=>p.nome).join(', ')}`;
