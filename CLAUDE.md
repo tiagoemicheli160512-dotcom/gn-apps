@@ -2347,6 +2347,18 @@ Pedido do dono: treinar alguém novo sem a pessoa se perder nas 35 abas; prévia
 - **Aba nova em `DASH_GRUPOS`** entra sozinha em "Ver tudo", mas precisa de uma frase em `FRASES` (a suíte cobra).
 Teste: `e2e_painel_iniciante.js`.
 
+## Painel no computador — central com avisos (layout 2027, escolhido em 31/12/2026)
+
+Pedido do dono: versões 2027 também para o computador. Entre 3 prévias (menu ao lado, tudo em cima, central com avisos) ele escolheu a **C, central com avisos**. `public/gn-painel-central.js`, só com o Painel aberto ("Todas as lojas") em tela de **1100 px ou mais**:
+
+- a barra de 224 px vira coluna de 96 px (os mesmos `#sb-modules`), com Buscar, sino, tema, senha, atualizar, Antigo e Sair (no computador o cabeçalho com esses botões é escondido, então eles não existiam);
+- 4 números numa linha, venda dia a dia sempre aberta (`window._pcLigado()` em `gn-painel-geral.js`), lojas em cartões (5 por linha; 4 abaixo de 1280 px);
+- na Visão geral, `.vg-p-hoje` e `#painel-topo` **mudam de lugar** (não são cópia) para o `<aside class="vg pc-lado">` fixo à direita. No Aba a aba a direita sai, porque a tabela precisa da largura. Depois da mudança chama `_painelTopoOrganizar()`: no lugar de sempre o `#painel-topo` fica escondido na Visão geral e o `innerText` dele sai sem quebra de linha;
+- Buscar (`/`, Ctrl+K): lojas, módulos de `#sb-modules` e `DASH_GRUPOS`, pelos caminhos de sempre (`_vgIr`, clique no botão). Não abre digitando nem com trava/folha por cima (`painelNaFrente`);
+- escuro **só enquanto o aparelho não tem `gn_tema`**, sem gravar nada; a escolha da pessoa manda.
+
+Liga embrulhando `_painelMenuAtualizar` (fim de `renderDashboard` e `showHome`). Erro na montagem volta ao layout de sempre. `gn_painel_pc = 'antigo'` (botão "Antigo", e padrão das suítes) desliga; "✨ Layout 2027" na barra antiga religa. Loja específica, celular e < 1100 px: iguais. Contas, permissões, travas e relatórios não mudaram. Teste: `e2e_painel_central.js` (51; `GN_FOTOS=pasta` guarda as telas).
+
 ## Pedidos: só grava quando o número muda (desde 28/12/2026)
 
 O `onblur` do campo de quantidade gravava mesmo sem ninguém digitar: andar pela lista regravava item por item (~20 mil gravações

@@ -218,6 +218,7 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_pd_menu')) localStorage.setItem('gn_pd_menu', 'antigo');     // idem, menu de baixo do Pedidos (gn-pedidos-menu.js)
   if (!localStorage.getItem('gn_painel_sel')) localStorage.setItem('gn_painel_sel', 'antigo'); // idem, seletor de lojas em cartões (gn-painel-seletor.js)
   if (!localStorage.getItem('gn_painel_idx')) localStorage.setItem('gn_painel_idx', 'antigo'); // idem, índice de abas do "🗂 Abas" (gn-painel-abas.js)
+  if (!localStorage.getItem('gn_painel_pc')) localStorage.setItem('gn_painel_pc', 'antigo');   // idem, Painel no computador como central (gn-painel-central.js)
   if (!localStorage.getItem('gn_painel_folha')) localStorage.setItem('gn_painel_folha', 'antigo'); // idem, linha do acompanhamento por cima (gn-painel-folha.js)
   if (!localStorage.getItem('gn_home_folha')) localStorage.setItem('gn_home_folha', 'antigo'); // idem, cards da Home da loja por cima (gn-home-folha.js)
   if (!localStorage.getItem('gn_rh_folha')) localStorage.setItem('gn_rh_folha', 'antigo');   // idem, informação do RH por cima (gn-rh-folha.js)
