@@ -1881,6 +1881,16 @@ cima (`gn-folha.js`, `#ce-folha`) em Semana, Cadastro e Papéis. **Só desenho**
 - Trava ou "Resolver" que põe `comissoesExpanded[i]` abre no lugar, com tudo à vista. A semana continua a da data do Hoje. Trocar a situação não redesenha.
 - Computador e `gn_ck_equipe = 'antigo'` (padrão das suítes) ficam como antes. Teste: `e2e_chk_equipe_ficha.js`.
 
+## Check-list › Escala e Banco no celular (desde 31/12/2026)
+
+Mesmo pedido e mesma prévia da Equipe. **Só desenham**; computador e `gn_ck_escala` / `gn_ck_banco = 'antigo'` (padrão das suítes) ficam como antes.
+- **Escala** (`public/gn-chk-escala.js`): dia por função com quantas pessoas em cada dia, semana com os 7 dias na largura da tela, mês uma pessoa por vez.
+  ‹ › olha outra semana **sem** trocar a data do Check-list e sem gravar; semana que ainda não existe aparece como previsão. Sem horário do dia, mostra
+  o do contrato e diz que é o do contrato. O Relatório continua sendo o da semana aberta.
+- **Banco** (`public/gn-chk-banco.js`): quantos passam de 8 h, lista do maior saldo para o menor, pessoa mês a mês na folha `#bk-folha`, com o Lançar horas
+  de sempre. A tabela fica no HTML: "Carregando" e "Falha ao carregar" são escritos nela, e só com tabela de verdade (`body.bk-tem`) a lista aparece.
+Testes: `e2e_chk_escala_celular.js` e `e2e_chk_banco_celular.js`.
+
 ## Caixa — menu de baixo (layout 2027, escolhido em 20/12/2026)
 
 Entre 3 prévias (menu embaixo, passo a passo, painel do caixa) o dono escolheu o **menu
