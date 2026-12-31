@@ -14,6 +14,7 @@
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
 const { MEDIDOR } = require('../fixtures/medidor_contraste');
+const COR = require('../fixtures/metal_cor');
 const HOME = process.env.ARQ_HOME || CAMINHOS.pub('gn-home.html');
 let ok = 0, falhou = 0;
 const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ : falhou++;
@@ -117,9 +118,9 @@ const GERENTE = { id: 7, nome: 'Ana', cargo: 'gerente', loja: 'BANGU', permissoe
     check(n + 'brilho nos números e no topo; lista, tabela e campo lisos', /conic/.test(v.num) && /conic/.test(v.topo) && !/conic/.test(v.lista) && !v.campo, v);
     check(n + 'a cor da loja continua (não vira laranja)', (s === MESTRE ? /facc15/i : /b81a1a/i).test(v.cor), v.cor);
     // Leitura: o que fica abaixo de 3:1 no metal e não ficava no tom de hoje correspondente.
-    const piorou = [];
+    const piorou = [], fracoCor = [];
     const medir = async onde => { const r = {}; for (const t of ['claro', 'escuro', 'metal-claro', 'metal-escuro']) { await page.evaluate(t => gnTema.escolher(t), t); r[t] = await page.evaluate(MEDIDOR); }
-      for (const t of ['claro', 'escuro']) { const tem = new Set(r[t].map(x => x.txt)); r['metal-' + t].filter(x => !tem.has(x.txt)).forEach(x => piorou.push([onde, t, x.txt, x.cor, x.r])); } };
+      for (const t of ['claro', 'escuro']) { const tem = new Set(r[t].map(x => x.txt)); r['metal-' + t].filter(x => !tem.has(x.txt)).forEach(x => piorou.push([onde, t, x.txt, x.cor, x.r])); } await COR.medir(page, onde, r, fracoCor); };
     if (s === MESTRE) {
       await medir('visão geral'); await page.evaluate(() => _vgModo('abas')); const abas = await page.evaluate(() => DASH_GRUPOS.flatMap(g => g.abas.map(a => a.k || a.id || a[0] || a)));
       for (const a of abas) { await page.evaluate(a => { _setDashTab(a); __dados(); renderDashboard(); }, a); await page.waitForTimeout(40); await medir(a); }
@@ -134,6 +135,14 @@ const GERENTE = { id: 7, nome: 'Ana', cargo: 'gerente', loja: 'BANGU', permissoe
       h.remove(); return c; });
     check(n + 'cor escrita de outro jeito também fica legível; fundo próprio não muda', escapa.every(l => l.every(Boolean)), escapa);
     check(n + 'nenhum texto ficou ilegível por causa do metal', !piorou.length, piorou.slice(0, 6));
+    check(n + 'nem com botões e números numa cor só', !fracoCor.length, fracoCor.slice(0, 6));
+    if (s === MESTRE) await page.evaluate(() => { _vgModo('geral'); __dados(); renderDashboard(); }); else if (w < 768) await page.evaluate(() => _homeMenuIr('numeros'));
+    await page.evaluate(() => scrollTo(0, 0)); await COR.conferir(page, check, n);
+    const av = await page.evaluate(() => { gnTema.escolher('metal-escuro'); const h = document.createElement('div'); h.className = 'vg-kpis'; h.innerHTML = '<div class="vg-kpi"><div class="v">1</div></div><div class="vg-kpi"><div class="v ruim">2</div></div><div class="vg-kpi"><div class="v bom">3</div></div>'; (document.querySelector('#content') || document.body).appendChild(h);
+      const c = () => [...h.querySelectorAll('.v')].map(e => getComputedStyle(e).color), a = c(); gnTema.destaque('laranja'); const b = c(); gnTema.destaque(''); h.remove(); return [a, b]; });
+    check(n + 'número comum muda de cor; o vermelho e o verde de aviso ficam', av[0][0] !== av[1][0] && av[0][1] === av[1][1] && av[0][2] === av[1][2], av);
+    const lar = await page.evaluate(() => { const e = document.createElement('b'); e.style.cssText = 'color:var(--txt-orange)'; document.body.appendChild(e); const a = getComputedStyle(e).color; gnTema.destaque('loja'); const b = getComputedStyle(e).color; gnTema.destaque(''); e.remove(); return [a, b]; });
+    check(n + 'letra laranja de aviso não vira a cor da loja', lar[0] === lar[1], lar);
     await page.evaluate(() => { gnTema.escolher('metal-claro'); dispatchEvent(new Event('beforeprint')); }); const imp = (await est(page)).ac;
     await page.evaluate(() => dispatchEvent(new Event('afterprint')));
     check(n + 'imprimir sai sem metal e volta depois', imp === null && (await est(page)).ac === 'metal', imp);

@@ -15,7 +15,12 @@ module.exports.MEDIDOR = () => {
   //   5. color(srgb r g b): o navegador devolve color-mix() nesta forma, com os canais de
   //      0 a 1. Lidos como 0-255 viravam quase preto, e um texto CLARO de verdade era
   //      acusado de 1,16:1 — o medidor reprovando a correção que ele mesmo tinha pedido.
+  //   6. oklch(): cor calculada com "from" volta nesta forma, e luz 0,8 lida como canal virava
+  //      preto. Quem converte é o próprio navegador, pintando um ponto.
+  const tela = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), okl = {};
+  const deOklch = c => { if (!okl[c]) { tela.clearRect(0, 0, 1, 1); tela.fillStyle = c; tela.fillRect(0, 0, 1, 1); okl[c] = [...tela.getImageData(0, 0, 1, 1).data].slice(0, 3); } return okl[c]; };
   const num = c => {
+    if (/^oklch\(/.test(c || '')) return deOklch(c);
     const m = (c || '').match(/[\d.]+/g) || [];
     const v = m.map(Number);
     if (/^color\(/.test(c || '') && v.length >= 3) {
