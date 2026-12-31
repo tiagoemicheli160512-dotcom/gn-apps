@@ -40,7 +40,7 @@
     body.pc-on{--pc-sobe:0 2px 0 rgba(0,0,0,.10),0 4px 10px rgba(0,0,0,.05);--pc-lado:310px}
     :root[data-tema="escuro"] body.pc-on{--pc-sobe:0 2px 0 rgba(0,0,0,.5),0 4px 10px rgba(0,0,0,.25)}
     body.pc-on.home-active{padding-left:96px}
-    body.pc-on.pc-com-lado{padding-right:var(--pc-lado)}
+    body.pc-on.pc-com-lado.home-active{padding-right:var(--pc-lado)}
 
     /* coluna de botões */
     body.pc-on.home-active #sidebar-nav{width:96px;align-items:stretch;border-right-color:var(--b2);overflow:hidden}
@@ -352,6 +352,15 @@
     document.addEventListener('keydown', tecla);
     try { window.matchMedia(MEDIA).addEventListener('change', function () { if (painelVisivel()) { try { window.renderDashboard(); } catch (e) { seguro(); } } else seguro(); }); } catch (e) {}
   }
+  // Sair: a tela de entrada não passa pelo desenho do Painel. Sem isto ela ficava com a folga da direita e no
+  // escuro. Espera a página: showLoginScreen nasce no script principal, depois deste arquivo.
+  function ligarEntrada() {
+    var entrada = window.showLoginScreen;
+    if (typeof entrada !== 'function' || entrada.__pc) return;
+    var nova = function () { var r = entrada.apply(this, arguments); seguro(); return r; };
+    nova.__pc = true; window.showLoginScreen = nova;
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ligarEntrada); else ligarEntrada();
   if (typeof window._painelMenuAtualizar === 'function') iniciar();
   else window.addEventListener('DOMContentLoaded', iniciar);
 })();

@@ -173,6 +173,9 @@ const FOTOS = process.env.GN_FOTOS;
 
   { const { ctx, page } = await abrir(1366, 650); await page.evaluate(() => document.querySelector('.vg-loja').click()); await page.waitForTimeout(250); const e = await est(page);
     check('sem escolha de tema, sair do Painel devolve o claro', !e.on && e.tema === 'claro' && e.gnTema === null, e); await ctx.close(); }
+  { const { ctx, page, erros } = await abrir(1366, 650); await page.click('.pc-acoes [data-pc="sair"]'); await page.waitForTimeout(200); const e = await est(page);
+    const l = await page.evaluate(() => { const b = document.querySelector('.login-card').getBoundingClientRect(); return { vis: b.width > 0, meio: Math.round(b.left + b.width / 2), pr: getComputedStyle(document.body).paddingRight }; });
+    check('Sair: tela de entrada no meio, clara, sem sobra da central', l.vis && Math.abs(l.meio - 683) <= 8 && l.pr === '0px' && !e.on && !e.lado && e.tema === 'claro' && !erros.length, [l, e, erros]); await ctx.close(); }
   { const { ctx, page } = await abrir(1366, 650, { gn_painel_pc: 'antigo' }); const e = await est(page);
     check('quem está no antigo abre como sempre, claro', !e.on && e.tema === 'claro' && e.nav === 224 && e.voltar, e); await ctx.close(); }
   await browser.close();

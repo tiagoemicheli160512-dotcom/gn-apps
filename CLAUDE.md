@@ -2357,7 +2357,7 @@ Pedido do dono: versões 2027 também para o computador. Entre 3 prévias (menu 
 - Buscar (`/`, Ctrl+K): lojas, módulos de `#sb-modules` e `DASH_GRUPOS`, pelos caminhos de sempre (`_vgIr`, clique no botão). Não abre digitando nem com trava/folha por cima (`painelNaFrente`);
 - escuro **só enquanto o aparelho não tem `gn_tema`**, sem gravar nada; a escolha da pessoa manda.
 
-Liga embrulhando `_painelMenuAtualizar` (fim de `renderDashboard` e `showHome`). Erro na montagem volta ao layout de sempre. `gn_painel_pc = 'antigo'` (botão "Antigo", e padrão das suítes) desliga; "✨ Layout 2027" na barra antiga religa. Loja específica, celular e < 1100 px: iguais. Contas, permissões, travas e relatórios não mudaram. Teste: `e2e_painel_central.js` (51; `GN_FOTOS=pasta` guarda as telas).
+Liga embrulhando `_painelMenuAtualizar` (fim de `renderDashboard` e `showHome`). Erro na montagem volta ao layout de sempre. `gn_painel_pc = 'antigo'` (botão "Antigo", e padrão das suítes) desliga; "✨ Layout 2027" na barra antiga religa. Loja específica, celular e < 1100 px: iguais. Contas, permissões, travas e relatórios não mudaram. Teste: `e2e_painel_central.js` (52; `GN_FOTOS=pasta` guarda as telas).
 
 ## Pedidos: só grava quando o número muda (desde 28/12/2026)
 
