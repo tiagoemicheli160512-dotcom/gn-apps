@@ -12,6 +12,8 @@ const cl = x => JSON.parse(JSON.stringify(x));
 const revs = {};
 const rev = (nome, linha) => { const t = JSON.stringify(linha), r = revs[nome] || (revs[nome] = { n: 1, t }); if (r.t !== t) { r.t = t; r.n++; } return r.n; };
 const revPedido = u => (u.match(/[?&]rev=eq\.(\d+)/) || [])[1];
+// Desde 31/12/2026 só vão as semanas mudadas, por rpc gn_comissoes_gravar.
+const aplica = (base, b) => { const n = cl(base); (b.p_tirar || []).forEach(k => delete n[k]); return Object.assign(n, b.p_mudou); };
 let conflitos = 0;
 (async()=>{const b=await chromium.launch({executablePath:C.CHROMIUM});const ctx=await b.newContext({viewport:{width:390,height:844}});await C.fixarRelogio(ctx,'2026-11-11T15:00:00');
 await ctx.addInitScript(()=>{try{localStorage.setItem('gn_chk_page_ver','9999')}catch(e){}});
@@ -19,6 +21,7 @@ let T={},d={},com={},visto=null;
 await ctx.route('**/cdn.jsdelivr.net/**',r=>r.fulfill({status:200,contentType:'application/javascript',body:LIB}));
 await ctx.route('**/rest/v1/**',async r=>{const q=r.request(),u=decodeURIComponent(q.url()),m=q.method();const t=(u.match(/v1\/([a-z_0-9]+)/)||[])[1];
  const q0=revPedido(u);const at=(m==='GET'?d[t+':GET']:(d[t+':POST']||d[t+':PATCH']))||0;
+ if(/rpc\/gn_comissoes_gravar/.test(u)){const c=cl(q.postDataJSON());await dorme(d['gn_comissoes:PATCH']||0);if(c.p_rev!==rev('com',com)){conflitos++;return js(r,{ok:false,rev:null}).catch(()=>{});}com=aplica(com,c);return js(r,{ok:true,rev:rev('com',com)}).catch(()=>{});}
  if(t==='gn_comissoes'){if(m==='GET'){const f=cl([{all_data:com,rev:rev('com',com)}]);await dorme(at);return js(r,f).catch(()=>{});}if(m==='PATCH'){const c=cl(q.postDataJSON().all_data);await dorme(at);if(q0!==undefined&&+q0!==rev('com',com)){conflitos++;return js(r,[]).catch(()=>{});}com=c;return q0!==undefined?js(r,[{rev:rev('com',com)}]).catch(()=>{}):r.fulfill({status:204,body:''}).catch(()=>{});}}
  if(T[t]!==undefined){if(m==='GET'){const f=T[t]?{...cl(T[t]),rev:rev(t,T[t])}:null;await dorme(at);const um=/pgrst\.object/.test(q.headers().accept||'');return js(r,um?f:(f?[f]:[])).catch(()=>{});}
   let c=q.postDataJSON();if(Array.isArray(c))c=c[0];c=cl(c);if(visto)visto(t,'POST');await dorme(at);if(m==='POST'&&T[t]&&!/on_conflict/.test(u)){conflitos++;return js(r,{code:'23505',message:'duplicate key'},409).catch(()=>{});}if(q0!==undefined&&(!T[t]||+q0!==rev(t,T[t]))){conflitos++;return js(r,[]).catch(()=>{});}T[t]={...(T[t]||{}),...c};return q0!==undefined?js(r,[{rev:rev(t,T[t])}]).catch(()=>{}):r.fulfill({status:204,body:''}).catch(()=>{});}

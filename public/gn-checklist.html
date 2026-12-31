@@ -3126,18 +3126,25 @@ const _comissoesLido = new WeakMap();
 // conflito, pra quem prefere refazer a própria conta (a fila da Escala).
 async function patchComissoesAllData(lojaKey, allData, umaVez){
   for(let i=0;;i++){
-    const lido = _comissoesLido.get(allData);
+    const lido = _comissoesLido.get(allData), por = (usuarioLogado&&usuarioLogado.nome)||LOJA;
+    // Retrato do que está indo AGORA: o que mudar durante o envio fica fora dele, senão o próximo envio
+    // (que só leva as semanas mudadas) acharia que já subiu.
+    const enviado = JSON.stringify(allData);
+    const g = lido && await window.gnComissoesGravar({ url:SB_URL, key:SB_KEY, loja:lojaKey, rev:lido.rev, antes:lido.texto, depois:JSON.parse(enviado), por });
+    if(g && g.ok){ _comissoesLido.set(allData, { rev: g.rev, texto: enviado }); return true; }
+    if(!g){   // sem `rev` lido, ou função fora do ar: a linha inteira, como sempre
     const res = await fetch(`${SB_URL}/rest/v1/gn_comissoes?loja=eq.${lojaKey}${lido?`&rev=eq.${lido.rev}&select=rev`:''}`,{
       method:'PATCH',
       headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json','Prefer':lido?'return=representation':'return=minimal'},
-      body: JSON.stringify({all_data:allData, updated_at:new Date().toISOString(), updated_by:(usuarioLogado&&usuarioLogado.nome)||LOJA})
+      body: '{"all_data":'+enviado+','+JSON.stringify({updated_at:new Date().toISOString(), updated_by:por}).slice(1)
     });
     if(!res.ok) throw new Error('HTTP '+res.status);
     if(!lido) return true;
     const gravou = await res.json().catch(()=>null);
     if(!Array.isArray(gravou) || gravou.length){
-      if(gravou && gravou[0] && gravou[0].rev != null) _comissoesLido.set(allData, { rev: gravou[0].rev, texto: JSON.stringify(allData) });
+      if(gravou && gravou[0] && gravou[0].rev != null) _comissoesLido.set(allData, { rev: gravou[0].rev, texto: enviado });
       return true;
+    }
     }
     if(umaVez) return false;
     if(i>=7) throw new Error('outro aparelho está gravando a Escala ao mesmo tempo');

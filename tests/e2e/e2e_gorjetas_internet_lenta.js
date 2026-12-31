@@ -12,6 +12,8 @@ const cl = x => JSON.parse(JSON.stringify(x));
 const revs = {};
 const rev = (nome, linha) => { const t = JSON.stringify(linha), r = revs[nome] || (revs[nome] = { n: 1, t }); if (r.t !== t) { r.t = t; r.n++; } return r.n; };
 const revPedido = u => (u.match(/[?&]rev=eq\.(\d+)/) || [])[1];
+// Desde 31/12/2026 só vão as semanas mudadas, por rpc gn_comissoes_gravar.
+const aplica = (base, b) => { const n = cl(base); (b.p_tirar || []).forEach(k => delete n[k]); return Object.assign(n, b.p_mudou); };
 let conflitos = 0;
 const mk=(n,i)=>({id:i,nome:n,tipo:'CLT / MENSALISTA',setor:'Salão',turno:'NOITE',horario:'16:00-00:00',dias:Array(7).fill('PRESENTE'),turnos:Array(7).fill(null)});
 const T0=Date.parse('2026-11-10T12:00:00Z');
@@ -20,6 +22,7 @@ const sem=()=>({'44':{funcs:[mk('ANA',0),mk('EDU',1),mk('BRUNO',2)],brutos:[100,
 const ctx=await b.newContext({viewport:{width:390,height:900}});await C.fixarRelogio(ctx,'2026-11-11T15:00:00');
 await ctx.route('**/cdn.jsdelivr.net/**',r=>r.fulfill({status:200,contentType:'application/javascript',body:LIB}));
 await ctx.route('**/rest/v1/**',async r=>{const u=r.request().url(),m=r.request().method();
+ if(/rpc\/gn_comissoes_gravar/.test(u)){const c=cl(r.request().postDataJSON());await dorme(gPatch);if(c.p_rev!==rev('com',srv)){conflitos++;return js(r,{ok:false,rev:null}).catch(()=>{});}srv=aplica(srv,c);return js(r,{ok:true,rev:rev('com',srv)}).catch(()=>{});}
  if(/gn_comissoes\?/.test(u)&&m==='GET'){const f=cl([{all_data:srv,...(semRev?{}:{rev:rev('com',srv)})}]);const d=gGet;await dorme(d);return js(r,f).catch(()=>{});}
  if(/gn_comissoes\?/.test(u)&&m==='PATCH'){const c=cl(r.request().postDataJSON().all_data);await dorme(gPatch);const q=revPedido(u);if(q!==undefined&&+q!==rev('com',srv)){conflitos++;return js(r,[]).catch(()=>{});}srv=c;const n=rev('com',srv);return q!==undefined?js(r,[{rev:n}]).catch(()=>{}):r.fulfill({status:204,body:''}).catch(()=>{});}
  return js(r,[]);});
