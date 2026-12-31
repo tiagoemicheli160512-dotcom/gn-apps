@@ -325,11 +325,13 @@
       return '<div class="vg-loja" onclick="_vgIr({loja:\'' + x.k + '\'})"><div class="nm"><i style="background:' + corLoja(x.k) + '"></i>' + esc(nomeLoja(x.k)) + '</div>' +
         '<div class="tr">' + (x.p !== null ? '<div class="f" style="width:' + w + '%;background:' + cor + '"></div><div class="m" style="left:calc(' + Math.min(100, rk / escala * 100) + '% - 1px)"></div>' : '') + '</div>' +
         '<div class="pc">' + (x.p !== null ? Math.round(x.p * 100) + '%' : 'sem meta') + '<small>' + brl(x.v) + '</small></div></div>';
-    }).join('') + '<div class="vg-nota">O traço preto é onde a loja deveria estar hoje: a parte da meta que os mesmos dias venderam no período anterior (na rede, ' + Math.round(ritmo * 100) + '%). Vermelho = abaixo do ritmo. Toque numa loja para abrir só ela.</div></div>';
+    }).join('') + '<div class="vg-nota">O traço na barra é onde a loja deveria estar hoje: a parte da meta que os mesmos dias venderam no período anterior (na rede, ' + Math.round(ritmo * 100) + '%). Vermelho = abaixo do ritmo. Toque numa loja para abrir só ela.</div></div>';
 
     // Venda dia a dia: recolhida numa linha no fim (abre aqui mesmo).
-    var diasHtml = '<div class="vg-rec' + (abertos.dias ? ' aberto' : '') + '" onclick="_vgAbrir(\'dias\')">📊 Venda dia a dia da semana<span class="seta">›</span></div>';
-    if (abertos.dias) {
+    // No computador (gn-painel-central.js) ela fica sempre aberta, no meio da tela.
+    var diasAbertos = abertos.dias || !!(window._pcLigado && window._pcLigado());
+    var diasHtml = '<div class="vg-rec' + (diasAbertos ? ' aberto' : '') + '" onclick="_vgAbrir(\'dias\')">📊 Venda dia a dia da semana<span class="seta">›</span></div>';
+    if (diasAbertos) {
       var dias = (_dashPer === 'sem' ? r.dates : (_weekRange(_dashSemanaOff()) || {}).dates) || [];
       var byDay = _dashFatDia || {};
       var hojeIso = (function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(new Date());
