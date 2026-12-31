@@ -17,7 +17,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function sem(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase(); }
   function nomeSt(s) { return NOMES[s] || String(s).charAt(0) + String(s).slice(1).toLowerCase(); }
-  function hora(h) { return String(h || '').replace(/^0(\d)/, '$1').replace(':00', ''); }
+  function hora(h) { return String(h || ''); }   // inteira: "00:00" encurtado virava "0" e parecia cortado (Tiago, 31/12/2026)
   function trabalha(s) { return ESCALA_PRESENTE_SET.has(s); }
   function hoje() { try { return comissoesWeekIdx === comissoesSemIdx(hojeLocal()) ? comissoesDiaIdx(hojeLocal()) : null; } catch (e) { return null; } }
   function pessoa(k) { return (comissoesWD && comissoesWD.funcs[k]) || {}; }

@@ -14,7 +14,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function on() { return !!document.body && document.body.classList.contains('cpc-on'); }
   function tem(vez) { try { return !!ABAS[vez] && localStorage.getItem(ABAS[vez]) !== 'antigo'; } catch (e) { return false; } }
-  function hora(h) { return String(h || '').replace(/^0(\d)/, '$1').replace(':00', ''); }
+  function hora(h) { return String(h || ''); }   // inteira: "00:00" encurtado virava "0" e parecia cortado (Tiago, 31/12/2026)
   function nomeSt(s) { return s === 'NÃO TRABALHADO' ? 'Não trabalhado' : s.charAt(0) + s.slice(1).toLowerCase(); }
 
   // Os 7 dias de uma pessoa: horário do dia, ou a sigla de quem não trabalha.
@@ -64,7 +64,7 @@
     .p3-t,.ce-pc #func-lista{background:var(--s2);border:1px solid var(--b2);border-radius:0 0 18px 18px;overflow:hidden;box-shadow:var(--sobe)}
     .p3-t{border-radius:18px}
     .ce-pc #ce-cab{background:var(--s2);border:1px solid var(--b2);border-bottom:0;border-radius:18px 18px 0 0}
-    .p3-r{display:grid;grid-template-columns:minmax(0,1fr) repeat(7,clamp(46px,4.7vw,96px)) 58px;gap:5px;align-items:center;width:100%;box-sizing:border-box;padding:7px 12px;border:0;border-top:1px solid var(--b2);background:none;color:var(--t1);font-family:inherit;text-align:left}
+    .p3-r{display:grid;grid-template-columns:minmax(0,1fr) repeat(7,clamp(46px,4.7vw,96px)) 72px;gap:5px;align-items:center;width:100%;box-sizing:border-box;padding:7px 12px;border:0;border-top:1px solid var(--b2);background:none;color:var(--t1);font-family:inherit;text-align:left}
     .p3-cab{border-top:0;font-size:13px;font-weight:700;color:var(--t2);text-align:center}
     .p3-cab > .p3-n{text-align:left}
     .p3-cab .hj{color:var(--t1);text-decoration:underline;text-underline-offset:4px}
@@ -76,7 +76,7 @@
     .p3-n b{display:block;font-size:14.5px;line-height:1.25;overflow-wrap:anywhere;color:var(--t1)}
     .p3-n span{display:block;font-size:13px;color:var(--t2);line-height:1.3}
     .p3-n em{font-style:normal;font-weight:700;color:var(--txt-red,#b91c1c)}
-    .p3-h{font-size:13px;color:var(--t2);text-align:center}
+    .p3-h{font-size:13px;color:var(--t2);text-align:center;white-space:nowrap}
     .p3-r i{font-style:normal;display:grid;place-content:center;min-height:38px;border-radius:9px;text-align:center;font-size:13px;font-weight:700;line-height:1.2;color:var(--t1);background:rgba(148,163,184,.12)}
     .p3-r i.p{background:rgba(16,185,129,.2)}.p3-r i.f{background:rgba(6,182,212,.2)}.p3-r i.x{background:rgba(239,68,68,.26)}
     .p3-r i.hj{box-shadow:inset 0 0 0 2px var(--t1)}
