@@ -405,6 +405,13 @@ carne), sem aviso. A coluna `rev` sobe 1 a cada UPDATE (trigger `gn_rev`): o app
   `URGENCIA`. A coluna tem que existir ANTES de o app subir (SELECT de coluna que não existe derruba tudo).
 Testes: `e2e_gravar_sem_apagar.js`, `e2e_chk_internet_lenta.js`, `e2e_gorjetas_internet_lenta.js`.
 
+**Tela que não leu o dia não apaga o banco** (31/12/2026, Norte Shopping: venda de R$ 5.711,64 virou zero e as 5 validades desmarcaram). O
+Check-list abriu com a rede travada, `loadSupabaseDay` desistiu em 30 s e o `saveAll` de 30 s gravou a tela em branco. Vazio de quem não
+leu é "não sei": sem retrato (`_chkTemRetrato`), `saveAll` compara com o dia em branco (`_chkBaseEmBranco`) e só sobe o que a loja lançou.
+- Campo novo em `CHK_COLS_REBASE` precisa do valor inicial em `state`, de onde sai o dia em branco.
+- `checklist_carnes.fat` (`_fatPraGravar`): dia aberto = a venda gravada no dia; nos outros, zero daqui não troca a venda do banco.
+Teste: `e2e_chk_abrir_internet_cai.js`.
+
 **Escala: vai só a semana que mudou** (31/12/2026, pedido do dono): cada toque reenviava o `all_data` inteiro de `gn_comissoes` (Bangu 2,9 MB,
 porque já tem 2027) e, em 3 dos 4 reinícios do banco de 28 a 30/12, foi essa gravação a primeira a travar (indício forte, não prova). Agora
 `gnComissoesGravar` (`gn-lojas-config.js`) compara com o que foi **lido** e manda só as chaves de cima mudadas (~40 KB) por

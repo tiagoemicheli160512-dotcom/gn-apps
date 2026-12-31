@@ -3513,6 +3513,9 @@ let state = {
   auditoriasPadrao: {} // { [tipoKey]: {itens:{}, finalizada, notaFinal, status, planoAcao:[]} }
 };
 
+// O dia em branco, como o app abre antes de ler o banco (ver _chkBaseEmBranco).
+const _CHK_DIA_EM_BRANCO = JSON.parse(JSON.stringify(state));
+
 // stateWeek: dados da SEMANA (acumula, não zera por dia)
 let stateWeek = {
   semanaInicio:'', carnes:{}, metaSemanal:0,
@@ -6507,8 +6510,11 @@ async function refreshManutStatus(){
 // a loja já conhece) — mas a comparação desce até o item, então duas pessoas em itens
 // diferentes do mesmo setor não se atropelam mais.
 //
-// Sem retrato (app aberto sem conexão, dia que nunca carregou), nada disto roda e a
-// mesclagem é a de antes: o defeito possível é o antigo, nunca um novo.
+// Sem retrato (app aberto com a internet travada, dia que nunca carregou), o retrato é o dia
+// EM BRANCO (_chkBaseEmBranco): o que está vazio aqui é "não li ainda", não "a loja apagou".
+// Até 31/12/2026 a mesclagem de antes valia nesse caso, e o vazio ganhava do banco: a Norte
+// Shopping abriu o Check-list com a rede caindo, a leitura do dia desistiu em 30 s e o
+// salvamento automático trocou a venda de R$ 5.711,64 por zero e desmarcou as 5 validades.
 // coluna do banco → chave em `state`. Manutenção, horas de início/fim e carnes ficam de
 // fora: já têm mesclagem própria, com regra diferente (status só avança, vale a primeira hora).
 const CHK_COLS_REBASE = {
@@ -6538,6 +6544,23 @@ function _chkBaseTirar(servRow){
   });
   _chkBase = { chave: _chkBaseChave(), cols };
 }
+// Retrato de quem ainda não leu o dia do banco: tudo como o app abre. O que a loja lançou nesse
+// meio-tempo é diferente do vazio e sobe; o que continua vazio fica com o que está no banco.
+function _chkBaseEmBranco(){
+  const cols = {};
+  Object.values(CHK_COLS_REBASE).forEach(k => { cols[k] = _chkClone(_CHK_DIA_EM_BRANCO[k]); });
+  [['checklist',SETORES_CHECKLIST],['abertura',SETORES_ABERTURA],['fechamento',SETORES_FECHAMENTO]].forEach(([g, map]) => {
+    cols[g] = {};
+    Object.keys(map).forEach(sec => {
+      cols[g][sec] = {};
+      map[sec].items.forEach((_, i) => { cols[g][sec][i] = {checked:false,naoConforme:false,problema:'',fotoBase64:'',fotoName:''}; });
+    });
+  });
+  // Excluído aqui antes de o dia carregar continua excluído: conta como "estava e eu tirei".
+  ['faltas','retiradas','entradasManuais','despesas'].forEach(k => { cols[k] = [..._pendingDelChk[k]].map(id => ({ id })); });
+  return cols;
+}
+function _chkTemRetrato(){ return !!_chkBase && _chkBase.chave === _chkBaseChave(); }
 // ── OBSERVAÇÕES DAS ABAS (17/12/2026) ────────────────────────────────────────────────
 // obs_abertura / obs_checklist / obs_fechamento não existiam em checklist_diario: o update
 // delas falhava calado e a observação nunca ficava no banco (Tiago: "Criar" as colunas).
@@ -6683,11 +6706,12 @@ function _chkRebase(local, base, serv){
 // Aplica o rebase em `state` a partir da linha do servidor. Devolve true se algo deste
 // aparelho foi atualizado com o que veio de outro.
 function _chkRebasearDia(servRow){
-  if(!_chkBase || _chkBase.chave !== _chkBaseChave() || !servRow) return false;
+  if(!servRow) return false;
+  const base = _chkTemRetrato() ? _chkBase.cols : _chkBaseEmBranco();
   let mudou = false;
   Object.entries(CHK_COLS_REBASE).forEach(([col, k]) => {
     if(!Object.prototype.hasOwnProperty.call(servRow, col)) return;
-    const novo = _chkRebase(state[k], _chkBase.cols[k], servRow[col]);
+    const novo = _chkRebase(state[k], base[k], servRow[col]);
     if(!_chkIgual(novo, state[k])){ state[k] = novo; mudou = true; }
   });
   return mudou;
@@ -6717,14 +6741,30 @@ async function _gravarLinhaSeAtual(tabela, linha, chaves, lida){
   if(error) throw error;
   return true;
 }
+// Resumo de venda da semana que vai junto das carnes. O dia aberto leva a venda que acabou de ser
+// gravada no dia (`fatDoDia`); nos outros, zero daqui nunca troca a venda que já está no banco —
+// uma tela parada desde antes do fechamento regravava zero (Bangu e Norte Shopping, 31/12/2026).
+function _fatPraGravar(ini, serv, fatDoDia){
+  const n = v => parseFloat(v) || 0, sv = serv || {};
+  const fat = {...stateWeek.fat, salao:{...stateWeek.fat.salao}, delivery:{...stateWeek.fat.delivery}, meta: stateWeek.metaSemanal};
+  DIAS_SEMANA.forEach((dk, i) => {
+    const d = new Date(ini+'T12:00:00'); d.setDate(d.getDate()+i);
+    if(fatDoDia && fatDoDia.data === toISO(d)){
+      fat.salao[dk] = n(fatDoDia.salao); fat.delivery[dk] = n(fatDoDia.delivery); fat[dk] = fat.salao[dk] + fat.delivery[dk];
+    } else if(!n(fat[dk]) && n(sv[dk])){
+      fat[dk] = sv[dk]; fat.salao[dk] = (sv.salao||{})[dk]||0; fat.delivery[dk] = (sv.delivery||{})[dk]||0;
+    }
+  });
+  return fat;
+}
 // Carnes da semana: relê, mescla e grava. A marca de "apaguei" só sai do que ESTE envio levou —
 // limpar um campo durante o envio não pode ser esquecido, senão o número velho volta.
-async function _carnesGravar(ini, fim){
+async function _carnesGravar(ini, fim, fatDoDia){
   let anterior = null;
   for(let i = 0; ; i++){
     let serv;
     try{
-      const {data, error} = await sb.from('checklist_carnes').select('carnes,rev').eq('semana_inicio',ini).eq('loja',LOJA).maybeSingle();
+      const {data, error} = await sb.from('checklist_carnes').select('carnes,fat,rev').eq('semana_inicio',ini).eq('loja',LOJA).maybeSingle();
       if(!error) serv = data || null;
     }catch(_){}
     if(serv?.carnes){
@@ -6735,7 +6775,7 @@ async function _carnesGravar(ini, fim){
     }
     const levou = new Set(_carnesLimpos);
     const linha = JSON.parse(JSON.stringify({ semana_inicio: ini, semana_fim: fim, loja: LOJA,
-      carnes: stateWeek.carnes, fat: {...stateWeek.fat, meta: stateWeek.metaSemanal} }));
+      carnes: stateWeek.carnes, fat: _fatPraGravar(ini, serv && serv.fat, fatDoDia) }));
     if(await _gravarLinhaSeAtual('checklist_carnes', linha, ['semana_inicio','loja'], serv)){
       levou.forEach(m => { const [c, k] = m.split('|'); if(((linha.carnes[c]||{})[k] ?? '') === '') _carnesLimpos.delete(m); });
       return levou;
@@ -6770,7 +6810,7 @@ async function saveAll(opts){
     // Só grava se a linha ainda for a que foi lida aqui (`rev`, ver gnLinhaMudar em
     // gn-lojas-config.js): com internet lenta, o que outro aparelho ou o Caixa gravasse entre
     // esta leitura e a gravação era apagado. Mudou no meio → relê, mescla de novo e tenta outra vez.
-    let _veioDeOutro = false, _baseEnviada, _pendNoEnvio;
+    let _veioDeOutro = false, _baseEnviada, _pendNoEnvio, _fatDoDia;
     for(let _tent = 0; ; _tent++){
     let _servRow = null, _caixaTemDados = false;
     try {
@@ -6854,6 +6894,10 @@ async function saveAll(opts){
       });
       return out;
     };
+    // Dia que este aparelho ainda não leu: "dia fechado" vazio aqui também não desfaz o do banco.
+    if(_servRow && _servRow.dia_fechado_em && !state.diaFechadoEm && !_chkTemRetrato()){
+      state.diaFechadoEm = _servRow.dia_fechado_em; state.diaFechadoPor = _servRow.dia_fechado_por || '';
+    }
     // Antes de mesclar: o que este aparelho NÃO mudou desde a última vez que esteve igual
     // ao servidor passa a valer o que está no servidor (ver _chkRebasearDia). Depois disso a
     // mesclagem de sempre roda igual — "o daqui vence" só sobra pro que foi editado aqui.
@@ -6928,6 +6972,8 @@ async function saveAll(opts){
     // de DEPOIS fazia essa edição parecer "igual ao servidor" sem ter subido, e o próximo
     // salvamento a trocava pelo valor do servidor — a mesma janela achada no Gorjetas em
     // 12/11/2026 (e2e_chk_dois_aparelhos seção 10).
+    _fatDoDia = _caixaTemDados ? { data: state.data, salao: _servRow.venda_salao, delivery: _servRow.venda_delivery }
+                               : { data: state.data, salao: state.vendaSalao, delivery: state.vendaDelivery };
     _baseEnviada = { chave: _chkBaseChave(), cols: {} };
     Object.values(CHK_COLS_REBASE).forEach(k => { _baseEnviada.cols[k] = _chkClone(state[k]); });
     if(await _gravarLinhaSeAtual('checklist_diario', _upsert, ['data_operacao','loja'], _servRow)) break;
@@ -6969,7 +7015,7 @@ async function saveAll(opts){
       // bastante a janela de corrida entre dois aparelhos editando a mesma semana (um em
       // Entradas, outro em Contagem, por exemplo): sem isso, o autosave de 30s de um
       // aparelho apagava silenciosamente campos que só o outro tinha em memória.
-      await _carnesGravar(semanaIniCarnes, semanaFimCarnes);
+      await _carnesGravar(semanaIniCarnes, semanaFimCarnes, _fatDoDia);
       // A linha subiu com as limpezas aplicadas: o registro cumpriu o papel (só das que foram
       // neste envio — ver _carnesGravar). Só aqui — numa falha de rede ele tem que continuar
       // valendo, senão a próxima mesclagem ressuscita o valor que a loja já tinha apagado.
@@ -7017,7 +7063,7 @@ async function saveAll(opts){
             stateWeek.carnes[c.key].contagem_final='';
             _carnesLimpos.add(c.key+'|contagem_final');   // apagado de propósito: o banco ainda tem
           });
-          await _carnesGravar(semanaIniCarnes, semanaFimCarnes);
+          await _carnesGravar(semanaIniCarnes, semanaFimCarnes, _fatDoDia);
           _carnesLimposSalvar();
           carneTabAtiva='inicial';
           _carneInicialEditando=false;
