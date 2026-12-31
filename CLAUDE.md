@@ -362,6 +362,7 @@ sozinho o que mudou ou foi apagado em 16 tabelas (`gn_historico`, 90 dias): o qu
 Operação › 🕓 Histórico (`gn-historico.js`), só mestre, só leitura (`rpc gn_historico_listar`, com crachá).
 - Trigger `gn_historico` (`_gn_hist_trg`). **Nunca impede a gravação**: erro nela vira aviso. Ligar/desligar tudo: `select _gn_hist_ligar(true|false)`.
   Tabela nova com lançamento de loja: pôr o nome na lista dessa função e ligar de novo, e em `ASSUNTO` na tela.
+- Em `gn_comissoes` e `gn_lojas` separa antes as chaves de cima que mudaram (31/12/2026): montar a linha inteira custava 3× a própria gravação.
 - Linha nova não é anotada (ela é a prova). Nas linhas grandes só vai o pedaço que mudou, com o caminho. Foto nunca entra.
 - "Pode ser perda" (`_gn_hist_perda`) = apagado, vazio, zero ou metade para menos. É para conferir, não é acusação: correção também aparece.
 - **Quem salvou**: `gn-lojas-config.js` embrulha o `fetch` e põe o nome logado e o app no cabeçalho `x-gn-quem` de toda gravação em
@@ -1312,6 +1313,16 @@ refeição da equipe, não perda de uma loja.
 - Entra na lista: 15+ pares loja × semana, 4+ lojas, 78% pro mesmo lado, 15%+ e R$ 100+ por semana (`REGRA`).
 - "Teria X g por venda" é a conta se a causa fosse só a ficha: pesar antes de mudar. SP e Maglia fora.
 Teste: `e2e_ficha_real.js`.
+
+## 🔎 Venda por produto (Estoque, desde 31/12/2026)
+
+DRE › 📦 Estoque › **🔎 Venda por produto** (`public/gn-venda-produto.js`), pedido do dono, **só leitura**: um ou mais produtos por semana, mês,
+trimestre (o do BI: dez–fev) ou datas; total somado em cima e cada tipo embaixo, por loja, salão × delivery, contra os mesmos dias do período anterior.
+- Pede ao banco **só os produtos escolhidos** (`itens->id->>q`), nunca a linha inteira do dia; páginas de 1.000. `q` já inclui o delivery.
+- Dia sem lançamento nunca vira zero; dia fechado aparece como "fechado". Preço = o do dia, naquela loja (`gnFichas.precoEm`). Maglia fora.
+- Item com `desde` até 30/11/2026 já vendia antes e só não era lançado: antes disso não há número nem comparação. `desde` depois = produto novo.
+- Busca por apelido da categoria ("hambúrguer" acha os LANCHINHO): `SINONIMO`. O texto do WhatsApp é o formato aprovado pelo dono em 30/12.
+Teste: `e2e_venda_produto.js`.
 
 ## 👷 Extra › ⚖️ Caixa × Pool (desde 23/12/2026)
 
