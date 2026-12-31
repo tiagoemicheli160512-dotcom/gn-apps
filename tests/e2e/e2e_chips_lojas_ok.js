@@ -40,6 +40,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
       window.gnFetchJson = async (u, h, c, fb) => {
         urls.push(u);
         const m = /(?:data|data_operacao)=eq\.(\d{4}-\d{2}-\d{2})/.exec(u); const d = m && m[1];
+        if (/gn_caixa_fechamento/.test(u) && cen.cx === 'erro') return fb;
         if (/gn_caixa_fechamento/.test(u)) return ((cen.cx || {})[d] || []).map(k => ({ loja: k, status: 'FECHADO' }));
         if (/checklist_diario/.test(u)) {
           const v = (cen.chk || {})[d];
@@ -108,6 +109,12 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
   // 8) Nada fechado e nada aberto às 13h: vermelho, como antes.
   r = await rodar('2026-12-17T13:00:00-03:00', { cx: {}, chk: { '2026-12-16': cobradas, '2026-12-17': [] } });
   check(`problema de verdade em todas: "⛔ 0/${N} lojas ok" e "💵 ${N} sem caixa de 16/12"`, lojasOk(r) === `⛔ 0/${N} lojas ok` && cxChip(r) === `💵 ${N} sem caixa de 16/12`, JSON.stringify(r.chips));
+
+  // 9) A leitura falhou (31/12/2026): não é "ninguém fechou o caixa".
+  r = await rodar('2026-12-17T13:00:00-03:00', { cx: 'erro', chk: { '2026-12-16': cobradas, '2026-12-17': cobradas } });
+  check('caixa não carregou: ninguém é cobrado, o topo diz que não conferiu e não aparece "lojas ok"', !cxChip(r) && !lojasOk(r) && r.chips.some(x => /caixa não conferido/.test(x)) && !r.cxLinhas.length, JSON.stringify(r.chips));
+  r = await rodar('2026-12-17T13:00:00-03:00', { cx: { '2026-12-16': cobradas }, chk: { '2026-12-16': cobradas, '2026-12-17': 'erro' } });
+  check('check-list de hoje não carregou: ninguém aparece "sem checklist hoje"', !lojasOk(r) && r.chips.some(x => /check-list não conferido/.test(x)) && !r.okLinhas.length, JSON.stringify(r.chips));
 
   check('nenhum erro de JavaScript', erros.length === 0, erros.join(' | '));
   await browser.close();
