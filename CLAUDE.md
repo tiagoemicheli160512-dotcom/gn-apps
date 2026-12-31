@@ -2503,7 +2503,7 @@ Desliga: `gn_pd_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `t
 ## Tons de metal no Painel e na Home (2027, desde 31/12/2026)
 
 Pedido do dono, com duas imagens: metal escuro e metal claro como opção de cor, ao lado do claro e do escuro. `public/gn-metal.js`, no `<head>`
-logo depois do `gn-tema.js` (que não mudou), por enquanto **só no `gn-home.html`**. Os outros apps entram um de cada vez, com o ok dele.
+logo depois do `gn-tema.js` (que não mudou), no `gn-home.html` e no `gn-lojas.html`. Os outros apps entram um de cada vez, com o ok dele.
 
 - Metal **não é tema novo**: é `data-acabamento="metal"` por cima do claro ou do escuro (`gn_acabamento` = `metal`; `gn_tema` continua só
   `claro`/`escuro`). App sem o `gn-metal.js` abre no claro ou escuro de sempre. Toda regra da tela começa por `[data-acabamento="metal"]`: quem
@@ -2513,4 +2513,6 @@ logo depois do `gn-tema.js` (que não mudou), por enquanto **só no `gn-home.htm
 - Cor de texto escrita à mão (`style="color:#…"`) vai para o tom legível por `TINTAS`; fica de fora quem tem fundo próprio ou está dentro de quem tem.
 - O botão 🌙 abre a escolha dos 4 tons (captura do clique em `[data-botao-tema]`). `gnTrocarTema()` continua trocando claro/escuro.
 - App novo no metal: incluir o arquivo, dar valor aos tokens próprios dele nos dois metais e tirar o texto "está no Painel e na Home" da escolha.
-Teste: `e2e_metal_home.js` (`GN_FOTOS=pasta` guarda as telas).
+- **Lojas** (depois do Painel e da Home): `<script src="gn-metal.js" data-app="lojas">`. O que é só de um app mora em `SO_DO_APP[app]` e entra só nele.
+  Lojas não tem `--cor`: o destaque segue sendo `--gn` (laranja), e o topo mostra a cor da loja por baixo da camada de metal (`.hero::before`; o medidor de contraste não enxerga essa camada).
+Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js` (`GN_FOTOS=pasta` guarda as telas).
