@@ -3,8 +3,8 @@
 // Cobra:
 //  - coluna com Home, Hoje, Rotina, Operação, Equipe, Buscar e Antigo; abas da parte no topo; todas as
 //    19 abas de antes continuam alcançáveis e abrem a mesma tela;
-//  - item da vez: Feito, Enter, Problema, Não conforme, Pular e "Não tem reservas hoje" gravam o MESMO
-//    estado que o toque na lista; tecla presa, campo em foco ou trava por cima não marcam nada;
+//  - item da vez: Feito, Problema, Não conforme, Pular e "Não tem reservas hoje" gravam o MESMO
+//    estado que o toque na lista; a tecla Enter não marca nada (o Tiago mandou tirar, 31/12/2026);
 //  - a trava da validade continua barrando o Feito; a trava de pendência continua barrando a troca de aba;
 //  - permissão por aba (checklist_abas) e Maglia escondem o que a barra antiga escondia;
 //  - direita: "O que falta hoje" é o mesmo elemento, volta ao lugar no Antigo, ao estreitar e ao imprimir;
@@ -138,21 +138,21 @@ const MEDIDOR = () => {
   check('Feito marca o item (estado e caixinha) e passa ao próximo', i0.c && i0.cb && e.vez === 'Respostas no iFood conferidas e respondidas', { i0, e });
   check('grava e carimba a hora de começo, como na lista', await page.evaluate(() => window.__salvou > 0 && !!state.iniciadoEm.abertura));
   check('os números andam juntos (topo, direita, coluna)', await page.evaluate(() => /1\/16/.test(document.querySelector('#cpc-abas [data-aba="abertura"]').textContent) && /Faltam 15/.test(document.getElementById('cpc-setores').textContent) && document.querySelector('#cpc-col [data-cpc="rotina"] i').textContent === '15'));
-  await page.evaluate(() => document.activeElement && document.activeElement.blur());
-  await page.waitForTimeout(100); await page.clock.runFor(500).catch(() => {});
+  // "Tirar o Enter" (Tiago, 31/12/2026): a tecla não marca nada, nem logo depois do clique no Feito.
+  const marcados = () => page.evaluate(() => Object.values(state.abertura.sistema).filter(v => v && v.checked).length);
   await page.keyboard.press('Enter'); await page.waitForTimeout(80);
-  check('Enter marca o item da vez', (await item(page, 'abertura', 'sistema', 1)).c);
-  await page.evaluate(() => { for (let i = 0; i < 6; i++) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, repeat: true })); }); await page.waitForTimeout(60);
-  check('tecla presa não marca vários', !(await item(page, 'abertura', 'sistema', 2)).c);
+  check('Enter logo depois do clique no Feito não marca nada', await marcados() === 1, await marcados());
+  await page.evaluate(() => document.activeElement && document.activeElement.blur()); await page.waitForTimeout(500);
+  await page.keyboard.press('Enter'); await page.waitForTimeout(80);
+  check('Enter com o item da vez à vista não marca nada', await marcados() === 1, await marcados());
+  check('o botão Feito não fala mais em Enter', await page.evaluate(() => document.querySelector('#tab-abertura [data-vez="feito"]').textContent.trim() === '✓ Feito'));
+  await page.focus('#tab-abertura [data-vez="feito"]');
+  for (let i = 0; i < 8; i++) await page.keyboard.down('Enter');   // tecla presa
+  await page.keyboard.up('Enter'); await page.waitForTimeout(80);
+  check('Enter preso com o foco no Feito marca só aquele item', await marcados() === 2 && (await item(page, 'abertura', 'sistema', 1)).c, await marcados());
   await page.focus('#obs-abertura'); await page.keyboard.press('Enter');
-  check('Enter dentro de um campo não marca nada', !(await item(page, 'abertura', 'sistema', 2)).c);
-  await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, 9999); }); await page.waitForTimeout(60);
-  await page.keyboard.press('Enter');
-  check('Enter com o item fora da tela não marca nada', !(await item(page, 'abertura', 'sistema', 2)).c);
-  await page.evaluate(() => { scrollTo(0, 0); openRelModal('abertura'); }); await page.waitForTimeout(60);
-  await page.keyboard.press('Enter');
-  check('Enter com o relatório aberto por cima não marca nada', !(await item(page, 'abertura', 'sistema', 2)).c);
-  await page.evaluate(() => closeRelModal());
+  check('Enter dentro de um campo não marca nada', await marcados() === 2);
+  await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0); });
   await page.click('#tab-abertura [data-vez="pular"]'); e = await ler(page);
   check('Pular mostra o próximo sem marcar', e.vez === 'Data do dia correta no sistema e PDV' && !(await item(page, 'abertura', 'sistema', 2)).c, e);
   await page.click('#tab-abertura [data-vez="nc"]'); await page.waitForTimeout(500);

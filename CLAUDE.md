@@ -1867,14 +1867,14 @@ cartão de Equipe ou Loja abrem a aba **inteira** (`inteira`) — não tirar, se
 
 `public/gn-checklist-central.js` (no `<head>`, depois do `gn-tema.js`): em telas de 1100 px ou mais, o mesmo layout do
 Painel e da Home da loja. Coluna Home/Hoje/Rotina/Operação/Equipe/Buscar, abas da parte em botões no topo, "O que falta
-hoje" preso à direita, e em Abertura/Check-list/Fechamento o **item da vez** (Feito ou Enter, Problema, Não conforme, Pular)
+hoje" preso à direita, e em Abertura/Check-list/Fechamento o **item da vez** (Feito, Problema, Não conforme, Pular)
 com a lista inteira embaixo, uma linha por item. **É só layout**: o item da vez clica na caixinha e nos botões da própria linha,
 então `toggleCheck`, trava da validade, hora de começo e gravação são os de sempre. Não criar caminho de marcação próprio.
 
 Quem sabe a parte aberta, a permissão e a trava é o `gn-checklist-menu.js`: no computador ele fica ligado sem aparecer
 (`noPc()`), e a central lê `window._chkMenu`. Aba nova entra em `ROTINA`/`OPER`/`GEST` lá e aparece nos dois. Único elemento que
-muda de lugar: `#falta-hoje-card` (volta em `devolver()`: antigo, tela estreita, impressão). Enter só vale com o item à vista,
-sem campo em foco e sem nada por cima; tecla presa não marca vários. Escuro só enquanto o aparelho não tem `gn_tema`; como o escuro
+muda de lugar: `#falta-hoje-card` (volta em `devolver()`: antigo, tela estreita, impressão). A tecla
+Enter não marca nada (o Tiago mandou tirar, 31/12/2026): não religar. Escuro só enquanto o aparelho não tem `gn_tema`; como o escuro
 virou padrão ali, `FUNDOS` e `TINTAS` trocam as cores fixas (pastel e letra escura) que não se liam, nas abas, na trava de pendências e no banco de horas.
 Desliga: `gn_cl_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_checklist_central.js`.
 

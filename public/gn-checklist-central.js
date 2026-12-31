@@ -5,7 +5,7 @@
    O que muda numa tela de 1100 px ou mais:
      - a lista de 19 abas à esquerda vira uma coluna com Home, Hoje, Rotina, Operação, Equipe e Buscar.
        As abas da parte aberta ficam em botões no topo, e a parte abre na última aba usada nela;
-     - Abertura, Check-list e Fechamento ganham o ITEM DA VEZ, grande, com Feito (ou Enter), Problema,
+     - Abertura, Check-list e Fechamento ganham o ITEM DA VEZ, grande, com Feito, Problema,
        Não conforme e Pular. A lista inteira continua embaixo, uma linha por item, e marca como sempre;
      - "O que falta hoje" (#falta-hoje-card) fica preso à direita; na rotina, também quanto falta de
        cada setor (o toque leva até ele). Aba de tabela larga usa a tela toda, sem a direita;
@@ -28,7 +28,7 @@
   var PARTES = [['hoje', '☀️', 'Hoje'], ['rotina', '✅', 'Rotina'], ['operacao', '🧰', 'Operação'], ['equipe', '👥', 'Equipe']];
   // Abas em que a direita fica: as de tabela larga (Escala, Férias, Gestão…) usam a tela toda.
   var COM_LADO = ['dados', 'abertura', 'checklist', 'fechamento', 'carnes', 'vendas', 'faltas', 'utensilios', 'manutencao', 'banda'];
-  var ultima = {}, pulados = {}, temaMeu = false, imprimindo = false, diaAberto = false, sel = 0, ultimoEnter = 0;
+  var ultima = {}, pulados = {}, temaMeu = false, imprimindo = false, diaAberto = false, sel = 0;
 
   function id(i) { return document.getElementById(i); }
   function ler(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -136,7 +136,6 @@
     .cpc-vez button:active{transform:translateY(2px)}
     .cpc-vez .feito{background:var(--forte);border-color:var(--forte);color:#fff;font-size:18px;padding:0 28px}
     .cpc-vez .feito:hover{background:#A83C02}
-    .cpc-vez kbd{font-weight:700;font-size:13px;font-family:inherit;border:1px solid rgba(255,255,255,.45);border-radius:7px;padding:2px 8px;margin-left:8px}
     .cpc-vez .nota{font-size:13.5px;color:var(--t2);margin:12px 0 0}
     .cpc-vez.pronta h2{margin-bottom:4px}
     /* o relatório da fase vai para o canto do cartão; o título e a conta já estão no topo */
@@ -344,7 +343,7 @@
     }
     var val = null; try { val = _valDef(f, x.s, x.i); } catch (e) {}
     por(cx, '<div class="de">' + x.setor.icon + ' ' + esc(x.setor.label) + ' · item ' + x.n + ' de ' + c.t + '</div><h2>' + esc(x.tx) + '</h2><div class="bts">' +
-      '<button type="button" class="feito" data-vez="feito">✓ Feito <kbd>Enter</kbd></button>' +
+      '<button type="button" class="feito" data-vez="feito">✓ Feito</button>' +
       '<button type="button" data-vez="problema">⚠️ Problema</button><button type="button" data-vez="nc">✖ Não conforme</button>' +
       (x.setor.semReservas ? '<button type="button" data-vez="semreserva">Não tem reservas hoje</button>' : '') +
       '<button type="button" data-vez="pular" title="Deixar para depois e ver o próximo">Pular ›</button></div>' +
@@ -446,14 +445,8 @@
     }
     if (!document.body.classList.contains('cpc-on')) return;
     var t = e.target, digitando = t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
-    if ((e.key === '/' && !digitando) || ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k')) { if (livre()) { e.preventDefault(); abrirBusca(); } return; }
-    // Enter marca o item da vez: só com ele à vista e o teclado solto. Tecla presa não marca vários.
-    var f = aba();
-    if (e.key !== 'Enter' || !FASES[f] || !(t === document.body || t === document.documentElement)) return;
-    if (e.repeat || Date.now() - ultimoEnter < 350 || !livre()) return;
-    var cx = document.querySelector('#tab-' + f + ' .cpc-vez'), r = cx && cx.getBoundingClientRect();
-    if (!r || r.top < 0 || r.bottom > innerHeight) return;
-    ultimoEnter = Date.now(); e.preventDefault(); usarVez(f, 'feito');
+    if ((e.key === '/' && !digitando) || ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k')) { if (livre()) { e.preventDefault(); abrirBusca(); } }
+    // Enter NÃO marca o item da vez (pedido do Tiago, 31/12/2026: "Tirar o Enter"): marcar é no botão Feito ou na lista.
   }
 
   // ── A cada desenho do menu ──────────────────────────────────────────────────────────────
