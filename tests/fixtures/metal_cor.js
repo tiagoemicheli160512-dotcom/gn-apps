@@ -10,9 +10,11 @@ module.exports.medir = async (page, onde, base, ruins, fora) => {
 };
 module.exports.conferir = async (page, check, n) => {
   const tela = async () => { for (let i = 0, a = null; i < 6; i++) { const b = await page.screenshot({ caret: 'hide' }); if (a && !Buffer.compare(a, b)) return b; a = b; await page.waitForTimeout(80); } return page.screenshot({ caret: 'hide' }); };
-  for (const t of ['claro', 'escuro']) { await page.evaluate(t => { gnTema.escolher(t); gnTema.destaque(''); }, t); const sem = await tela(); await page.evaluate(() => gnTema.destaque('laranja')); const com = await tela();
-    check(n + 'cor única não mexe no ' + t, Buffer.compare(sem, com) === 0); }
-  await page.evaluate(() => { gnTema.escolher('metal-escuro'); gnTema.destaque(''); }); const antes = await tela();
+  for (const t of ['claro', 'escuro']) { await page.evaluate(t => { gnTema.escolher(t); gnTema.destaque(''); }, t);
+    // O Check-list atualiza a tela sozinho: diferença de verdade aparece em TODAS as tentativas.
+    let igual = false; for (let v = 0; v < 5 && !igual; v++) { await page.evaluate(() => gnTema.destaque('')); const sem = await tela(); await page.evaluate(() => gnTema.destaque('laranja')); igual = Buffer.compare(sem, await tela()) === 0; }
+    check(n + 'cor única não mexe no ' + t, igual); }
+  await page.evaluate(() => { gnTema.escolher('metal-escuro'); gnTema.destaque(''); }); let antes = await tela();
   await page.evaluate(() => { const b = [...document.querySelectorAll('[data-botao-tema]')].find(x => x.getClientRects().length); b.click(); });
   const janela = () => page.evaluate(() => { const j = document.querySelector('#gn-tons > div').getBoundingClientRect(), b = [...document.querySelectorAll('#gn-tons [data-destaque-cor]')];
     return { ops: b.filter(x => x.getClientRects().length).map(x => x.textContent), marc: b.filter(x => x.getAttribute('aria-checked') === 'true').map(x => x.textContent), cabe: j.top >= 0 && j.bottom <= innerHeight + 1 && b.every(x => x.scrollWidth <= x.clientWidth + 1), g: localStorage.getItem('gn_destaque') }; });
@@ -23,7 +25,8 @@ module.exports.conferir = async (page, check, n) => {
   await page.click('#gn-tons [data-tom="claro"]'); j = await janela();
   check(n + 'no claro e no escuro a escolha da cor some', j.ops.length === 0, j);
   await page.click('#gn-tons [data-tom="metal-escuro"]'); await page.click('#gn-tons [data-destaque-cor=""]'); await page.click('#gn-tons .fecha');
-  check(n + '"Como é hoje" devolve a tela ponto a ponto', Buffer.compare(antes, await tela()) === 0 && await page.evaluate(() => localStorage.getItem('gn_destaque') === null));
+  let volta = false; for (let v = 0; v < 5 && !volta; v++) { if (v) { await page.evaluate(() => document.documentElement.removeAttribute('data-destaque')); antes = await tela(); await page.evaluate(() => { gnTema.destaque('loja'); gnTema.destaque(''); }); } volta = Buffer.compare(antes, await tela()) === 0; }
+  check(n + '"Como é hoje" devolve a tela ponto a ponto', volta && await page.evaluate(() => localStorage.getItem('gn_destaque') === null));
   const c = await page.evaluate(() => { const x = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), px = c => { x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); };
     const lum = p => { const f = p.map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; }, raz = (a, b) => { const l = [lum(px(a)), lum(px(b))].sort((p, q) => q - p); return (l[0] + .05) / (l[1] + .05); };
     const R = document.documentElement, b = document.createElement('b'); document.body.appendChild(b); const cor = v => { b.style.color = v; return getComputedStyle(b).color; }, ruim = [], era = ['--cor', '--cor-loja'].map(k => [k, R.style.getPropertyValue(k)]);

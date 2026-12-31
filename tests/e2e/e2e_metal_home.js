@@ -141,6 +141,8 @@ const GERENTE = { id: 7, nome: 'Ana', cargo: 'gerente', loja: 'BANGU', permissoe
     const av = await page.evaluate(() => { gnTema.escolher('metal-escuro'); const h = document.createElement('div'); h.className = 'vg-kpis'; h.innerHTML = '<div class="vg-kpi"><div class="v">1</div></div><div class="vg-kpi"><div class="v ruim">2</div></div><div class="vg-kpi"><div class="v bom">3</div></div>'; (document.querySelector('#content') || document.body).appendChild(h);
       const c = () => [...h.querySelectorAll('.v')].map(e => getComputedStyle(e).color), a = c(); gnTema.destaque('laranja'); const b = c(); gnTema.destaque(''); h.remove(); return [a, b]; });
     check(n + 'número comum muda de cor; o vermelho e o verde de aviso ficam', av[0][0] !== av[1][0] && av[0][1] === av[1][1] && av[0][2] === av[1][2], av);
+    const lar = await page.evaluate(() => { const e = document.createElement('b'); e.style.cssText = 'color:var(--txt-orange)'; document.body.appendChild(e); const a = getComputedStyle(e).color; gnTema.destaque('loja'); const b = getComputedStyle(e).color; gnTema.destaque(''); e.remove(); return [a, b]; });
+    check(n + 'letra laranja de aviso não vira a cor da loja', lar[0] === lar[1], lar);
     await page.evaluate(() => { gnTema.escolher('metal-claro'); dispatchEvent(new Event('beforeprint')); }); const imp = (await est(page)).ac;
     await page.evaluate(() => dispatchEvent(new Event('afterprint')));
     check(n + 'imprimir sai sem metal e volta depois', imp === null && (await est(page)).ac === 'metal', imp);

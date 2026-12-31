@@ -148,6 +148,7 @@
   `;
   /* UMA COR SÓ (Tiago, 31/12/2026: "todos os botões na mesma cor, exemplo laranja, ou a cor da loja. Digo os números também").
      data-destaque = laranja | loja, guardado em gn_destaque; só vale no metal, e sem ele nada muda.
+     --txt-orange não muda: letra laranja também é aviso ("no meio"); o que é marca usa --mt-marca.
      Número ou aviso em vermelho/verde/âmbar fica como está: é ele que diz ruim, bom ou pendente. Botão de apagar também. */
   var D = M + '[data-destaque]', DL = M + '[data-destaque="laranja"]', DJ = M + '[data-destaque="loja"]';
   var TELA = ' :is(#home-screen,#header,#content,#ljc-lado,#sidebar-nav,#ljc-abas) ';
@@ -164,10 +165,10 @@
     ${ESC}[data-destaque="loja"] body{--dq-txt:oklch(from var(--dq) max(l,.8) min(c,.14) h)}
     ${CLA}[data-destaque="loja"] body{--dq-txt:oklch(from var(--dq) min(l,.4) c h)}
   }
-  ${D} body{--mt-cor-barra:var(--dq-txt);--mt-cor-txt:var(--dq-txt);--txt-orange:var(--dq-txt)}
+  ${D} body{--mt-cor-barra:var(--dq-txt);--mt-cor-txt:var(--dq-txt);--mt-marca:var(--dq-txt)}
   /* menu de baixo e coluna do computador são escuros nos dois metais: ali a cor é a clara */
-  ${DL} :is(#hb-menu,#pa-menu,#ljm-menu,#ljc-col,#sidebar-nav){--dq-txt:#FF9F66;--mt-cor-barra:#FF9F66;--txt-orange:#FF9F66}
-  ${DJ} :is(#hb-menu,#pa-menu,#ljm-menu,#ljc-col,#sidebar-nav){--dq-txt:color-mix(in srgb,var(--dq) 40%,#FFF);--mt-cor-barra:var(--dq-txt);--txt-orange:var(--dq-txt)}
+  ${DL} :is(#hb-menu,#pa-menu,#ljm-menu,#ljc-col,#sidebar-nav){--dq-txt:#FF9F66;--mt-cor-barra:#FF9F66;--mt-marca:#FF9F66}
+  ${DJ} :is(#hb-menu,#pa-menu,#ljm-menu,#ljc-col,#sidebar-nav){--dq-txt:color-mix(in srgb,var(--dq) 40%,#FFF);--mt-cor-barra:var(--dq-txt);--mt-marca:var(--dq-txt)}
   ${D} :is(#hb-menu,#pa-menu,#ljm-menu) button.on{color:var(--mt-cor-barra)}
 
   /* botão com cor própria: a mesma cor, em véu */
@@ -207,9 +208,9 @@
   ${M}{--cor:var(--gn)}
   ${ESC}{--mt-fundo:none}
   ${CLA}{--mt-fundo:none}
-  ${M} :is(#calcTotalVal,#btnPrev,#btnNext,.week-range,#selLoja,.nav-btn.active,.flow-num:not(.done),.count-badge){color:var(--txt-orange)}
-  ${M} #weekBox .week-range{color:var(--txt-orange);opacity:1}
-  ${M} .guia-ui{color:var(--txt-orange)}
+  ${M} :is(#calcTotalVal,#btnPrev,#btnNext,.week-range,#selLoja,.nav-btn.active,.flow-num:not(.done),.count-badge){color:var(--mt-marca,var(--txt-orange))}
+  ${M} #weekBox .week-range{color:var(--mt-marca,var(--txt-orange));opacity:1}
+  ${M} .guia-ui{color:var(--mt-marca,var(--txt-orange))}
   ${M} :is(.inp-full,.search-inp)::placeholder{color:var(--t3)}
 
   /* topo da loja: metal com a cor dela entrando pela esquerda */
