@@ -787,6 +787,7 @@ let S = {
   // carregarPedidoHortifruti() e o guard em setTab().
   hortifrutiAtivo: false,
   hortifrutiCarregando: false,
+  semanalVoltando: false, // saiu da Hortifruti/Urgente e o pedido da semana ainda está sendo buscado
   hortifrutiData: null, // dia sendo visto na aba Hortifruti (YYYY-MM-DD) — null = ainda não escolhido, carregarPedidoHortifruti() usa hoje
   hortifrutiDiasPendentes: [], // dias com pedido RASCUNHO (+ hoje sempre) — pro navegador de dias
   _pedidoAtualSemanal: null, // guarda S.pedidoAtual enquanto a aba Hortifruti (ou 🚨 Urgente) está ativa
@@ -1119,6 +1120,9 @@ function _regiaoHortifrutiAtiva() {
 async function trocarRegiaoPedido(nova) {
   if (nova !== 'RJ' && nova !== 'SP') return;
   if (nova === S.regiao) return;
+  const vez = ++_abaVez;
+  S._pedidoAtualSemanal = null;   // o guardado é da região anterior: na saída da avulsa, busca o desta
+  S._pedidoItensSemanal = {};
   S.regiao = nova;
   try { localStorage.setItem('gn_pedidos_regiao', nova); } catch(e) {}
   S.pedidoAtual = null;
@@ -1141,6 +1145,7 @@ async function trocarRegiaoPedido(nova) {
   if (S.hortifrutiAtivo) await carregarPedidoHortifruti();
   else if (S.pedUrgAtivo) await carregarPedUrg();
   else await carregarPedidoAtual();
+  if (vez === _abaVez) S.hortifrutiCarregando = S.pedUrgCarregando = false;
   // Redesenha a aba ABERTA. Antes chamava renderPedido() e depois renderCatalogo() direto —
   // os dois escrevem no #content, então quem trocava de região na aba Pedido via o Catálogo.
   renderContent();
@@ -1325,6 +1330,8 @@ async function carregarPedidoAtual() {
     .eq('regiao', S.regiao)
     .in('status', ['CONFIRMADO', 'ENVIADO', 'RASCUNHO'])
     .order('criado_em', { ascending: false });
+  // Entrou na Hortifruti/Urgente enquanto isto vinha: não troca o pedido da tela; na saída, busca.
+  if (S.hortifrutiAtivo || S.pedUrgAtivo) { S._pedidoAtualSemanal = null; return; }
 
   // Guardado pro aviso de "essa semana tem outro pedido" (ver _outroPedidoSemanaCardHtml):
   // com o rascunho ganhando a prioridade, o pedido confirmado sairia de vista sem deixar
@@ -1409,12 +1416,14 @@ async function carregarPedidoAtual() {
 // navegador de dias (_hortifrutiDiaNavHtml) deixa ele voltar e resolver os antigos
 // quando quiser, sem que fiquem bloqueando a visão do dia.
 async function carregarPedidoHortifruti() {
+  const vez = _abaVez;
   try {
     const { data: pendentes } = await db.from('gn_pedidos')
       .select('data_pedido')
       .eq('regiao', _regiaoHortifrutiAtiva())
       .eq('status', 'RASCUNHO')
       .order('data_pedido', { ascending: true });
+    if (vez !== _abaVez) return;
     const hojeStr = hoje();
     const diasSet = new Set((pendentes || []).map(p => p.data_pedido));
     diasSet.add(hojeStr); // hoje sempre navegável, mesmo sem pedido nenhum ainda
@@ -1429,11 +1438,10 @@ async function carregarPedidoHortifruti() {
       .eq('data_pedido', dataAlvo)
       .order('criado_em', { ascending: true })
       .limit(1);
+    if (vez !== _abaVez) return;
     S.pedidoAtual = (data && data[0]) || null;
     if (S.pedidoAtual) {
-      await carregarItensPedido();
-      await carregarFornecedoresConfirmados();
-      await carregarEstadoAuditoriaFornecedores();
+      for (const ler of [carregarItensPedido, carregarFornecedoresConfirmados, carregarEstadoAuditoriaFornecedores]) { await ler(); if (vez !== _abaVez) return; }
     } else {
       S.pedidoItens = {};
       S.pedidosConfirmados = {};
@@ -1444,6 +1452,7 @@ async function carregarPedidoHortifruti() {
     }
   } catch (e) {
     console.error('carregarPedidoHortifruti:', e.message);
+    if (vez !== _abaVez) return;
     S.pedidoAtual = null;
   }
 }
@@ -1477,6 +1486,7 @@ function _regiaoPedUrg() { return S.regiao === 'SP' ? 'URGENTE_SP' : 'URGENTE'; 
 function _amanhaISO() { const d = new Date(); d.setDate(d.getDate() + 1); return _dataISOLocal(d); }
 
 async function carregarPedUrg() {
+  const vez = _abaVez;
   try {
     const hojeStr = hoje();
     const semIni = _dataISOLocal(getMondayOfWeek());
@@ -1486,6 +1496,7 @@ async function carregarPedUrg() {
       .eq('regiao', _regiaoPedUrg())
       .neq('status', 'CANCELADO')
       .or(`status.eq.RASCUNHO,data_pedido.gte.${semIni}`);
+    if (vez !== _abaVez) return;
     const dias = new Set((lista || []).map(p => p.data_pedido));
     dias.add(hojeStr);
     S.pedUrgDias = [...dias].sort();
@@ -1499,11 +1510,10 @@ async function carregarPedUrg() {
       .neq('status', 'CANCELADO')
       .order('criado_em', { ascending: true })
       .limit(1);
+    if (vez !== _abaVez) return;
     S.pedidoAtual = (data && data[0]) || null;
     if (S.pedidoAtual) {
-      await carregarItensPedido();
-      await carregarFornecedoresConfirmados();
-      await carregarEstadoAuditoriaFornecedores();
+      for (const ler of [carregarItensPedido, carregarFornecedoresConfirmados, carregarEstadoAuditoriaFornecedores]) { await ler(); if (vez !== _abaVez) return; }
     } else {
       S.pedidoItens = {};
       S.fornecedoresConfirmados = new Set();
@@ -1513,17 +1523,21 @@ async function carregarPedUrg() {
     }
   } catch (e) {
     console.error('carregarPedUrg:', e.message);
+    if (vez !== _abaVez) return;
     S.pedidoAtual = null;
     S.pedidoItens = {};
   }
 }
 
 async function selecionarDataPedUrg(data) {
+  const vez = ++_abaVez;
   await _flushQtdTimersPendentes();
+  if (vez !== _abaVez) return;
   S.pedUrgData = data;
   S.pedUrgCarregando = true;
   renderContent();
   await carregarPedUrg();
+  if (vez !== _abaVez) return;
   S.pedUrgCarregando = false;
   renderContent();
 }
@@ -1615,10 +1629,12 @@ function _pedUrgLojaPediu(catalogoId, lojaSlug) {
 }
 
 async function selecionarDataHortifruti(data) {
+  const vez = ++_abaVez;
   S.hortifrutiData = data;
   S.hortifrutiCarregando = true;
   renderContent();
   await carregarPedidoHortifruti();
+  if (vez !== _abaVez) return;
   S.hortifrutiCarregando = false;
   renderContent();
 }
@@ -1652,12 +1668,14 @@ function _hortifrutiDiaNavHtml() {
 async function carregarEstadoAuditoriaFornecedores() {
   S.fornecedoresRevertidos = {};
   S.fornecedoresReabertos = new Set();
-  if (!S.pedidoAtual?.id) return;
+  const pid = S.pedidoAtual?.id;
+  if (!pid) return;
   const data = await _fetchTodasPaginas(() => db.from('gn_auditoria_pedidos')
     .select('acao,fornecedor,detalhes,usuario,criado_em')
-    .eq('pedido_id', S.pedidoAtual.id)
+    .eq('pedido_id', pid)
     .in('acao', ['CONFIRMAR_FORNECEDOR', 'REVERTER_CONFIRMACAO', 'ABRIR_2A_RODADA'])
     .order('criado_em', { ascending: true }));
+  if (S.pedidoAtual?.id !== pid) return;
   (data || []).forEach(row => {
     if (row.acao === 'REVERTER_CONFIRMACAO') {
       const forn = row.fornecedor || row.detalhes?.fornecedor;
@@ -1682,11 +1700,13 @@ async function carregarEstadoAuditoriaFornecedores() {
 // usado pra travar a edição só daqueles itens e permitir confirmar o resto depois.
 async function carregarFornecedoresConfirmados() {
   S.fornecedoresConfirmados = new Set();
-  if (!S.pedidoAtual?.id) return;
+  const pid = S.pedidoAtual?.id;
+  if (!pid) return;
   const data = await _fetchTodasPaginas(() => db.from('gn_provisoes')
     .select('fornecedor')
-    .eq('pedido_id', S.pedidoAtual.id)
+    .eq('pedido_id', pid)
     .order('id'));
+  if (S.pedidoAtual?.id !== pid) return;
   (data || []).forEach(p => { if (p.fornecedor) S.fornecedoresConfirmados.add(p.fornecedor); });
 }
 
@@ -1699,8 +1719,9 @@ async function carregarItensPedido() {
   const pid = S.pedidoAtual.id, edicoesAntes = _pedEdicoes, itensAntes = S.pedidoItens;
   const data = await _fetchTodasPaginas(() => db.from('gn_pedido_itens')
     .select('*, gn_catalogo(id,produto,grupo,fornecedor,und,custo)')
-    .eq('pedido_id', S.pedidoAtual.id)
+    .eq('pedido_id', pid)
     .order('id'));
+  if (S.pedidoAtual?.id !== pid) return;   // trocou de pedido enquanto vinha
 
   S.pedidoItens = {};
   S.pedidosConfirmados = {};
@@ -1801,11 +1822,13 @@ async function carregarConfirmadosSemana() {
       .in('pedido_id', ids)
       .order('id'));
 
+    const soma = {};   // à parte: duas leituras ao mesmo tempo somavam em dobro
     (itens || []).forEach(i => {
-      if (!S.pedidosConfirmados[i.catalogo_id]) S.pedidosConfirmados[i.catalogo_id] = {};
-      const qtdAtual = S.pedidosConfirmados[i.catalogo_id][i.loja_slug] || 0;
-      S.pedidosConfirmados[i.catalogo_id][i.loja_slug] = qtdAtual + (parseFloat(i.qtd_pedida) || 0);
+      if (!soma[i.catalogo_id]) soma[i.catalogo_id] = {};
+      const qtdAtual = soma[i.catalogo_id][i.loja_slug] || 0;
+      soma[i.catalogo_id][i.loja_slug] = qtdAtual + (parseFloat(i.qtd_pedida) || 0);
     });
+    S.pedidosConfirmados = soma;
   } catch(_) {}
 }
 
@@ -3570,6 +3593,12 @@ function _manterRolagem() {
   };
 }
 
+// Cada troca de aba, de dia ou de região ganha um número. Quem estava buscando um pedido avulso
+// (Hortifruti/Urgente) confere o número quando a resposta chega: se a pessoa já saiu dali, a
+// resposta não vale mais. Sem isso, com internet lenta, tocar em Hortifruti e voltar para o
+// Pedido deixava o pedido da Hortifruti por baixo da aba Pedido, e o que se digitava ia pra ele.
+let _abaVez = 0, _abaDestino = null;
+
 async function setTab(tab) {
   S._renderAoTopo = true;   // ver _manterRolagem: aba nova começa do começo
   // "guia" é documentação, não uma ação restrita — sempre acessível, independente das
@@ -3587,11 +3616,15 @@ async function setTab(tab) {
   const saindoAvulsa = !_avulsa(tab) && _avulsa(S.tab);
   const entrandoHortifruti = tab === 'hortifruti' && S.tab !== 'hortifruti';
   const entrandoPedUrg = tab === 'urgente' && S.tab !== 'urgente';
-  const saindoHortifruti = saindoAvulsa;
   // Quantidade digitada há menos de 500ms ainda está no debounce e grava no S.pedidoAtual
   // de QUANDO dispara — trocar o pedido da tela antes disso jogaria a quantidade no pedido
   // errado (o semanal digitado caindo na urgência, ou o contrário). Grava antes de trocar.
+  if (tab !== (_abaDestino || S.tab)) _abaVez++;
+  _abaDestino = tab;
+  const vez = _abaVez, abaAntes = S.tab;
   if ((_avulsa(tab) || _avulsa(S.tab)) && tab !== S.tab) await _flushQtdTimersPendentes();
+  // Outro toque chegou antes: ou já foi pra outra aba, ou é toque repetido na mesma.
+  if (vez !== _abaVez || S.tab !== abaAntes) return;
   S.tab = tab;
   document.querySelectorAll('.sidebar-link').forEach(l => l.classList.remove('active'));
   const sl = document.querySelector(`.sidebar-link[data-sidebar-tab="${tab}"]`);
@@ -3600,8 +3633,10 @@ async function setTab(tab) {
     b.classList.toggle('ativo', b.dataset.tab === tab);
   });
   if (entrandoAvulsa) {
+    S.semanalVoltando = false;
     S._pedidoAtualSemanal = S.pedidoAtual;
     S._pedidoItensSemanal = S.pedidoItens;
+    S._fornsSemanal = [S.fornecedoresConfirmados, S.fornecedoresRevertidos, S.fornecedoresReabertos];
     S._todosModoAnterior = S.todosModo;
   }
   if (entrandoPedUrg) {
@@ -3610,6 +3645,7 @@ async function setTab(tab) {
     S.pedUrgCarregando = true;
     renderContent();
     await carregarPedUrg();
+    if (vez !== _abaVez) return;
     S.pedUrgCarregando = false;
   } else if (entrandoHortifruti) {
     // Hortifruti é pedido ad-hoc por loja (cada dia só algumas lojas mandam, não as 11) —
@@ -3622,19 +3658,37 @@ async function setTab(tab) {
     S.hortifrutiCarregando = true;
     renderContent();
     await Promise.all([carregarPedidoHortifruti(), carregarHortifrutiLiberacoes(), carregarHortifrutiBloqueio(), carregarCarneObrigatorios()]);
+    if (vez !== _abaVez) return;
     S.hortifrutiCarregando = false;
-  } else if (saindoHortifruti && S._pedidoAtualSemanal) {
-    S.pedidoAtual = S._pedidoAtualSemanal;
-    S._pedidoAtualSemanal = null;
+  } else if (saindoAvulsa) {
+    S.hortifrutiCarregando = S.pedUrgCarregando = false;
+    S.hortifrutiData = S.pedUrgData = null; // volta a mostrar hoje por padrão na próxima entrada
     if (S._todosModoAnterior !== undefined) { S.todosModo = S._todosModoAnterior; S._todosModoAnterior = undefined; }
-    await carregarItensPedido();
-    await carregarFornecedoresConfirmados();
-    await carregarEstadoAuditoriaFornecedores();
+    // Volta na hora com o que estava na mão ao entrar (antes ficava na tela a lista da avulsa, já
+    // gravando no pedido da semana) e relê do banco em seguida. Sem semanal guardado (a região
+    // mudou lá dentro, ou ele ainda não tinha carregado), mostra "carregando" e busca.
+    const semanal = S._pedidoAtualSemanal, forns = S._fornsSemanal;
+    const devolveForns = () => { if (semanal && forns) [S.fornecedoresConfirmados, S.fornecedoresRevertidos, S.fornecedoresReabertos] = forns; };
+    S._pedidoAtualSemanal = null;
+    S.pedidoAtual = semanal;
+    S.pedidoItens = (semanal && S._pedidoItensSemanal) || {};
+    devolveForns();
+    S.semanalVoltando = !semanal;
+    renderContent();
+    try {
+      for (const ler of semanal ? [carregarItensPedido, carregarConfirmadosSemana /* o "já pedido" some no carregarItensPedido */, carregarFornecedoresConfirmados, carregarEstadoAuditoriaFornecedores] : [carregarPedidoAtual]) {
+        await ler();
+        if (_avulsa(S.tab)) return;   // entrou em outra avulsa no meio: ela é que manda na tela
+      }
+    } catch (e) {                     // sem rede: fica o que já estava na mão, com as travas dele
+      console.error('voltar ao pedido da semana:', e.message);
+      if (_avulsa(S.tab)) return;
+      devolveForns();
+    }
+    S.semanalVoltando = false;
   }
-  if (saindoHortifruti) S.hortifrutiData = null; // volta a mostrar hoje por padrão na próxima entrada
-  if (saindoAvulsa) S.pedUrgData = null;
   // Voltando pro semanal: o "🚨 Urg: N" pode ter mudado (acabou de confirmar urgência).
-  if (saindoAvulsa) await carregarPedUrgSemana();
+  if (saindoAvulsa) { await carregarPedUrgSemana(); if (_avulsa(S.tab)) return; }
   renderContent();
 }
 
@@ -3655,6 +3709,10 @@ function renderContent() {
   }
   if (S.pedUrgAtivo && S.pedUrgCarregando) {
     document.getElementById('content').innerHTML = `<div class="section"><div style="text-align:center;padding:30px;color:var(--muted)">Carregando pedido urgente...</div></div>`;
+    return;
+  }
+  if (S.semanalVoltando && ['pedido', 'edu', 'oseas', 'matheus'].includes(S.tab)) {
+    document.getElementById('content').innerHTML = `<div class="section"><div style="text-align:center;padding:30px;color:var(--muted)">Carregando pedido da semana...</div></div>`;
     return;
   }
   switch(S.tab) {
@@ -5833,7 +5891,8 @@ function verProvisoes() {
   // daquela aba — assim dá pra conferir de fato só o que ele pediu, sem precisar
   // filtrar na mão.
   S.provComprador = S.eduAtivo ? 'edu' : S.oseasAtivo ? 'oseas' : S.matheusAtivo ? 'matheus' : '';
-  S.tab = 'provisoes';
+  // Sem escrever S.tab antes: é o setTab que, vindo da Hortifruti ou da Urgente, devolve o
+  // pedido da semana (com S.tab já trocado ele não via a saída, e a aba Pedido abria o avulso).
   setTab('provisoes');
 }
 
