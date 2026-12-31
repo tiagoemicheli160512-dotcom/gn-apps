@@ -1863,6 +1863,21 @@ documentos vencidos ou perto de vencer, com o motivo na grade) e o Progresso vir
 para a chave da Rotina. É CSS (`body.clm-hoje`): nada saiu do HTML. `switchTab('dados')` de fora do menu (trava, "Resolver", "Marcar a folga") e a rolagem até um
 cartão de Equipe ou Loja abrem a aba **inteira** (`inteira`) — não tirar, senão a trava leva a um bloco escondido. Teste: `e2e_checklist_uma_parte.js`.
 
+### Check-list no computador — central com avisos (31/12/2026)
+
+`public/gn-checklist-central.js` (no `<head>`, depois do `gn-tema.js`): em telas de 1100 px ou mais, o mesmo layout do
+Painel e da Home da loja. Coluna Home/Hoje/Rotina/Operação/Equipe/Buscar, abas da parte em botões no topo, "O que falta
+hoje" preso à direita, e em Abertura/Check-list/Fechamento o **item da vez** (Feito ou Enter, Problema, Não conforme, Pular)
+com a lista inteira embaixo, uma linha por item. **É só layout**: o item da vez clica na caixinha e nos botões da própria linha,
+então `toggleCheck`, trava da validade, hora de começo e gravação são os de sempre. Não criar caminho de marcação próprio.
+
+Quem sabe a parte aberta, a permissão e a trava é o `gn-checklist-menu.js`: no computador ele fica ligado sem aparecer
+(`noPc()`), e a central lê `window._chkMenu`. Aba nova entra em `ROTINA`/`OPER`/`GEST` lá e aparece nos dois. Único elemento que
+muda de lugar: `#falta-hoje-card` (volta em `devolver()`: antigo, tela estreita, impressão). Enter só vale com o item à vista,
+sem campo em foco e sem nada por cima; tecla presa não marca vários. Escuro só enquanto o aparelho não tem `gn_tema`; como o escuro
+virou padrão ali, `FUNDOS` e `TINTAS` trocam as cores fixas (pastel e letra escura) que não se liam, só dentro de `.tab-content`.
+Desliga: `gn_cl_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_checklist_central.js`.
+
 ## Caixa — menu de baixo (layout 2027, escolhido em 20/12/2026)
 
 Entre 3 prévias (menu embaixo, passo a passo, painel do caixa) o dono escolheu o **menu
