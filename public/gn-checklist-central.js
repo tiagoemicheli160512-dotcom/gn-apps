@@ -49,14 +49,14 @@
   })).join('\n');
 
   // No escuro, as cores fixas que só se liam no claro (fundo pastel com letra clara, letra escura no carvão).
-  // Só nas abas: relatório, PDF e as telas de trava têm a própria cor.
+  // Nas abas, na trava que se resolve ali mesmo e no banco de horas. Relatório e PDF têm a própria cor.
   var FUNDOS = [['#ef4444', '#FEE2E2 #F6EAEA #F5EBEB'], ['#f59e0b', '#F7F2E9 #F7F1E9 #F7F0E9 #F7EFE9 #FBF0EA #F6F6E9 #FEF3C7'], ['#22c55e', '#EBF5EB #E9F7EF #ECFDF5 #ECF3EC'], ['#3b82f6', '#EAF3FB #DBEAFE'], ['#94a3b8', '#3A3A3A #EBEBF5 #EBEEF2 #F3F4F6 #F9FAFB #EEF0F3']];
   var TINTAS = [['--txt-amber', '#B45309 #92400E #8A6D1F #78350F'], ['--txt-red', '#DC2626 #B91C1C #991B1B #7F1D1D #D05050 #E04040'], ['--txt-green', '#047857 #15803D #14532D #166534 #065F46 #0F766E'],
     ['--txt-blue', '#0E7490 #4338CA #2563EB #7C3AED #6366F1 #8B5CF6 #3F6FA8'], ['--t2', '#2D3748 #3A3A3A #475569 #4A4A4A #374151 #3F4652 #555 #666 #777 #888']];
   function rgb(h) { if (h.length < 7) h = h.replace(/[^#]/g, '$&$&'); return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); }).join(', '); }
   // O navegador reescreve em rgb() o estilo mexido por script: vale para as duas formas.
   function estilo(prop, h) { return ['', ' '].map(function (e) { return '[style*="' + prop + e + h + '" i]'; }).concat('[style*="' + prop + ' rgb(' + rgb(h) + ')"]'); }
-  var ESCURO = ':root[data-tema="escuro"] body.cpc-on .tab-content ';
+  var ESCURO = ':root[data-tema="escuro"] body.cpc-on :is(.tab-content,#pendencias-essenciais-lock,#bh-modal) ';
   var escuro = FUNDOS.map(function (f) {
     return ESCURO + ':is(' + f[1].split(' ').map(function (h) { return estilo('background:', h).concat(estilo('background-color:', h)).join(','); }).join(',') + '){background:color-mix(in srgb,' + f[0] + ' 15%,var(--s3))!important;color:var(--t1)!important}';
   }).concat(TINTAS.map(function (t) {
@@ -124,6 +124,7 @@
     body.cpc-on .field-label,body.cpc-on label.field-label{font-size:12.5px;letter-spacing:.2px;color:var(--t2)}
     body.cpc-on .tab-content :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea):not(table *){font-size:14.5px}
     body.cpc-on.clm-fora .page-content{padding:0!important}
+    body.cpc-on .tab-content input[type=file]::file-selector-button{background:var(--s5);color:var(--t1);border:1px solid var(--b2);border-radius:999px;padding:6px 14px;margin-right:12px;font-weight:700;font-family:inherit;cursor:pointer}
 
     /* rotina: o item da vez */
     body.cpc-on .cpc-vez{display:block;background:var(--s2);border:1px solid var(--b2);border-radius:22px;box-shadow:var(--sobe);padding:20px 22px 22px;text-align:center;margin:0 0 16px}

@@ -1875,7 +1875,7 @@ Quem sabe a parte aberta, a permissão e a trava é o `gn-checklist-menu.js`: no
 (`noPc()`), e a central lê `window._chkMenu`. Aba nova entra em `ROTINA`/`OPER`/`GEST` lá e aparece nos dois. Único elemento que
 muda de lugar: `#falta-hoje-card` (volta em `devolver()`: antigo, tela estreita, impressão). Enter só vale com o item à vista,
 sem campo em foco e sem nada por cima; tecla presa não marca vários. Escuro só enquanto o aparelho não tem `gn_tema`; como o escuro
-virou padrão ali, `FUNDOS` e `TINTAS` trocam as cores fixas (pastel e letra escura) que não se liam, só dentro de `.tab-content`.
+virou padrão ali, `FUNDOS` e `TINTAS` trocam as cores fixas (pastel e letra escura) que não se liam, nas abas, na trava de pendências e no banco de horas.
 Desliga: `gn_cl_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_checklist_central.js`.
 
 ## Caixa — menu de baixo (layout 2027, escolhido em 20/12/2026)
