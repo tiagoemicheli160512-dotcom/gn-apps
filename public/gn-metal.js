@@ -19,6 +19,8 @@
 (function (raiz, doc) {
   'use strict';
   var CHAVE = 'gn_acabamento', R = doc.documentElement;
+  // Qual app carregou (<script src="gn-metal.js" data-app="lojas">). Sem o atributo: Painel e Home.
+  var APP = (doc.currentScript && doc.currentScript.getAttribute('data-app')) || 'home';
 
   var ESC = ':root[data-tema="escuro"][data-acabamento="metal"]';
   var CLA = ':root:not([data-tema="escuro"])[data-acabamento="metal"]';
@@ -144,9 +146,49 @@
   #gn-tons button:focus-visible{outline:3px solid var(--t1);outline-offset:2px}
   @media (min-width:768px){#gn-tons{align-items:center}#gn-tons > div{border-radius:24px}}
   `;
+  // Regras que só um app usa: entram só nele.
+  var SO_DO_APP = { lojas: `
+  /* Lojas não tem --cor: o destaque dele é o laranja de --gn; a cor da loja já vem escrita no topo e na semana */
+  ${M}{--cor:var(--gn)}
+  ${ESC}{--mt-fundo:none}
+  ${CLA}{--mt-fundo:none}
+  ${M} :is(#calcTotalVal,#btnPrev,#btnNext,.week-range,#selLoja,.nav-btn.active,.flow-num:not(.done),.count-badge){color:var(--txt-orange)}
+  ${M} #weekBox .week-range{color:var(--txt-orange);opacity:1}
+  ${M} .guia-ui{color:var(--txt-orange)}
+  ${M} :is(.inp-full,.search-inp)::placeholder{color:var(--t3)}
+
+  /* topo da loja: metal com a cor dela entrando pela esquerda */
+  ${M} .hero{position:relative;isolation:isolate;overflow:hidden}
+  ${M} .hero::before{content:'';position:absolute;inset:0;z-index:-1;background:var(--mt-sulco),var(--mt-cone);
+    -webkit-mask:linear-gradient(105deg,rgba(0,0,0,.7),#000 42%);mask:linear-gradient(105deg,rgba(0,0,0,.7),#000 42%)}
+  ${M} .hero > div:not(.stats-grid){color:var(--t1)!important;-webkit-text-fill-color:var(--t1);text-shadow:none!important}
+  ${M} .stat-num{color:var(--t1)!important}
+  ${M} .stat-num[style*="#B91C1C"]{color:var(--txt-red)!important}
+  ${M} .stat-lbl{color:var(--t2)}
+  ${M} .stat-box{background:var(--fill-sutil);border-color:var(--mt-borda)}
+  ${M} body.ljc-on #content .hero{border:0;box-shadow:none;overflow:visible}
+  ${M} body.ljc-on #content .hero::before{display:none}
+  ${M} body.ljc-on #content .stat-box{background:var(--mt-sulco),var(--mt-cone);border-color:var(--mt-borda);box-shadow:var(--mt-sobe)}
+
+  /* liso: cartões de lista */
+  ${M} :is(.card,.flow-btn:not(.done),.loja-btn,.ep-grupo,.guia-acc,.guia-intro),${M} #cancelRedeCard > div{background:var(--s2)!important;border-color:var(--mt-borda)!important;box-shadow:var(--mt-liso)}
+  ${M} :is(.inp-num,.inp-full,.search-wrap){border-color:var(--b2)}
+
+  /* menu de baixo e coluna: escuros nos dois metais, como no Painel e na Home */
+  ${M} :is(#ljm-menu,#ljc-col){--s1:#1D2025;--s2:#2A2E35;--s4:#363C45;--b1:rgba(222,230,240,.13);--b2:rgba(222,230,240,.2);--b3:rgba(222,230,240,.32);
+    --t1:#F6F7F9;--t2:#DDE2E9;--t3:#C3CAD4;background:linear-gradient(180deg,#32373F,#22262C)!important}
+  ${M} body.ljc-on #ljc-col{background:linear-gradient(90deg,#22262C,#2B3037)!important;border-right-color:#565E69}
+  @media (max-width:767px){
+    ${M} body.ljm-on #ljm-menu{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));padding-bottom:8px;border:1px solid #6A727D;border-radius:28px;
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 18px rgba(0,0,0,.45)}
+    ${M} body.ljm-on #content{padding-bottom:calc(108px + env(safe-area-inset-bottom,0px))}
+    ${M} body.ljm-on #gn-vendahist-faixa{bottom:calc(92px + env(safe-area-inset-bottom,0px))!important}
+    ${M} body.ljm-on #gn-deploy-update-banner{bottom:calc(98px + env(safe-area-inset-bottom,0px))!important}
+  }
+  ` };
   (function () {
     if (doc.getElementById('gn-metal-css')) return;
-    var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS;
+    var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS + (SO_DO_APP[APP] || '');
     (doc.head || R).appendChild(st);
   })();
 
@@ -202,7 +244,7 @@
   function abrir(quem) {
     fechar(); volta = quem || null;
     var j = doc.createElement('div'); j.id = 'gn-tons';
-    j.innerHTML = '<div role="dialog" aria-modal="true" aria-labelledby="gn-tons-t"><h2 id="gn-tons-t">Cor do app</h2><p>Vale para este aparelho. O metal está no Painel e na Home; nos outros apps fica o claro ou o escuro.</p>' +
+    j.innerHTML = '<div role="dialog" aria-modal="true" aria-labelledby="gn-tons-t"><h2 id="gn-tons-t">Cor do app</h2><p>Vale para este aparelho. O metal está no Painel, na Home e no Lojas; nos outros apps fica o claro ou o escuro.</p>' +
       '<div class="op" role="radiogroup" aria-labelledby="gn-tons-t">' + TONS.map(function (t) {
         return '<button type="button" role="radio" aria-checked="false" data-tom="' + t[0] + '"><i style="background:' + t[2] + '"></i><b>' + t[1] + '</b></button>'; }).join('') +
       '</div><button type="button" class="fecha">Pronto</button></div>';
