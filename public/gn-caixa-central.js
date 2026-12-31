@@ -260,6 +260,8 @@
     #cxc-lado .fa{display:grid;grid-template-columns:12px 1fr auto;gap:10px;align-items:center;width:calc(100% + 16px);margin:0 -8px;text-align:left;border:0;background:none;color:var(--txt);font-family:inherit;border-radius:12px;padding:9px 8px;cursor:pointer;font-size:14.5px;font-weight:700;line-height:1.3}
     #cxc-lado .fa i{width:11px;height:11px;border-radius:50%;background:#D97706}
     #cxc-lado .fa.r i{background:#DC2626}
+    #cxc-lado .fa.r{margin-top:8px}
+    #cxc-lado .fa small{display:block;font-size:13px;font-weight:500;color:var(--mut)}
     #cxc-lado .fa span{color:var(--mut);font-size:18px}
 
     /* busca */
@@ -390,12 +392,13 @@
         return '<button type="button" class="li" data-vai="' + x[0] + '"><span>' + x[1] + '</span><b>' + escp(money(x[2])) + '</b></button>'; }).join('');
     // Bandeira marcada na aba Recebido (conferência da loja ou do RH): conta as marcas que o app já pôs na tela.
     var ruim = Array.prototype.filter.call(document.querySelectorAll('#bandGrid [id^="bc-"]'), function (e) { return !/✅/.test(e.textContent); }).length;
-    var linhaRuim = ruim ? '<button type="button" class="fa r" data-vai="receb"><i></i>' + (ruim === 1 ? '1 bandeira não bate' : ruim + ' bandeiras não batem') + '<span>›</span></button>' : '';
+    // Diferença de bandeira não trava o fechamento (fecharCaixa só exige o valor preenchido): fica fora da lista e da conta do que falta.
+    if (ruim) h += '<button type="button" class="fa r" data-vai="receb"><i></i><b>' + (ruim === 1 ? '1 bandeira não bate' : ruim + ' bandeiras não batem') + '<small>vale conferir, não impede fechar</small></b><span>›</span></button>';
     var l = falta();
-    if (S.modoConsulta) h += '<h3>Caixa fechado</h3><p>Você está só consultando. Nada pode ser alterado aqui.</p>' + linhaRuim;
-    else if (fechado()) h += '<h3>Caixa fechado</h3><p>Para mexer, use Reabrir na aba Fechar. Pede usuário e senha de gerente.</p>' + linhaRuim;
-    else if (!l.length) h += '<h3>Falta para fechar</h3><p class="ok">✓ Tudo respondido</p>' + linhaRuim + '<button type="button" class="fa" data-vai="#btnFechar"><i style="background:#16A34A"></i>Ir para o botão de fechar<span>›</span></button>';
-    else h += '<h3>Falta para fechar <em>' + l.length + '</em></h3>' + linhaRuim + l.map(function (x) {
+    if (S.modoConsulta) h += '<h3>Caixa fechado</h3><p>Você está só consultando. Nada pode ser alterado aqui.</p>';
+    else if (fechado()) h += '<h3>Caixa fechado</h3><p>Para mexer, use Reabrir na aba Fechar. Pede usuário e senha de gerente.</p>';
+    else if (!l.length) h += '<h3>Falta para fechar</h3><p class="ok">✓ Tudo respondido</p><button type="button" class="fa" data-vai="#btnFechar"><i style="background:#16A34A"></i>Ir para o botão de fechar<span>›</span></button>';
+    else h += '<h3>Falta para fechar <em>' + l.length + '</em></h3>' + l.map(function (x) {
       return '<button type="button" class="fa" data-vai="' + escp(window._cxFalta.destino(x.txt)) + '"><i></i>' + escp(x.txt) + '<span>›</span></button>'; }).join('');
     por(el, h);
   }

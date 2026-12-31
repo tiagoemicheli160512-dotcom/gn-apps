@@ -2542,6 +2542,8 @@ compara cada gravação, os três relatórios e o conteúdo das abas, letra por 
 - **"Falta para fechar"** é LIDA do `#preFecharCheck`, por `window._cxFalta` (`gn-caixa-menu.js`, a mesma lista e os mesmos destinos do celular).
   Pendência nova: linha no `renderPreFechamento` e em `DESTINOS`. Com a aba Fechar escondida o app não redesenhava essa lista; a central redesenha
   a cada lançamento (só desenho), senão a direita ficaria velha.
+- "N bandeiras não batem" é só aviso (o `fecharCaixa` exige o valor do sistema preenchido, não que ele bata): fica separado, acima da lista, e não
+  entra no número do que falta.
 - **Fechar em duas colunas**: `arrumar()` leva as MESMAS seções para `#cxc-g-esq`, `-dir`, `-res`, `-pe` e `-rel`, e devolve a ordem de sempre
   quando a central sai. Seção nova que não estiver em `GRUPOS` aparece embaixo, na largura toda. Não usar `#pane-fechar > x` em código novo.
 - Erro dentro da central volta sozinho ao layout antigo e registra `caixa:central`: o caixa nunca para por causa do layout.

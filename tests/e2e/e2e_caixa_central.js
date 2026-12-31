@@ -221,7 +221,9 @@ const foto = async (x, botao) => { const [fc] = await Promise.all([x.page.waitFo
     },
     async () => {   // ── direita, busca, antigo, impressão
       const x = await abrir(), { ctx, page, gravou, erros } = x; let r = await ler(page);
-      check('bandeira que não bate aparece em vermelho e leva ao Recebido', r.ruim.startsWith('1 bandeira não bate'), r.ruim);
+      check('bandeira que não bate aparece em vermelho', r.ruim.startsWith('1 bandeira não bate') && /não impede fechar/.test(r.ruim), r.ruim);
+      const conta = await page.evaluate(() => { const l = document.getElementById('cxc-lado'), h = l.querySelector('h3'), em = +h.querySelector('em').textContent; let n = 0; for (let e = h.nextElementSibling; e; e = e.nextElementSibling) n++; return [em, n, !!(l.querySelector('.fa.r').compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING)]; });
+      check('ela não trava o fechamento, então fica fora da lista: o número de "Falta para fechar" é o de linhas embaixo', conta[0] === conta[1] && conta[0] === r.selo && conta[2], [conta, r.selo]);
       await ir(x, 'saidas'); await page.click('#cxc-lado .fa.r'); await calma(page); check('e o toque leva lá', (await ler(page)).aba === 'receb');
       const alvo = { 'Valor encontrado': 'valorEncontrado', 'Repique': 'repiqueInput', 'Total do sistema': 'totalSistema' }, mal = [];
       for (const k in alvo) { await ir(x, 'receb'); await page.locator('#cxc-lado .fa', { hasText: k }).click(); await calma(page); const f = await page.evaluate(() => { const e = document.activeElement, q = e.getBoundingClientRect(); return [e.id, q.top > 60 && q.bottom < innerHeight]; }); if (f[0] !== alvo[k] || !f[1]) mal.push([k, f]); }
