@@ -1,13 +1,3 @@
-import React from 'react';
-import ReactDOM from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
-import App from './App';
-
-const root = ReactDOM.createRoot(document.getElementById('root'));
-root.render(
-  <React.StrictMode>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
-  </React.StrictMode>
-);
+// O build (react-scripts) exige este arquivo, mas ele não desenha nada: quem abre a raiz do
+// site vai para a Home pelo public/index.html. Ver "Raiz do site" no CLAUDE.md.
+export {};

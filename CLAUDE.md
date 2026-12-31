@@ -2353,3 +2353,13 @@ com o que está na tela **e** com `it.noBanco` (o que o banco confirmou, na leit
 - Zero em item sem linha não cria linha. Preço do catálogo que mudou ainda grava, uma vez.
 - Passar pela tela velha não desfaz mais o número lançado em outro aparelho.
 Teste: `e2e_pedido_so_grava_se_mudou.js`.
+
+## Raiz do site abre a Home (31/12/2026)
+
+`gn-apps.vercel.app/` e todo endereço que não existe caem no `public/index.html` (rewrite do `vercel.json`), que só faz
+`location.replace('/gn-home.html')`. Ali morava uma entrada antiga (`src/pages/Dashboard.js`, apagada) que mandava a senha no
+endereço da consulta e por isso a deixava no registro de acessos do banco. Senha vai sempre por POST na `rpc/verificar_login`.
+- Não tire a exceção de `/gn-home.html` no script: se a Home faltar no servidor, é o index.html que vem no lugar dela e vira laço.
+- Não troque por redirecionamento permanente (308): o aparelho guarda e não dá para desfazer.
+- `src/index.js` vazio existe só porque o `react-scripts build` exige.
+Teste: `e2e_raiz_abre_home.js`.
