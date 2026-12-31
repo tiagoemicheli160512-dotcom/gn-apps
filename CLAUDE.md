@@ -2481,3 +2481,21 @@ suíte compara), e a aparência muda por CSS em `body.ljc-on[data-ljc=<aba>]`. O
 - `body` com altura livre na central: com `height:100%` o cabeçalho preso ia embora depois de uma tela de rolagem (no antigo ainda vai).
 
 Desliga: `gn_lj_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_lojas_central.js`.
+
+## Pedidos no computador — central com avisos (layout 2027, 31/12/2026)
+
+`public/gn-pedidos-central.js` (fim do `gn-pedidos.html`, logo depois do `gn-tema.js`): em telas de 1100 px ou mais, o mesmo layout do Painel,
+da Home da loja, do Check-list e do Lojas. Coluna com Pedido, Entrega, Estoque, Catálogo e Controle, as 20 abas em botões no topo e "Precisa
+de você" preso à direita. **É só layout**: o conteúdo de cada aba é o de sempre, letra por letra (a suíte compara), e a aparência muda por CSS
+em `body.pdc-on[data-pdc=<aba>]`. Os botões chamam `setTab()`; quem vê cada aba é o botão dela na `.nav`.
+
+- Aba nova: botão na `.nav`, uma linha em `ABAS` e outra em `PARTES`.
+- Avisos da direita: sino (`_alertasComprasCache`), `S.provisoesAtrasadas`, faltas (`#nav-faltas-badge`), `_avisoFornSemConfirmarHtml()` e
+  `_fornecedoresSemDiaEntrega()`. **Nenhuma consulta nova**, e só da aba que a pessoa pode abrir.
+- Nas abas de pedido, os cartões que vinham antes da lista (total do Edu/Oseas, envio das lojas, sem confirmar, datas, venda, contagem de carne)
+  mudam para `#pdc-avisos`, na ordem de `ORDEM`, achados pelo começo do texto: **mudou o título do cartão, mude lá**. Um comentário guarda o
+  lugar e `devolver()` desfaz (Antigo, tela estreita, impressão). `#pdc-lado` fica depois do `#app` por causa do `getElementById`.
+- **Tema escuro só na central**: o Pedidos não tinha. A paleta são as variáveis do app (`--bg`, `--card`, `--text`…) em
+  `:root[data-tema="escuro"] body.pdc-on`; cor escrita à mão segue por `TINTAS`. No celular, no Antigo e abaixo de 1100 px o `data-tema` sai.
+
+Desliga: `gn_pd_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_pedidos_central.js`.

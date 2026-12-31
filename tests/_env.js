@@ -218,6 +218,7 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_lj_menu')) localStorage.setItem('gn_lj_menu', 'antigo');     // idem, menu de baixo do Lojas (gn-lojas-menu.js)
   if (!localStorage.getItem('gn_lj_pc')) localStorage.setItem('gn_lj_pc', 'antigo');         // idem, Lojas no computador como central (gn-lojas-central.js)
   if (!localStorage.getItem('gn_pd_menu')) localStorage.setItem('gn_pd_menu', 'antigo');     // idem, menu de baixo do Pedidos (gn-pedidos-menu.js)
+  if (!localStorage.getItem('gn_pd_pc')) localStorage.setItem('gn_pd_pc', 'antigo');         // idem, Pedidos no computador como central (gn-pedidos-central.js)
   if (!localStorage.getItem('gn_painel_sel')) localStorage.setItem('gn_painel_sel', 'antigo'); // idem, seletor de lojas em cartões (gn-painel-seletor.js)
   if (!localStorage.getItem('gn_painel_idx')) localStorage.setItem('gn_painel_idx', 'antigo'); // idem, índice de abas do "🗂 Abas" (gn-painel-abas.js)
   if (!localStorage.getItem('gn_painel_pc')) localStorage.setItem('gn_painel_pc', 'antigo');   // idem, Painel no computador como central (gn-painel-central.js)
