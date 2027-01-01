@@ -2512,18 +2512,25 @@ logo depois do `gn-tema.js` (que não mudou), no `gn-home.html`, no `gn-lojas.ht
 - Brilho (degradê cônico, sem imagem) só em cartão de número grande e no topo; lista, tabela, aviso e campo são lisos. Relatório e impressão sem metal.
 - Cor de texto escrita à mão (`style="color:#…"`) vai para o tom legível por `TINTAS`; fica de fora quem tem fundo próprio ou está dentro de quem tem.
 - O botão 🌙 abre a escolha dos 4 tons (captura do clique em `[data-botao-tema]`). `gnTrocarTema()` continua trocando claro/escuro.
-- App novo no metal: incluir o arquivo, dar valor aos tokens próprios dele nos dois metais e tirar o texto "está no Painel e na Home" da escolha.
+- App novo no metal: incluir o arquivo, dar valor aos tokens próprios dele nos dois metais e somar o nome em `ONDE`.
 - **Lojas** (depois do Painel e da Home): `<script src="gn-metal.js" data-app="lojas">`. O que é só de um app mora em `SO_DO_APP[app]` e entra só nele.
   Lojas não tem `--cor`: o destaque segue sendo `--gn` (laranja), e o topo mostra a cor da loja por baixo da camada de metal (`.hero::before`; o medidor de contraste não enxerga essa camada).
 - **Check-list**: `data-app="checklist"`. Tem tokens próprios (`--green`, `--blue`, `--purple`...), com valor para o metal claro; na coluna e no menu escuros eles voltam a ser claros.
   Brilho só em `.dados-prog`, `.dados-hoje` e nos três números do topo; item da rotina é liso.
 - **RH**: `data-app="rh"`. Usa nomes próprios (`--bg`, `--surf`, `--muted`, `--accent`...), que ganham valor nos dois metais; o destaque é o azul dele (`--cor`), porque é app da rede, sem loja.
   "Cor da loja" ali fica azul. Brilho só em `.stat`. Dados de teste em `tests/fixtures/rh_dados.js` (também do `e2e_rh_central.js`).
+- **Manutenção**: `data-app="manutencao"`. Manutenção e Inventário têm as mesmas classes e nomes de cor: as regras das duas moram em `IRMAOS`. Brilho no número de pendentes,
+  no resumo dos Relatórios e nos totais de Gastos e Visitas. Aviso cor-de-rosa tem fundo claro nos dois metais, então a letra dele é escura nos dois.
+  "Cor da loja" vem de `gnTema.loja(nome)` (aceita qualquer nome de `GN_LOJAS`; "Todas" volta para o laranja). App novo no metal entra também em `ONDE`, o texto da janela.
+  A prova é a mesma para todo app novo: `tests/fixtures/metal_app.js`; cada `e2e_metal_<app>.js` diz só como abrir e quais telas tem.
+- **Inventário**: `data-app="inventario"`. Brilho só nos cartões do Marketing (número grande); lista do Patrimônio, item e relatório são lisos.
+- **Avaliações**: `data-app="avaliacoes"`. Quase tudo é `style` com `var()`: `--ok`, `--erro`... valem como letra, e onde `--ok` é fundo a regra troca para `#15803D`.
+  Brilho no placar "N de N em dia" e na nota da ficha. O menu de baixo ganhou a classe `av-nav`.
 - **Botões e números numa cor só** (pedido dele, 31/12/2026: "todos os botões na mesma cor, exemplo laranja, ou a cor da loja"): `data-destaque` = `laranja` | `loja`,
   guardado em `gn_destaque`; sem escolha nada muda. Só vale nos metais e a escolha fica na mesma janela dos tons. Tokens `--dq` (a cor), `--dq-txt` (letra e número),
   `--dq-cheio`/`--dq-sobre` (botão cheio e a letra dele), legíveis a 4,5:1 com a cor de qualquer loja. Número em vermelho/verde/âmbar de aviso, faixa de alerta e botão
   de apagar **não** entram: a cor deles é informação. Por isso `--txt-orange` não muda; laranja que é marca usa `--mt-marca`. No Lojas a cor da loja chega por `--cor-loja` (`render()`).
-Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js`, `e2e_metal_checklist.js`, `e2e_metal_rh.js` e o que elas dividem em `tests/fixtures/metal_cor.js` (`GN_FOTOS=pasta` guarda as telas).
+Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js`, `e2e_metal_checklist.js`, `e2e_metal_rh.js`, `e2e_metal_manutencao.js`, `e2e_metal_inventario.js`, `e2e_metal_avaliacoes.js` e o que elas dividem em `tests/fixtures/metal_cor.js` (`GN_FOTOS=pasta` guarda as telas).
 
 ## RH no computador — central com avisos (layout 2027, 31/12/2026)
 

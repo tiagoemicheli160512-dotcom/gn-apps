@@ -316,6 +316,103 @@
   ${D} :is(.ftab:not(.ativo),.week-nav button,.hdr-refresh,.btn-sec,#rhc-abas button:not(.on)){color:var(--dq-txt);border-color:color-mix(in srgb,var(--dq) 45%,var(--b2))}
   ${D} :is(.stat:not(.g):not(.r):not(.a) .stat-val:not([style*="color:"]),.loja-metric-val:not([style*="color:"]),.doss-stat-val:not([style*="color:"])){color:var(--dq-txt)}
   ` };
+  /* Manutenção e Inventário nasceram da mesma folha: mesmas classes e mesmos nomes de cor (--card, --card2, --mut, --ouro...). */
+  var IRMAOS = `
+  ${M}{--cor:#E8580A}
+  ${ESC}{--mt-fundo:none;--bg:#1D2025;--card:#2A2E35;--card2:#363C45;--mut:#C3CAD4;--txt:#F6F7F9;--bd:rgba(222,230,240,.2);--ouro:#FFCB57;--ok:#7FEDB3;--erro:#FFB9B9;--warn:#FFCB57;--azul:#B3CAFF}
+  ${CLA}{--mt-fundo:none;--bg:#CBCFD5;--card:#E9EBEE;--card2:#DBDEE3;--mut:#3E454F;--txt:#14171C;--bd:rgba(28,34,44,.24);--ouro:#713600;--ok:#0A5226;--erro:#8C1212;--warn:#713600;--azul:#17358F}
+  ${M} .hdr{background:var(--chrome-bg);border-bottom-color:var(--b2)}
+  ${M} :is(.btn-logout,.hist-del){opacity:1}
+
+  /* liso: cartão de lista e formulário */
+  ${M} :is(.icard,.form-card,.mkt-card,.relat-card,.loja-group,.visita-card,.visita-quick,.gasto-card,.gasto-form,.gastos-loja-resumo,.guia-acc,.guia-intro,.cat-form,.cat-item,.ucard){border-top-color:var(--mt-borda);border-right-color:var(--mt-borda);border-bottom-color:var(--mt-borda);box-shadow:var(--mt-liso)}
+  ${M} :is(.icard,.visita-card):not(.pendente,.andamento,.resolvido,.aberta,.fechada),${M} :is(.form-card,.mkt-card,.relat-card,.loja-group,.visita-quick,.gasto-card,.gasto-form,.gastos-loja-resumo,.guia-acc,.guia-intro,.cat-form,.cat-item){border-left-color:var(--mt-borda)}
+  /* cartão dentro de cartão não leva a mesma sombra duas vezes */
+  ${M} .loja-group .icard{box-shadow:none;border-top-color:var(--b2);border-right-color:var(--b2);border-bottom-color:var(--b2)}
+  /* borda clara escrita na folha (#E1E4E9) riscava o metal */
+  ${M} :is(.btn-ref,.chip:not(.sel),.status-sel,.form-input,.inv-busca,.qty-input,.qty-btn,.btn-sm.sec,.back-btn,.visita-form-input,.gasto-input,.cat-input,.ufield-input,.utens-subtab:not(.sel),.cat-item-btn:not(.del),.visita-hora-box,.visitas-stats,.gastos-total-bar,.relat-summary-cell,#busca-input,.gasto-add-btn,[style*="solid #E1E4E9"]){border-color:var(--b2)!important}
+
+  /* menu de baixo e coluna: escuros nos dois metais */
+  ${M} :is(#mnm-menu,.bot-nav,#sidebar-nav){--card:#2A2E35;--card2:rgba(222,230,240,.16);--mut:#C3CAD4;--txt:#F6F7F9;--ouro:#FFCB57;background:linear-gradient(180deg,#32373F,#22262C)!important;border-color:#565E69}
+  ${M} #sidebar-nav{background:linear-gradient(90deg,#22262C,#2B3037)!important}
+
+  /* uma cor só */
+  ${D} body{--laranja:var(--dq-cheio);--ouro:var(--dq-txt)}
+  ${DL} :is(#mnm-menu,.bot-nav,#sidebar-nav){--dq-txt:#FF9F66;--ouro:#FF9F66;--laranja:#E8580A}
+  ${DJ} :is(#mnm-menu,.bot-nav,#sidebar-nav){--dq-txt:color-mix(in srgb,var(--dq) 40%,#FFF);--ouro:var(--dq-txt);--laranja:var(--dq)}
+  ${D} :is(.chip.sel,.btn-save,.btn-sm.pri,.form-btn.pri,.gasto-btn.pri,.cat-btn.pri,.ufield-save,.utens-subtab.sel,.mnm-tipos button.on,.fab){color:var(--dq-sobre)}
+  ${D} .chip.loja-chip.sel{color:var(--dq-txt)}
+  ${D} :is(.btn-ref,.chip:not(.sel):not([style*="--lc"]),.btn-sm:is(.sec,.edit,.ok),.back-btn,.qty-btn,.form-btn.sec,.gasto-btn.sec,.mnm-tipos button:not(.on)){color:var(--dq-txt);border-color:color-mix(in srgb,var(--dq) 45%,var(--b2))!important}
+  ${D} :is(.btn-sm.ok,.btn-sm.edit){background:color-mix(in srgb,var(--dq) 16%,var(--s2))}
+  `;
+  SO_DO_APP.manutencao = IRMAOS + `
+  ${M} :is(.mnm-hero,.relat-summary-cell,.gastos-total-bar,.visitas-stats){background:var(--mt-sulco),var(--mt-cone);border-color:var(--mt-borda)!important;box-shadow:var(--mt-sobe)}
+  ${M} :is(.mnm-hero .s,.mnm-hero .l,.relat-summary-lab,.gastos-total-label){color:var(--t2)}
+  ${M} :is(.mnm-hero .n:not(.ok),.gasto-add-btn,.guia-ui){color:var(--mt-marca,var(--txt-orange))}
+  ${M} .chip.loja-chip.sel{background:color-mix(in srgb,var(--ouro) 16%,var(--card))}
+  /* aviso cor-de-rosa tem fundo claro nos dois metais: vermelho e cinza escuros */
+  ${M} :is(.pend-badge,.alert-banner){--erro:#B91C1C;--mut:#3E454F} ${M} .pend-badge .pt{color:#991B1B}
+  /* concluído continua mais apagado, mas dá para ler */
+  ${M} .icard.resolvido{opacity:.9} ${M} .visita-card.fechada{opacity:1}
+  @media (max-width:767px){
+    ${M} body.mnm-on #mnm-menu{left:8px;right:8px;width:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));padding-bottom:8px;border:1px solid #6A727D;border-radius:28px;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 18px rgba(0,0,0,.45)}
+    ${M} body.mnm-on .items{padding-bottom:calc(108px + env(safe-area-inset-bottom,0px))}
+    ${M} body.mnm-on #gn-vendahist-faixa{bottom:calc(92px + env(safe-area-inset-bottom,0px))!important}
+    ${M} body.mnm-on #gn-deploy-update-banner{bottom:calc(98px + env(safe-area-inset-bottom,0px))!important}
+    ${M} body.mnm-on #toast{bottom:calc(104px + env(safe-area-inset-bottom,0px))}
+  }
+  `;
+  SO_DO_APP.inventario = IRMAOS + `
+  ${M} .tab-badge{background:#C81E1E}
+  ${ESC}{--toast:#F6F7F9;--zap2:#17683F;--pdf:#9E2F23}
+  ${M} :is(.inl-card,.inl-bus){border-color:var(--mt-borda);box-shadow:var(--mt-liso)}
+  ${M} .mkt-card{background:var(--mt-sulco),var(--mt-cone);border-color:var(--mt-borda);box-shadow:var(--mt-sobe)}
+  ${M} .mkt-sub{color:var(--t2)}
+  ${M} .inl-bt.cz{box-shadow:0 3px 0 var(--b3)}
+  @media (max-width:767px){
+    ${M} .bot-nav{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));padding-bottom:2px;border:1px solid #6A727D;border-radius:28px;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 18px rgba(0,0,0,.45)}
+    ${M} .inl-pe{margin-bottom:8px} ${M} .content{padding-bottom:108px} ${M} #toast{bottom:96px}
+  }
+  ${D} :is(.inl-bt:not(.cz),.inl-chips .on){color:var(--dq-sobre)!important}
+  ${D} .inl-chips button:not(.on){color:var(--dq-txt);border-color:color-mix(in srgb,var(--dq) 45%,var(--b2))}
+  ${D} .inl-lin:not(.zero) strong{color:var(--dq-txt)}
+  ${M} #selLoja{color:var(--txt)!important}
+  ${CLA} .chip[style*="--lc"]{color:color-mix(in srgb,var(--lc) 45%,#000)!important}
+  `;
+  /* Avaliações: quase tudo é style inline com var(). --ok, --erro... são cor de letra; onde viram fundo, a cor é outra. */
+  SO_DO_APP.avaliacoes = `
+  ${M}{--cor:#E8580A}
+  ${ESC}{--mt-fundo:none;--bg:#1D2025;--surface:#363C45;--card:#2A2E35;--bd:rgba(222,230,240,.2);--ouro:#FFCB57;--txt:#F6F7F9;--mut:#C3CAD4;--ok:#7FEDB3;--warn:#FFCB57;--erro:#FFB9B9;--azul:#B3CAFF;--trilho:rgba(255,255,255,.13);--chrome-bd:rgba(222,230,240,.2)}
+  ${CLA}{--mt-fundo:none;--bg:#CBCFD5;--surface:#DBDEE3;--card:#E9EBEE;--bd:rgba(28,34,44,.24);--ouro:#713600;--txt:#14171C;--mut:#3E454F;--ok:#0A5226;--warn:#713600;--erro:#8C1212;--azul:#17358F;--trilho:rgba(20,26,36,.15);--chrome-bd:rgba(28,34,44,.24)}
+  ${M} :is([style*=" background: var(--ok)"],[style^="background: var(--ok)"]){background:#15803D!important}
+  ${M} #root :is([style^="color: var(--laranja)"],[style*="; color: var(--laranja)"]){color:var(--mt-marca,var(--txt-orange))!important}
+  ${M} .avt-ok{color:var(--ok)}
+  ${M} #av-equipe > div[style*="background: var(--card)"],${M} #root div[style*="background: var(--card)"][style*="border-radius"],${M} .avt-card{border-color:var(--mt-borda)!important;box-shadow:var(--mt-liso)}
+
+  /* brilho: o placar da equipe e a nota da ficha */
+  ${M} :is(div:has(> #av-eq-hero),.avt-card:has(> .avt-gr)){background:var(--mt-sulco),var(--mt-cone)!important;box-shadow:var(--mt-sobe)!important}
+  ${M} #av-eq-hero span{color:var(--t2)!important}
+
+  /* menu de baixo e coluna do computador: escuros nos dois metais */
+  ${M} .av-nav{--mut:#C3CAD4;--txt:#F6F7F9;--laranja:#FF9F66;--mt-marca:#FF9F66;background:linear-gradient(180deg,#32373F,#22262C)!important;border-top-color:#565E69!important}
+  @media (max-width:767px){
+    ${M} .av-nav{left:8px!important;right:8px!important;bottom:calc(8px + env(safe-area-inset-bottom,0px))!important;padding-bottom:0!important;border:1px solid #6A727D!important;border-radius:28px;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 18px rgba(0,0,0,.45)}
+    ${M} #av-eq-nova{margin-bottom:8px}
+  }
+  ${M} #sidebar-nav{--chrome-bg:#2A2E35;--chrome-bd:rgba(222,230,240,.2);--mut:#C3CAD4;--txt:#F6F7F9;--ouro:#FFCB57;--realce:rgba(255,255,255,.08)}
+  ${M} #sidebar-nav :is(.sbn-loja,.sbn-user,.sbn-section,.sidebar-link){color:#C3CAD4}
+  ${M} #sidebar-nav .sidebar-link.active{color:var(--mt-marca,#FF9F66);border-left-color:currentColor}
+
+  /* uma cor só */
+  ${D} body{--laranja:var(--dq-cheio);--ouro:var(--dq-txt)}
+  ${DL} #sidebar-nav{--dq-txt:#FF9F66;--ouro:#FF9F66;--mt-marca:#FF9F66}
+  ${DJ} :is(#sidebar-nav,.av-nav){--dq-txt:color-mix(in srgb,var(--dq) 40%,#FFF);--ouro:var(--dq-txt);--mt-marca:var(--dq-txt)}
+  ${DJ} .av-nav{--laranja:var(--dq-txt)}
+  ${D} #root button[style*="background: var(--laranja)"],${D} :is(.avt-bt:not(.cz):not(.vd):not([disabled]),.avt-nota.on em,.avt-chips .on){color:var(--dq-sobre)!important}
+  ${D} #root button[style*="background: var(--ok)"],${D} .avt-bt.vd{background:var(--dq-cheio)!important;color:var(--dq-sobre)!important}
+  ${D} .avt-chips button:not(.on){color:var(--dq-txt);border-color:color-mix(in srgb,var(--dq) 45%,var(--b2))}
+  ${D} #av-eq-hero > div:first-child{color:var(--dq-txt)}
+  `;
   (function () {
     if (doc.getElementById('gn-metal-css')) return;
     var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS + (SO_DO_APP[APP] || '') + UMA_COR;
@@ -365,8 +462,15 @@
     try { if (v) raiz.localStorage.setItem(DESTAQUE, v); else raiz.localStorage.removeItem(DESTAQUE); } catch (e) {}
     return v;
   };
+  // Cor da loja aberta, por qualquer um dos nomes dela em gn-lojas-config.js. "Todas as lojas": sem cor própria, vale a do app.
+  T.loja = function (nome) {
+    var l = (raiz.GN_LOJAS || []).filter(function (x) { return x.userKey === nome || x.chkKey === nome || x.comKey === nome || x.display === nome || x.lojaSlug === nome; })[0];
+    if (l) R.style.setProperty('--cor-loja', l.cor); else R.style.removeProperty('--cor-loja');
+  };
   var CORES = [['', 'Como é hoje', 'linear-gradient(90deg,#16A34A,#2563EB,#E8580A)'], ['loja', 'Cor da loja', 'var(--cor-loja,var(--cor))'], ['laranja', 'Laranja', '#E8580A']];
   var TONS = [['claro', 'Claro', '#F5F6F8'], ['escuro', 'Escuro', '#14171C'], ['metal-claro', 'Metal claro', CONE_CLA], ['metal-escuro', 'Metal escuro', CONE_ESC]];
+  // App novo no metal entra aqui: é o que a janela diz.
+  var ONDE = ['no Painel', 'na Home', 'no Lojas', 'no Check-list', 'no RH', 'na Manutenção', 'no Inventário', 'nas Avaliações'];
   var volta = null;
   function fechar() {
     var j = doc.getElementById('gn-tons'); if (!j) return;
@@ -385,7 +489,7 @@
   function abrir(quem) {
     fechar(); volta = quem || null;
     var j = doc.createElement('div'); j.id = 'gn-tons';
-    j.innerHTML = '<div role="dialog" aria-modal="true" aria-labelledby="gn-tons-t"><h2 id="gn-tons-t">Cor do app</h2><p>Vale para este aparelho. O metal está no Painel, na Home, no Lojas, no Check-list e no RH; nos outros apps fica o claro ou o escuro.</p>' +
+    j.innerHTML = '<div role="dialog" aria-modal="true" aria-labelledby="gn-tons-t"><h2 id="gn-tons-t">Cor do app</h2><p>Vale para este aparelho. O metal está ' + ONDE.slice(0, -1).join(', ') + ' e ' + ONDE.slice(-1) + '; nos outros apps fica o claro ou o escuro.</p>' +
       '<div class="op" role="radiogroup" aria-labelledby="gn-tons-t">' + TONS.map(function (t) {
         return '<button type="button" role="radio" aria-checked="false" data-tom="' + t[0] + '"><i style="background:' + t[2] + '"></i><b>' + t[1] + '</b></button>'; }).join('') +
       '</div><div class="cor"><h3 id="gn-tons-c">Botões e números</h3><div class="op" role="radiogroup" aria-labelledby="gn-tons-c">' + CORES.map(function (c) {
