@@ -51,6 +51,15 @@ const TONS = ['claro', 'escuro', 'metal-claro', 'metal-escuro'];
     await page.waitForTimeout(400);
     return { ctx, page, erros, escritas };
   }
+  // Quando duas fotos diferem, diz ONDE e o que está ali: sem isso a falha no CI não deixa pista (01/01/2027).
+  async function ondeDifere(page, com, sem, mesmoHtml) {
+    const volta = await page.screenshot({ caret: 'hide' });
+    const r = await page.evaluate(async ([a, b]) => { const le = async x => { const i = new Image(); i.src = 'data:image/png;base64,' + x; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return g.getImageData(0, 0, i.width, i.height); };
+      const A = await le(a), B = await le(b), q = [1e9, 1e9, -1, -1]; let px = 0, max = 0;
+      for (let i = 0; i < A.data.length; i += 4) { const d = Math.max(Math.abs(A.data[i] - B.data[i]), Math.abs(A.data[i + 1] - B.data[i + 1]), Math.abs(A.data[i + 2] - B.data[i + 2])); if (!d) continue; px++; max = Math.max(max, d); const x = i / 4 % A.width, y = Math.floor(i / 4 / A.width); q[0] = Math.min(q[0], x); q[1] = Math.min(q[1], y); q[2] = Math.max(q[2], x); q[3] = Math.max(q[3], y); }
+      const e = document.elementFromPoint((q[0] + q[2]) / 2, (q[1] + q[3]) / 2); return { area: q, px, max, ali: e && e.outerHTML.slice(0, 260) }; }, [com.toString('base64'), sem.toString('base64')]);
+    return Object.assign({ mesmoHtml, voltouIgual: Buffer.compare(com, volta) === 0, ficouComoSem: Buffer.compare(sem, volta) === 0 }, r);
+  }
   const ir = (page, a) => page.evaluate(a => { goTab(a); scrollTo(0, 0); }, a);
 
   await Promise.all([[390, 844], [1366, 768]].map(async ([w, h]) => {
@@ -59,9 +68,11 @@ const TONS = ['claro', 'escuro', 'metal-claro', 'metal-escuro'];
       const { ctx, page, erros } = await abrir(w, h);
       for (const t of ['claro', 'escuro']) { await page.evaluate(t => gnTema.aplicar(t), t);
         for (const a of ['home', 'pedido', 'entrega']) { await ir(page, a); await page.waitForTimeout(150);
+          const html = () => page.evaluate(() => document.getElementById('content').innerHTML), antes = await html();
           const com = await page.screenshot({ caret: 'hide' }); await page.evaluate(() => { document.getElementById('gn-metal-css').disabled = true; }); const sem = await page.screenshot({ caret: 'hide' });
           await page.evaluate(() => { document.getElementById('gn-metal-css').disabled = false; });
-          check(n + t + ', ' + a + ': igual ponto a ponto para quem não escolheu', Buffer.compare(com, sem) === 0); } }
+          const igual = Buffer.compare(com, sem) === 0;
+          check(n + t + ', ' + a + ': igual ponto a ponto para quem não escolheu', igual, igual ? undefined : await ondeDifere(page, com, sem, antes === await html())); } }
       check(n + 'abrir o app não grava escolha', await page.evaluate(() => localStorage.getItem('gn_acabamento') === null));
       await page.click('[data-botao-tema]:visible');
       const ops = await page.$$eval('#gn-tons [data-tom]', l => l.map(b => b.textContent.trim()));
