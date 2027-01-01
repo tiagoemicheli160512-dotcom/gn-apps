@@ -366,7 +366,7 @@
   ${M} .tab-badge{background:#C81E1E}
   ${ESC}{--toast:#F6F7F9;--zap2:#17683F;--pdf:#9E2F23}
   ${M} :is(.inl-card,.inl-bus){border-color:var(--mt-borda);box-shadow:var(--mt-liso)}
-  ${M} .mkt-card{background:var(--mt-sulco),var(--mt-cone);border-color:var(--mt-borda);box-shadow:var(--mt-sobe)}
+  ${M} :is(.mkt-card,.ivc-nums > div){background:var(--mt-sulco),var(--mt-cone);border-color:var(--mt-borda);box-shadow:var(--mt-sobe)}
   ${M} .mkt-sub{color:var(--t2)}
   ${M} .inl-bt.cz{box-shadow:0 3px 0 var(--b3)}
   @media (max-width:767px){

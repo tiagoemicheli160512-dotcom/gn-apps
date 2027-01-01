@@ -2627,3 +2627,16 @@ layout**: o HTML das 14 telas é o de sempre (a suíte compara letra por letra c
 - Os metais: `#cen-col` entra na lista da coluna escura em `IRMAOS` (`gn-metal.js`).
 
 Desliga: `gn_mn_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_manutencao_central.js`; medidas comuns em `tests/_central.js`.
+
+## Inventário no computador — central com avisos (layout 2027, 01/01/2027)
+
+`public/gn-inventario-central.js`, em cima da parte comum (`gn-central.js`). **É só layout**: cada linha da lista é o cartão do `renderPatrimonio` /
+`renderInventario` (a função de sempre roda uma vez por setor, fora da tela, e os `.icard` são postos em ordem alfabética); a suíte compara letra por letra.
+
+- Abre no Patrimônio, com todos os setores juntos, busca e chave de setor (como no celular). Setor que não está em `SETORES` vai no fim, não some.
+- `+` e `−` não redesenham a lista: `saveData` é embrulhada e `contas()` acerta os números do alto e de cada setor.
+- "+ Novo item" (cabeçalho) chama o `onFabClick` e aparece quando o `#fab` apareceria. Trocar de loja não muda de aba (`changeLojaAtiva` embrulhada).
+- Direita: para confirmar, esperando outra loja, na manutenção, abaixo do mínimo, zerados e a data da última mudança de cada loja (lê só `loja,atualizado_em`).
+- Comparativo: item e Total presos dos lados quando as 12 lojas não cabem.
+
+Desliga: `gn_iv_pc = 'antigo'` (botão "Antigo"; padrão das suítes), < 1100 px, login. Teste: `tests/e2e/e2e_inventario_central.js`.
