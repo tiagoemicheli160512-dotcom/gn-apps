@@ -9,7 +9,7 @@ const { MEDIDOR } = require('./medidor_contraste');
 const COR = require('./metal_cor');
 const FOTOS = process.env.GN_FOTOS;
 const TONS = ['claro', 'escuro', 'metal-claro', 'metal-escuro'];
-/* o = { nome, arq, sessao, pronto(), responde(url, metodo, corpo), telas: [[nome, fn, arg]...], iguais: [nomes], brilho, liso, corLoja, preparo(page), semLoja } */
+/* o = { nome, arq, sessao, pronto(), responde(url, metodo, corpo), telas: [[nome, fn, arg]...], iguais: [nomes], brilho, liso, corLoja, preparo(page), semLoja, medidas } */
 module.exports = async o => {
   let ok = 0, falhou = 0;
   const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ : falhou++; if (!c && extra !== undefined) console.log('      ' + JSON.stringify(extra).slice(0, 1100)); };
@@ -25,7 +25,7 @@ module.exports = async o => {
       const d = o.responde(u, m, q.postData()); return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'content-range': '0-0/*' }, body: JSON.stringify(d === undefined ? [] : d) }); });
     await ctx.addInitScript(([sess, g]) => { try { localStorage.setItem('gn_aviso_guia_v1', '1');
       Object.keys(sess).forEach(k => localStorage.setItem(k, typeof sess[k] === 'string' ? sess[k] : JSON.stringify(Object.assign({ ts: Date.now() }, sess[k]))));
-      ['gn_mn_menu', 'gn_gj_menu', 'gn_av_equipe', 'gn_inv_lista', 'gn_ms_menu', 'gn_gj_saldo', 'gn_gj_folha', 'gn_gj_pc', 'gn_pd_menu', 'gn_topo_linhas', 'gn_pd_folha', 'gn_pd_pc', 'gn_cx_menu', 'gn_cx_folha', 'gn_cx_pc'].forEach(k => localStorage.removeItem(k));
+      ['gn_mn_menu', 'gn_gj_menu', 'gn_av_equipe', 'gn_inv_lista', 'gn_ms_menu', 'gn_gj_saldo', 'gn_gj_folha', 'gn_gj_pc', 'gn_pd_menu', 'gn_topo_linhas', 'gn_pd_folha', 'gn_pd_pc', 'gn_cx_menu', 'gn_cx_folha', 'gn_cx_pc', 'gn_mn_lista', 'gn_mn_folha'].forEach(k => localStorage.removeItem(k));
       Object.keys(g).forEach(k => localStorage.setItem(k, g[k])); } catch (e) {}
       new MutationObserver((_, x) => { if (document.body) { window.__aoNascer = document.documentElement.getAttribute('data-acabamento'); x.disconnect(); } }).observe(document, { childList: true, subtree: true });
       document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '[id^="gn-"][id$="-bloqueio"],#gn-desp-overlay,#gn-vend-overlay,#gn-validade-aviso,#gn-senha-curta-aviso,#gn-cracha-aviso,#gn-cracha-senha,#gn-travas-mestre,#gate-presenca,#gn-vendahist-faixa{display:none!important}*{transition:none!important;animation:none!important;caret-color:transparent!important}'; document.head.appendChild(s); }); }, [o.sessao, guarda || {}]);
@@ -55,6 +55,8 @@ module.exports = async o => {
       await page.click('#gn-tons [data-tom="metal-escuro"]'); await page.click('#gn-tons .fecha');
       check(n + 'metal escuro vale na hora e fica guardado', await page.evaluate(() => gnTema.tom() === 'metal-escuro' && localStorage.getItem('gn_acabamento') === 'metal' && localStorage.getItem('gn_tema') === 'escuro'));
       check(n + 'nenhum erro na troca', !erros.length, erros); await ctx.close(); }
+    // medidas: [[nome, tela, função que devolve o que está errado (lista vazia = certo)]], no celular, tema claro
+    if (w < 768 && o.medidas) { const { ctx, page } = await abrir(w, h); for (const [q, t, f] of o.medidas) for (const l of [360, 390]) { await page.setViewportSize({ width: l, height: h }); await ir(page, tela(t)); if (FOTOS) await page.screenshot({ path: FOTOS + '/medida-' + (o.arqFoto || o.nome) + '-' + t + '-' + l + '.png' }); const r = await page.evaluate(f); check(l + ' px: ' + q, r.length === 0, r); } await ctx.close(); }
     { const { ctx, page, erros, escritas } = await abrir(w, h, { gn_tema: 'escuro', gn_acabamento: 'metal' });
       check(n + 'quem já escolheu em outro app abre no metal, antes da primeira pintura', await page.evaluate(() => window.__aoNascer) === 'metal');
       const piorou = [], fracoCor = [];

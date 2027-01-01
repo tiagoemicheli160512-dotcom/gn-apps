@@ -1829,6 +1829,13 @@ parte que abre tem `.rf-det`; o estado é o de sempre (`S.*`) e a folha pega o c
 + entrada em `TIPOS` + o nome da função do toque. Conferência, foto e período do relatório fecham com o voltar do celular, que antes saía do RH
 (`camadaAbrir`/`camadaFechar`): janela nova por cima passa por lá. `gn_rh_folha = 'antigo'` desliga. Teste: `e2e_rh_folha.js`.
 
+**RH no celular: menu de 5 e uma linha por pessoa** (01/01/2027, prévia aprovada, "Montar as quatro em ordem"): `public/gn-rh-celular.js`, abaixo de 768 px.
+Operações, Financeiro, Despesas, Equipe e Mais no lugar da fila de 14; as abas de cada parte ficam no alto. Equipe abre o RH / BH em três vistas
+(Banco, Escala, Setores) sem buscar de novo. **Só desenho**: lê o que cada `render*` escreveu e arruma; conta, permissão e relatório são os de sempre.
+- Quem vê cada aba é o botão dela na `.nav-bottom` antiga, que fica no HTML, escondida: **aba nova = botão lá e entrada em `PARTES`**. Os selos também vêm de lá.
+- As listas leem as tabelas pelo título da coluna (`Total`, `Seg` a `Dom`) e pelos quadros do Dossiê: mudou uma coluna? Mude lá também.
+- Carrega **antes** do `gn-rh-folha.js`, para o ‹ › seguir a ordem da lista. `gn_rh_menu = 'antigo'` (padrão das suítes) desliga; em "Mais" há o botão. Teste: `e2e_rh_celular.js`.
+
 **A folha agora é uma peça comum** (26/12/2026): `public/gn-folha.js` (`gnFolha.ligar`, instruções no topo do arquivo). App novo com
 "abre por cima" usa ela + um arquivo curto com o que abre; não copiar a do RH. **Manutenção** (`gn-manutencao-folha.js`): loja em Chamados
 (com mais de uma loja na lista), Resolvidos e Guia; a foto e o "Mais" fecham com o voltar. O status escolhido e não salvo sobrevive à
@@ -1897,6 +1904,16 @@ Mesmo pedido e mesma prévia da Equipe. **Só desenham**; computador e `gn_ck_es
 - **Banco** (`public/gn-chk-banco.js`): quantos passam de 8 h, lista do maior saldo para o menor, pessoa mês a mês na folha `#bk-folha`, com o Lançar horas
   de sempre. A tabela fica no HTML: "Carregando" e "Falha ao carregar" são escritos nela, e só com tabela de verdade (`body.bk-tem`) a lista aparece.
 Testes: `e2e_chk_escala_celular.js` e `e2e_chk_banco_celular.js`.
+
+## Check-list › Rotina no celular: uma linha por item (desde 01/01/2027)
+
+Pedido do dono, prévia aprovada ("Montar as quatro em ordem"). `public/gn-chk-rotina.js`: em Abertura, Check-list e Fechamento, a linha inteira marca,
+um setor aberto por vez, com barra; Foto, Problema e Não conforme nos três pontos. Em dezembro de 2026, 160 de 22.268 itens tinham problema ou não conforme.
+- **Só desenho**: as linhas são as do `renderSetorItems`, com os mesmos ids. O arquivo embrulha `renderSetorItems`, `renderCheckGroup`, `updateBadge`,
+  `toggleSetor`, `toggleCheck` e `_valRedesenhar`: a função de sempre roda primeiro. Mudou o nome de uma delas? Mude lá também.
+- O que já foi registrado (problema, foto, não conforme) nunca fica escondido. Setor completo não fecha sozinho: oferece o próximo.
+- Validade: a mesma trava; o painel abre pelo botão da linha e sozinho quando falta algo. Desmarcar item com problema ou foto pergunta antes.
+- Só celular com o menu de baixo. `gn_ck_rotina = 'antigo'` (padrão das suítes) fica como antes; o botão no fim da lista troca. Teste: `e2e_chk_rotina.js`.
 
 ## Check-list › Equipe, Escala e Banco no computador (desde 31/12/2026)
 
@@ -2041,6 +2058,10 @@ Lista nova: a linha precisa de classe própria e `data-loja`, o detalhe de class
 
 ## Manutenção › Menu de baixo de 5 (layout 2027, escolhido em 22/12/2026)
 - `public/gn-manutencao-menu.js`, carregado no fim de `gn-manutencao.html`. Só celular (< 768 px) com `#app` à vista; `gn_mn_menu = 'antigo'` desliga (padrão das suítes).
+- **Uma linha por chamado** (`public/gn-manutencao-lista.js`, 01/01/2027, prévia aprovada, "Montar as quatro em ordem"): loja, período e busca numa linha; urgente primeiro,
+  depois o mais antigo; a ficha abre por cima (tipo `ch` na folha) com os três status, um toque grava pelo `salvarStatus` de sempre, que lê o `<select>` da ficha. Resolvido pede
+  dois toques: ele **apaga a foto**, e por isso não há "desfazer". Embrulha `_pendGroupsHtml`, `renderFiltros`, `renderBotNav` e `verificarNovos`; carrega entre o menu e a folha.
+  Precisa dos dois. `gn_mn_lista = 'antigo'` (padrão das suítes) desliga; em "Mais" há o botão. Teste: `e2e_manutencao_lista.js`.
 - Esconde o `#botNav` (fila de 13 que corria para o lado) e põe `#mnm-menu` fixo: Chamados · Visitas · Gastos · Relatórios · Mais (Auditoria, Guia e, mestre, Registrar). Botões chamam `setFiltro()`.
 - Chamados: número grande (pendentes da loja/período de `getItensFiltradosPorLojaEPeriodo`, com urgentes) e os tipos como filtros (só os que têm pendente). O celular abre em `S.filtro = 'Todos'`, que `renderLista` trata como "todos os tipos"; fora do menu (`gnManutMenuQuerTodos`) `renderBotNav` volta ao 1º tipo.
 - Chamado não resolvido entra em qualquer período (`getItensChamados`, usado por `renderLista` e `renderBotNav`, celular e computador; pedido de 22/12/2026). Resolvidos, Relatórios e WhatsApp seguem `getItensFiltradosPorLojaEPeriodo`.
@@ -2663,3 +2684,12 @@ Desliga: `gn_mn_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `t
 - Comparativo: item e Total presos dos lados quando as 12 lojas não cabem.
 
 Desliga: `gn_iv_pc = 'antigo'` (botão "Antigo"; padrão das suítes), < 1100 px, login. Teste: `tests/e2e/e2e_inventario_central.js`.
+
+## Acertos pequenos no celular (desde 01/01/2027)
+
+Lista aprovada pelo dono ("podemos seguir com o 5, dos pequenos ajustes"). Só o que se vê; nenhuma conta mudou.
+- **Pedidos**: data de entrega sempre por `_dmEnt` (29/12, também no WhatsApp), nunca `${p.data_entrega}` direto. Catálogo sem etiqueta "null" e com os botões dentro da tela.
+- **Gorjetas e Mestra › Mês** (`.rtbl`): nome preso à esquerda e Total à direita; as semanas correm no meio. Linha nova com fundo próprio: dar `--f` da mesma cor.
+- **Check-list › Gestão › dia a dia** (`.ges-dias`): no celular somem o "R$" e os centavos de cada linha (`.ges-so`); o texto continua no HTML.
+- **Avaliações › Ranking**: o React deste app não põe `px` em número; medida nova vai como texto ("12px").
+- `medidas` em `tests/fixtures/metal_app.js`: conferência de tela no celular, com os dados da suíte de metal do app.

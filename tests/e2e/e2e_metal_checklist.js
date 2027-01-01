@@ -23,7 +23,7 @@ const TONS = ['claro', 'escuro', 'metal-claro', 'metal-escuro'];
   async function abrir(w, h, guarda) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: w < 768, timezoneId: 'America/Sao_Paulo' });
     await CAMINHOS.fixarRelogio(ctx, '2026-12-30T13:00:00-03:00');
-    await ctx.addInitScript(([g, css]) => { try { ['gn_cl_menu', 'gn_cl_pc'].forEach(k => localStorage.removeItem(k)); Object.keys(g).forEach(k => localStorage.setItem(k, g[k])); } catch (e) {}
+    await ctx.addInitScript(([g, css]) => { try { ['gn_cl_menu', 'gn_cl_pc', 'gn_ck_rotina'].forEach(k => localStorage.removeItem(k)); Object.keys(g).forEach(k => localStorage.setItem(k, g[k])); } catch (e) {}
       new MutationObserver((_, o) => { if (document.body) { window.__aoNascer = document.documentElement.getAttribute('data-acabamento'); o.disconnect(); } }).observe(document, { childList: true, subtree: true });
       document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s); }); }, [guarda || {}, ESCONDE]);
     // Bibliotecas de fora trocadas por um boneco: a suíte mede cor, não rede.

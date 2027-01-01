@@ -15,5 +15,7 @@ require('../fixtures/metal_app')({
     if (/gn_comissoes_auditoria/.test(u)) return [{ id: 1, loja: 'BANGU', usuario: 'Ana', acao: 'bruto', detalhes: {}, criado_em: '2026-12-26T10:00:00Z' }];
     return []; },
   telas: ['consolidado', 'ranking', 'loja', 'frequencia', 'financeiro', 'resumo', 'alertas', 'whatsapp', 'auditoria'].map(aba),
-  iguais: ['consolidado', 'ranking', 'loja'], corLoja: '', telaBrilho: 'consolidado', brilho: '.kpi', telaLiso: 'ranking', liso: '.rank-row',
+medidas: [['mês: nome e Total sempre à vista, com fundo', 'resumo', () => { const t = document.querySelector('#content .rtbl'), c = t.parentElement; c.scrollLeft = 60; const q = c.getBoundingClientRect(), ruim = [];
+    [...t.rows].forEach(r => { const u = r.cells[r.cells.length - 1], a = r.cells[0], x = u.getBoundingClientRect(), y = a.getBoundingClientRect(); if (x.right > q.right + 1 || x.left < q.left || y.left < q.left - 1) ruim.push([a.textContent, x.right, y.left]); if (/rgba\(.*, 0\)|transparent/.test(getComputedStyle(u).backgroundColor) && getComputedStyle(u).backgroundImage === 'none') ruim.push('sem fundo ' + a.textContent); }); return t.rows.length > 2 ? ruim : ['sem tabela']; }]],
+    iguais: ['consolidado', 'ranking', 'loja'], corLoja: '', telaBrilho: 'consolidado', brilho: '.kpi', telaLiso: 'ranking', liso: '.rank-row',
 });
