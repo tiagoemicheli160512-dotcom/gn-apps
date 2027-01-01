@@ -2628,6 +2628,17 @@ compara cada gravação, os três relatórios e o conteúdo das abas, letra por 
 
 Desliga: `gn_cx_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_caixa_central.js`.
 
+## Caixa › Fechar no celular em linhas (desde 01/01/2027)
+
+Pedido do Tiago (prévia aprovada: "Pode fazer. Com opção de usar como era"). `public/gn-caixa-linhas.js`: cada bloco da aba Fechar vira uma linha que abre no lugar.
+
+- É só desenho: mesmos campos, ids, funções e gravações. O que falta vem de `window._cxFalta`; quem fecha é o `fecharCaixa()`. Erro no desenho volta sozinho à tela de sempre.
+- A ordem da tela é `order` do CSS: nenhum bloco muda de lugar no HTML, fora a foto do sistema e o `#semDeliveryBox`, que ganham linha própria (`#cxl-foto`, `#cxl-del`) e voltam ao desligar.
+- **Bloco novo na aba Fechar**: pôr em `GRUPOS`, senão aparece solto no fim. Pendência nova sem bloco vira linha sozinha, pelo `DESTINOS` do `gn-caixa-menu.js`.
+- Campo que recebe foco ou rolagem por código precisa da linha aberta: `_cxLinhas.abrir('cx')`. Já cobertos: `_confirmarRepique`, `_confirmarTotalSistema`, a pergunta da gaveta e `gnCaixaCover.ir`.
+- Carrega ANTES de `gn-caixa-central.js`: ao virar para o computador, devolve os blocos antes de a central arrumar a tela.
+- Só celular com o menu de baixo, fora da consulta. `gn_cx_linhas = 'antigo'` desliga (padrão das suítes); no fim da tela, "Usar o Fechar como era" faz isso. Teste: `tests/e2e/e2e_caixa_linhas.js`.
+
 ## Gorjetas no computador — central com avisos (layout 2027, 31/12/2026)
 
 `public/gn-gorjeta-central.js` (fim do `gn-comissoes.html`): em telas de 1100 px ou mais, o mesmo layout dos outros apps no computador. **É só layout**:
