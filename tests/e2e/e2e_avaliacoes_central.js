@@ -51,7 +51,7 @@ async function abrir(o) {
     if (o.sessao) localStorage.setItem('gn_session_v1', JSON.stringify({ id: 1, nome: 'Teste', loja: o.loja, cargo: o.cargo, ts: Date.now(), permissoes: Object.assign({ avaliacoes: true, master: o.cargo === 'mestre' }, o.abas ? { avaliacoes_abas: o.abas } : {}) }));
     // O _env deixa toda suíte no layout antigo; esta mede a central, que é o padrão do app.
     if (!sessionStorage.getItem('ja')) { sessionStorage.setItem('ja', '1'); if (o.central) localStorage.removeItem('gn_av_pc'); if (o.celular) localStorage.removeItem('gn_av_equipe'); }
-    if (o.tema) localStorage.setItem('gn_tema', o.tema);
+    if (o.tema) { localStorage.setItem('gn_tema', o.tema.replace('metal-', '')); if (/metal/.test(o.tema)) localStorage.setItem('gn_acabamento', 'metal'); }
   } catch (e) {}
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.__copiado = t; return Promise.resolve(); } } });
     document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '#gate-presenca,#gn-vendahist-faixa,#gn-senha-curta-aviso,[id^="gn-"][id$="-bloqueio"],#gn-desp-overlay,#gn-vend-overlay,#gn-validade-aviso,#gn-cracha-aviso{display:none!important}'; document.head.appendChild(s); });
@@ -88,7 +88,7 @@ const CONTRASTE = () => {
     const R = e.getBoundingClientRect(); if (!R.width || !R.height || e.closest('option,:disabled')) return;
     if (![...e.childNodes].some(n => n.nodeType === 3 && /[\wÀ-ú]/.test(n.textContent))) return;
     const st = getComputedStyle(e); if (st.visibility === 'hidden') return;
-    const pilha = []; let k = e; while (k) { pilha.push(rgb(getComputedStyle(k).backgroundColor)); if (pilha[pilha.length - 1][3] > .98) break; k = k.parentElement; }
+    const pilha = []; let k = e; while (k) { const s = getComputedStyle(k), g = s.backgroundImage.includes('gradient') && s.backgroundImage.match(/rgba?\([^)]+\)/g), c = g && rgb(g[g.length - 1]); pilha.push(c && c[3] > .98 ? c : rgb(s.backgroundColor)); if (pilha[pilha.length - 1][3] > .98) break; k = k.parentElement; }
     let bg = [255, 255, 255, 1]; pilha.reverse().forEach(x => { bg = over(x, bg); });
     const fg = over(rgb(st.color), bg), a = lu(fg), d = lu(bg), z = (Math.max(a, d) + .05) / (Math.min(a, d) + .05);
     // Branco no laranja da marca (3,6:1) é o botão de todos os apps; letra grossa de 13,5 px ou mais.
@@ -237,7 +237,7 @@ const MAL = () => { const lim = innerWidth - document.getElementById('avc-lado')
       const c = await abrir({ w: 390, h: 800, celular: true }); r = await ler(c.page); check('celular: Equipe primeiro, como antes', !r.on && !!await c.page.$('#av-equipe') && !!await c.page.$('#av-eq-nova') && !r.col && r.tema === 'claro'); await c.page.click('#av-eq-nova'); await calma(c.page); await c.page.evaluate(() => _avIrPara('lista')); await calma(c.page); await c.page.evaluate(() => [...document.querySelectorAll('[data-av-pessoa="Beto Teste"] button')][0].click()); await calma(c.page);
       check('celular: no formulário o botão continua "Sair"', await c.page.innerText('#avt-sair') === 'Sair'); await c.ctx.close();
     },
-  ].concat([[1100, null], [1366, 'claro'], [1920, null], [1280, 'claro']].map(([w, tema]) => async () => {   // ── tamanho e cor em cada tela
+  ].concat([[1100, null], [1366, 'claro'], [1920, null], [1280, 'claro'], [1366, 'metal-claro'], [1366, 'metal-escuro']].map(([w, tema]) => async () => {   // ── tamanho e cor em cada tela
     const n = await abrir({ w, h: w > 1500 ? 1000 : 720, cargo: 'mestre', loja: 'CAXIAS', tema }), p = n.page, ruim = [], nome = `${w} px, ${tema || 'escuro'}`;
     const ver = async k => { await calma(p, 200); const c = await p.evaluate(CONTRASTE), m = await p.evaluate(MAL), r = await ler(p); if (c.length || m.length || r.rol > 0) ruim.push([k, c, m, r.rol]); };
     await ver('equipe'); await toca(p, '#avc-nova'); await ver('dados'); await toca(p, '#avt-voltar'); await toca(p, '[data-avc-av="4"]'); await ver('pergunta'); await toca(p, '[data-avc-q="13"]'); await ver('auto'); await toca(p, '[data-avc-q="14"]'); await ver('resumo'); await toca(p, '#avt-sair');

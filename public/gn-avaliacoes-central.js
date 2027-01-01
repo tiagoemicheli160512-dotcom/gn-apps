@@ -43,7 +43,7 @@
   var css = `
   #avc-col,#avc-lado,.avc-voltar,.avc-busca{display:none}
   @media ${TELA}{
-    .avc-voltar{display:flex;align-items:center;gap:9px;margin:12px 14px 0;padding:8px 12px;border-radius:999px;border:1px solid var(--bd);background:var(--card);color:var(--txt);font-weight:700;font-size:13px;font-family:system-ui,sans-serif;cursor:pointer}
+    .avc-voltar{display:flex;align-items:center;gap:9px;margin:12px 14px 0;padding:8px 12px;border-radius:999px;border:1px solid currentColor;background:none;color:var(--txt);font-weight:700;font-size:13px;font-family:system-ui,sans-serif;cursor:pointer}
     body.avc-on{--lado:330px;--larg:1180px;--lat:max(22px,calc((100vw - 96px - var(--lado) - var(--larg)) / 2));--b3:rgba(0,0,0,.24);--sobe:0 2px 0 rgba(0,0,0,.10),0 4px 10px rgba(0,0,0,.05);--lar:#A83E05;--sim:#126029;--esq:light;padding:0 var(--lado) 0 96px!important;--mut:#4A5567;--ouro:#7A5600;--warn:#8A4B00;--erro:#A8161F;--ok:#126029}
     :root[data-tema="escuro"] body.avc-on{--b3:rgba(255,255,255,.24);--sobe:0 2px 0 rgba(0,0,0,.5),0 4px 10px rgba(0,0,0,.25);--lar:#FDBA74;--sim:#6EE7A8;--esq:dark;--mut:#BAC2CF;--ouro:#F2C45A;--warn:#FBBF24;--erro:#FCA5A5;--ok:#6EE7A8}
     :root[data-acabamento="metal"]:not([data-tema="escuro"]) body.avc-on{--mut:#3A414B}
