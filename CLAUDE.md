@@ -2492,9 +2492,14 @@ em `body.pdc-on[data-pdc=<aba>]`. Os botões chamam `setTab()`; quem vê cada ab
 - Aba nova: botão na `.nav`, uma linha em `ABAS` e outra em `PARTES`.
 - Avisos da direita: sino (`_alertasComprasCache`), `S.provisoesAtrasadas`, faltas (`#nav-faltas-badge`), `_avisoFornSemConfirmarHtml()` e
   `_fornecedoresSemDiaEntrega()`. **Nenhuma consulta nova**, e só da aba que a pessoa pode abrir.
-- Nas abas de pedido, os cartões que vinham antes da lista (total do Edu/Oseas, envio das lojas, sem confirmar, datas, venda, contagem de carne)
+- Nas abas de pedido, os cartões que vinham antes da lista (total do Edu/Oseas, envio das lojas, sem confirmar, contagem de carne)
   mudam para `#pdc-avisos`, na ordem de `ORDEM`, achados pelo começo do texto: **mudou o título do cartão, mude lá**. Um comentário guarda o
   lugar e `devolver()` desfaz (Antigo, tela estreita, impressão). `#pdc-lado` fica depois do `#app` por causa do `getElementById`.
+- **Venda da semana anterior e Datas Especiais ficam no alto da parte principal** (`#pdc-topo`), não na direita: pedido do dono em 31/12/2026, "fica
+  mais fácil para quem vai fazer o pedido verificar quanto que vendeu na semana". Não levar de volta para a direita. Ali cada dia sai com o valor
+  inteiro (`data-v`, posto pelo `_vendaSemanaAntCardHtml`); no celular e no Antigo continua "16,5k".
+- Dois avisos do hortifruti ou mais (`#hc-faixas`) viram uma linha com o número, que abre (`#pdc-horti`); com um só, o aviso fica direto. Quais
+  aparecem e o que o botão faz continuam no `gn-horti-conferir.js`.
 - **Tema escuro só na central**: o Pedidos não tinha. A paleta são as variáveis do app (`--bg`, `--card`, `--text`…) em
   `:root[data-tema="escuro"] body.pdc-on`; cor escrita à mão segue por `TINTAS`. No celular, no Antigo e abaixo de 1100 px o `data-tema` sai.
 
@@ -2570,3 +2575,23 @@ compara cada gravação, os três relatórios e o conteúdo das abas, letra por 
 - "Salvar observação" estava com letra branca em fundo claro no tema claro, em todos os aparelhos: agora usa `--txt`.
 
 Desliga: `gn_cx_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_caixa_central.js`.
+
+## Gorjetas no computador — central com avisos (layout 2027, 31/12/2026)
+
+`public/gn-gorjeta-central.js` (fim do `gn-comissoes.html`): em telas de 1100 px ou mais, o mesmo layout dos outros apps no computador. **É só layout**:
+`calcSemana`, `getWD`, gravação, travas, permissões, WhatsApp, PDF e impressão são os de sempre. A suíte faz os mesmos lançamentos nos dois layouts
+e compara cada gravação, os cinco relatórios e o conteúdo das 11 abas, letra por letra. **O módulo não troca nenhuma função do app**: só escuta
+(MutationObserver, `change`, `focusout`) e chama `setTab`, `setSemIdx` e `abasPermitidas`.
+
+- `body.gjc-on` = central ligada; `data-gjc` = aba aberta. Só entra com a loja aberta (login e escolha de loja ficam como são).
+- **Equipe**: uma linha por pessoa com os sete dias, feita por CSS (`display:contents` no `.fc-hdr`, `.fc-body` e `.dias-g`, colunas em `--eq`).
+  Os `select` de presença já existiam no HTML com a pessoa fechada; a central só os mostra. Tipo, conta, rateio e excluir continuam atrás da seta.
+  Campo novo no `.fc-body` nasce escondido na linha fechada: dar o lugar dele na grade.
+- **Troca de semana no topo** (`#gjc-sem`): passa pelo `setSemIdx` de sempre, com a mesma pergunta ao sair da semana atual. Antes de trocar, tira o
+  foco do campo aberto, senão o valor digitado iria para a outra semana.
+- Direita: bruto, base 90%, pool, líquido e retido vêm de `getWD` + `calcSemana` (só leitura) e só aparecem para quem tem a aba. "Precisa de você"
+  não cobra dia em que a loja fechou (`gnLojaFechada`).
+- Saldo Pool esconde por CSS as semanas que ainda não chegaram, menos a escolhida; no HTML elas continuam.
+- Erro dentro da central volta sozinho ao layout antigo.
+
+Desliga: `gn_gj_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_gorjeta_central.js`.

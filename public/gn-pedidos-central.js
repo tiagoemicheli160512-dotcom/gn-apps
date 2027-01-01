@@ -55,7 +55,7 @@
   // Letras miúdas sobem no computador.
   var LETRAS = { 8: 12, 9: 12, 9.5: 12, 10: 12.5, 10.5: 13, 11: 13, 11.5: 13.5, 12: 14, 12.5: 14, 13: 14.5, 13.5: 15 };
   var letras = Object.keys(LETRAS).map(function (t) {
-    return 'body.pdc-on :is(#content,#pdc-lado,#modal-box) :is([style*="font-size:' + t + 'px"],[style*="font-size: ' + t + 'px"]):not(svg *){font-size:' + LETRAS[t] + 'px!important}';
+    return 'body.pdc-on :is(#content,#pdc-topo,#pdc-lado,#modal-box) :is([style*="font-size:' + t + 'px"],[style*="font-size: ' + t + 'px"]):not(svg *){font-size:' + LETRAS[t] + 'px!important}';
   }).join('\n');
 
   // Cor de letra escrita à mão no app segue o tema. Fica de fora quem tem fundo cheio próprio.
@@ -70,11 +70,11 @@
       ['color:' + h, 'color: rgb(' + rgb(h) + ')'].forEach(function (x) { a.push('[style^="' + x + '" i]'); });
     });
     ({ '--txt-green': ['--ok'], '--txt-red': ['--err'], '--txt-amber': ['--warn'] }[t[0]] || []).forEach(function (v) { a.push('[style*=";color:var(' + v + ')"]', '[style*="  color:var(' + v + ')"]', '[style^="color:var(' + v + ')"]'); });
-    return 'body.pdc-on :is(#content,#pdc-lado,#modal-box) :is(' + a.join(',') + ')' + FUNDO + '{color:var(' + t[0] + ')!important}';
+    return 'body.pdc-on :is(#content,#pdc-topo,#pdc-lado,#modal-box) :is(' + a.join(',') + ')' + FUNDO + '{color:var(' + t[0] + ')!important}';
   }).join('\n');
 
   var css = `
-  #pdc-col,#pdc-abas,#pdc-tit,#pdc-lado,.pdc-voltar,.pdc-busca,#pdc-tema{display:none}
+  #pdc-col,#pdc-abas,#pdc-tit,#pdc-lado,#pdc-topo,#pdc-horti,.pdc-voltar,.pdc-busca,#pdc-tema{display:none}
   @media ${TELA}{
     .pdc-voltar{display:flex;align-items:center;gap:9px;margin:10px 14px 0;padding:8px 12px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--text);font-weight:700;font-size:13px;font-family:inherit;cursor:pointer}
     /* cores: só variáveis. Um tom novo é mais um bloco como este */
@@ -86,7 +86,7 @@
     body.pdc-on[data-pdp=pedidos]{--larg:1500px}
     body.pdc-on #sidebar-nav{display:none}
     body.pdc-on button:focus-visible,body.pdc-on [tabindex]:focus-visible{outline:3px solid #3B82F6;outline-offset:2px}
-    body.pdc-on :is(#content,#pdc-lado,#modal-box) :is(input,select,textarea){color-scheme:var(--esq);font-family:inherit}
+    body.pdc-on :is(#content,#pdc-topo,#pdc-lado,#modal-box) :is(input,select,textarea){color-scheme:var(--esq);font-family:inherit}
     body.pdc-on .num{font-family:inherit;font-variant-numeric:tabular-nums}
 
     /* coluna */
@@ -124,7 +124,32 @@
 
     /* centro */
     body.pdc-on :is(#aviso-guia-bar,#offline-banner){margin:12px max(22px,calc((100% - var(--larg)) / 2)) 0!important;font-size:14px!important}
-    body.pdc-on #hc-faixas{padding:0 max(22px,calc((100% - var(--larg)) / 2))}
+    body.pdc-on{--beira:max(22px,calc((100% - var(--larg)) / 2))}
+    body.pdc-on #hc-faixas{padding:0 var(--beira)}
+    body.pdc-on #hc-faixas .hc-faixa{margin:10px 0 0!important;--text:#1A1D23;--card:#fff}
+    body.pdc-on #hc-faixas .hc-faixa > span{color:#5B2A0A;font-size:15px;font-weight:650}   /* na foto da tela da loja a letra fina sumia no creme */
+    /* hortifruti: dois avisos ou mais viram uma linha só, que abre */
+    body.pdc-on.pdc-hvar #pdc-horti{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;width:calc(100% - 2 * var(--beira));margin:12px var(--beira) 0;min-height:48px;padding:8px 16px;border-radius:14px;border:1px solid #D97706;background:color-mix(in srgb,#F59E0B 16%,var(--card));color:var(--text);font-family:inherit;text-align:left;cursor:pointer}
+    body.pdc-on #pdc-horti b{font-size:15.5px;font-weight:800}
+    body.pdc-on #pdc-horti small{font-size:14px;color:var(--muted);flex:1}
+    body.pdc-on #pdc-horti span{font-size:14px;font-weight:800;color:var(--tinta)}
+    body.pdc-on.pdc-hvar:not(.pdc-hab) #hc-faixas{display:none}
+    /* venda da semana anterior e datas: no alto da parte principal, antes da lista */
+    body.pdc-on #pdc-topo:has(> *){display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:12px;padding:12px var(--beira) 0;align-items:stretch}
+    #pdc-topo > *{margin:0!important;border-radius:14px!important;padding:12px 16px!important}
+    #pdc-topo > :only-child{grid-column:1/-1}
+    #pdc-topo .pdc-venda{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 14px;align-content:start}
+    #pdc-topo .pdc-venda > *{grid-column:1/-1;margin:0!important}
+    #pdc-topo .pdc-venda > :first-child,#pdc-topo .pdc-datas > :first-child{font-size:15.5px!important;font-weight:800!important}
+    #pdc-topo .pdc-venda > table{margin-top:6px!important}
+    #pdc-topo .pdc-venda col:first-child{width:92px!important}
+    #pdc-topo .pdc-venda :is(th,td){font-size:13px!important;padding:3px 0!important}
+    #pdc-topo .pdc-venda td[data-v]{font-size:15px!important}
+    #pdc-topo .pdc-venda > table + div{grid-column:2;grid-row:4;margin-top:8px!important;font-size:16px!important;color:var(--text)!important}
+    #pdc-topo .pdc-venda > table + div + div{grid-column:1;grid-row:4;margin-top:10px!important;text-align:left!important}
+    #pdc-topo .pdc-datas > :nth-child(2){display:none}
+    #pdc-topo .pdc-datas > :nth-child(n+3){padding:6px 10px!important;margin:6px 0 0!important}
+    #pdc-topo .pdc-datas > :nth-child(n+3) > :last-child{white-space:nowrap;padding-left:8px}
     body.pdc-on .content{overflow:visible;width:100%;max-width:calc(var(--larg) + 44px);margin:0 auto;padding:16px 22px 40px;box-sizing:border-box}
     body.pdc-on #toast{bottom:26px;background:var(--card2);color:var(--text);font-size:14.5px}
     body.pdc-on #toast.ok{color:var(--txt-green)}
@@ -185,7 +210,7 @@
     body.pdc-on #content [style*="background:#1f9d551a"]{color:var(--txt-green)!important}
     body.pdc-on #content{align-content:start}
     body.pdc-on #content *{scroll-margin-top:calc(var(--cab) + 70px)}
-    body.pdc-on :is(#content,#pdc-lado) :is([style*="font-family:monospace"],[style*="font-family:Consolas"]){font-family:inherit!important;font-variant-numeric:tabular-nums}
+    body.pdc-on :is(#content,#pdc-topo,#pdc-lado) :is([style*="font-family:monospace"],[style*="font-family:Consolas"]){font-family:inherit!important;font-variant-numeric:tabular-nums}
     body.pdc-on .guia-intro{margin-top:12px}
 
     /* pedido: região e semana numa linha, lojas noutra, e a lista logo abaixo */
@@ -291,10 +316,10 @@
     body.pdc-on .empty-texto{font-size:15px}
 
     /* cor escrita no próprio botão ou letra */
-    body.pdc-on :is(#content,#pdc-lado,#modal-box) :is([style*=";color:var(--primary)"],[style^="color:var(--primary)"],[style*=";color:var(--primary-d)"]){color:var(--tinta)!important}
-    body.pdc-on :is(#content,#pdc-lado,#modal-box) [style*="background:var(--primary)"]{background:var(--forte)!important}
-    body.pdc-on :is(#content,#pdc-lado,#modal-box) button[style*="background:#ef4444" i]{background:#B91C1C!important}
-    body.pdc-on :is(#content,#pdc-lado,#modal-box) button:is([style*="background:#059669" i],[style*="(135deg,#059669" i]){background:#15803D!important}
+    body.pdc-on :is(#content,#pdc-topo,#pdc-lado,#modal-box) :is([style*=";color:var(--primary)"],[style^="color:var(--primary)"],[style*=";color:var(--primary-d)"]){color:var(--tinta)!important}
+    body.pdc-on :is(#content,#pdc-topo,#pdc-lado,#modal-box) [style*="background:var(--primary)"]{background:var(--forte)!important}
+    body.pdc-on :is(#content,#pdc-topo,#pdc-lado,#modal-box) button[style*="background:#ef4444" i]{background:#B91C1C!important}
+    body.pdc-on :is(#content,#pdc-topo,#pdc-lado,#modal-box) button:is([style*="background:#059669" i],[style*="(135deg,#059669" i]){background:#15803D!important}
 
     /* janela do app */
     body.pdc-on .modal-box{border-radius:22px;max-width:560px}
@@ -334,7 +359,7 @@
     ${letras}
     ${tintas}
   }
-  @media screen and (min-width:1100px) and (max-width:1279px){ body.pdc-on{--lado:280px} body.pdc-on .content{padding:14px 16px 32px} body.pdc-on .header{padding-left:16px;padding-right:16px} body.pdc-on .header-data{display:none} }
+  @media screen and (min-width:1100px) and (max-width:1279px){ body.pdc-on{--lado:280px} body.pdc-on .content{padding:14px 16px 32px} body.pdc-on .header{padding-left:16px;padding-right:16px} body.pdc-on .header-data{display:none} body.pdc-on{--beira:16px} body.pdc-on #pdc-topo:has(> *){grid-template-columns:minmax(0,2.3fr) minmax(0,1fr)} #pdc-topo > *{padding:12px!important} #pdc-topo .pdc-venda col:first-child{width:80px!important} #pdc-topo .pdc-venda td[data-v]{font-size:13.5px!important} }
   @media screen and (min-width:1700px){ body.pdc-on{--lado:390px} }
   `;
   (function () {
@@ -441,7 +466,7 @@
   }
   // Abas de pedido: os cartões que o app põe antes da lista vão para a direita, nesta ordem; um comentário guarda o
   // lugar de cada um. O desenho seguinte do app faz cartões novos: os de antes saem.
-  var ORDEM = ['⚠ Semana passada', '📦 Total', '📦 Pedido da semana de', '📋 ', '📅 Datas Especiais', '📊 Venda da Semana Anterior', '🥩 Obrigar', '🔓 Liberar envio', '🔒', '🚫'];
+  var ORDEM = ['⚠ Semana passada', '📦 Total', '📦 Pedido da semana de', '📋 ', '📅 Datas Especiais', '📊 Venda da Semana Anterior', '🥩 Obrigar', '🔓 Liberar envio', '🔒', '🚫'], DATAS = 4, VENDA = 5;
   function qual(e) {
     if (e.matches('.aviso-pend-forn-ant')) return 0;
     if (e.matches('.aviso-pend-forn')) return 3;
@@ -450,21 +475,48 @@
     for (var i = 0; i < ORDEM.length; i++) if (i !== 3 && t.indexOf(ORDEM[i]) === 0) return i;
     return -1;
   }
+  // Venda da semana anterior e Datas Especiais ficam no alto da parte principal (o dono, 31/12/2026: "fica mais fácil
+  // para quem vai fazer o pedido verificar quanto que vendeu"). Na direita só cabia "16,5k"; aqui entra o valor inteiro.
+  function alto() {
+    var t = id('pdc-topo');
+    if (!t) { t = document.createElement('div'); t.id = 'pdc-topo'; id('content').parentNode.insertBefore(t, id('content')); }
+    return t;
+  }
+  function inteiro(e, sim) { [].forEach.call(e.querySelectorAll('td[data-v]'), function (c) { if (sim) { c.__k = c.textContent; c.textContent = c.getAttribute('data-v'); } else if (c.__k) c.textContent = c.__k; }); }
+  // Dois avisos do hortifruti ou mais: uma linha com quantos são, que abre. Um só continua direto na tela.
+  function horti() {
+    var f = id('hc-faixas'), b = id('pdc-horti'), l = f ? f.querySelectorAll('.hc-faixa') : [];
+    if (!b) {
+      if (!f) return;
+      b = document.createElement('button'); b.type = 'button'; b.id = 'pdc-horti'; b.setAttribute('aria-controls', 'hc-faixas'); f.parentNode.insertBefore(b, f);
+      b.addEventListener('click', function () { classe('pdc-hab', !document.body.classList.contains('pdc-hab')); horti(); });
+    }
+    classe('pdc-hvar', l.length > 1); if (l.length < 2) return;
+    var ab = document.body.classList.contains('pdc-hab'), dias = [].map.call(f.querySelectorAll('[data-dia]'), function (x) { var d = x.getAttribute('data-dia').split('-'); return d[2] + '/' + d[1]; });
+    var sem = [].every.call(l, function (x) { return /sem confirmar/.test(x.textContent); });
+    b.setAttribute('aria-expanded', String(ab));
+    por(b, '<b>🥬 ' + l.length + (sem ? ' pedidos do hortifruti sem confirmar' : ' avisos do hortifruti') + '</b><small>' + escp(dias.slice(0, -1).join(', ') + ' e ' + dias[dias.length - 1]) + '</small><span>' + (ab ? 'Recolher ⌃' : 'Ver os ' + l.length + ' ⌄') + '</span>');
+  }
   function cartoes(vez) {
     var cx = id('pdc-avisos'), c = id('content'), um = c.firstElementChild;
     if (um && um.__pdc) return;
     if (um && cx.__vez === vez && c.children.length === 1 && um.querySelector('.spin')) return;   // carregando: os de antes ficam até chegar o desenho
     cx.__vez = vez;
-    cx.textContent = '';
+    cx.textContent = ''; alto().textContent = '';
     if (um) um.__pdc = true;
     if (!um || PEDIDO.indexOf(vez) < 0) return;
     [].slice.call(c.children).map(function (e) { return [qual(e), e]; }).filter(function (x) { return x[0] >= 0; }).sort(function (a, b) { return a[0] - b[0]; }).forEach(function (x) {
-      x[1].__lugar = document.createComment('pdc'); c.insertBefore(x[1].__lugar, x[1]); cx.appendChild(x[1]);
+      x[1].__lugar = document.createComment('pdc'); c.insertBefore(x[1].__lugar, x[1]);
+      if (x[0] !== DATAS && x[0] !== VENDA) return cx.appendChild(x[1]);
+      x[1].classList.add(x[0] === VENDA ? 'pdc-venda' : 'pdc-datas'); inteiro(x[1], true);
+      if (x[0] === VENDA) alto().insertBefore(x[1], alto().firstChild); else alto().appendChild(x[1]);
     });
   }
   function devolver() {
     var cx = id('pdc-avisos'), c = id('content'); if (!cx) return;
-    [].slice.call(cx.children).forEach(function (e) { var l = e.__lugar; if (l && l.parentNode) l.parentNode.replaceChild(e, l); else e.remove(); });
+    [].slice.call(alto().children).concat([].slice.call(cx.children)).forEach(function (e) {
+      if (e.parentNode !== cx) { inteiro(e, false); e.removeAttribute('class'); }
+      var l = e.__lugar; if (l && l.parentNode) l.parentNode.replaceChild(e, l); else e.remove(); });
     [].forEach.call(c.children, function (e) { e.__pdc = false; });
   }
 
@@ -531,7 +583,7 @@
     var b = document.body;
     if (b.getAttribute('data-pdc') !== vez) { b.setAttribute('data-pdc', vez); b.setAttribute('data-pdp', parteDe(vez)); }
     classe('pdc-lado', true);
-    coluna(vez); topo(vez); lado(vez); cartoes(vez);
+    coluna(vez); topo(vez); lado(vez); cartoes(vez); horti();
   }
   function seguro() {
     try { aplicar(); }
@@ -545,6 +597,7 @@
     if (window.MutationObserver) {
       // Todo desenho do app troca os filhos do #content: os cartões mudam de lugar antes de a tela pintar.
       new MutationObserver(function () { if (document.body.classList.contains('pdc-on')) seguro(); }).observe(id('content'), { childList: true });
+      if (id('hc-faixas')) new MutationObserver(function () { if (document.body.classList.contains('pdc-on')) seguro(); }).observe(id('hc-faixas'), { childList: true });
       var olha = { attributes: true, subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'style'] };
       new MutationObserver(depois).observe(document.querySelector('#app .nav'), olha);
       new MutationObserver(depois).observe(id('btn-alertas-compras'), olha);
