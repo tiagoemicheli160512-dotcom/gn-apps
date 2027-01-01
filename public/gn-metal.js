@@ -241,6 +241,14 @@
   ${M} .bot-tab .ti{padding:3px 13px;margin:-3px 0;border-radius:999px}
   ${M} .bot-tab.sel .ti{background:color-mix(in srgb,var(--dq,#E8580A) 34%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dq,#E8580A) 70%,#FFF)}`
   };
+  /* card de loja do Painel (Faturamento): a mesma luz, na cor da loja. Loja sem dados e loja fora da seleção do relatório ficam sem luz;
+     a selecionada guarda o contorno amarelo dela. Cor escura de loja clareia um pouco no metal escuro, senão a luz não aparece. */
+  LUZ += `
+  ${M} .store-card.has-data{--luz:var(--gi-cor)}
+  ${ESC} .store-card.has-data{--luz:color-mix(in srgb,var(--gi-cor) 78%,#FFF)}
+  @supports (color:oklch(from red l c h)){ ${ESC} .store-card.has-data{--luz:oklch(from var(--gi-cor) max(l,.63) max(c,.15) h)} }
+  ${M} .store-card.has-data:not([style*="opacity:"],[style*="box-shadow"]){border-color:var(--luz)!important;
+    box-shadow:0 0 4px color-mix(in srgb,var(--luz) 60%,transparent),0 0 15px color-mix(in srgb,var(--luz) var(--mt-luz),transparent)}`;
   var UMA_COR = `
   ${DL} body{--cor:#E8580A;--dq:#E8580A;--dq-cheio:#C24704;--dq-sobre:#FFF}
   ${ESC}[data-destaque="laranja"] body{--dq-txt:#FF9F66}
