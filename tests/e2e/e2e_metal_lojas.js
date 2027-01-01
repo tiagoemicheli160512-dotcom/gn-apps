@@ -70,10 +70,12 @@ const TONS = ['claro', 'escuro', 'metal-claro', 'metal-escuro'];
       const { ctx, page, erros } = await abrir(w, h);
       for (const t of ['claro', 'escuro']) { await page.evaluate(t => gnTema.aplicar(t), t);
         for (const a of ['home', 'pedido', 'entrega']) { await ir(page, a); await page.waitForTimeout(150);
-          const html = () => page.evaluate(() => document.getElementById('content').innerHTML), antes = await html();
-          const com = await page.screenshot({ caret: 'hide' }); await page.evaluate(() => { document.getElementById('gn-metal-css').disabled = true; }); const sem = await page.screenshot({ caret: 'hide' });
-          await page.evaluate(() => { document.getElementById('gn-metal-css').disabled = false; });
-          const igual = Buffer.compare(com, sem) === 0;
+          // Até 5 pares, como em fixtures/metal_app.js: na 1ª foto do Pedido o Chromium do CI desenha a borda da etiqueta "UN" (meio pixel, translateY(-50%))
+          // até 13/255 diferente de todas as fotos seguintes, com ou sem o metal. Uma regra que mude a tela de verdade difere nos 5 pares.
+          const html = () => page.evaluate(() => document.getElementById('content').innerHTML); let igual = false, antes, com, sem;
+          for (let v = 0; v < 5 && !igual; v++) { if (v) await page.waitForTimeout(300); antes = await html();
+            com = await page.screenshot({ caret: 'hide' }); await page.evaluate(() => { document.getElementById('gn-metal-css').disabled = true; }); sem = await page.screenshot({ caret: 'hide' });
+            await page.evaluate(() => { document.getElementById('gn-metal-css').disabled = false; }); igual = Buffer.compare(com, sem) === 0; }
           check(n + t + ', ' + a + ': igual ponto a ponto para quem não escolheu', igual, igual ? undefined : await ondeDifere(page, com, sem, antes, await html())); } }
       check(n + 'abrir o app não grava escolha', await page.evaluate(() => localStorage.getItem('gn_acabamento') === null));
       await page.click('[data-botao-tema]:visible');
