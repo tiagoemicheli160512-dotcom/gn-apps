@@ -127,6 +127,7 @@
     body.pdc-on{--beira:max(22px,calc((100% - var(--larg)) / 2))}
     body.pdc-on #hc-faixas{padding:0 var(--beira)}
     body.pdc-on #hc-faixas .hc-faixa{margin:10px 0 0!important;--text:#1A1D23;--card:#fff}
+    body.pdc-on #hc-faixas .hc-faixa > span{color:#5B2A0A;font-size:15px;font-weight:650}   /* na foto da tela da loja a letra fina sumia no creme */
     /* hortifruti: dois avisos ou mais viram uma linha só, que abre */
     body.pdc-on.pdc-hvar #pdc-horti{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;width:calc(100% - 2 * var(--beira));margin:12px var(--beira) 0;min-height:48px;padding:8px 16px;border-radius:14px;border:1px solid #D97706;background:color-mix(in srgb,#F59E0B 16%,var(--card));color:var(--text);font-family:inherit;text-align:left;cursor:pointer}
     body.pdc-on #pdc-horti b{font-size:15.5px;font-weight:800}
