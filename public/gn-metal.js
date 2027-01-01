@@ -333,20 +333,20 @@
   ${M} :is(.btn-ref,.chip:not(.sel),.status-sel,.form-input,.inv-busca,.qty-input,.qty-btn,.btn-sm.sec,.back-btn,.visita-form-input,.gasto-input,.cat-input,.ufield-input,.utens-subtab:not(.sel),.cat-item-btn:not(.del),.visita-hora-box,.visitas-stats,.gastos-total-bar,.relat-summary-cell,#busca-input,.gasto-add-btn,[style*="solid #E1E4E9"]){border-color:var(--b2)!important}
 
   /* menu de baixo e coluna: escuros nos dois metais */
-  ${M} :is(#mnm-menu,.bot-nav,#sidebar-nav){--card:#2A2E35;--card2:rgba(222,230,240,.16);--mut:#C3CAD4;--txt:#F6F7F9;--ouro:#FFCB57;background:linear-gradient(180deg,#32373F,#22262C)!important;border-color:#565E69}
-  ${M} #sidebar-nav{background:linear-gradient(90deg,#22262C,#2B3037)!important}
+  ${M} :is(#mnm-menu,.bot-nav,#sidebar-nav,#cen-col){--card:#2A2E35;--card2:rgba(222,230,240,.16);--mut:#C3CAD4;--txt:#F6F7F9;--ouro:#FFCB57;background:linear-gradient(180deg,#32373F,#22262C)!important;border-color:#565E69}
+  ${M} :is(#sidebar-nav,#cen-col){background:linear-gradient(90deg,#22262C,#2B3037)!important}
 
   /* uma cor só */
   ${D} body{--laranja:var(--dq-cheio);--ouro:var(--dq-txt)}
-  ${DL} :is(#mnm-menu,.bot-nav,#sidebar-nav){--dq-txt:#FF9F66;--ouro:#FF9F66;--laranja:#E8580A}
-  ${DJ} :is(#mnm-menu,.bot-nav,#sidebar-nav){--dq-txt:color-mix(in srgb,var(--dq) 40%,#FFF);--ouro:var(--dq-txt);--laranja:var(--dq)}
+  ${DL} :is(#mnm-menu,.bot-nav,#sidebar-nav,#cen-col){--dq-txt:#FF9F66;--ouro:#FF9F66;--laranja:#E8580A}
+  ${DJ} :is(#mnm-menu,.bot-nav,#sidebar-nav,#cen-col){--dq-txt:color-mix(in srgb,var(--dq) 40%,#FFF);--ouro:var(--dq-txt);--laranja:var(--dq)}
   ${D} :is(.chip.sel,.btn-save,.btn-sm.pri,.form-btn.pri,.gasto-btn.pri,.cat-btn.pri,.ufield-save,.utens-subtab.sel,.mnm-tipos button.on,.fab){color:var(--dq-sobre)}
   ${D} .chip.loja-chip.sel{color:var(--dq-txt)}
   ${D} :is(.btn-ref,.chip:not(.sel):not([style*="--lc"]),.btn-sm:is(.sec,.edit,.ok),.back-btn,.qty-btn,.form-btn.sec,.gasto-btn.sec,.mnm-tipos button:not(.on)){color:var(--dq-txt);border-color:color-mix(in srgb,var(--dq) 45%,var(--b2))!important}
   ${D} :is(.btn-sm.ok,.btn-sm.edit){background:color-mix(in srgb,var(--dq) 16%,var(--s2))}
   `;
   SO_DO_APP.manutencao = IRMAOS + `
-  ${M} :is(.mnm-hero,.relat-summary-cell,.gastos-total-bar,.visitas-stats){background:var(--mt-sulco),var(--mt-cone);border-color:var(--mt-borda)!important;box-shadow:var(--mt-sobe)}
+  ${M} :is(.mnm-hero,.mnc-nums > div,.relat-summary-cell,.gastos-total-bar,.visitas-stats){background:var(--mt-sulco),var(--mt-cone);border-color:var(--mt-borda)!important;box-shadow:var(--mt-sobe)}
   ${M} :is(.mnm-hero .s,.mnm-hero .l,.relat-summary-lab,.gastos-total-label){color:var(--t2)}
   ${M} :is(.mnm-hero .n:not(.ok),.gasto-add-btn,.guia-ui){color:var(--mt-marca,var(--txt-orange))}
   ${M} .chip.loja-chip.sel{background:color-mix(in srgb,var(--ouro) 16%,var(--card))}
