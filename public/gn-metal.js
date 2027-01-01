@@ -379,6 +379,40 @@
   ${M} #selLoja{color:var(--txt)!important}
   ${CLA} .chip[style*="--lc"]{color:color-mix(in srgb,var(--lc) 45%,#000)!important}
   `;
+  /* Avaliações: quase tudo é style inline com var(). --ok, --erro... são cor de letra; onde viram fundo, a cor é outra. */
+  SO_DO_APP.avaliacoes = `
+  ${M}{--cor:#E8580A}
+  ${ESC}{--mt-fundo:none;--bg:#1D2025;--surface:#363C45;--card:#2A2E35;--bd:rgba(222,230,240,.2);--ouro:#FFCB57;--txt:#F6F7F9;--mut:#C3CAD4;--ok:#7FEDB3;--warn:#FFCB57;--erro:#FFB9B9;--azul:#B3CAFF;--trilho:rgba(255,255,255,.13);--chrome-bd:rgba(222,230,240,.2)}
+  ${CLA}{--mt-fundo:none;--bg:#CBCFD5;--surface:#DBDEE3;--card:#E9EBEE;--bd:rgba(28,34,44,.24);--ouro:#713600;--txt:#14171C;--mut:#3E454F;--ok:#0A5226;--warn:#713600;--erro:#8C1212;--azul:#17358F;--trilho:rgba(20,26,36,.15);--chrome-bd:rgba(28,34,44,.24)}
+  ${M} :is([style*=" background: var(--ok)"],[style^="background: var(--ok)"]){background:#15803D!important}
+  ${M} #root :is([style^="color: var(--laranja)"],[style*="; color: var(--laranja)"]){color:var(--mt-marca,var(--txt-orange))!important}
+  ${M} .avt-ok{color:var(--ok)}
+  ${M} #av-equipe > div[style*="background: var(--card)"],${M} #root div[style*="background: var(--card)"][style*="border-radius"],${M} .avt-card{border-color:var(--mt-borda)!important;box-shadow:var(--mt-liso)}
+
+  /* brilho: o placar da equipe e a nota da ficha */
+  ${M} :is(div:has(> #av-eq-hero),.avt-card:has(> .avt-gr)){background:var(--mt-sulco),var(--mt-cone)!important;box-shadow:var(--mt-sobe)!important}
+  ${M} #av-eq-hero span{color:var(--t2)!important}
+
+  /* menu de baixo e coluna do computador: escuros nos dois metais */
+  ${M} .av-nav{--mut:#C3CAD4;--txt:#F6F7F9;--laranja:#FF9F66;--mt-marca:#FF9F66;background:linear-gradient(180deg,#32373F,#22262C)!important;border-top-color:#565E69!important}
+  @media (max-width:767px){
+    ${M} .av-nav{left:8px!important;right:8px!important;bottom:calc(8px + env(safe-area-inset-bottom,0px))!important;padding-bottom:0!important;border:1px solid #6A727D!important;border-radius:28px;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 18px rgba(0,0,0,.45)}
+    ${M} #av-eq-nova{margin-bottom:8px}
+  }
+  ${M} #sidebar-nav{--chrome-bg:#2A2E35;--chrome-bd:rgba(222,230,240,.2);--mut:#C3CAD4;--txt:#F6F7F9;--ouro:#FFCB57;--realce:rgba(255,255,255,.08)}
+  ${M} #sidebar-nav :is(.sbn-loja,.sbn-user,.sbn-section,.sidebar-link){color:#C3CAD4}
+  ${M} #sidebar-nav .sidebar-link.active{color:var(--mt-marca,#FF9F66);border-left-color:currentColor}
+
+  /* uma cor só */
+  ${D} body{--laranja:var(--dq-cheio);--ouro:var(--dq-txt)}
+  ${DL} #sidebar-nav{--dq-txt:#FF9F66;--ouro:#FF9F66;--mt-marca:#FF9F66}
+  ${DJ} :is(#sidebar-nav,.av-nav){--dq-txt:color-mix(in srgb,var(--dq) 40%,#FFF);--ouro:var(--dq-txt);--mt-marca:var(--dq-txt)}
+  ${DJ} .av-nav{--laranja:var(--dq-txt)}
+  ${D} #root button[style*="background: var(--laranja)"],${D} :is(.avt-bt:not(.cz):not(.vd):not([disabled]),.avt-nota.on em,.avt-chips .on){color:var(--dq-sobre)!important}
+  ${D} #root button[style*="background: var(--ok)"],${D} .avt-bt.vd{background:var(--dq-cheio)!important;color:var(--dq-sobre)!important}
+  ${D} .avt-chips button:not(.on){color:var(--dq-txt);border-color:color-mix(in srgb,var(--dq) 45%,var(--b2))}
+  ${D} #av-eq-hero > div:first-child{color:var(--dq-txt)}
+  `;
   (function () {
     if (doc.getElementById('gn-metal-css')) return;
     var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS + (SO_DO_APP[APP] || '') + UMA_COR;
@@ -436,7 +470,7 @@
   var CORES = [['', 'Como é hoje', 'linear-gradient(90deg,#16A34A,#2563EB,#E8580A)'], ['loja', 'Cor da loja', 'var(--cor-loja,var(--cor))'], ['laranja', 'Laranja', '#E8580A']];
   var TONS = [['claro', 'Claro', '#F5F6F8'], ['escuro', 'Escuro', '#14171C'], ['metal-claro', 'Metal claro', CONE_CLA], ['metal-escuro', 'Metal escuro', CONE_ESC]];
   // App novo no metal entra aqui: é o que a janela diz.
-  var ONDE = ['no Painel', 'na Home', 'no Lojas', 'no Check-list', 'no RH', 'na Manutenção', 'no Inventário'];
+  var ONDE = ['no Painel', 'na Home', 'no Lojas', 'no Check-list', 'no RH', 'na Manutenção', 'no Inventário', 'nas Avaliações'];
   var volta = null;
   function fechar() {
     var j = doc.getElementById('gn-tons'); if (!j) return;

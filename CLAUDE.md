@@ -2524,11 +2524,13 @@ logo depois do `gn-tema.js` (que não mudou), no `gn-home.html`, no `gn-lojas.ht
   "Cor da loja" vem de `gnTema.loja(nome)` (aceita qualquer nome de `GN_LOJAS`; "Todas" volta para o laranja). App novo no metal entra também em `ONDE`, o texto da janela.
   A prova é a mesma para todo app novo: `tests/fixtures/metal_app.js`; cada `e2e_metal_<app>.js` diz só como abrir e quais telas tem.
 - **Inventário**: `data-app="inventario"`. Brilho só nos cartões do Marketing (número grande); lista do Patrimônio, item e relatório são lisos.
+- **Avaliações**: `data-app="avaliacoes"`. Quase tudo é `style` com `var()`: `--ok`, `--erro`... valem como letra, e onde `--ok` é fundo a regra troca para `#15803D`.
+  Brilho no placar "N de N em dia" e na nota da ficha. O menu de baixo ganhou a classe `av-nav`.
 - **Botões e números numa cor só** (pedido dele, 31/12/2026: "todos os botões na mesma cor, exemplo laranja, ou a cor da loja"): `data-destaque` = `laranja` | `loja`,
   guardado em `gn_destaque`; sem escolha nada muda. Só vale nos metais e a escolha fica na mesma janela dos tons. Tokens `--dq` (a cor), `--dq-txt` (letra e número),
   `--dq-cheio`/`--dq-sobre` (botão cheio e a letra dele), legíveis a 4,5:1 com a cor de qualquer loja. Número em vermelho/verde/âmbar de aviso, faixa de alerta e botão
   de apagar **não** entram: a cor deles é informação. Por isso `--txt-orange` não muda; laranja que é marca usa `--mt-marca`. No Lojas a cor da loja chega por `--cor-loja` (`render()`).
-Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js`, `e2e_metal_checklist.js`, `e2e_metal_rh.js`, `e2e_metal_manutencao.js`, `e2e_metal_inventario.js` e o que elas dividem em `tests/fixtures/metal_cor.js` (`GN_FOTOS=pasta` guarda as telas).
+Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js`, `e2e_metal_checklist.js`, `e2e_metal_rh.js`, `e2e_metal_manutencao.js`, `e2e_metal_inventario.js`, `e2e_metal_avaliacoes.js` e o que elas dividem em `tests/fixtures/metal_cor.js` (`GN_FOTOS=pasta` guarda as telas).
 
 ## RH no computador — central com avisos (layout 2027, 31/12/2026)
 
