@@ -152,7 +152,7 @@
      Número ou aviso em vermelho/verde/âmbar fica como está: é ele que diz ruim, bom ou pendente. Botão de apagar também. */
   var D = M + '[data-destaque]', DL = M + '[data-destaque="laranja"]', DJ = M + '[data-destaque="loja"]';
   var TELA = ' :is(#home-screen,#header,#content,#ljc-lado,#sidebar-nav,#ljc-abas) ';
-  var FORA = ':not(:where(.flow-btn,.loja-btn,.pi-acomp,.pi-qual,.sc-det-btn,.sc-det-todos,.vg-rec,#hb-menu button,#pa-menu button,#ljm-menu button,[onclick*="exclu" i],[onclick*="remov" i],[onclick*="apag" i],[onclick*="delet" i],[style*="background:rgba(255,255,255,."],:is([style*="background:#"],[style*="gradient("]):not(button,.section) button))';
+  var FORA = ':not(:where(.flow-btn,.loja-btn,.pi-acomp,.pi-qual,.sc-det-btn,.sc-det-todos,.vg-rec,#hb-menu button,#pa-menu button,#ljm-menu button,[onclick*="exclu" i],[onclick*="remov" i],[onclick*="apag" i],[onclick*="delet" i],[onclick^="trocarRegiaoPedido"],[onclick^="marcarCarneObrigatoria"],[onclick^="alternarBloqueioHortifruti"],[style*="background:rgba(255,255,255,."],:is([style*="background:#"],[style*="gradient("]):not(button,.section) button))';
   var UMA_COR = `
   ${DL} body{--cor:#E8580A;--dq:#E8580A;--dq-cheio:#C24704;--dq-sobre:#FFF}
   ${ESC}[data-destaque="laranja"] body{--dq-txt:#FF9F66}
@@ -480,6 +480,48 @@
   ${D} .dia-sel[data-s="SUSPENSÃO"],${D} .dia-badge[data-s="SUSPENSÃO"]{color:var(--txt-orange)}
   `;
   SO_DO_APP.mestra = SO_DO_APP.gorjetas = GORJETAS;
+  /* Pedidos: nomes próprios de cor (--card, --card2, --muted, --tinta, --forte...). No celular, as regras que o metal divide com
+     o escuro estão em gn-pedidos-cores.js; na central do computador, em gn-pedidos-central.js. Aqui ficam os valores e o metal. */
+  SO_DO_APP.pedidos = `
+  ${M}{--cor:#E8580A}
+  ${ESC},${ESC} body:is(.pdc-on,:not(.pdc-on)){--mt-fundo:none;--bg:#1D2025;--card:#2A2E35;--card2:#363C45;--border:rgba(222,230,240,.2);--b3:rgba(222,230,240,.34);--text:#F6F7F9;--fg:#F6F7F9;--surface2:#363C45;--muted:#C3CAD4;--mut2:#C3CAD4;
+    --tinta:#FFA25C;--forte:#C24704;--campo:#1D2025;--barra:#2A2E35;--esq:dark;--sobe:var(--mt-liso);--ok:#7FEDB3;--warn:#FFCB57;--err:#FFB9B9;--primary-d:#FFA25C;
+    --txt-amber:#FFCB57;--txt-red:#FFB9B9;--txt-green:#7FEDB3;--txt-blue:#B3CAFF;--txt-purple:#D8C0FF}
+  ${CLA},${CLA} body:is(.pdc-on,:not(.pdc-on)){--mt-fundo:none;--bg:#CBCFD5;--card:#E9EBEE;--card2:#DBDEE3;--border:rgba(28,34,44,.24);--b3:rgba(28,34,44,.4);--text:#14171C;--fg:#14171C;--surface2:#DBDEE3;--muted:#3E454F;--mut2:#3E454F;
+    --tinta:#8A3300;--forte:#C24704;--campo:#F6F7F8;--barra:#D5D8DD;--esq:light;--sobe:var(--mt-liso);--ok:#0A5226;--warn:#713600;--err:#8C1212;--primary-d:#8A3300;
+    --txt-amber:#713600;--txt-red:#8C1212;--txt-green:#0A5226;--txt-blue:#17358F;--txt-purple:#4A1D9A}
+  ${M} body{background:var(--bg)}
+  ${M} .header{background:var(--chrome-bg)!important;border-bottom-color:var(--b2)}
+  ${M} #hc-faixas .hc-faixa{--text:#1A1D23;--card:#fff}
+
+  /* brilho: os totais. Liso: cartão de lista */
+  ${M} :is(.pedido-bar,.loja-total,.trio-resumo){background:var(--mt-sulco),var(--mt-cone)!important;border-color:var(--mt-borda);box-shadow:var(--mt-sobe)!important}
+  ${M} :is(.pedido-bar .pedido-label,.loja-total-label,.trio-resumo-label){color:var(--t2)}
+  ${M} :is(.grupo-bloco,.cat-item,.forn-item,.prov-item,.trio-dia-bloco,.guia-acc,.guia-intro,.semana-nav,.trio-mes-nav,#pdc-topo > *,#pdm-grupo button,#pdm-veu button){border-color:var(--mt-borda);box-shadow:var(--mt-liso)}
+  ${M} .trio-resumo .trio-resumo-val[style*="--muted"]{color:var(--text)!important}   /* cinza sobre o brilho some */
+  ${M} .grupo-bloco .prov-item{box-shadow:none;border-color:var(--b2)}
+
+  /* menu de baixo e colunas: escuros nos dois metais */
+  ${M} :is(#pdm-menu,.nav,#sidebar-nav,#pdc-col){--card:#2A2E35;--card2:rgba(222,230,240,.16);--border:rgba(222,230,240,.18);--text:#F6F7F9;--muted:#C3CAD4;--tinta:#FF9F66;--barra:#2A2E35;--sobe:none;color:var(--text);background:linear-gradient(180deg,#32373F,#22262C)!important;border-color:#565E69!important}
+  ${M} :is(#sidebar-nav,#pdc-col){background:linear-gradient(90deg,#22262C,#2B3037)!important}
+  @media (max-width:767px){
+    ${M} body.pdm-on #pdm-menu{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));padding-bottom:8px;border:1px solid #6A727D!important;border-radius:28px;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 18px rgba(0,0,0,.45)}
+    ${M} body.pdm-on .content{padding-bottom:calc(108px + env(safe-area-inset-bottom,0px))}
+    ${M} body.pdm-on #gn-vendahist-faixa{bottom:calc(92px + env(safe-area-inset-bottom,0px))!important}
+    ${M} body.pdm-on #gn-deploy-update-banner{bottom:calc(98px + env(safe-area-inset-bottom,0px))!important}
+    ${M} body.pdm-on #toast{bottom:calc(108px + env(safe-area-inset-bottom,0px))}
+  }
+
+  /* uma cor só: divergência, urgência, entrega na semana, situação e confirmar/apagar ficam com a cor deles */
+  ${D} body:is(.pdc-on,:not(.pdc-on)){--primary:var(--dq-cheio);--forte:var(--dq-cheio);--tinta:var(--dq-txt);--primary-d:var(--dq-txt)}
+  ${DL} :is(#pdm-menu,.nav,#sidebar-nav,#pdc-col){--tinta:#FF9F66;--primary:#E8580A}
+  ${DJ} :is(#pdm-menu,.nav,#sidebar-nav,#pdc-col){--tinta:color-mix(in srgb,var(--dq) 40%,#FFF);--primary:var(--dq)}
+  ${DJ}:not([style*="--cor-loja"]) body{--dq-cheio:#C24704;--dq-sobre:#FFF}   /* todas as lojas: laranja, com letra branca como nas outras telas */
+  ${D} #pdm-menu button.on b{background:color-mix(in srgb,var(--primary) 34%,transparent);box-shadow:inset 0 0 0 1px var(--primary)}
+  ${D} :is(.store-tab.ativo,.toggle-modo-btn.ativo,.btn-orange,.btn-primary,.btn-salvar-forn,#pdm-grupo button.on,#pdc-abas button.on,.header-loja-ativa,.guia-steps li::before){background:var(--dq-cheio)!important;border-color:var(--dq-cheio)!important;color:var(--dq-sobre)!important}
+  ${D} :is(.store-tab:not(.ativo),.toggle-modo-btn:not(.ativo),.btn-outline,.semana-nav-arrow,#pdm-grupo button:not(.on),#pdc-abas button:not(.on),.qty-btn,.qty-btn-sm,.icon-btn:not(.del)){color:var(--dq-txt)!important;border-color:color-mix(in srgb,var(--dq) 45%,var(--b2))}
+  ${D} :is(#hdr-total,.loja-total-val,.trio-resumo-val,.semana-periodo,.trio-mes-val){color:var(--dq-txt)!important}
+  `;
   (function () {
     if (doc.getElementById('gn-metal-css')) return;
     var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS + (SO_DO_APP[APP] || '') + UMA_COR;
@@ -537,7 +579,7 @@
   var CORES = [['', 'Como é hoje', 'linear-gradient(90deg,#16A34A,#2563EB,#E8580A)'], ['loja', 'Cor da loja', 'var(--cor-loja,var(--cor))'], ['laranja', 'Laranja', '#E8580A']];
   var TONS = [['claro', 'Claro', '#F5F6F8'], ['escuro', 'Escuro', '#14171C'], ['metal-claro', 'Metal claro', CONE_CLA], ['metal-escuro', 'Metal escuro', CONE_ESC]];
   // App novo no metal entra aqui: é o que a janela diz.
-  var ONDE = ['no Painel', 'na Home', 'no Lojas', 'no Check-list', 'no RH', 'na Manutenção', 'no Inventário', 'nas Avaliações', 'no Usuários', 'na Gorjetas Mestra', 'no Gorjetas'];
+  var ONDE = ['no Painel', 'na Home', 'no Lojas', 'no Check-list', 'no RH', 'na Manutenção', 'no Inventário', 'nas Avaliações', 'no Usuários', 'na Gorjetas Mestra', 'no Gorjetas', 'no Pedidos'];
   var volta = null;
   function fechar() {
     var j = doc.getElementById('gn-tons'); if (!j) return;
