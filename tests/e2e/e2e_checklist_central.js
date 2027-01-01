@@ -26,7 +26,7 @@ async function abrir(browser, o) {
   await ctx.addInitScript(o => { try {
     localStorage.setItem('gn_chk_page_ver', '9999'); localStorage.setItem('gn_aviso_guia_v1', '1');
     // O _env deixa toda suíte no layout antigo; esta mede a central, que é o padrão do app.
-    const ja = 'ja' + location.search; /* uma vez por endereço: ver e2e_chk_rotina.js */ if (!sessionStorage.getItem(ja)) { sessionStorage.setItem(ja, '1'); if (o.central) localStorage.removeItem('gn_cl_pc'); }
+    if (!sessionStorage.getItem('ja')) { sessionStorage.setItem('ja', '1'); if (o.central) localStorage.removeItem('gn_cl_pc'); }
     if (o.menu) localStorage.removeItem('gn_cl_menu');
     if (o.tema) localStorage.setItem('gn_tema', o.tema);
     if (o.abas) localStorage.setItem('gn_session_v1', JSON.stringify({ ts: Date.now(), nome: 'Teste', cargo: 'gerente', permissoes: { checklist_abas: o.abas } }));
