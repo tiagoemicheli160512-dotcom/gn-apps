@@ -21,7 +21,7 @@ async function abrir(browser, o) {
   await ctx.addInitScript(o => { try {
     localStorage.setItem('gn_chk_page_ver', '9999'); localStorage.setItem('gn_aviso_guia_v1', '1');
     // O layout que as lojas usam hoje, no celular e no computador (o _env deixa no antigo).
-    const ja = 'ja' + location.search; /* uma vez por endereço: ver e2e_chk_rotina.js */ if (!sessionStorage.getItem(ja)) { sessionStorage.setItem(ja, '1'); localStorage.removeItem('gn_cl_pc'); localStorage.removeItem('gn_cl_menu'); }
+    if (!sessionStorage.getItem('ja')) { sessionStorage.setItem('ja', '1'); localStorage.removeItem('gn_cl_pc'); localStorage.removeItem('gn_cl_menu'); }
   } catch (e) {} }, o);
   await ctx.route('**/cdn.jsdelivr.net/**', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: SB_LIB }));
   await ctx.route('**/cdn.tailwindcss.com/**', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: '' }));
