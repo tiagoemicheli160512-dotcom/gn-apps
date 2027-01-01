@@ -224,6 +224,8 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_painel_idx')) localStorage.setItem('gn_painel_idx', 'antigo'); // idem, índice de abas do "🗂 Abas" (gn-painel-abas.js)
   if (!localStorage.getItem('gn_gj_pc')) localStorage.setItem('gn_gj_pc', 'antigo');         // idem, Gorjetas no computador como central (gn-gorjeta-central.js)
   if (!localStorage.getItem('gn_av_pc')) localStorage.setItem('gn_av_pc', 'antigo');         // idem, Avaliações no computador como central (gn-avaliacoes-central.js)
+  if (!localStorage.getItem('gn_mn_pc')) localStorage.setItem('gn_mn_pc', 'antigo');         // idem, Manutenção no computador como central (gn-manutencao-central.js)
+  if (!localStorage.getItem('gn_iv_pc')) localStorage.setItem('gn_iv_pc', 'antigo');         // idem, Inventário no computador como central (gn-inventario-central.js)
   if (!localStorage.getItem('gn_rh_pc')) localStorage.setItem('gn_rh_pc', 'antigo');         // idem, RH no computador como central (gn-rh-central.js)
   if (!localStorage.getItem('gn_painel_pc')) localStorage.setItem('gn_painel_pc', 'antigo');   // idem, Painel no computador como central (gn-painel-central.js)
   if (!localStorage.getItem('gn_painel_folha')) localStorage.setItem('gn_painel_folha', 'antigo'); // idem, linha do acompanhamento por cima (gn-painel-folha.js)

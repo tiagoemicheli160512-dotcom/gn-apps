@@ -2616,3 +2616,32 @@ antes o botão "Anterior" ficava em parte embaixo do menu lateral e os números 
 - Direita: quem falta (mesma conta da trava, `gnAvalEquipe.montar`), quem vence em 30 dias, novatos; no ranking, loja parada há mais de 90 dias.
 - Desliga: < 1100 px, login, `gn_av_pc = 'antigo'` (padrão em tests/_env.js). Escuro por padrão sem gravar escolha. Número em `style` não vira px
   neste arquivo: tamanho mora no CSS da central. Teste: `e2e_avaliacoes_central.js`.
+
+## Manutenção no computador — central com avisos (layout 2027, 01/01/2027)
+
+Dois arquivos no fim do `gn-manutencao.html`: `public/gn-central.js` (a **parte comum**: coluna, direita, busca, Antigo, tema, impressão, volta sozinha
+se der erro) e `public/gn-manutencao-central.js` (o que é da Manutenção). App novo no computador usa a parte comum, não copia as anteriores. **É só
+layout**: o HTML das 14 telas é o de sempre (a suíte compara letra por letra com o layout antigo) e as gravações também.
+
+- `body.cen-on` = ligada; `data-cen` = parte aberta. Liga a 1100 px ou mais com `#app` à vista. `renderLista` e `renderBotNav` são embrulhadas só para redesenhar.
+- Chamados abre em `S.filtro = 'Todos'` (o mesmo do celular; `gnManutMenuQuerTodos` também responde por ela). Antigo ou menos de 1100 px volta ao 1º tipo.
+- "Passaram do prazo" usa a `SLA_CONFIG` do selo do cartão: mudou a regra em `_itemCardHtml`, mudar em `prazo()`.
+- Cada chamado vira uma linha por CSS em cima do `_itemCardHtml`. Pedaço novo no cartão: dar o lugar dele na grade (`.ibody`, `.ihead`, `.iactions`).
+- Direita: urgentes, depois o que passou do prazo crítico (louça fica à parte), resolvido sem a loja confirmar, abertos por loja (só mestre).
+- A faixa "N itens pendentes" ao abrir não aparece na central (o número já é o primeiro da tela); a de chamado **novo** continua.
+- Os metais: `#cen-col` entra na lista da coluna escura em `IRMAOS` (`gn-metal.js`).
+
+Desliga: `gn_mn_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_manutencao_central.js`; medidas comuns em `tests/_central.js`.
+
+## Inventário no computador — central com avisos (layout 2027, 01/01/2027)
+
+`public/gn-inventario-central.js`, em cima da parte comum (`gn-central.js`). **É só layout**: cada linha da lista é o cartão do `renderPatrimonio` /
+`renderInventario` (a função de sempre roda uma vez por setor, fora da tela, e os `.icard` são postos em ordem alfabética); a suíte compara letra por letra.
+
+- Abre no Patrimônio, com todos os setores juntos, busca e chave de setor (como no celular). Setor que não está em `SETORES` vai no fim, não some.
+- `+` e `−` não redesenham a lista: `saveData` é embrulhada e `contas()` acerta os números do alto e de cada setor.
+- "+ Novo item" (cabeçalho) chama o `onFabClick` e aparece quando o `#fab` apareceria. Trocar de loja não muda de aba (`changeLojaAtiva` embrulhada).
+- Direita: para confirmar, esperando outra loja, na manutenção, abaixo do mínimo, zerados e a data da última mudança de cada loja (lê só `loja,atualizado_em`).
+- Comparativo: item e Total presos dos lados quando as 12 lojas não cabem.
+
+Desliga: `gn_iv_pc = 'antigo'` (botão "Antigo"; padrão das suítes), < 1100 px, login. Teste: `tests/e2e/e2e_inventario_central.js`.
