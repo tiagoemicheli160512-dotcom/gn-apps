@@ -221,7 +221,10 @@
   ${M} body .s-cancel${VM}
   ${M} body :is(.badge-e,.chip-enviado,.s-devolvido)${RX}
   ${ESC} body:not(.pdc-on) #hc-faixas .hc-faixa${AVISO_ESC('#F2B705')}
-  ${ESC} body:not(.pdc-on) #hc-faixas .hc-faixa > span{color:#F6F7F9!important}`,
+  ${ESC} body:not(.pdc-on) #hc-faixas .hc-faixa > span{color:#F6F7F9!important}
+  ${ESC} body:not(.pdc-on) #hc-faixas .hc-faixa button{background:#22262C!important;border-color:#F2B705!important;color:#F6F7F9!important}
+  ${M} body :is(#content,#modal-box) span[style*="background:rgba(239,68,68,.15);color:#1A1D23"]:not(#_)${VM}
+  ${M} body :is(#content,#modal-box) span[style*="background:rgba(251,191,36,.15);color:#1A1D23"]:not(#_)${AM}`,
     lojas: `
   ${M} #content span[style*="color:#D97706;background:#D9770622"]${AM}
   ${M} #content span[style*="color:#7C3AED;background:#7C3AED22"]${RX}`,
