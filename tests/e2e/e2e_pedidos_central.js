@@ -27,15 +27,18 @@ const PROD = [['BEBIDAS', 'AMBEV', 'Chopp Claro 50 litros', 'UN', 495], ['BEBIDA
 const LOJAS = L.map(([s, n], i) => ({ id: 'l' + i, slug_pedido: s, nome_display: n, nome: n, ordem: i + 1, ativo: true, regiao: 'RJ' }));
 const item = (id, ped, c, l, q) => ({ id, pedido_id: ped, catalogo_id: c, loja_slug: l, qtd_pedida: q, custo_unitario: PROD.find(p => p.id === c).custo, divergencia: false, qtd_cx: null, qtd_und: null, entrega_semana: false, gn_catalogo: PROD.find(p => p.id === c) });
 const prov = (id, c, l, d, st, q) => { const p = PROD.find(p => p.id === c); return { id, pedido_id: 'pa', catalogo_id: c, loja_slug: l, fornecedor: p.fornecedor, data_entrega: d, data_entrega_fim: null, qtd_prevista: q, valor_previsto: q * p.custo, status: st, criado_em: '2026-12-21T15:00:00Z', atualizado_em: '2026-12-29T15:00:00Z', gn_catalogo: p, gn_pedidos: { data_pedido: SA, regiao: 'RJ', semana_inicio: SA }, gn_recebimentos: st === 'AGUARDANDO' ? [] : [{ qtd_recebida: st === 'DIVERGENCIA' ? q - 1 : q, valor_recebido: q * p.custo, validado_por: 'Teste', validado_em: '2026-12-29T15:00:00Z', nota_numero: '888222' }] }; };
+// A venda da semana anterior (sexta fechada) e dois pedidos do hortifruti de outros dias, ainda sem confirmar.
+const VENDA_ANT = [16532, 10440, 11310, 5120, 0, 9930, 112640].map((v, i) => ({ loja: 'Bangu', data_operacao: '2026-12-' + (21 + i), venda_salao: v, venda_delivery: 0, faltas: [] }));
+const HORTI = ['2026-12-29', '2026-12-24'];
 const T = { gn_catalogo: PROD, gn_lojas_pedido: LOJAS,
   gn_fornecedores_pedido: [...new Set(PROD.map(p => p.fornecedor))].map((n, i) => ({ id: 'f' + i, nome: n, dias_entrega: i === 3 ? [] : ['TER', 'QUI'], contato: '', observacao: '', ativo: true, prazo_dias_min: null, prazo_dias_max: null })),
-  gn_pedidos: [{ id: 'ps', data_pedido: S0, comprador: 'Teste', regiao: 'RJ', status: 'RASCUNHO', criado_em: '2026-12-28T12:00:00Z', semana_inicio: S0, lojas_escopo: null }, { id: 'pa', data_pedido: SA, comprador: 'Teste', regiao: 'RJ', status: 'CONFIRMADO', criado_em: '2026-12-21T12:00:00Z', semana_inicio: SA }, { id: 'ph', data_pedido: '2026-12-30', comprador: 'Lojas', regiao: 'HORTIFRUTI', status: 'RASCUNHO', criado_em: '2026-12-30T11:00:00Z', semana_inicio: null }],
-  gn_pedido_itens: [item('i1', 'ps', 'c1', 'bangu', 6), item('i2', 'ps', 'c3', 'bangu', 20), item('i3', 'ps', 'c4', 'caxias', 9), item('i4', 'pa', 'c1', 'bangu', 5), item('i5', 'ph', 'c6', 'bangu', 8)],
+  gn_pedidos: [{ id: 'ps', data_pedido: S0, comprador: 'Teste', regiao: 'RJ', status: 'RASCUNHO', criado_em: '2026-12-28T12:00:00Z', semana_inicio: S0, lojas_escopo: null }, { id: 'pa', data_pedido: SA, comprador: 'Teste', regiao: 'RJ', status: 'CONFIRMADO', criado_em: '2026-12-21T12:00:00Z', semana_inicio: SA }, { id: 'ph', data_pedido: '2026-12-30', comprador: 'Lojas', regiao: 'HORTIFRUTI', status: 'RASCUNHO', criado_em: '2026-12-30T11:00:00Z', semana_inicio: null }, ...HORTI.map(d => ({ id: 'h' + d, data_pedido: d, comprador: 'Lojas', regiao: 'HORTIFRUTI', status: 'RASCUNHO', criado_em: d + 'T11:00:00Z', semana_inicio: null }))],
+  gn_pedido_itens: [item('i1', 'ps', 'c1', 'bangu', 6), item('i2', 'ps', 'c3', 'bangu', 20), item('i3', 'ps', 'c4', 'caxias', 9), item('i4', 'pa', 'c1', 'bangu', 5), item('i5', 'ph', 'c6', 'bangu', 8), ...HORTI.map((d, i) => item('ih' + i, 'h' + d, 'c6', L[i][0], 5))],
   gn_provisoes: [prov('v1', 'c1', 'bangu', '2026-12-29', 'AGUARDANDO', 4), prov('v2', 'c5', 'caxias', '2026-12-29', 'AGUARDANDO', 2), prov('v3', 'c3', 'pedreira', '2026-12-31', 'AGUARDANDO', 30), prov('v4', 'c4', 'bangu', '2026-12-29', 'RECEBIDO_OK', 10), prov('v5', 'c2', 'caxias', '2026-12-29', 'DIVERGENCIA', 8)],
   gn_barris_validade: [{ id: 'b1', loja: 'bangu', loja_slug: 'bangu', catalogo_id: 'c1', produto: 'Chopp Claro 50 litros', fornecedor: 'AMBEV', validade: '2027-01-03', status: 'ATIVO', criado_por: 'Teste', criado_em: '2026-12-20T12:00:00Z' }],
   gn_alertas_compras: [{ id: 1, loja: 'BANGU', tipo: 'finalizado', qtd_itens: 40, detalhes: 'Pedido da semana', criado_por: 'Teste', criado_em: '2026-12-30T12:10:00Z', lido: false }, { id: 2, loja: 'CAXIAS', tipo: 'urgencia', qtd_itens: 5, detalhes: 'Tomate', criado_por: 'Teste', criado_em: '2026-12-30T11:42:00Z', lido: false }],
   gn_pedido_envio_semana: [{ loja_slug: 'bangu', loja: 'bangu', semana_inicio: S0, final_em: '2026-12-28T18:10:00Z', final_por: 'Teste', final_itens: 40 }],
-  checklist_diario: [{ loja: 'Bangu', data_operacao: '2026-12-30', faltas: [{ nome: 'Tomate', quantidade: '10 kg', urgencia: 'Alta' }, { nome: 'Guardanapo', quantidade: '2 cx', urgencia: 'Media' }] }],
+  checklist_diario: [...VENDA_ANT, { loja: 'Bangu', data_operacao: '2026-12-30', faltas: [{ nome: 'Tomate', quantidade: '10 kg', urgencia: 'Alta' }, { nome: 'Guardanapo', quantidade: '2 cx', urgencia: 'Media' }] }],
   gn_trios_agenda: [5, 12, 26].map((d, i) => ({ id: 't' + i, data: '2026-12-' + String(d).padStart(2, '0'), horario_inicio: '19:00', horario_fim: '22:00', loja: 'bangu', artista: 'Trio Exemplo', cache: 450, confirmado: i < 1, couver_qtd: 40, couver_valor: 400, presenca_confirmada: i < 1, banda_nao_veio: false })),
   gn_producao_estoque: [{ id: 'e1', catalogo_id: 'c4', margem2: 20, estoque: 50, sexta: 80, entrada: 120, semana_inicio: S0, atualizado_em: '2026-12-28T12:00:00Z' }],
   gn_auditoria_pedidos: [{ id: 'h1', criado_em: '2026-12-29T11:20:00Z', usuario: 'Teste', acao: 'CONFIRMAR_FORNECEDOR', detalhes: { fornecedores: ['AMBEV'], provisoes_geradas: 3 } }],
@@ -89,14 +92,15 @@ const ler = page => page.evaluate(() => {
     partes: l('#pdc-col button').map(b => b.dataset.pdcIr).join(), ativa: (document.querySelector('#pdc-col button.on') || { dataset: {} }).dataset.pdcIr,
     abas: l('#pdc-abas button').map(b => b.dataset.aba).join(), aberta: (document.querySelector('#pdc-abas button.on') || { dataset: {} }).dataset.aba,
     tit: (document.getElementById('pdc-tit') || {}).textContent, avisos: l('#pdc-lista button').map(b => b.dataset.aviso + ': ' + b.querySelector('b').textContent),
-    cartoes: l('#pdc-avisos > *').map(e => e.textContent.trim().replace(/\s+/g, ' ').slice(0, 24)), tema: document.documentElement.getAttribute('data-tema') || 'claro', rol: document.documentElement.scrollWidth - innerWidth };
+    alto: l('#pdc-topo > *').map(e => e.textContent.trim().replace(/\s+/g, ' ').slice(0, 24)), cartoes: l('#pdc-avisos > *').map(e => e.textContent.trim().replace(/\s+/g, ' ').slice(0, 24)), tema: document.documentElement.getAttribute('data-tema') || 'claro', rol: document.documentElement.scrollWidth - innerWidth };
 });
 // O #content com os cartões da direita de volta no lugar guardado.
 const conteudo = page => page.evaluate(() => {
-  const c = document.getElementById('content').cloneNode(true), l = [...document.querySelectorAll('#pdc-avisos > *')];
+  const c = document.getElementById('content').cloneNode(true), l = [...document.querySelectorAll('#pdc-avisos > *, #pdc-topo > *')];
   const com = r => { const w = document.createTreeWalker(r, NodeFilter.SHOW_COMMENT), m = []; while (w.nextNode()) if (w.currentNode.data === 'pdc') m.push(w.currentNode); return m; };
   const orig = com(document.getElementById('content'));
-  com(c).forEach((x, i) => { const e = l.find(e => e.__lugar === orig[i]); if (e) x.replaceWith(e.cloneNode(true)); });
+  com(c).forEach((x, i) => { const e = l.find(e => e.__lugar === orig[i]); if (!e) return; const n = e.cloneNode(true); x.replaceWith(n);
+    if (e.parentNode.id === 'pdc-topo') { n.removeAttribute('class'); const k = e.querySelectorAll('td[data-v]'); n.querySelectorAll('td[data-v]').forEach((t, j) => { t.textContent = k[j].__k; }); } });
   return c.innerHTML;
 });
 const CONTRASTE = () => {
@@ -104,7 +108,7 @@ const CONTRASTE = () => {
   const rgb = x => { c.clearRect(0, 0, 1, 1); c.fillStyle = x; c.fillRect(0, 0, 1, 1); const d = c.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
   const lu = x => x.slice(0, 3).map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
   const over = (a, b) => [0, 1, 2].map(i => a[i] * a[3] + b[i] * (1 - a[3])).concat(1), out = new Set();
-  document.querySelectorAll('#content *,#pdc-lado *,#pdc-col *,#app > .header *,.modal-bg.ativo #modal-box *').forEach(e => {
+  document.querySelectorAll('#content *,#pdc-topo *,#pdc-horti,#pdc-horti *,#hc-faixas *,#pdc-lado *,#pdc-col *,#app > .header *,.modal-bg.ativo #modal-box *').forEach(e => {
     const R = e.getBoundingClientRect(); if (!R.width || !R.height || e.closest('option,:disabled')) return;
     if (![...e.childNodes].some(n => n.nodeType === 3 && /[\wÀ-ú]/.test(n.textContent))) return;
     const st = getComputedStyle(e); if (st.visibility === 'hidden') return;
@@ -188,15 +192,29 @@ const itens = g => g.filter(x => /^gn_pedido_itens/.test(x[1])).map(x => x[0] + 
       await page.waitForFunction(() => (S.provisoesAtrasadas || []).length > 0, null, { timeout: 8000 }).catch(() => {}); await page.evaluate(() => _pdCentral.aplicar());
       let r = await ler(page);
       check('no Pedido: avisos das lojas, entregas atrasadas, faltas e fornecedor sem dia, o vermelho primeiro', r.avisos.length === 4 && /^_sino: 2 avisos das lojas$/.test(r.avisos[0]) && /^provisoes: 2 entregas atrasadas$/.test(r.avisos[1]) && r.avisos.some(x => x === 'faltas-dia: 2 faltas hoje') && r.avisos.some(x => x === 'fornecedores: 1 fornecedor sem dia de entrega'), r.avisos);
-      check('os cartões do pedido vão para a direita: envio das lojas, sem confirmar, datas, venda, contagem', /Pedido da semana de/.test(r.cartoes[0]) && /fornecedor/.test(r.cartoes[1]) && r.cartoes.some(x => /Datas Especiais/.test(x)) && r.cartoes.some(x => /Venda da Semana/.test(x)) && r.cartoes.some(x => /Obrigar/.test(x)), r.cartoes);
-      check('sem se repetir no meio', await page.evaluate(() => !/Datas Especiais|Obrigar a contagem|Pedido da semana de/.test(document.getElementById('content').textContent)));
+      check('os cartões do pedido vão para a direita: envio das lojas, sem confirmar, contagem', /Pedido da semana de/.test(r.cartoes[0]) && /fornecedor/.test(r.cartoes[1]) && !r.cartoes.some(x => /Datas Especiais|Venda da Semana/.test(x)) && r.cartoes.some(x => /Obrigar/.test(x)), r.cartoes);
+      // O dono, 31/12/2026: a venda da semana anterior e os feriados na parte principal, no alto, logo abaixo do hortifruti.
+      const v = await page.evaluate(() => { const t = document.getElementById('pdc-topo'), c = t.getBoundingClientRect(), l = document.getElementById('content').getBoundingClientRect(), h = document.getElementById('pdc-horti').getBoundingClientRect(), tr = [...t.querySelectorAll('.pdc-venda tbody tr:first-child td')].slice(1);
+        const caixas = tr.map(x => { const g = document.createRange(); g.selectNodeContents(x); return g.getBoundingClientRect(); });
+        return { dias: tr.map(x => x.textContent).join(), ordem: h.bottom <= c.top && c.bottom <= l.top + 20, junta: caixas.some((x, i) => i && x.left < caixas[i - 1].right + 3), cabe: c.bottom <= innerHeight, lado: c.right <= document.getElementById('pdc-lado').getBoundingClientRect().left }; });
+      check('venda da semana anterior e datas no alto da parte principal, abaixo do hortifruti e à vista sem rolar', /Venda da Semana/.test(r.alto[0]) && /Datas Especiais/.test(r.alto[1]) && r.alto.length === 2 && v.ordem && v.cabe && v.lado, [r.alto, v]);
+      check('cada dia com o valor inteiro, sem encostar no vizinho', v.dias === '16.532,10.440,11.310,5.120,—,9.930,112.640' && !v.junta, v);
+      const hz = () => page.evaluate(() => [document.getElementById('pdc-horti').textContent, document.getElementById('pdc-horti').getAttribute('aria-expanded'), [...document.querySelectorAll('.hc-faixa')].filter(e => e.getBoundingClientRect().height > 0).length].join('|'));
+      const h0 = await hz(); await page.click('#pdc-horti'); const h1 = await hz(); await page.evaluate(() => renderContent()); await calma(page); const h2 = await hz(); await page.click('#pdc-horti'); const h3 = await hz();
+      check('os dois pedidos do hortifruti viram uma linha com o número, que abre, continua aberta e fecha', /^🥬 2 pedidos do hortifruti sem confirmar29\/12 e 24\/12Ver os 2.*\|false\|0$/.test(h0) && /\|true\|2$/.test(h1) && h2 === h1 && h3 === h0, [h0, h1, h2, h3]);
+      await page.click('#pdc-horti'); await page.click('.hc-faixa button[data-dia="2026-12-24"]'); await calma(page); const ho = await page.evaluate(() => [S.tab, String(S.hortifrutiData || S.pedidoData || '')]);
+      check('"Abrir o pedido" abre o dia certo, como antes', ho.join() === 'hortifruti,2026-12-24', ho); await ir(page, 'pedido');
+      await page.evaluate(() => { const f = document.getElementById('hc-faixas'); f.__g = f.innerHTML; f.lastElementChild.remove(); }); await page.waitForTimeout(80);
+      check('com um pedido só, o aviso fica direto na tela', await page.evaluate(() => getComputedStyle(document.getElementById('pdc-horti')).display === 'none' && document.querySelector('.hc-faixa').getBoundingClientRect().height > 0));
+      await page.evaluate(() => { const f = document.getElementById('hc-faixas'); f.innerHTML = f.__g; if (document.body.classList.contains('pdc-hab')) document.getElementById('pdc-horti').click(); }); await calma(page);
+      check('sem se repetir no meio', await page.evaluate(() => !/Datas Especiais|Venda da Semana|Obrigar a contagem|Pedido da semana de/.test(document.getElementById('content').textContent)));
       const topo = await page.evaluate(() => Math.round(document.getElementById('grupos-lista').getBoundingClientRect().top + scrollY));
       await ir(page, 'edu'); r = await ler(page);
       check('no Edu, o total da semana fica ao lado da lista', /Total Pedido da Sem/.test(r.cartoes[0]), r.cartoes);
       const n1 = r.cartoes.length; await page.evaluate(() => renderContent()); await calma(page);
       check('desenhar de novo não duplica cartão', (await ler(page)).cartoes.length === n1);
       await ir(page, 'catalogo'); r = await ler(page);
-      check('fora do Pedido a direita fica só com os avisos, e entra o fornecedor sem confirmar', !r.cartoes.length && r.avisos.some(x => /^pedido: \d+ fornecedor(es)? sem confirmar$/.test(x)), r);
+      check('fora do Pedido a direita fica só com os avisos, e entra o fornecedor sem confirmar', !r.cartoes.length && !r.alto.length && r.avisos.some(x => /^pedido: \d+ fornecedor(es)? sem confirmar$/.test(x)), r);
       await page.click('#pdc-lista [data-aviso="provisoes"]'); await calma(page); r = await ler(page);
       check('o toque no aviso leva à aba, e ele não se repete lá', r.tab === 'provisoes' && !r.avisos.some(x => /atrasada/.test(x)), r);
       await page.click('#pdc-lista [data-aviso="_sino"]'); await page.waitForTimeout(200);
@@ -206,10 +224,10 @@ const itens = g => g.filter(x => /^gn_pedido_itens/.test(x[1])).map(x => x[0] + 
       await page.evaluate(() => document.getElementById('modal-bg').classList.remove('ativo'));
       // sai e volta
       await ir(page, 'pedido'); const antes = (await ler(page)).cartoes.length;
-      const imp = await page.evaluate(() => { dispatchEvent(new Event('beforeprint')); const x = [document.querySelectorAll('#pdc-avisos > *').length, document.documentElement.getAttribute('data-tema'), /Datas Especiais/.test(document.getElementById('content').textContent)]; dispatchEvent(new Event('afterprint')); return x; });
+      const imp = await page.evaluate(() => { dispatchEvent(new Event('beforeprint')); const x = [document.querySelectorAll('#pdc-avisos > *,#pdc-topo > *').length, document.documentElement.getAttribute('data-tema'), /Datas Especiais[^]*16,5k/.test(document.getElementById('content').textContent) && !document.querySelector('#content .pdc-venda')]; dispatchEvent(new Event('afterprint')); return x; });
       check('ao imprimir, os cartões voltam ao lugar e sai no claro; depois, a central volta', imp[0] === 0 && imp[1] === null && imp[2] && (await ler(page)).cartoes.length === antes && (await ler(page)).tema === 'escuro', [imp, await ler(page)]);
       await page.click('#pdc-col [data-pdc-ir="antigo"]'); await page.waitForTimeout(150); r = await ler(page);
-      check('Antigo: menu lateral de volta, claro, cartões no meio e a escolha gravada', !r.on && r.menu && !r.lado && r.tema === 'claro' && !r.cartoes.length && await page.evaluate(() => localStorage.getItem('gn_pd_pc') === 'antigo' && /Datas Especiais/.test(document.getElementById('content').textContent)), r);
+      check('Antigo: menu lateral de volta, claro, cartões no meio e a escolha gravada', !r.on && r.menu && !r.lado && r.tema === 'claro' && !r.cartoes.length && !r.alto.length && await page.evaluate(() => localStorage.getItem('gn_pd_pc') === 'antigo' && document.querySelectorAll('.hc-faixa').length === 2 && [...document.querySelectorAll('.hc-faixa')].every(e => e.getBoundingClientRect().height > 0) && /Datas Especiais/.test(document.getElementById('content').textContent)), r);
       const topoA = await page.evaluate(() => Math.round(document.getElementById('grupos-lista').getBoundingClientRect().top + scrollY));
       check('a lista de itens começa mais perto do topo do que no antigo', topo < topoA - 200, [topo, topoA]);
       await page.click('#sidebar-nav .pdc-voltar'); await page.waitForTimeout(150); r = await ler(page);
@@ -258,7 +276,7 @@ const itens = g => g.filter(x => /^gn_pedido_itens/.test(x[1])).map(x => x[0] + 
           const c = await page.evaluate(CONTRASTE); if (c.length) j.push(f + ': ' + c.join(' | '));
         }
         check(`${nome}: as janelas do app também dão para ler`, !j.length, j);
-        await ir(page, 'pedido'); await page.evaluate(() => scrollTo(0, 420)); await page.waitForTimeout(120);
+        await ir(page, 'pedido'); await page.evaluate(() => scrollTo(0, 640)); await page.waitForTimeout(120);
         const p = await page.evaluate(() => [document.querySelector('#app > .header').getBoundingClientRect().top, document.querySelector('#content .filtros').getBoundingClientRect().top - document.querySelector('#app > .header').getBoundingClientRect().bottom, scrollY]);
         check(`${nome}: ao rolar, o cabeçalho e a busca de produto ficam à vista`, p[2] > 100 && Math.abs(p[0]) <= 1 && Math.abs(p[1]) <= 2, p);
         await page.click('#pdc-tema'); check(`${nome}: o botão troca o tema e guarda no aparelho`, (await ler(page)).tema !== nome && (await page.evaluate(() => localStorage.getItem('gn_tema'))) !== nome);
