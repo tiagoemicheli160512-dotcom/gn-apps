@@ -362,6 +362,23 @@
     ${M} body.mnm-on #toast{bottom:calc(104px + env(safe-area-inset-bottom,0px))}
   }
   `;
+  SO_DO_APP.inventario = IRMAOS + `
+  ${M} .tab-badge{background:#C81E1E}
+  ${ESC}{--toast:#F6F7F9;--zap2:#17683F;--pdf:#9E2F23}
+  ${M} :is(.inl-card,.inl-bus){border-color:var(--mt-borda);box-shadow:var(--mt-liso)}
+  ${M} .mkt-card{background:var(--mt-sulco),var(--mt-cone);border-color:var(--mt-borda);box-shadow:var(--mt-sobe)}
+  ${M} .mkt-sub{color:var(--t2)}
+  ${M} .inl-bt.cz{box-shadow:0 3px 0 var(--b3)}
+  @media (max-width:767px){
+    ${M} .bot-nav{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));padding-bottom:2px;border:1px solid #6A727D;border-radius:28px;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 18px rgba(0,0,0,.45)}
+    ${M} .inl-pe{margin-bottom:8px} ${M} .content{padding-bottom:108px} ${M} #toast{bottom:96px}
+  }
+  ${D} :is(.inl-bt:not(.cz),.inl-chips .on){color:var(--dq-sobre)!important}
+  ${D} .inl-chips button:not(.on){color:var(--dq-txt);border-color:color-mix(in srgb,var(--dq) 45%,var(--b2))}
+  ${D} .inl-lin:not(.zero) strong{color:var(--dq-txt)}
+  ${M} #selLoja{color:var(--txt)!important}
+  ${CLA} .chip[style*="--lc"]{color:color-mix(in srgb,var(--lc) 45%,#000)!important}
+  `;
   (function () {
     if (doc.getElementById('gn-metal-css')) return;
     var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS + (SO_DO_APP[APP] || '') + UMA_COR;
@@ -419,7 +436,7 @@
   var CORES = [['', 'Como é hoje', 'linear-gradient(90deg,#16A34A,#2563EB,#E8580A)'], ['loja', 'Cor da loja', 'var(--cor-loja,var(--cor))'], ['laranja', 'Laranja', '#E8580A']];
   var TONS = [['claro', 'Claro', '#F5F6F8'], ['escuro', 'Escuro', '#14171C'], ['metal-claro', 'Metal claro', CONE_CLA], ['metal-escuro', 'Metal escuro', CONE_ESC]];
   // App novo no metal entra aqui: é o que a janela diz.
-  var ONDE = ['no Painel', 'na Home', 'no Lojas', 'no Check-list', 'no RH', 'na Manutenção'];
+  var ONDE = ['no Painel', 'na Home', 'no Lojas', 'no Check-list', 'no RH', 'na Manutenção', 'no Inventário'];
   var volta = null;
   function fechar() {
     var j = doc.getElementById('gn-tons'); if (!j) return;
