@@ -163,7 +163,7 @@
   ${ESC} body{--mt-luz:62%}
   ${CLA} body{--mt-luz:55%}
   ${BT}{--luz:var(--dq,${APP === 'rh' ? 'var(--accent,#1F6FEB)' : '#E8580A'})}
-  ${BT}:is(.btn-primary,.btn-pri,.btn-ok:not([onclick*="xcluir"]),.turno-op.sel,.btn-add,.btn-orange,.btn-salvar-forn,.btn-sm.pri,.form-btn.pri,.fab,.btn-save,.chip.sel:not(.filtro-row > *,.chips-wrap > *),.loja-btn.on,
+  ${BT}:is(.btn-primary,${APP === 'caixa' ? '.btn-pri,.btn-ok:not([onclick*="xcluir"]),.turno-op.sel,' : ''}.btn-add,.btn-orange,.btn-salvar-forn,.btn-sm.pri,.form-btn.pri,.fab,.btn-save,.chip.sel:not(.filtro-row > *,.chips-wrap > *),.loja-btn.on,
     [style*="background:var(--gn)"],[style*="background:#E8580A" i],[style*="background: rgb(232, 88, 10)"],[style*="background:#C2470A" i],${APP === 'rh' ? '[style*="background:var(--accent,"],' : ''}[style*="background:var(--bl)"][onclick*="auditoria" i]),
   ${M} :is(#cpc-abas,#ljc-abas,#gjc-abas,#pdc-abas,#rhc-abas,#mnm-topo,#pdm-grupo) button.on,
   ${M} .ce-partes button[aria-pressed="true"]{box-shadow:${HALO}!important}
