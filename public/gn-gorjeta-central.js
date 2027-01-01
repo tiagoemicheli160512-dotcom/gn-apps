@@ -88,7 +88,8 @@
     body.gjc-on .header{flex-flow:row wrap;gap:8px 12px;padding:11px var(--lat);background:var(--bg);border-bottom:1px solid var(--bd);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
     body.gjc-on :is(.h-logo,.h-brand,.h-sem){display:none}
     body.gjc-on #gjc-tit{display:block;font-size:23px;font-weight:850;letter-spacing:-.5px;line-height:1.2;white-space:nowrap}
-    body.gjc-on .h-info{flex:0 1 auto}
+    body.gjc-on .h-info{flex:1 1 60px;min-width:0}   /* a letra muda de um computador para outro: quem encolhe é o nome da loja, o topo não quebra */
+    body.gjc-on .h-loja{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     body.gjc-on .h-loja{font-size:15px;color:var(--gy);letter-spacing:0;padding-top:4px}
     body.gjc-on .h-right{margin-left:auto;display:flex;align-items:center;gap:10px;flex-direction:row-reverse}
     body.gjc-on .h-right > div{gap:8px!important}
@@ -151,8 +152,8 @@
     body.gjc-on input.bruto{height:42px;font-size:17px;border-radius:12px;color:var(--txt);padding:0 12px;min-width:0}
 
     /* Equipe: uma linha por pessoa, com os sete dias à vista */
-    body.gjc-on{--eq:30px minmax(96px,1fr) repeat(7,clamp(46px,5.8%,68px)) 92px 18px}
-    body.gjc-on[data-gjc=funcs] #gjc-dias{display:grid;grid-template-columns:var(--eq);gap:0 7px;padding:8px calc(var(--lat) + 13px);border-bottom:1px solid var(--bd);font-size:13px;font-weight:700;color:var(--gy);text-align:center;flex-shrink:0;background:var(--bg)}
+    body.gjc-on{--eq:30px minmax(96px,1fr) repeat(7,clamp(46px,5.8%,68px)) 100px 18px}
+    body.gjc-on[data-gjc=funcs] #gjc-dias{display:grid;grid-template-columns:var(--eq);gap:0 7px;padding:8px calc(var(--lat) + 13px);border-bottom:1px solid var(--bd);font-size:12.5px;letter-spacing:-.2px;white-space:nowrap;font-weight:700;color:var(--gy);text-align:center;flex-shrink:0;background:var(--bg)}
     body.gjc-on[data-gjc=funcs] #gjc-dias > :first-child{grid-column:1/3;text-align:left}
     body.gjc-on[data-gjc=funcs] #gjc-dias > :nth-child(9){text-align:right}
     #gjc-dias .hoje{color:var(--lar);font-weight:850}
@@ -323,7 +324,7 @@
     body.gjc-on #gn-vendahist-faixa{left:104px!important;right:calc(var(--lado) + 8px)!important}
     ${letras}
   }
-  @media screen and (min-width:1100px) and (max-width:1279px){ body.gjc-on{--lado:270px;--lat:16px;--eq:28px minmax(96px,1fr) repeat(7,42px) 84px 16px} body.gjc-on .fc-nome{font-size:14px;padding:0 3px} body.gjc-on[data-gjc=funcs] #gjc-dias{font-size:12px;letter-spacing:-.2px;white-space:nowrap} body.gjc-on .sync-ok{display:none} body.gjc-on #gjc-tit{font-size:18.5px} body.gjc-on .h-info{flex:1 1 60px} body.gjc-on .header{gap:8px} body.gjc-on #gjc-sem{gap:4px} #gjc-sem select{max-width:214px;padding:0 4px;font-size:13.5px} body.gjc-on .kpi-sum .row-sb{gap:8px} body.gjc-on .kpi-sum .row-sb span:first-child{font-size:12.5px!important} body.gjc-on .kpi-sum .row-sb span:last-child{font-size:14.5px} #gjc-sem button,body.gjc-on .btn-pull{width:36px;min-width:36px;padding:0}
+  @media screen and (min-width:1100px) and (max-width:1279px){ body.gjc-on{--lado:270px;--lat:16px;--eq:28px minmax(96px,1fr) repeat(7,42px) 92px 14px} body.gjc-on .fc-liq{font-size:14.5px} body.gjc-on .fc-nome{font-size:14px;padding:0 3px} body.gjc-on[data-gjc=funcs] #gjc-dias{font-size:12px} body.gjc-on .fc-body.open > .fc-tipo{grid-column:1/-1} body.gjc-on .fc-body.open > .fc-res{grid-column:1/-1;grid-row:3;margin:0} body.gjc-on .fc-body.open > :is(div[style],.btn-del-func){grid-row:4} body.gjc-on .sync-ok{display:none} body.gjc-on #gjc-tit{font-size:18.5px} body.gjc-on .header{gap:8px} body.gjc-on #gjc-sem{gap:4px} #gjc-sem select{max-width:214px;padding:0 4px;font-size:13.5px} body.gjc-on .kpi-sum .row-sb{gap:8px} body.gjc-on .kpi-sum .row-sb span:first-child{font-size:12.5px!important} body.gjc-on .kpi-sum .row-sb span:last-child{font-size:14.5px} #gjc-sem button,body.gjc-on .btn-pull{width:36px;min-width:36px;padding:0}
     body.gjc-on[data-gjc=semana] #content > .pad{grid-template-columns:minmax(0,1fr) 210px;column-gap:14px}
     body.gjc-on .caixa-row{grid-template-columns:62px minmax(110px,1.2fr) minmax(88px,1fr) minmax(76px,1fr);gap:10px;padding:6px 12px}
     body.gjc-on[data-gjc=pool] #content > .pad{grid-template-columns:290px minmax(0,1fr);column-gap:16px}
