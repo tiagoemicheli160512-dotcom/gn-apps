@@ -2085,6 +2085,14 @@ Lista nova: a linha precisa de classe própria e `data-loja`, o detalhe de class
 - Todo toque chama o `setTab()` de sempre (grava o que está no debounce e guarda o pedido avulso). A aba só aparece se o botão dela na `.nav` estiver visível; quem não tem as principais vê no lugar as que tem. Aba nova: botão na `.nav` **e** linha em `GRUPO`/`OUTRAS`.
 - Teste: `tests/e2e/e2e_pedidos_menu.js`.
 
+## Pedidos e Lojas › O alto do Pedido em linhas, no celular (lista de melhorias, 01/01/2027)
+
+- `public/gn-topo-linhas.js`: no Pedidos embrulha `renderPedido`, no Lojas embrulha `render`. Só celular (< 768 px); `gn_topo_linhas = 'antigo'` desliga (padrão das suítes).
+- Cada cartão do alto vira uma linha com o dado que interessa e abre no lugar. A **ordem não muda**: venda da semana anterior e feriados ficam no alto (decisão dele, 31/12/2026).
+- Cartão novo no Pedidos continua aberto inteiro até entrar na lista `CARTOES`. Nunca pôr nela: trava, rodada aberta e "Semana passada ficou sem confirmar".
+- Salvar, Confirmar e Provisões à vista; os outros botões em "⋯ Mais" (os mesmos botões). No Lojas, filtro ligado (Vazios/Preench) não se esconde; a faixa de Urgência e o Finalizar não mudam.
+- Teste: `tests/e2e/e2e_topo_linhas.js` (contraprova com `ARQ_PEDIDOS`).
+
 ## Gorjetas › Menu de baixo (layout 2027, escolhido em 22/12/2026)
 - `public/gn-gorjeta-menu.js`, carregado no fim de `gn-comissoes.html`. Só celular (< 768 px) com o app à vista; `gn_gj_menu = 'antigo'` desliga (padrão das suítes em `tests/_env.js`).
 - **`#app` preso na parte visível** (`position:fixed`, 24/12/2026): com `height:100vh` o Android às vezes contava a faixa escondida e o menu ficava abaixo da borda. Menu ou app de tela cheia nunca com altura em `100vh`: `fixed` ou `100dvh`.
