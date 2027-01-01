@@ -2527,6 +2527,8 @@ logo depois do `gn-tema.js` (que não mudou), no `gn-home.html`, no `gn-lojas.ht
 - **Avaliações**: `data-app="avaliacoes"`. Quase tudo é `style` com `var()`: `--ok`, `--erro`... valem como letra, e onde `--ok` é fundo a regra troca para `#15803D`.
   Brilho no placar "N de N em dia" e na nota da ficha. O menu de baixo ganhou a classe `av-nav`.
 - **Usuários**: `data-app="usuarios"`. Só o mestre usa; sem cor de loja. Brilho em Total, Ativos e Bloqueados. A bolinha da pessoa guarda a cor do cargo mesmo com a cor única.
+- **Gorjetas Mestra**: `data-app="mestra"`. Sem cor de loja (é a rede toda). Brilho nos 4 números e no cartão de cada loja.
+- **Gorjetas**: `data-app="gorjetas"`, mesma folha da Mestra (`GORJETAS`). A central do computador põe as cores em `body.gjc-on`; por isso o metal também escreve lá. Cor nova na central entra nos dois lugares.
 - **Comandas** ficou de fora: o app saiu da Página Inicial em dez/2026.
 - **Botões e números numa cor só** (pedido dele, 31/12/2026: "todos os botões na mesma cor, exemplo laranja, ou a cor da loja"): `data-destaque` = `laranja` | `loja`,
   guardado em `gn_destaque`; sem escolha nada muda. Só vale nos metais e a escolha fica na mesma janela dos tons. Tokens `--dq` (a cor), `--dq-txt` (letra e número),
