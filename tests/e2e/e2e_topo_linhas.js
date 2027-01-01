@@ -1,6 +1,6 @@
 // Pedidos e Lojas no celular: o alto do Pedido em linhas que abrem (gn-topo-linhas.js, 01/01/2027).
 // Pedido do Tiago: "Vamos fazer todos", lista de melhorias. Cobra:
-//  - o primeiro produto sobe (Pedidos: menos da metade da altura; Lojas: dentro da primeira tela), em todos os pedidos da semana;
+//  - o primeiro produto sobe (Pedidos: 600 px ou mais; Lojas: dentro da primeira tela), em todos os pedidos da semana;
 //  - cada cartão vira uma linha com o dado certo, na MESMA ordem (venda e feriados continuam no alto), e abre inteiro com um toque,
 //    que continua aberto quando a tela se redesenha; cartão de aviso de semana passada não encolhe;
 //  - Salvar e Confirmar à vista; "⋯ Mais" mostra os outros, os MESMOS botões; filtro ligado nunca fica escondido;
@@ -37,7 +37,7 @@ const check = (n, c, x) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok+
   if (!(await V.page.evaluate(() => !!window._topoLinhas))) { check('o alto em linhas existe neste arquivo', false); console.log(`\n${ok} OK, ${falhou} falhou`); await browser.close(); process.exit(1); }
   const N = await abrir(PED, 390), p = N.page; if (FOTOS) await p.screenshot({ path: FOTOS + '/tl-pedido.png', fullPage: true });
   const medidas = {}; for (const t of ['pedido', 'edu', 'oseas', 'matheus', 'hortifruti']) { await aba(V.page, t); await aba(p, t); medidas[t] = [await alto(V.page), await alto(p)]; if (FOTOS && t !== 'pedido') await p.screenshot({ path: FOTOS + '/tl-' + t + '.png' }); }
-  check('o primeiro produto sobe em todos os pedidos', Object.values(medidas).every(([a, b]) => b <= a) && medidas.pedido[1] < medidas.pedido[0] * .62, medidas); console.log('      ' + JSON.stringify(medidas));
+  check('o primeiro produto sobe em todos os pedidos', Object.values(medidas).every(([a, b]) => a - b >= 600), medidas); console.log('      ' + JSON.stringify(medidas));
   check("'antigo' fica como antes", await V.page.evaluate(() => !document.querySelector('.tl-b,.tl-mais') && !document.body.classList.contains('tl-on')));
   await aba(p, 'pedido'); const l = await linhas(p), ant = await (async () => { await aba(V.page, 'pedido'); return V.page.evaluate(() => [...document.querySelectorAll('#content > div:not([id]):not([class])')].map(e => e.textContent.replace(/\s+/g, ' ').trim())); })();
   check('feriado mais perto e total da venda na linha, no alto e na ordem de sempre', /^📅 Réveillon 31\/12 · Qui \| Amanhã · \+2/.test(l[0]) && /^📊 Venda/.test(l.find(x => /Venda/.test(x))) && l.find(x => /Venda/.test(x)).includes((ant.find(x => /^📊/.test(x)).match(/Total: (R\$ ?[\d.,]+)/) || [])[1]), l);
