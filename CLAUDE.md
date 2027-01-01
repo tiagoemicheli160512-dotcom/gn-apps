@@ -1998,7 +1998,7 @@ pessoa que falta tem **Avaliar** (formulário de sempre já com o nome) ou **Con
 há rascunho dela).
 - A conta é a MESMA da trava e do card da Home: `gnAvalAcesso.calcular` (equipe da Escala da
   semana corrente ou até 2 anteriores × avaliações finalizadas). Nada novo é gravado.
-- Fica como antes: computador (≥ 768 px), `gn_av_equipe = 'antigo'` (padrão das suítes em
+- Fica como antes: computador (≥ 768 px; de 1100 px em diante vale a central, ver "Avaliações no computador"), `gn_av_equipe = 'antigo'` (padrão das suítes em
   tests/_env.js), Maglia, GERAL, loja inativa, "Todas as lojas" do mestre, sem Escala ou erro
   de rede.
 - **Uma pergunta por vez e ficha da pessoa** (26/12/2026, opção A da prévia): `gn-aval-tela.js`, ligado e desligado junto com a
@@ -2597,3 +2597,17 @@ e compara cada gravação, os cinco relatórios e o conteúdo das 11 abas, letra
 - Erro dentro da central volta sozinho ao layout antigo.
 
 Desliga: `gn_gj_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_gorjeta_central.js`.
+
+## Avaliações no computador — central com avisos (layout 2027, 31/12/2026)
+
+`public/gn-avaliacoes-central.js` (no `<head>` do `gn-avaliacoes.html`, depois do `gn-aval-tela.js`): em telas de 1100 px ou mais, o mesmo
+layout dos outros apps. **É só layout**: a avaliação feita aqui chega ao banco igual à do layout antigo (a suíte compara). No computador de
+antes o botão "Anterior" ficava em parte embaixo do menu lateral e os números das respostas sumiam.
+
+- Diferente dos outros: o React deste app refaz o `#root` inteiro a cada toque. Por isso a central não observa a tela: o `App` chama
+  `gnAvalCentral.moldura(dados)` em todo desenho (coluna e direita moram **fora** do `#root`, para não perder a rolagem) e desenha o centro com
+  `lista()`, `relatorio()` e `ranking()`, que recebem tudo pronto. Devolveram `null` (erro) = seguem as telas de sempre.
+- Avaliar e ficha são as telas do celular (`gn-aval-tela.js`, aprovadas em 26/12), ligadas por `telaNova`; à direita, as 12 perguntas.
+- Direita: quem falta (mesma conta da trava, `gnAvalEquipe.montar`), quem vence em 30 dias, novatos; no ranking, loja parada há mais de 90 dias.
+- Desliga: < 1100 px, login, `gn_av_pc = 'antigo'` (padrão em tests/_env.js). Escuro por padrão sem gravar escolha. Número em `style` não vira px
+  neste arquivo: tamanho mora no CSS da central. Teste: `e2e_avaliacoes_central.js`.

@@ -165,7 +165,7 @@
 
     var quem = av.colaborador || 'Nova avaliação';
     var topo = cab(x, quem, [av.cargo || 'sem cargo', av.finalizada ? 'corrigindo a avaliação fechada' : ''].filter(Boolean).join(' · '), voltar,
-      q > 0 ? h('button', { className: 'avt-sair', id: 'avt-sair', onClick: sair }, 'Sair') : null);
+      q > 0 ? h('button', { className: 'avt-sair', id: 'avt-sair', onClick: sair }, x.rotuloSair || 'Sair') : null);
     var corpo, pe = null;
 
     if (q === 0) {
@@ -316,5 +316,5 @@
   }
 
   estilo();
-  window.gnAvalTela = { RESUMO: RESUMO, qDe: qDe, posDe: posDe, primeira: primeira, pessoas: pessoas, destaques: destaques, form: form, fichas: fichas, ficha: ficha, historico: historico };
+  window.gnAvalTela = { RESUMO: RESUMO, P1: P1, dadosOk: dadosOk, resposta: resposta, parar: function () { clearTimeout(timer); timer = null; }, qDe: qDe, posDe: posDe, primeira: primeira, pessoas: pessoas, destaques: destaques, form: form, fichas: fichas, ficha: ficha, historico: historico };
 })();
