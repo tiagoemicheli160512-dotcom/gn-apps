@@ -107,7 +107,7 @@
       var porTipo = {};
       base.forEach(function (m) { var t = m.tipo || 'Estrutura'; porTipo[t] = (porTipo[t] || 0) + 1; });
       var urg = base.filter(function (m) { return m.prioridade === 'Urgente'; }).length;
-      return { total: base.length, urg: urg, porTipo: porTipo, sep: typeof _separadoTxt === 'function' ? _separadoTxt(base) : '' };
+      return { total: base.length, urg: urg, porTipo: porTipo, sep: typeof _separadoTxt === 'function' ? _separadoTxt(base) : '', atraso: window._mnLista ? window._mnLista.atraso(base) : 0, lista: !!(window._mnLista && window._mnLista.ligado()) };
     } catch (e) { return null; }
   }
 
@@ -116,7 +116,7 @@
     var f = filtro();
     var hero = c.total
       ? '<div class="n">' + c.total + '</div><div class="l">' + (c.total === 1 ? 'chamado pendente' : 'chamados pendentes') + '</div><div class="s">' +
-        (c.urg ? '<b>' + c.urg + (c.urg === 1 ? ' urgente' : ' urgentes') + '</b>' : 'nenhum urgente') + (c.sep ? ' · ' + esc(c.sep) : '') + '</div>'
+        (c.urg ? '<b>' + c.urg + (c.urg === 1 ? ' urgente' : ' urgentes') + '</b>' : 'nenhum urgente') + (c.lista ? (c.atraso ? ' · <b>' + c.atraso + ' fora do prazo</b>' : ' · todos no prazo') : c.sep ? ' · ' + esc(c.sep) : '') + '</div>'
       : '<div class="n ok">0</div><div class="l">chamados pendentes</div><div class="s">nada esperando conserto</div>';
     var tipos = [];
     try { tipos = TIPOS.filter(function (t) { return c.porTipo[t.key] || t.key === f; }); } catch (e) {}
@@ -139,6 +139,8 @@
       veu = document.createElement('div'); veu.id = 'mnm-veu';
       document.body.appendChild(veu);
       veu.addEventListener('click', function (e) {
+        var l = e.target.closest('button[data-mnm-lista]');
+        if (l) { fecharMais(); window._mnListaTrocar(l.getAttribute('data-mnm-lista')); atualizar(); return; }
         var b = e.target.closest('button[data-mnm-mais]');
         if (b) { fecharMais(); window._mnMenuIr(b.getAttribute('data-mnm-mais')); return; }
         if (e.target === veu) fecharMais();
@@ -168,7 +170,7 @@
     html(document.getElementById('mnm-veu'), '<div class="mnm-folha" role="dialog" aria-label="Mais"><div class="mnm-pega"></div><h3>Mais</h3>' +
       MAIS.filter(function (m) { return !m[4] || mestre(); }).map(function (m) {
         return '<button type="button" data-mnm-mais="' + m[0] + '" class="' + (m[0] === f ? 'on' : '') + '"><span class="e">' + m[1] + '</span><span class="t"><b>' + esc(m[2]) + '</b><span>' + esc(m[3]) + '</span></span><span>›</span></button>';
-      }).join('') + '</div>');
+      }).join('') + (window._mnLista && ler('gn_mn_folha') !== 'antigo' ? '<button type="button" data-mnm-lista="' + (c && c.lista ? 'antigo' : 'novo') + '"><span class="e">↩️</span><span class="t"><b>' + (c && c.lista ? 'Voltar ao jeito antigo da lista' : 'Usar a lista nova') + '</b><span>só neste celular</span></span></button>' : '') + '</div>');
   }
 
   // Número grande + filtros por tipo no topo da lista de chamados.
