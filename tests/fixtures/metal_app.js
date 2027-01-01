@@ -48,7 +48,7 @@ module.exports = async o => {
             await page.evaluate(() => { document.getElementById('gn-metal-css').disabled = false; }); igual = Buffer.compare(com, sem) === 0; }
           check(n + t + ', ' + a + ': igual ponto a ponto para quem não escolheu', igual); } }
       check(n + 'abrir o app não grava escolha', await page.evaluate(() => localStorage.getItem('gn_acabamento') === null));
-      await page.click('[data-botao-tema]:visible');
+      await ir(page, tela(o.iguais[0])); await page.click('[data-botao-tema]:visible');
       const ops = await page.$$eval('#gn-tons [data-tom]', l => l.map(b => b.textContent.trim()));
       check(n + 'o botão de sempre abre os 4 tons', ops.join() === 'Claro,Escuro,Metal claro,Metal escuro', ops);
       check(n + 'a janela diz que o metal está neste app', (await page.textContent('#gn-tons p')).includes(o.nome));

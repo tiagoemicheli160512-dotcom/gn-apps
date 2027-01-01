@@ -413,6 +413,27 @@
   ${D} .avt-chips button:not(.on){color:var(--dq-txt);border-color:color-mix(in srgb,var(--dq) 45%,var(--b2))}
   ${D} #av-eq-hero > div:first-child{color:var(--dq-txt)}
   `;
+  /* Usuários: app da rede, só do mestre. O destaque é o laranja dele, e não há "cor da loja". */
+  SO_DO_APP.usuarios = `
+  ${M}{--cor:#E8580A}
+  ${ESC}{--mt-fundo:none;--bg:#1D2025;--card:#2A2E35;--bd:rgba(222,230,240,.2);--txt:#F6F7F9;--mut:#C3CAD4;--mut2:#C3CAD4;--mut3:#C3CAD4;--mut4:#C3CAD4;--ouro:#FFCB57;--ok:#7FEDB3;--ok2:#7FEDB3;--erro:#FFB9B9;--ambar:#FFCB57}
+  ${CLA}{--mt-fundo:none;--bg:#CBCFD5;--card:#E9EBEE;--bd:rgba(28,34,44,.24);--txt:#14171C;--mut:#3E454F;--mut2:#3E454F;--mut3:#3E454F;--mut4:#3E454F;--ouro:#713600;--ok:#0A5226;--ok2:#0A5226;--erro:#8C1212;--ambar:#713600}
+  ${M} header{background:var(--chrome-bg)}
+  ${M} :is(.hd-tag,.section-hd h2,.logo-tag){color:var(--mt-marca,var(--txt-orange))!important}
+  ${M} .stat-card{background:var(--mt-sulco),var(--mt-cone);border-color:var(--mt-borda);box-shadow:var(--mt-sobe)}
+  ${M} .stat-lbl{color:var(--t2)}
+  ${M} :is(.user-card,.card,.modal){border-color:var(--mt-borda);box-shadow:var(--mt-liso)}
+  ${M} .user-card.inactive{opacity:.72}
+  /* bolinha com a inicial: a cor diz o cargo e a letra é branca, então não clareia nem segue a cor única */
+  ${M} .user-avatar{--ouro:#8A6508;--laranja:#C24704;--ok:#15803D;--erro:#B91C1C;--mut:#5B6472}
+  ${M} #sidebar-nav{--card:#2A2E35;--bd:rgba(222,230,240,.2);--txt:#F6F7F9;--mut:#C3CAD4;--mut2:#C3CAD4;--mut3:#C3CAD4;--mut4:#C3CAD4;--ouro:#FFCB57;--laranja:#FF9F66}
+  ${DL} #sidebar-nav{--ouro:#FF9F66;--laranja:#FF9F66} ${DJ} #sidebar-nav{--ouro:var(--dq-txt);--laranja:var(--dq-txt)}
+
+  /* uma cor só: Bloquear e Ativar ficam com a cor deles */
+  ${D} body{--laranja:var(--dq-cheio);--ouro:var(--dq-txt);--ouro-bg:color-mix(in srgb,var(--dq) 18%,transparent);--ouro-bd:color-mix(in srgb,var(--dq) 55%,transparent)}
+  ${D} :is(.btn-add,.btn-save,.btn-primary){color:var(--dq-sobre)}
+  ${D} :is(.btn-sair,.btn-cancel){color:var(--dq-txt);border-color:color-mix(in srgb,var(--dq) 45%,var(--b2))}
+  `;
   (function () {
     if (doc.getElementById('gn-metal-css')) return;
     var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS + (SO_DO_APP[APP] || '') + UMA_COR;
@@ -470,7 +491,7 @@
   var CORES = [['', 'Como é hoje', 'linear-gradient(90deg,#16A34A,#2563EB,#E8580A)'], ['loja', 'Cor da loja', 'var(--cor-loja,var(--cor))'], ['laranja', 'Laranja', '#E8580A']];
   var TONS = [['claro', 'Claro', '#F5F6F8'], ['escuro', 'Escuro', '#14171C'], ['metal-claro', 'Metal claro', CONE_CLA], ['metal-escuro', 'Metal escuro', CONE_ESC]];
   // App novo no metal entra aqui: é o que a janela diz.
-  var ONDE = ['no Painel', 'na Home', 'no Lojas', 'no Check-list', 'no RH', 'na Manutenção', 'no Inventário', 'nas Avaliações'];
+  var ONDE = ['no Painel', 'na Home', 'no Lojas', 'no Check-list', 'no RH', 'na Manutenção', 'no Inventário', 'nas Avaliações', 'no Usuários'];
   var volta = null;
   function fechar() {
     var j = doc.getElementById('gn-tons'); if (!j) return;
