@@ -2611,3 +2611,19 @@ antes o botão "Anterior" ficava em parte embaixo do menu lateral e os números 
 - Direita: quem falta (mesma conta da trava, `gnAvalEquipe.montar`), quem vence em 30 dias, novatos; no ranking, loja parada há mais de 90 dias.
 - Desliga: < 1100 px, login, `gn_av_pc = 'antigo'` (padrão em tests/_env.js). Escuro por padrão sem gravar escolha. Número em `style` não vira px
   neste arquivo: tamanho mora no CSS da central. Teste: `e2e_avaliacoes_central.js`.
+
+## Manutenção no computador — central com avisos (layout 2027, 01/01/2027)
+
+Dois arquivos no fim do `gn-manutencao.html`: `public/gn-central.js` (a **parte comum**: coluna, direita, busca, Antigo, tema, impressão, volta sozinha
+se der erro) e `public/gn-manutencao-central.js` (o que é da Manutenção). App novo no computador usa a parte comum, não copia as anteriores. **É só
+layout**: o HTML das 14 telas é o de sempre (a suíte compara letra por letra com o layout antigo) e as gravações também.
+
+- `body.cen-on` = ligada; `data-cen` = parte aberta. Liga a 1100 px ou mais com `#app` à vista. `renderLista` e `renderBotNav` são embrulhadas só para redesenhar.
+- Chamados abre em `S.filtro = 'Todos'` (o mesmo do celular; `gnManutMenuQuerTodos` também responde por ela). Antigo ou menos de 1100 px volta ao 1º tipo.
+- "Passaram do prazo" usa a `SLA_CONFIG` do selo do cartão: mudou a regra em `_itemCardHtml`, mudar em `prazo()`.
+- Cada chamado vira uma linha por CSS em cima do `_itemCardHtml`. Pedaço novo no cartão: dar o lugar dele na grade (`.ibody`, `.ihead`, `.iactions`).
+- Direita: urgentes, depois o que passou do prazo crítico (louça fica à parte), resolvido sem a loja confirmar, abertos por loja (só mestre).
+- A faixa "N itens pendentes" ao abrir não aparece na central (o número já é o primeiro da tela); a de chamado **novo** continua.
+- Os metais: `#cen-col` entra na lista da coluna escura em `IRMAOS` (`gn-metal.js`).
+
+Desliga: `gn_mn_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_manutencao_central.js`; medidas comuns em `tests/_central.js`.
