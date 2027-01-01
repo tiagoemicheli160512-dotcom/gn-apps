@@ -25,7 +25,7 @@ module.exports = async o => {
       const d = o.responde(u, m, q.postData()); return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'content-range': '0-0/*' }, body: JSON.stringify(d === undefined ? [] : d) }); });
     await ctx.addInitScript(([sess, g]) => { try { localStorage.setItem('gn_aviso_guia_v1', '1');
       Object.keys(sess).forEach(k => localStorage.setItem(k, typeof sess[k] === 'string' ? sess[k] : JSON.stringify(Object.assign({ ts: Date.now() }, sess[k]))));
-      ['gn_mn_menu', 'gn_gj_menu', 'gn_av_equipe', 'gn_inv_lista', 'gn_ms_menu', 'gn_gj_saldo', 'gn_gj_folha', 'gn_gj_pc', 'gn_pd_menu', 'gn_pd_folha', 'gn_pd_pc'].forEach(k => localStorage.removeItem(k));
+      ['gn_mn_menu', 'gn_gj_menu', 'gn_av_equipe', 'gn_inv_lista', 'gn_ms_menu', 'gn_gj_saldo', 'gn_gj_folha', 'gn_gj_pc', 'gn_pd_menu', 'gn_pd_folha', 'gn_pd_pc', 'gn_cx_menu', 'gn_cx_folha', 'gn_cx_pc'].forEach(k => localStorage.removeItem(k));
       Object.keys(g).forEach(k => localStorage.setItem(k, g[k])); } catch (e) {}
       new MutationObserver((_, x) => { if (document.body) { window.__aoNascer = document.documentElement.getAttribute('data-acabamento'); x.disconnect(); } }).observe(document, { childList: true, subtree: true });
       document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '[id^="gn-"][id$="-bloqueio"],#gn-desp-overlay,#gn-vend-overlay,#gn-validade-aviso,#gn-senha-curta-aviso,#gn-cracha-aviso,#gn-cracha-senha,#gn-travas-mestre,#gate-presenca,#gn-vendahist-faixa{display:none!important}*{transition:none!important;animation:none!important;caret-color:transparent!important}'; document.head.appendChild(s); }); }, [o.sessao, guarda || {}]);
