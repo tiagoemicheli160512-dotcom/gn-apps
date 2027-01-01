@@ -176,6 +176,68 @@
   ${D} :is(.btn-wha,.btn-save),${D} #app button[style*="background:#059669" i],${D}${TELA}button${FORA}:is([style*="background:#"],[style*="gradient("]){--luz:var(--dq)!important}
   ${M} body:not(.rhc-on) :is(button,a):where(:not(:disabled)):is(.btn-wha,.wpp-btn,.btn-success,[style*="background:#25D366" i],[style*="background:#059669" i],[style*="135deg,#059669" i],[style*="background:#15803D" i],[style*="background:#128c7e" i],[style*="background:#3b82f6" i],[style*="background:#c0392b" i],[style*="135deg,#1d4ed8" i],[style*="135deg,#7c3aed" i],[style*="background:#7c3aed" i],[style*="135deg,#b45309" i]){box-shadow:${HALO}!important}
   `;
+  /* DETALHES IGUAIS EM TODOS OS APPS (Tiago, 01/01/2027: "fazer uma revisão neles e ver onde mais pode se aplicar"). Só cor, só nos metais.
+     1 etiqueta: o que pede ação fica em cor viva e cheia (vermelho: urgente, vencido, falta; amarelo: pendente; azul: em andamento).
+       O que já está resolvido fica suave, para o olho ir só no que falta.   2 situação da escala: a mesma cor do Check-list no RH e nas Gorjetas.
+     3 escolhido: mesma marca em toda fila e menu.   4 aviso claro no metal escuro: fundo escuro com a borda viva.   5 WhatsApp: verde cheio. */
+  function cheia(c, t) { return '{background:' + c + '!important;border-color:' + c + '!important;color:' + (t || '#FFF') + '!important}'; }
+  var VM = cheia('#D21F1F'), AM = cheia('#F2B705', '#14171C'), AZ = cheia('#0B6FB8'), RX = cheia('#6D45D9'), VE = cheia('#15803D'), LA = cheia('#B4450A'), VI = cheia('#8E1540'), RS = cheia('#B8246F'), OL = cheia('#5F7300'), MR = cheia('#7C4A21');
+  var WPP = `
+  ${M} body button[style*="rgba(37,211,102"]:not([style*="width:2"],[style*="width:3"],[style*="background:none"],[style*="background:transparent"],#_):not(#_),${M} body button[onclick*="Wpp"][style*="background:var(--green-bg)"]:not(#_):not(#_){--luz:var(--dq,#16A34A);
+    background:var(--dq-cheio,#15803D)!important;border-color:transparent!important;color:var(--dq-sobre,#FFF)!important;box-shadow:${HALO}!important}`;
+  var AVISO_ESC = function (c) { return '{background:color-mix(in srgb,' + c + ' 20%,#22262C)!important;border:1px solid color-mix(in srgb,' + c + ' 70%,transparent)!important;border-left:5px solid ' + c + '!important;color:#F6F7F9!important}'; };
+  var DETALHES = {
+    manutencao: `
+  ${M} .bstatus.pendente${AM}
+  ${M} .bstatus.andamento${AZ}
+  ${M} .bstatus[style*="#DC2626"]${VM}
+  ${M} .bstatus[style*="#C2410C"]${LA}
+  ${M} .bstatus[style*="#D97706"]${AM}
+  ${M} .loja-group-count${AM}
+  ${ESC} .bstatus.resolvido{background:color-mix(in srgb,#22C55E 20%,var(--card))!important;color:#7FEDB3!important}
+  ${M} .chip.loja-chip.sel{background:var(--laranja);border-color:var(--laranja);color:var(--dq-sobre,#FFF)!important}
+  ${ESC} :is(.alert-banner,.pend-badge)${AVISO_ESC('#EF4444')}
+  ${ESC} .pend-badge :is(.pn,.pt),${ESC} .alert-banner :is(span,div,button){color:#F6F7F9!important}`,
+    rh: `
+  ${M} body .badge-err${VM}
+  ${M} body .badge-warn${AM}
+  ${M} body :is(.day-pill.day-P,.day-pill[title^="HORISTA"],.day-pill[title^="JOVEM"])${VE}
+  ${M} body .day-pill[title^="MEIO TURNO"]${OL}
+  ${M} body .day-pill[title^="FOLGA"]${AZ}
+  ${M} body :is(.day-pill[title^="FÉRIAS"],.badge-info[style*="font-size:8px"])${AM}
+  ${M} body .day-pill[title^="BANCO"]${RX}
+  ${M} body .day-pill[title^="FALTA"]${VM}
+  ${M} body :is(.day-pill[title^="ATESTADO"],.badge-warn[style*="font-size:8px"]:not(:where(.badge-info)))${LA}
+  ${M} body .day-pill[title^="SUSPENS"]${VI}
+  ${M} body .day-pill[title^="JUSTIF"]${RS}
+  ${M} body .day-pill[title^="AFAST"]${MR}
+  ${M} #content [style*="color:#eab308"]{color:var(--txt-orange)!important}
+  ${M} body:has(.nav-btn[data-tab="ferias"].ativo) #content [style*="color:var(--teal)"]{color:var(--txt-amber)!important}
+  ${M} .nav-btn.ativo::before{display:none}
+  ${M} .nav-btn .nav-icon{padding:3px 13px;margin:-3px 0;border-radius:999px}
+  ${M} .nav-btn.ativo .nav-icon{background:color-mix(in srgb,var(--dq,#1F6FEB) 36%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dq,#1F6FEB) 70%,#FFF)}`,
+    pedidos: `
+  ${M} body :is(.badge-r,.chip-rascunho,.s-aguardando,.s-div)${AM}
+  ${M} body .s-cancel${VM}
+  ${M} body :is(.badge-e,.chip-enviado,.s-devolvido)${RX}
+  ${ESC} body:not(.pdc-on) #hc-faixas .hc-faixa${AVISO_ESC('#F2B705')}
+  ${ESC} body:not(.pdc-on) #hc-faixas .hc-faixa > span{color:#F6F7F9!important}`,
+    lojas: `
+  ${M} #content span[style*="color:#D97706;background:#D9770622"]${AM}
+  ${M} #content span[style*="color:#7C3AED;background:#7C3AED22"]${RX}`,
+    usuarios: `
+  ${M} .badge-off${VM}`,
+    gorjetas: `
+  ${M} #content span[style*="background:var(--rd-bg);color:var(--rd2);border-radius:20px"]${VM}`,
+    avaliacoes: `
+  ${M} .av-nav button{border-top-color:transparent!important}
+  ${M} .av-nav button > span{padding:4px 17px;margin:-4px 0;border-radius:999px}
+  ${M} .av-nav button[style*="font-weight: 700"] > span{background:color-mix(in srgb,var(--dq,#E8580A) 34%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dq,#E8580A) 70%,#FFF)}`,
+    inventario: `
+  ${M} .bot-tab.sel::before{display:none}
+  ${M} .bot-tab .ti{padding:3px 13px;margin:-3px 0;border-radius:999px}
+  ${M} .bot-tab.sel .ti{background:color-mix(in srgb,var(--dq,#E8580A) 34%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dq,#E8580A) 70%,#FFF)}`
+  };
   var UMA_COR = `
   ${DL} body{--cor:#E8580A;--dq:#E8580A;--dq-cheio:#C24704;--dq-sobre:#FFF}
   ${ESC}[data-destaque="laranja"] body{--dq-txt:#FF9F66}
@@ -574,7 +636,7 @@
   `;
   (function () {
     if (doc.getElementById('gn-metal-css')) return;
-    var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS + (SO_DO_APP[APP] || '') + UMA_COR + LUZ;
+    var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS + (SO_DO_APP[APP] || '') + UMA_COR + LUZ + WPP + (DETALHES[APP] || '');
     (doc.head || R).appendChild(st);
   })();
 
