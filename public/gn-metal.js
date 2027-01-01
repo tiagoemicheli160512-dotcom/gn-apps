@@ -437,12 +437,12 @@
   /* Gorjetas e Gorjetas Mestra: a mesma folha e os mesmos nomes de cor (--bg2 a --bg5, --gd, --gr, --t-...). */
   var GORJETAS = `
   ${M}{--cor:#E8580A}
-  ${ESC}{--mt-fundo:none;--bg:#1D2025;--bg2:#2A2E35;--bg3:#2A2E35;--bg4:#363C45;--bg5:#434A55;--bd:rgba(222,230,240,.16);--bd2:rgba(222,230,240,.22);--bd3:rgba(222,230,240,.34);
+  ${ESC},${ESC} body.gjc-on{--mt-fundo:none;--bg:#1D2025;--bg2:#2A2E35;--bg3:#2A2E35;--bg4:#363C45;--bg5:#434A55;--bd:rgba(222,230,240,.16);--bd2:rgba(222,230,240,.22);--bd3:rgba(222,230,240,.34);
     --txt:#F6F7F9;--txt2:#DDE2E9;--txt3:#C3CAD4;--gy:#C3CAD4;--gy2:#C3CAD4;--gd:#FFCB57;--gd2:#FFCB57;--gr:#15803D;--gr2:#7FEDB3;--green:#7FEDB3;--rd2:#FFB9B9;--bl2:#B3CAFF;--cy:#8FE9F7;--cy2:#8FE9F7;--pu2:#D8C0FF;--wh:#7FEDB3;--wh2:#7FEDB3;
-    --t-ambar:#FFCB57;--t-ambar2:#FFCB57;--t-laranja:#FFA25C;--t-ciano:#8FE9F7;--t-violeta:#D8C0FF;--t-azul:#9FDCFF;--t-teal:#8AF0DD;--t-rosa:#FFB3DA;--t-magenta:#F5B8FF;--t-warn:#FFCB57;--chrome-bg:#1D2025}
-  ${CLA}{--mt-fundo:none;--bg:#CBCFD5;--bg2:#E9EBEE;--bg3:#E9EBEE;--bg4:#DBDEE3;--bg5:#CDD2D9;--bd:rgba(28,34,44,.2);--bd2:rgba(28,34,44,.26);--bd3:rgba(28,34,44,.4);
+    --t-ambar:#FFCB57;--t-ambar2:#FFCB57;--t-laranja:#FFA25C;--t-ciano:#8FE9F7;--t-violeta:#D8C0FF;--t-azul:#9FDCFF;--t-teal:#8AF0DD;--t-rosa:#FFB3DA;--t-magenta:#F5B8FF;--t-warn:#FFCB57;--lar:#FFA25C;--wh2:#7FEDB3;--chrome-bg:#1D2025}
+  ${CLA},${CLA} body.gjc-on{--mt-fundo:none;--bg:#CBCFD5;--bg2:#E9EBEE;--bg3:#E9EBEE;--bg4:#DBDEE3;--bg5:#CDD2D9;--bd:rgba(28,34,44,.2);--bd2:rgba(28,34,44,.26);--bd3:rgba(28,34,44,.4);
     --txt:#14171C;--txt2:#2B313A;--txt3:#3E454F;--gy:#3E454F;--gy2:#3E454F;--gd:#713600;--gd2:#713600;--gr:#15803D;--gr2:#0A5226;--green:#0A5226;--rd2:#8C1212;--bl2:#17358F;--cy:#0B4A5A;--cy2:#0B4A5A;--pu2:#4A1D9A;--wh:#0A5226;--wh2:#0A5226;
-    --t-ambar:#713600;--t-ambar2:#713600;--t-laranja:#8A3300;--t-ciano:#0B4A5A;--t-violeta:#4A1D9A;--t-azul:#0B4470;--t-teal:#0A4A45;--t-rosa:#8A1458;--t-magenta:#6E1680;--t-warn:#713600;--chrome-bg:#D5D8DD}
+    --t-ambar:#713600;--t-ambar2:#713600;--t-laranja:#8A3300;--t-ciano:#0B4A5A;--t-violeta:#4A1D9A;--t-azul:#0B4470;--t-teal:#0A4A45;--t-rosa:#8A1458;--t-magenta:#6E1680;--t-warn:#713600;--lar:#8A3300;--chrome-bg:#D5D8DD}
   ${M} body{background:var(--bg)}
   ${M} .header{border-bottom-color:var(--b2);box-shadow:none}
   ${M} :is(.h-brand,.sec-title,[style^="color:var(--or)"],[style*=";color:var(--or)"],[style^="color:var(--or2)"],[style*=";color:var(--or2)"],.rtbl th,.btn-add-func){color:var(--mt-marca,var(--t-laranja))!important;opacity:1}
@@ -452,9 +452,10 @@
   ${M} :is(.fc-liq,.rank-val){text-shadow:none}
 
   /* brilho: os números da semana. Liso: cartão de pessoa, de dia e de lista */
-  ${M} :is(.kpi,.cons-card,.gjm-hero){background:var(--mt-sulco),var(--mt-cone);border-color:var(--mt-borda);box-shadow:var(--mt-sobe)}
+  ${M} :is(.kpi,.cons-card,.gjm-hero),${M} body.gjc-on .kpi-sum{background:var(--mt-sulco),var(--mt-cone);border-color:var(--mt-borda);box-shadow:var(--mt-sobe)}
   ${M} :is(.cons-card,.kpi) :is(.cc-bruto,.cc-sync,.kl){color:var(--t2)}
   ${M} .gjm-hero .s{color:var(--t2)}
+  ${M} .gjm-hero .n.gr{color:var(--gr2)} ${M} .gjm-hero .s b.rd{color:var(--rd2)}
   ${M} .cons-card.sel{border:2px solid var(--mt-marca,var(--t-laranja))}
   ${M} :is(.rank-row,.fc,.caixa-row,.pool-card,.saldo-row,.bk-card,.guia-acc,.saldo-kpi-item,.gjs .card){border-color:var(--mt-borda);box-shadow:var(--mt-liso)}
   ${M} .fc.eleg{border-color:color-mix(in srgb,var(--gr2) 55%,transparent)} ${M} .fc.falt{border-color:color-mix(in srgb,var(--rd2) 55%,transparent)}
@@ -478,7 +479,7 @@
   ${D} .gjm-hero .n:not(.gr){color:var(--dq-txt)}
   ${D} .dia-sel[data-s="SUSPENSÃO"],${D} .dia-badge[data-s="SUSPENSÃO"]{color:var(--txt-orange)}
   `;
-  SO_DO_APP.mestra = GORJETAS;
+  SO_DO_APP.mestra = SO_DO_APP.gorjetas = GORJETAS;
   (function () {
     if (doc.getElementById('gn-metal-css')) return;
     var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS + (SO_DO_APP[APP] || '') + UMA_COR;
@@ -536,7 +537,7 @@
   var CORES = [['', 'Como é hoje', 'linear-gradient(90deg,#16A34A,#2563EB,#E8580A)'], ['loja', 'Cor da loja', 'var(--cor-loja,var(--cor))'], ['laranja', 'Laranja', '#E8580A']];
   var TONS = [['claro', 'Claro', '#F5F6F8'], ['escuro', 'Escuro', '#14171C'], ['metal-claro', 'Metal claro', CONE_CLA], ['metal-escuro', 'Metal escuro', CONE_ESC]];
   // App novo no metal entra aqui: é o que a janela diz.
-  var ONDE = ['no Painel', 'na Home', 'no Lojas', 'no Check-list', 'no RH', 'na Manutenção', 'no Inventário', 'nas Avaliações', 'no Usuários', 'na Gorjetas Mestra'];
+  var ONDE = ['no Painel', 'na Home', 'no Lojas', 'no Check-list', 'no RH', 'na Manutenção', 'no Inventário', 'nas Avaliações', 'no Usuários', 'na Gorjetas Mestra', 'no Gorjetas'];
   var volta = null;
   function fechar() {
     var j = doc.getElementById('gn-tons'); if (!j) return;
