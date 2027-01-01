@@ -3,6 +3,7 @@
    (gn-folha.js); aqui só o que abre nela, no celular:
      • em Chamados com mais de uma loja na lista, a loja (com o status e o Salvar de sempre);
      • os Resolvidos;
+     • cada chamado, com a lista em uma linha (gn-manutencao-lista.js);
      • cada parte do Guia.
    Com uma loja só os chamados seguem direto na tela: não há o que abrir. Visitas, Gastos e
    Registrar são de preencher e ficam no lugar. A foto e a folha "Mais" fecham com o voltar.
@@ -18,7 +19,7 @@
       id: 'mn-folha', chave: 'gn_mn_folha', raiz: '#lista', z: 310,
       vista: function () { return S.filtro; },
       desenhos: ['renderLista'],
-      toques: [['toggleLojaPend', 'loja'], ['toggleResolvidosManut', 'res', 'res']],
+      toques: [['toggleLojaPend', 'loja'], ['toggleResolvidosManut', 'res', 'res'], ['_mnListaAbrir', 'ch']],
       tipos: {
         loja: {
           vale: function () { return document.querySelectorAll('#lista [data-rf="loja"]').length > 1; },
@@ -29,6 +30,8 @@
           por: function (k, v) { S.mostrarResolvidos = v; }, refaz: function () { renderLista(); },
           tit: function (c) { return ['Resolvidos', plural(filhos(c), 'chamado', 'chamados') + (S.filtro === 'Todos' ? '' : ' · ' + S.filtro)]; }
         },
+        // Chamado em uma linha (gn-manutencao-lista.js): a ficha com os três botões de status.
+        ch: { por: function (k, v) { _mnLista.por(k, v); }, refaz: function () { renderLista(); }, tit: function (c, k) { return _mnLista.titulo(k); } },
         guia: { tit: function (c) { return [gnFolha.txt(c.querySelector('summary')).replace(/^\d+\s*/, ''), 'Guia do app']; } }
       },
       css: '#mn-folha .gav > .loja-group,#mn-folha .gav > .guia-acc{background:none;border:0;border-radius:0;overflow:visible}' +
