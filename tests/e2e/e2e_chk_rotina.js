@@ -19,7 +19,9 @@ const extraCss = process.env.GN_TW ? require('fs').readFileSync(process.env.GN_T
   async function abrir(w, guarda) {
     const ctx = await browser.newContext({ viewport: { width: w, height: 844 }, hasTouch: w < 768, deviceScaleFactor: FOTOS ? 2 : 1, timezoneId: 'America/Sao_Paulo', locale: 'pt-BR' });
     await CAMINHOS.fixarRelogio(ctx, '2026-12-30T13:00:00-03:00');
-    await ctx.addInitScript(([g, css, tw]) => { try { if (!sessionStorage.getItem('ja')) { sessionStorage.setItem('ja', '1'); localStorage.setItem('gn_cl_menu', 'embaixo'); localStorage.setItem('gn_ck_rotina', 'novo'); Object.keys(g).forEach(k => localStorage.setItem(k, g[k])); } } catch (e) {}
+    // O Check-list se recarrega uma vez com ?v=N ao abrir, e em file:// o navegador às vezes perde o localStorage nesse salto (ver recarregarPreservando em
+    // _env.js): a escolha é posta de novo em cada endereço, uma vez só, e recarregar depois disso não desfaz o que a pessoa trocou na tela.
+    await ctx.addInitScript(([g, css, tw]) => { try { const ja = 'ja' + location.search; if (!sessionStorage.getItem(ja)) { sessionStorage.setItem(ja, '1'); localStorage.setItem('gn_cl_menu', 'embaixo'); localStorage.setItem('gn_ck_rotina', 'novo'); Object.keys(g).forEach(k => localStorage.setItem(k, g[k])); } } catch (e) {}
       document.addEventListener('DOMContentLoaded', () => { const t = document.createElement('style'); t.textContent = tw; document.head.prepend(t); const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s); }); }, [guarda || {}, ESCONDE, extraCss]);
     await ctx.addInitScript(() => { const q = new Proxy(function () {}, { get: (t, k) => k === 'then' ? f => f({ data: [], error: null }) : q, apply: () => q });
       window.supabase = { createClient: () => new Proxy({}, { get: (t, k) => k === 'then' ? undefined : () => q }) }; window.tailwind = {}; });
