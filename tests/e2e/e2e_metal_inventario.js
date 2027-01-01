@@ -19,4 +19,12 @@ require('../fixtures/metal_app')({
     .concat([['novo-item', () => { setTab('inventario'); onFabClick(); }], ['novo-patrimonio', () => { setTab('patrimonio'); onFabClick(); }]]),
   iguais: ['patrimonio', 'inventario', 'relatorio'], corLoja: '#b81a1a',
   telaBrilho: 'marketing', brilho: '.mkt-card', telaLiso: 'relatorio', liso: '.relat-card',
+  // O + redondo não cobre número, busca nem botão quando a lista está no começo (era assim em todos os tons, visto em 31/12/2026).
+  extra: async (page, check, n) => { const bate = [], t0 = await page.evaluate(() => gnTema.tom()), v0 = page.viewportSize();
+    for (const w of v0.width < 768 ? [320, 360, 390] : [1024, 1366]) { await page.setViewportSize({ width: w, height: v0.height });
+      for (const t of ['claro', 'metal-escuro']) for (const a of ['marketing', 'inventario']) { await page.evaluate(([t, a]) => { gnTema.escolher(t); setTab(a); scrollTo(0, 0); dispatchEvent(new Event('resize')); }, [t, a]); await page.waitForTimeout(60);
+        bate.push(...await page.evaluate(x => { const f = document.getElementById('fab').getBoundingClientRect(); if (!f.width) return [x + ': sem o +'];
+          return [...document.querySelectorAll('.mkt-qty,.icard-qty,.inv-busca,#app-content button')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.left < f.right && r.right > f.left && r.top < f.bottom && r.bottom > f.top; }).map(e => x + ': ' + (e.className + ' ' + e.textContent).slice(0, 30)); }, [w, t, a].join(' '))); } }
+    await page.setViewportSize(v0); await page.evaluate(t => gnTema.escolher(t), t0);
+    check(n + 'o + não cobre número, busca nem botão no começo da lista', !bate.length, bate); },
 });

@@ -74,6 +74,7 @@ module.exports = async o => {
       const olha = (b, l) => page.evaluate(([b, l]) => { const g = q => { const e = [...document.querySelectorAll(q)].find(x => x.getClientRects().length); return e ? getComputedStyle(e).backgroundImage : 'sem ' + q; }; return { num: g(b), lista: g(l), sobra: document.documentElement.scrollWidth - innerWidth }; }, [b, l]);
       const v = await olha(o.brilho, o.liso); if (o.telaLiso) { await ir(page, tela(o.telaLiso)); v.lista = (await olha(o.brilho, o.liso)).lista; }
       check(n + 'brilho nos números; cartão de lista liso; nada passa da largura', (w > 767 && o.soCelular || /conic/.test(v.num) && !/conic|^sem/.test(v.lista)) && v.sobra <= 0, v);
+      if (o.extra) await o.extra(page, check, n);
       await page.evaluate(() => dispatchEvent(new Event('beforeprint'))); const imp = await page.evaluate(() => document.documentElement.getAttribute('data-acabamento')); await page.evaluate(() => dispatchEvent(new Event('afterprint')));
       check(n + 'imprimir sai sem metal e volta depois', imp === null && await page.evaluate(() => document.documentElement.getAttribute('data-acabamento')) === 'metal');
       const antes = escritas.length; for (const t of TONS) await page.evaluate(t => gnTema.escolher(t), t); await page.waitForTimeout(800);
