@@ -2091,6 +2091,7 @@ Lista nova: a linha precisa de classe própria e `data-loja`, o detalhe de class
 - Cada cartão do alto vira uma linha com o dado que interessa e abre no lugar. A **ordem não muda**: venda da semana anterior e feriados ficam no alto (decisão dele, 31/12/2026).
 - Cartão novo no Pedidos continua aberto inteiro até entrar na lista `CARTOES`. Nunca pôr nela: trava, rodada aberta e "Semana passada ficou sem confirmar".
 - Salvar, Confirmar e Provisões à vista; os outros botões em "⋯ Mais" (os mesmos botões). No Lojas, filtro ligado (Vazios/Preench) não se esconde; a faixa de Urgência e o Finalizar não mudam.
+- **Hortifruti sem confirmar** (`#hc-faixas`, fora do `#content`, em todas as abas): uma linha só, `#tl-horti`, com os dias, em âmbar (recolhido ainda é aviso). Pedido dele com foto, 01/01/2027. Quais aparecem e o botão continuam no `gn-horti-conferir.js`; no computador é o `#pdc-horti`.
 - Teste: `tests/e2e/e2e_topo_linhas.js` (contraprova com `ARQ_PEDIDOS`).
 
 ## Gorjetas › Menu de baixo (layout 2027, escolhido em 22/12/2026)

@@ -5,6 +5,7 @@
    feriados continuam no alto (decisão dele, 31/12/2026). Salvar e Confirmar ficam à vista; os outros botões abrem em "⋯ Mais".
    Não recolhe: urgência, trava, rodada aberta, "Semana passada ficou sem confirmar" e qualquer aviso que não esteja na lista abaixo.
    SÓ DESENHO: roda depois do render de sempre; os cartões e botões são os mesmos. Computador igual.
+   Os avisos de "hortifruti sem confirmar" do Pedidos viram uma linha só (pedido dele, 01/01/2027, 20h10).
    gn_topo_linhas = 'antigo' (padrão das suítes) desliga. Teste: tests/e2e/e2e_topo_linhas.js. */
 (function () {
   'use strict';
@@ -35,6 +36,10 @@
   .tl-on .tl-b[aria-expanded=true]{margin-bottom:0;border-radius:14px 14px 0 0}
   .tl-on .tl-b[aria-expanded=true]+.tl-c{border-radius:0 0 14px 14px!important;border-top:0!important}
   .tl-on .tl-b[aria-expanded=false]+.tl-c{display:none!important}
+  .tl-on #tl-horti{width:calc(100% - 24px);margin:10px 12px 0;border-color:#D97706;background:color-mix(in srgb,#F59E0B 18%,var(--card));color:var(--text)}.tl-on #tl-horti span{opacity:1}
+  .tl-on #hc-faixas.tl-c{margin:0 12px;border:1px solid #D97706;overflow:hidden}
+  .tl-on #hc-faixas.tl-c .hc-faixa{flex-wrap:nowrap!important;margin:0!important;border:0!important;border-radius:0!important}.tl-on #hc-faixas.tl-c .hc-faixa+.hc-faixa{border-top:1px solid #D97706!important}
+  .tl-on #hc-faixas.tl-c .hc-faixa>span{min-width:0!important}
   .tl-on .tl-mais{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--border,var(--b2,rgba(0,0,0,.14)));background:var(--card,var(--s1,#fff));color:inherit;font-family:inherit;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 2px 0 rgba(0,0,0,.06)}
   .tl-on .tl-ac:not(.tl-ab)>.tl-x{display:none!important}
   .tl-on .tl-ac button{min-height:44px}
@@ -68,6 +73,20 @@
     });
     acoes(c.querySelector('.pedido-acoes'), function (e) { return e.id === 'ped-btn-confirmar' || /^flushPendingItems/.test(e.getAttribute('onclick') || '') || /^verProvisoes/.test(e.getAttribute('onclick') || ''); });
   }
+  // Os avisos do hortifruti moram fora do #content e aparecem em todas as abas: uma linha só, que abre. Quais são e o que o
+  // botão faz continuam no gn-horti-conferir.js. Fica em âmbar: recolhido, ainda é aviso.
+  function horti() {
+    var f = document.getElementById('hc-faixas'), b = document.getElementById('tl-horti'); if (!f) return;
+    var on = ligado(), l = f.querySelectorAll('.hc-faixa'); document.body.classList.toggle('tl-on', on);
+    if (!on || !l.length) { if (b) b.remove(); f.classList.remove('tl-c'); return; }
+    if (!b) { b = document.createElement('button'); b.type = 'button'; b.id = 'tl-horti'; b.className = 'tl-b'; b.setAttribute('aria-controls', 'hc-faixas'); f.parentNode.insertBefore(b, f); b.addEventListener('click', function () { aberto.horti = !aberto.horti; horti(); }); }
+    f.classList.add('tl-c');
+    var ab = !!aberto.horti, d = [].map.call(f.querySelectorAll('[data-dia]'), function (x) { return x.getAttribute('data-dia').split('-'); }).sort(), n = l.length, mes = d.every(function (x) { return x[1] === d[0][1]; });
+    var t = d.map(function (x, i) { return x[2] + (mes && i < n - 1 ? '' : '/' + x[1]); }), dias = n > 4 ? '' : (n > 1 ? t.slice(0, -1).join(', ') + ' e ' : '') + t[n - 1];
+    var sem = [].every.call(l, function (x) { return /sem confirmar/.test(x.textContent); });
+    b.setAttribute('aria-expanded', ab);
+    b.innerHTML = '<b>🥬 Hortifruti' + (sem ? ' sem confirmar' : ': ' + n + (n === 1 ? ' aviso' : ' avisos')) + '</b><span>' + esc(dias || n + ' dias') + '</span><i aria-hidden="true">' + (ab ? '▴' : '▾') + '</i>';
+  }
   function lojas() {
     var c = document.getElementById('content') || document.body, s = [].filter.call(c.querySelectorAll('.sec-label'), function (e) { return /Pedido de Reposição/.test(e.textContent); })[0]; if (!s) return;
     var cab = s.parentNode.parentNode;
@@ -80,6 +99,10 @@
   function ligar(nome, f) { var o = window[nome]; if (typeof o !== 'function') return; window[nome] = function () { var r = o.apply(this, arguments); aplicar(f); return r; }; for (var k in o) window[nome][k] = o[k]; }
   window._topoLinhas = { ligado: ligado };
   // No Pedidos este arquivo vem depois do app; no Lojas, antes.
-  if (typeof window.renderPedido === 'function') ligar('renderPedido', pedidos);
+  if (typeof window.renderPedido === 'function') {
+    ligar('renderPedido', pedidos);
+    var fx = document.getElementById('hc-faixas'), hz = function () { try { horti(); } catch (e) { fx.classList.remove('tl-c'); window.gnLogError && window.gnLogError('topo:horti', e); } };
+    if (fx) { new MutationObserver(hz).observe(fx, { childList: true }); try { window.matchMedia('(max-width: 767px)').addEventListener('change', hz); } catch (e) {} hz(); }
+  }
   else document.addEventListener('DOMContentLoaded', function () { ligar('render', lojas); });
 })();
