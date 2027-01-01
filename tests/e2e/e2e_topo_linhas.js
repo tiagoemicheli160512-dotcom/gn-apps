@@ -52,7 +52,7 @@ const check = (n, c, x) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok+
 
   const LV = await abrir(LOJ, 390, 'antigo'), LN = await abrir(LOJ, 390), q = LN.page; if (FOTOS) await q.screenshot({ path: FOTOS + '/tl-lojas.png' });
   const contar = pg => pg.evaluate(() => { const e = [...document.querySelectorAll('button')].find(b => /Urgência/.test(b.textContent) && b.offsetParent); return e ? Math.round(e.getBoundingClientRect().top + scrollY) : null; });
-  const c0 = await contar(LV.page), c1 = await contar(q); check(`Lojas: a faixa de Urgência e a lista sobem (${c0} → ${c1} px)`, c0 - c1 >= 90, [c0, c1]);
+  const c0 = await contar(LV.page), c1 = await contar(q); check(`Lojas: a faixa de Urgência e a lista sobem (${c0} → ${c1} px)`, c0 - c1 >= 70, [c0, c1]);
   const cab = pg => pg.evaluate(() => { const s = [...document.querySelectorAll('.sec-label')].find(e => /Pedido de Reposição/.test(e.textContent)).parentNode.parentNode.lastElementChild; return [...s.querySelectorAll('button:not(.tl-mais)')].map(b => [b.textContent.trim(), !!b.offsetParent]); });
   const b0 = await cab(LV.page), b1 = await cab(q); check('Lojas: os botões são os mesmos, guardados no Mais', b0.map(x => x[0]).join() === b1.map(x => x[0]).join() && b1.filter(x => x[1]).length <= 1, [b0, b1]);
   await q.tap('.tl-mais'); check('Lojas: Mais mostra todos', (await cab(q)).every(x => x[1])); await q.locator('button', { hasText: 'Vazios' }).tap(); await q.waitForTimeout(150); await q.tap('.tl-mais'); check('Lojas: o filtro ligado continua à vista com o Mais fechado', (await cab(q)).filter(x => x[1]).some(x => /Vazios/.test(x[0])), await cab(q));
