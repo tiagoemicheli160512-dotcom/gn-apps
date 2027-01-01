@@ -19,7 +19,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ?
 const TODAS = ['semana', 'funcs', 'pool', 'saldo', 'resumo', 'relatorio', 'whatsapp', 'backup', 'log', 'auditoria', 'guia'];
 
 // 31/12/2026, quinta: semana 51 (28/12 a 03/01). Terça sem bruto; a semana passada não tem o dia 25.
-const NOMES = 'Ana Exemplo,Bruno Teste,Carla Modelo,Diego Exemplo,Elisa Teste,Fábio Modelo,Gabi Exemplo,Hugo Teste,Iara Modelo,João Exemplo,Karina Teste,Lucas Modelo,Maria da Conceição Exemplo,Nilo Teste'.split(',');
+const NOMES = 'Ana Exemplo,Bruno Teste,Carla Modelo,Diego Exemplo,Elisa Teste,Fábio Modelo,Gabi Exemplo,Hugo Teste,Iara Modelo,João Exemplo,Karina Aparecida Teste dos Santos,Lucas Modelo,Maria da Conceição Exemplo,Francisco das Chagas Teste Oliveira'.split(',');
 const sem = (k, brutos, f, o) => Object.assign({ funcs: NOMES.map((nome, i) => ({ id: i, nome, tipo: i === 11 ? 'JOVEM APRENDIZ' : 'CLT / MENSALISTA', setor: 'Salão',
   dias: Array.from({ length: 7 }, (_, d) => ((f || {})[i] || {})[d] || (d === i % 6 ? 'FOLGA' : 'PRESENTE')), turnos: Array(7).fill(null) })), brutos, dist: 'SIM', vDist: 0, saldoSaida: 0, motivo: '', saidas: [], _lastEdit: 1798000000000 + k }, o);
 const CHEIA = [610.5, 540, 720.25, 690, 1480.9, 2110.4, 1890];
@@ -101,7 +101,8 @@ const VAZA = () => { const lim = innerWidth - document.getElementById('gjc-lado'
 // Blocos da mesma aba cortados por dentro ou um em cima do outro.
 const SOBRE = () => { const l = [...document.querySelectorAll('#content > .pad > :not(.kpi-g),#content > .pad > .kpi-g > *,#content > .guia-acc,#content .fc .dia-c,#content .fc-hdr > *,#content .fc-body > *,#content .caixa-row > *,#content .saldo-row > *,#content .wha-card > *,#content .pool-func-item > *')].filter(e => { const q = e.getBoundingClientRect(); return q.height > 4 && q.width > 4; }), out = [];
   const cai = l.map(e => e.getBoundingClientRect());
-  l.forEach((a, i) => { const p = cai[i]; if (!/INPUT|SELECT/.test(a.tagName) && getComputedStyle(a).overflowY !== 'auto' && (a.scrollWidth > a.clientWidth + 2) && a.clientWidth) out.push('corta ' + a.className + ' ' + a.textContent.trim().slice(0, 24));
+  l.forEach((a, i) => { const p = cai[i]; if (!/INPUT|SELECT/.test(a.tagName) && !a.matches('.dia-c') &&   // o turno ("Noite 30%") passa 6 px da coluna, de propósito
+       getComputedStyle(a).overflowY !== 'auto' && (a.scrollWidth > a.clientWidth + 2) && a.clientWidth) out.push('corta ' + a.className + ' ' + a.textContent.trim().slice(0, 24));
     l.forEach((b, j) => { if (j <= i || a.contains(b) || b.contains(a)) return; const q = cai[j]; if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2) out.push((a.id || a.className || a.tagName) + ' x ' + (b.id || b.className || b.tagName) + ' ' + b.textContent.trim().slice(0, 20)); }); });
   return [...new Set(out)].slice(0, 5); };
 
@@ -169,6 +170,10 @@ const SOBRE = () => { const l = [...document.querySelectorAll('#content > .pad >
           torto: ls.filter(f => { const d = [...f.querySelectorAll('.dia-sel')]; return d.length !== 7 || d.some((s, i) => s.getBoundingClientRect().width < 30 || Math.abs(c(s) - c(tit[i])) > 3 || Math.abs(s.getBoundingClientRect().top - d[0].getBoundingClientRect().top) > 1); }).length }; });
       check('os sete dias das 14 pessoas à vista, embaixo do dia certo', g.n === 14 && !g.torto && g.tit === 'Seg 28,Ter 29,Qua 30,Qui 31,Sex 01,Sáb 02,Dom 03' && g.hoje === 'Qui 31', g);
       check('na tela de notebook cabem 8 pessoas ou mais sem rolar', g.vistos >= 8, g.vistos);
+      // Nos dados reais há loja com 24 de 27 nomes acima de 24 letras: cortado, dá para marcar falta na pessoa errada.
+      const nm = () => page.evaluate(() => [...document.querySelectorAll('.fc-nome')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.value));
+      const n1 = await nm(); await page.setViewportSize({ width: 1280, height: 700 }); await calma(page); const n2 = await nm(); await page.setViewportSize({ width: 1366, height: 700 }); await calma(page);
+      await page.hover('#fc-13 .fc-nome'); check('nome de até 34 letras aparece inteiro na linha, e o mouse em cima mostra os maiores', !n1.length && !n2.length && (await page.getAttribute('#fc-13 .fc-nome', 'title')) === NOMES[13], [n1, n2]);
       const abre = () => page.evaluate(() => { const v = q => { const e = document.querySelector('#fc-2 ' + q); return !!e && e.getBoundingClientRect().height > 0; }; return [v('.tipo-sel'), v('.fc-res'), v('.btn-del-func'), state.expanded[2] || false].join(); });
       const f0 = await abre(); await page.click('#fc-2 .fc-arr'); await calma(page); const f1 = await abre(); await page.click('#fc-2 .fc-arr'); await calma(page);
       check('fechada, só a linha; a seta abre tipo, conta e excluir, e fecha de novo', f0 === 'false,false,false,false' && f1 === 'true,true,true,true' && (await abre()) === f0, [f0, f1]);

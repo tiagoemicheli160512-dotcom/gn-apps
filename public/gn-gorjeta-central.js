@@ -151,7 +151,7 @@
     body.gjc-on input.bruto{height:42px;font-size:17px;border-radius:12px;color:var(--txt);padding:0 12px;min-width:0}
 
     /* Equipe: uma linha por pessoa, com os sete dias à vista */
-    body.gjc-on{--eq:30px minmax(132px,1.5fr) repeat(7,minmax(46px,1fr)) 104px 20px}
+    body.gjc-on{--eq:30px minmax(96px,1fr) repeat(7,clamp(46px,5.8%,68px)) 92px 18px}
     body.gjc-on[data-gjc=funcs] #gjc-dias{display:grid;grid-template-columns:var(--eq);gap:0 7px;padding:8px calc(var(--lat) + 13px);border-bottom:1px solid var(--bd);font-size:13px;font-weight:700;color:var(--gy);text-align:center;flex-shrink:0;background:var(--bg)}
     body.gjc-on[data-gjc=funcs] #gjc-dias > :first-child{grid-column:1/3;text-align:left}
     body.gjc-on[data-gjc=funcs] #gjc-dias > :nth-child(9){text-align:right}
@@ -162,7 +162,7 @@
     body.gjc-on :is(.fc-hdr,.fc-body,.fc-body.open,.fc .dias-g){display:contents}
     body.gjc-on .fc > .fc-hdr > *{grid-row:1;cursor:pointer}
     body.gjc-on .fc-num{width:28px;height:28px;font-size:12.5px;grid-column:1;background:var(--bg4);border-color:var(--bd)}
-    body.gjc-on .fc-nome{grid-column:2;width:100%;height:36px;font-size:15px;font-weight:650;border:1px solid transparent;border-radius:9px;padding:0 6px;cursor:text!important;text-overflow:ellipsis}
+    body.gjc-on .fc-nome{grid-column:2;width:100%;height:36px;font-size:14.5px;font-weight:650;border:1px solid transparent;border-radius:9px;padding:0 4px;cursor:text!important;text-overflow:ellipsis}
     body.gjc-on .fc-nome:hover{border-color:var(--bd2)}
     body.gjc-on .fc-nome:focus{border-color:var(--or);background:var(--bg)}
     body.gjc-on .fc-nome::placeholder{color:var(--gy)}
@@ -174,7 +174,7 @@
     body.gjc-on .dia-sel{height:28px;font-size:13px;font-weight:750;border-radius:8px;padding:0 2px;text-align-last:center}
     body.gjc-on .dia-sel:hover{border-color:var(--b3)}
     body.gjc-on .dia-sel:focus,body.gjc-on .turno-sel:focus{outline:2px solid #3B82F6;outline-offset:1px}
-    body.gjc-on .turno-sel{font-size:12px;height:22px;margin:1px 0 0;padding:0;text-align-last:center;letter-spacing:-.3px}
+    body.gjc-on .turno-sel{font-size:12px;height:22px;width:calc(100% + 12px);max-width:none;margin:1px -6px 0;padding:0;text-align-last:center;letter-spacing:-.55px}
     body.gjc-on .dia-val{font-size:12px;font-weight:600;color:var(--gy);opacity:1;margin:0;min-height:15px;line-height:15px}
     body.gjc-on .fc-body > :is(.fc-tipo,.fc-res,.btn-del-func,div[style]){display:none}
     body.gjc-on .fc-body.open > .fc-tipo{display:flex;grid-column:1/6;grid-row:2;background:none;padding:10px 0;margin-top:6px;border-top:1px solid var(--bd)}
@@ -201,7 +201,7 @@
     body.gjc-on input.pi{font-size:16px;height:42px;width:190px;border-radius:12px;color:var(--txt)}
     body.gjc-on .pool-func-item{display:grid;grid-template-columns:minmax(0,1fr) minmax(284px,1fr);gap:14px;align-items:center;padding:7px 14px;margin-bottom:5px;border-radius:13px}
     body.gjc-on .pool-func-item > .row-sb{margin:0!important;min-width:0;gap:8px}
-    body.gjc-on .pool-func-item > .row-sb > span:first-child{font-size:15px!important;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    body.gjc-on .pool-func-item > .row-sb > span:first-child{font-size:15px!important;min-width:0;overflow-wrap:anywhere;line-height:1.25}
     body.gjc-on .pool-func-item > .row-sb > .chip{flex:none}
     body.gjc-on .pool-func-item .vv{font-size:15px;white-space:nowrap}
 
@@ -323,7 +323,7 @@
     body.gjc-on #gn-vendahist-faixa{left:104px!important;right:calc(var(--lado) + 8px)!important}
     ${letras}
   }
-  @media screen and (min-width:1100px) and (max-width:1279px){ body.gjc-on{--lado:270px;--lat:16px;--eq:28px minmax(112px,1.4fr) repeat(7,minmax(42px,1fr)) 88px 16px} body.gjc-on .sync-ok{display:none} body.gjc-on #gjc-tit{font-size:18.5px} body.gjc-on .h-info{flex:1 1 60px} body.gjc-on .header{gap:8px} body.gjc-on #gjc-sem{gap:4px} #gjc-sem select{max-width:214px;padding:0 4px;font-size:13.5px} body.gjc-on .kpi-sum .row-sb{gap:8px} body.gjc-on .kpi-sum .row-sb span:first-child{font-size:12.5px!important} body.gjc-on .kpi-sum .row-sb span:last-child{font-size:14.5px} #gjc-sem button,body.gjc-on .btn-pull{width:36px;min-width:36px;padding:0}
+  @media screen and (min-width:1100px) and (max-width:1279px){ body.gjc-on{--lado:270px;--lat:16px;--eq:28px minmax(96px,1fr) repeat(7,42px) 84px 16px} body.gjc-on .fc-nome{font-size:14px;padding:0 3px} body.gjc-on[data-gjc=funcs] #gjc-dias{font-size:12px;letter-spacing:-.2px;white-space:nowrap} body.gjc-on .sync-ok{display:none} body.gjc-on #gjc-tit{font-size:18.5px} body.gjc-on .h-info{flex:1 1 60px} body.gjc-on .header{gap:8px} body.gjc-on #gjc-sem{gap:4px} #gjc-sem select{max-width:214px;padding:0 4px;font-size:13.5px} body.gjc-on .kpi-sum .row-sb{gap:8px} body.gjc-on .kpi-sum .row-sb span:first-child{font-size:12.5px!important} body.gjc-on .kpi-sum .row-sb span:last-child{font-size:14.5px} #gjc-sem button,body.gjc-on .btn-pull{width:36px;min-width:36px;padding:0}
     body.gjc-on[data-gjc=semana] #content > .pad{grid-template-columns:minmax(0,1fr) 210px;column-gap:14px}
     body.gjc-on .caixa-row{grid-template-columns:62px minmax(110px,1.2fr) minmax(88px,1fr) minmax(76px,1fr);gap:10px;padding:6px 12px}
     body.gjc-on[data-gjc=pool] #content > .pad{grid-template-columns:290px minmax(0,1fr);column-gap:16px}
@@ -566,6 +566,8 @@
     }
     // Bruto e presença mudam os números no lugar, sem redesenhar a aba.
     ['change', 'focusout'].forEach(function (ev) { ct.addEventListener(ev, function () { if (ligada()) depois(); }); });
+    // Nome comprido cortado na linha: o mouse em cima mostra inteiro.
+    ct.addEventListener('mouseover', function (e) { if (ligada() && e.target.matches && e.target.matches('.fc-nome')) e.target.title = e.target.value; });
     try { window.matchMedia(MEDIA).addEventListener('change', seguro); } catch (e) {}
     // Imprimir sai no claro, sem a coluna e a direita (o CSS só vale na tela).
     window.addEventListener('beforeprint', function () { if (!ligada()) return; imprimindo = true; tema(false); });
