@@ -2539,6 +2539,9 @@ logo depois do `gn-tema.js` (que não mudou), no `gn-home.html`, no `gn-lojas.ht
 - **Pedidos**: `data-app="pedidos"`. Os tokens vão em `body:is(.pdc-on,:not(.pdc-on))` para ganhar da central, que entra depois. O que os metais dividem com o escuro
   no celular mora em `gn-pedidos-cores.js`. Brilho em `.pedido-bar`, `.loja-total` e `.trio-resumo`. A faixa do hortifruti é creme em todos os tons. Região (RJ/SP), "Obrigar" e a trava
   do hortifruti guardam a cor mesmo com a cor única: são aviso (pedido na região errada vira entrega no lugar errado). O 🌙 do topo sai quando o 💾 Salvar aparece.
+- **Caixa**: `data-app="caixa"`. Os tokens (`--graf`, `--graf2`, `--linha`...) vão também em `body.cxc`, para ganhar da central. Brilho no total do turno (`#cxm-hero`) e nos totais
+  `.dez-box`; bandeira e lista são lisas. Diferença, falta, Excluir e Reabrir guardam a cor mesmo com a cor única. Enviar WhatsApp é verde; no computador os outros três relatórios seguem neutros.
+  No `gn-caixa.html` só entraram o `<script>` e `_cxCorLoja()`. Dados de teste em `tests/fixtures/caixa_dados.js`.
 - **Comandas** ficou de fora: o app saiu da Página Inicial em dez/2026.
 - **Botões e números numa cor só** (pedido dele, 31/12/2026: "todos os botões na mesma cor, exemplo laranja, ou a cor da loja"): `data-destaque` = `laranja` | `loja`,
   guardado em `gn_destaque`; sem escolha nada muda. Só vale nos metais e a escolha fica na mesma janela dos tons. Tokens `--dq` (a cor), `--dq-txt` (letra e número),
@@ -2551,7 +2554,7 @@ logo depois do `gn-tema.js` (que não mudou), no `gn-home.html`, no `gn-lojas.ht
   lugares: verde trabalha, verde-oliva meio turno, azul folga, dourado férias, roxo banco de horas, vermelho falta, laranja atestado, vinho suspensão. Na grade a situação é lida do `title`.
 - **Luz nos cards de loja do Painel** (`.store-card.has-data`, aba Faturamento, só nos metais, 01/01/2027): na cor da loja (`--gi-cor`); sem dados ou fora da seleção do relatório não acende. Teste: `e2e_painel_cards_luz.js`.
 - **Detalhes iguais em todos os apps** (bloco `DETALHES` e `WPP` do gn-metal.js, só nos metais, 01/01/2027): etiqueta do que pede ação é cheia (vermelho urgente, vencido ou falta; amarelo pendente; azul em andamento) e a do que já está resolvido fica suave; a Escala do RH usa as cores do Check-list (pelo `title`); aviso claro vira escuro com borda viva só no metal escuro; WhatsApp é verde cheio (ou a cor única). Etiqueta nova: use as classes que o app já tem. Teste: `e2e_detalhes_cor.js`. Teste: `e2e_chk_escala_viva.js`.
-Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js`, `e2e_metal_checklist.js`, `e2e_metal_rh.js`, `e2e_metal_manutencao.js`, `e2e_metal_inventario.js`, `e2e_metal_avaliacoes.js`, `e2e_metal_usuarios.js`, `e2e_metal_pedidos.js` (e `e2e_pedidos_escuro.js`, o escuro do celular) e o que elas dividem em `tests/fixtures/metal_cor.js` (`GN_FOTOS=pasta` guarda as telas).
+Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js`, `e2e_metal_checklist.js`, `e2e_metal_rh.js`, `e2e_metal_manutencao.js`, `e2e_metal_inventario.js`, `e2e_metal_avaliacoes.js`, `e2e_metal_usuarios.js`, `e2e_metal_pedidos.js` (e `e2e_pedidos_escuro.js`, o escuro do celular), `e2e_metal_caixa.js` e o que elas dividem em `tests/fixtures/metal_cor.js` (`GN_FOTOS=pasta` guarda as telas).
 
 ## RH no computador — central com avisos (layout 2027, 31/12/2026)
 
