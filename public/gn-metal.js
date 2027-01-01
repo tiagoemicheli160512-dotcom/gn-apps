@@ -188,12 +188,12 @@
   var AVISO_ESC = function (c) { return '{background:color-mix(in srgb,' + c + ' 20%,#22262C)!important;border:1px solid color-mix(in srgb,' + c + ' 70%,transparent)!important;border-left:5px solid ' + c + '!important;color:#F6F7F9!important}'; };
   var DETALHES = {
     manutencao: `
-  ${M} .bstatus.pendente${AM}
-  ${M} .bstatus.andamento${AZ}
-  ${M} .bstatus[style*="#DC2626"]${VM}
-  ${M} .bstatus[style*="#C2410C"]${LA}
-  ${M} .bstatus[style*="#D97706"]${AM}
-  ${M} .loja-group-count${AM}
+  ${M} body .bstatus.pendente:not(#_)${AM}
+  ${M} body .bstatus.andamento:not(#_)${AZ}
+  ${M} body .bstatus[style*="#DC2626"]:not(#_)${VM}
+  ${M} body .bstatus[style*="#C2410C"]:not(#_)${LA}
+  ${M} body .bstatus[style*="#D97706"]:not(#_)${AM}
+  ${M} body .loja-group-count:not(#_)${AM}
   ${ESC} .bstatus.resolvido{background:color-mix(in srgb,#22C55E 20%,var(--card))!important;color:#7FEDB3!important}
   ${M} .chip.loja-chip.sel{background:var(--laranja);border-color:var(--laranja);color:var(--dq-sobre,#FFF)!important}
   ${ESC} :is(.alert-banner,.pend-badge)${AVISO_ESC('#EF4444')}
