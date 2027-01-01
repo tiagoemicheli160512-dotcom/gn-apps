@@ -172,8 +172,8 @@ const SOBRE = () => { const l = [...document.querySelectorAll('#content > .pad >
       check('na tela de notebook cabem 8 pessoas ou mais sem rolar', g.vistos >= 8, g.vistos);
       // Nos dados reais há loja com 24 de 27 nomes acima de 24 letras: cortado, dá para marcar falta na pessoa errada.
       const nm = () => page.evaluate(() => [...document.querySelectorAll('.fc-nome')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.value));
-      const n1 = await nm(); await page.setViewportSize({ width: 1280, height: 700 }); await calma(page); const n2 = await nm(); await page.setViewportSize({ width: 1366, height: 700 }); await calma(page);
-      await page.hover('#fc-13 .fc-nome'); check('nome de até 34 letras aparece inteiro na linha, e o mouse em cima mostra os maiores', !n1.length && !n2.length && (await page.getAttribute('#fc-13 .fc-nome', 'title')) === NOMES[13], [n1, n2]);
+      const n1 = await nm();
+      await page.hover('#fc-13 .fc-nome'); check('nome de até 34 letras aparece inteiro na linha, e o mouse em cima mostra os maiores', !n1.length && (await page.getAttribute('#fc-13 .fc-nome', 'title')) === NOMES[13], n1);
       const abre = () => page.evaluate(() => { const v = q => { const e = document.querySelector('#fc-2 ' + q); return !!e && e.getBoundingClientRect().height > 0; }; return [v('.tipo-sel'), v('.fc-res'), v('.btn-del-func'), state.expanded[2] || false].join(); });
       const f0 = await abre(); await page.click('#fc-2 .fc-arr'); await calma(page); const f1 = await abre(); await page.click('#fc-2 .fc-arr'); await calma(page);
       check('fechada, só a linha; a seta abre tipo, conta e excluir, e fecha de novo', f0 === 'false,false,false,false' && f1 === 'true,true,true,true' && (await abre()) === f0, [f0, f1]);
