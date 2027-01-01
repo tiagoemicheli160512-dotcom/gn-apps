@@ -2613,6 +2613,17 @@ e compara cada gravação, os cinco relatórios e o conteúdo das 11 abas, letra
 
 Desliga: `gn_gj_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_gorjeta_central.js`.
 
+## Gorjetas Mestra no computador — central com avisos (layout 2027, 01/01/2027)
+
+`public/gn-mestra-central.js` (fim do `gn-comissoes-mestra.html`): em telas de 1100 px ou mais, o mesmo layout dos outros apps. **É só layout**: a suíte
+compara o conteúdo das 9 abas e os 4 textos do WhatsApp com os do layout antigo, letra por letra. Não troca função do app: escuta e chama `setTab`, `setLoja`, `setSemIdx`.
+
+- `body.gjc-on` e os ids `gjc-*` são os **mesmos da central do Gorjetas, de propósito**: a folha dos tons de metal (`GORJETAS`, em `gn-metal.js`) vale nas duas. São páginas diferentes, não se encontram.
+- Uma linha por pessoa em "Uma loja": CSS com `display:contents` e colunas em `--eq`. `#msc-dias` (nomes dos dias) é a única coisa que entra no `#content`.
+- A fila de lojas (`#loja-bar`) só aparece em "Uma loja" e no WhatsApp de uma loja (`body.msc-fila`).
+- Direita: soma das lojas de `LOJAS_LIST` com `calcSemana`. "Precisa de você" não cobra dia que não chegou nem dia em que a loja fechou (`gnLojaFechada`).
+- Erro dentro da central volta sozinho ao layout antigo. Desliga: `gn_ms_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_mestra_central.js`.
+
 ## Avaliações no computador — central com avisos (layout 2027, 31/12/2026)
 
 `public/gn-avaliacoes-central.js` (no `<head>` do `gn-avaliacoes.html`, depois do `gn-aval-tela.js`): em telas de 1100 px ou mais, o mesmo

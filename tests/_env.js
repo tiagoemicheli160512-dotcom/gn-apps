@@ -242,6 +242,7 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_ck_equipe')) localStorage.setItem('gn_ck_equipe', 'antigo'); // idem, Check-list › Equipe em lista, ficha por pessoa (gn-chk-equipe.js; no computador, gn-chk-pc.js)
   if (!localStorage.getItem('gn_ck_escala')) localStorage.setItem('gn_ck_escala', 'antigo'); // idem, Check-list › Escala por dia, semana e mês (gn-chk-escala.js)
   if (!localStorage.getItem('gn_ck_banco')) localStorage.setItem('gn_ck_banco', 'antigo'); // idem, Check-list › Banco de horas por pessoa (gn-chk-banco.js)
+  if (!localStorage.getItem('gn_ms_pc')) localStorage.setItem('gn_ms_pc', 'antigo');         // idem, Mestra no computador como central (gn-mestra-central.js)
   if (!localStorage.getItem('gn_ms_menu')) localStorage.setItem('gn_ms_menu', 'antigo');     // idem, menu de baixo da Mestra (gn-mestra-menu.js)
   if (!localStorage.getItem('gn_gj_folha')) localStorage.setItem('gn_gj_folha', 'antigo');   // idem, informação do Gorjetas e da Mestra por cima (gn-gorjeta-folha.js)
   if (!localStorage.getItem('gn_lj_folha')) localStorage.setItem('gn_lj_folha', 'antigo');   // idem, informação do Lojas por cima (gn-lojas-folha.js)

@@ -15,5 +15,5 @@ require('../fixtures/metal_app')({
     if (/gn_comissoes_auditoria/.test(u)) return [{ id: 1, loja: 'BANGU', usuario: 'Ana', acao: 'bruto', detalhes: {}, criado_em: '2026-12-26T10:00:00Z' }];
     return []; },
   telas: ['consolidado', 'ranking', 'loja', 'frequencia', 'financeiro', 'resumo', 'alertas', 'whatsapp', 'auditoria'].map(aba),
-  iguais: ['consolidado', 'ranking', 'loja'], corLoja: '', telaBrilho: 'consolidado', brilho: '.kpi', telaLiso: 'ranking', liso: '.rank-row',
+  iguais: ['consolidado', 'ranking', 'loja'], corLoja: '', telaBrilho: 'consolidado', brilho: '.kpi,.cons-card', telaLiso: 'ranking', liso: '.rank-row',
 });
