@@ -45,6 +45,7 @@
   body.pz-on .pz-ler::after{content:'ver mais ▾';position:absolute;left:0;right:0;bottom:0;height:20px;line-height:20px;font-weight:800;color:var(--t2);background:var(--pz-f,var(--s1))}
   body.pz-on .pz-como{display:block;border:0;background:none;color:var(--t3);font-family:inherit;font-size:13px;font-weight:800;min-height:44px;padding:0 2px;margin:-4px 0 2px;cursor:pointer;text-align:left}
   body.pz-on .dash-wrap div[style*="overflow-x:auto"]>table[style*="min-width:"]{min-width:0!important}
+  body.pz-on .dash-wrap span[style^="flex:1;display:flex;gap:2px"],body.pz-on .dash-wrap span[style^="flex:1;display:flex;gap:2px"]>span{min-width:0}
   #pz-folha.open{display:flex;position:fixed;inset:0;z-index:100001;background:rgba(0,0,0,.55);align-items:flex-end}
   #pz-folha>div{width:100%;max-height:88vh;overflow-y:auto;background:var(--s1);color:var(--t1);border-radius:24px 24px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px));box-sizing:border-box}
   #pz-folha h3{margin:0 0 4px;font-size:17px;font-weight:900}

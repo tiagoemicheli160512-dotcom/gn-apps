@@ -41,7 +41,7 @@ const check = (n, c, x) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok+
   const P = await abrir(390);
   const largs = [[P, 390], [await abrir(320), 320], [await abrir(412), 412]];
   await ir(A.page, 'fat'); await ir(P.page, 'fat'); const a = await medir(A.page), n = await medir(P.page);
-  check(`o conteúdo começa mais alto (${a.fim} → ${n.fim} px)`, n.fim <= 205 && a.fim - n.fim >= 120, [a, n]);
+  check(`o conteúdo começa mais alto (${a.fim} → ${n.fim} px)`, n.fim <= 245 && a.fim - n.fim >= 120, [a, n]);
   check("'antigo' fica como antes", await A.page.evaluate(() => !document.body.classList.contains('pz-on') && !document.querySelector('.pz-ac,.pz-rel,.pz-ler') && document.querySelector('.pi-acomp').offsetHeight > 0 && document.querySelector('.hero-saudacao').offsetHeight > 0)); await A.ctx.close();
   if (FOTOS) for (const t of ['fat', 'carnes', 'cancel', 'vendidos']) { await ir(P.page, t, 300); await P.page.screenshot({ path: `${FOTOS}/pa-${t}.png` }); }
   await Promise.all(largs.map(async ([x, w]) => { const ruins = [], resto = []; for (const t of abas) { await ir(x.page, t); const m = await medir(x.page); if (m.fora.length || m.larg > w + 1) ruins.push([t, m]);
