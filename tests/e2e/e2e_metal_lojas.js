@@ -15,7 +15,7 @@ const LOJAS = process.env.ARQ_LOJAS || CAMINHOS.pub('gn-lojas.html');
 const FOTOS = process.env.GN_FOTOS;
 let ok = 0, falhou = 0;
 const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ : falhou++;
-  if (!c && extra !== undefined) console.log('      ' + JSON.stringify(extra).slice(0, 700)); };
+  if (!c && extra !== undefined) console.log('      ' + JSON.stringify(extra).slice(0, 1100)); };
 const ESCONDE = '#loginOverlay,#gate-presenca,[id^="gn-"][id$="-bloqueio"],#gn-desp-overlay,#gn-vend-overlay,#gn-validade-aviso,#gn-senha-curta-aviso,#gn-vendahist-faixa{display:none!important}*{transition:none!important;animation:none!important}';
 const S = '2026-12-28';
 const prov = (id, forn, produto, und, q, v, x) => Object.assign({ id, pedido_id: 'p1', catalogo_id: 'c' + id, loja_slug: 'pedreira', fornecedor: forn, data_entrega: '2026-12-30', data_entrega_fim: null, qtd_prevista: q, valor_previsto: v,
@@ -52,13 +52,15 @@ const TONS = ['claro', 'escuro', 'metal-claro', 'metal-escuro'];
     return { ctx, page, erros, escritas };
   }
   // Quando duas fotos diferem, diz ONDE e o que está ali: sem isso a falha no CI não deixa pista (01/01/2027).
-  async function ondeDifere(page, com, sem, mesmoHtml) {
+  async function ondeDifere(page, com, sem, antes, depois) {
+    let i = 0, j = 0; const teto = Math.min(antes.length, depois.length); while (i < teto && antes[i] === depois[i]) i++; while (j < teto - i && antes[antes.length - 1 - j] === depois[depois.length - 1 - j]) j++;
+    const trecho = x => x.slice(Math.max(0, i - 60), x.length - j + 20).slice(0, 200), html = antes === depois ? 'o mesmo' : [trecho(antes), trecho(depois)];
     const volta = await page.screenshot({ caret: 'hide' });
     const r = await page.evaluate(async ([a, b]) => { const le = async x => { const i = new Image(); i.src = 'data:image/png;base64,' + x; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return g.getImageData(0, 0, i.width, i.height); };
       const A = await le(a), B = await le(b), q = [1e9, 1e9, -1, -1]; let px = 0, max = 0;
       for (let i = 0; i < A.data.length; i += 4) { const d = Math.max(Math.abs(A.data[i] - B.data[i]), Math.abs(A.data[i + 1] - B.data[i + 1]), Math.abs(A.data[i + 2] - B.data[i + 2])); if (!d) continue; px++; max = Math.max(max, d); const x = i / 4 % A.width, y = Math.floor(i / 4 / A.width); q[0] = Math.min(q[0], x); q[1] = Math.min(q[1], y); q[2] = Math.max(q[2], x); q[3] = Math.max(q[3], y); }
-      const e = document.elementFromPoint((q[0] + q[2]) / 2, (q[1] + q[3]) / 2); return { area: q, px, max, ali: e && e.outerHTML.slice(0, 260) }; }, [com.toString('base64'), sem.toString('base64')]);
-    return Object.assign({ mesmoHtml, voltouIgual: Buffer.compare(com, volta) === 0, ficouComoSem: Buffer.compare(sem, volta) === 0 }, r);
+      const e = document.elementFromPoint((q[0] + q[2]) / 2, (q[1] + q[3]) / 2); return { area: q, px, max, ali: e && e.outerHTML.slice(0, 120) }; }, [com.toString('base64'), sem.toString('base64')]);
+    return Object.assign({ html, voltouIgual: Buffer.compare(com, volta) === 0, ficouComoSem: Buffer.compare(sem, volta) === 0 }, r);
   }
   const ir = (page, a) => page.evaluate(a => { goTab(a); scrollTo(0, 0); }, a);
 
@@ -72,7 +74,7 @@ const TONS = ['claro', 'escuro', 'metal-claro', 'metal-escuro'];
           const com = await page.screenshot({ caret: 'hide' }); await page.evaluate(() => { document.getElementById('gn-metal-css').disabled = true; }); const sem = await page.screenshot({ caret: 'hide' });
           await page.evaluate(() => { document.getElementById('gn-metal-css').disabled = false; });
           const igual = Buffer.compare(com, sem) === 0;
-          check(n + t + ', ' + a + ': igual ponto a ponto para quem não escolheu', igual, igual ? undefined : await ondeDifere(page, com, sem, antes === await html())); } }
+          check(n + t + ', ' + a + ': igual ponto a ponto para quem não escolheu', igual, igual ? undefined : await ondeDifere(page, com, sem, antes, await html())); } }
       check(n + 'abrir o app não grava escolha', await page.evaluate(() => localStorage.getItem('gn_acabamento') === null));
       await page.click('[data-botao-tema]:visible');
       const ops = await page.$$eval('#gn-tons [data-tom]', l => l.map(b => b.textContent.trim()));
