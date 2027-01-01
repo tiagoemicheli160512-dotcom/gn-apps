@@ -2492,9 +2492,14 @@ em `body.pdc-on[data-pdc=<aba>]`. Os botões chamam `setTab()`; quem vê cada ab
 - Aba nova: botão na `.nav`, uma linha em `ABAS` e outra em `PARTES`.
 - Avisos da direita: sino (`_alertasComprasCache`), `S.provisoesAtrasadas`, faltas (`#nav-faltas-badge`), `_avisoFornSemConfirmarHtml()` e
   `_fornecedoresSemDiaEntrega()`. **Nenhuma consulta nova**, e só da aba que a pessoa pode abrir.
-- Nas abas de pedido, os cartões que vinham antes da lista (total do Edu/Oseas, envio das lojas, sem confirmar, datas, venda, contagem de carne)
+- Nas abas de pedido, os cartões que vinham antes da lista (total do Edu/Oseas, envio das lojas, sem confirmar, contagem de carne)
   mudam para `#pdc-avisos`, na ordem de `ORDEM`, achados pelo começo do texto: **mudou o título do cartão, mude lá**. Um comentário guarda o
   lugar e `devolver()` desfaz (Antigo, tela estreita, impressão). `#pdc-lado` fica depois do `#app` por causa do `getElementById`.
+- **Venda da semana anterior e Datas Especiais ficam no alto da parte principal** (`#pdc-topo`), não na direita: pedido do dono em 31/12/2026, "fica
+  mais fácil para quem vai fazer o pedido verificar quanto que vendeu na semana". Não levar de volta para a direita. Ali cada dia sai com o valor
+  inteiro (`data-v`, posto pelo `_vendaSemanaAntCardHtml`); no celular e no Antigo continua "16,5k".
+- Dois avisos do hortifruti ou mais (`#hc-faixas`) viram uma linha com o número, que abre (`#pdc-horti`); com um só, o aviso fica direto. Quais
+  aparecem e o que o botão faz continuam no `gn-horti-conferir.js`.
 - **Tema escuro só na central**: o Pedidos não tinha. A paleta são as variáveis do app (`--bg`, `--card`, `--text`…) em
   `:root[data-tema="escuro"] body.pdc-on`; cor escrita à mão segue por `TINTAS`. No celular, no Antigo e abaixo de 1100 px o `data-tema` sai.
 
