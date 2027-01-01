@@ -248,5 +248,5 @@ const MAL = () => { const lim = innerWidth - document.getElementById('avc-lado')
   }));
   await Promise.all([0, 1, 2].map(async i => { for (let k = i; k < partes.length; k += 3) { try { await partes[k](); } catch (e) { check('parte ' + k + ' chegou ao fim', false, String(e.stack || e).slice(0, 700)); } } }));
   await browser.close();
-  console.log('\n' + ok + ' OK, ' + falhou + (falhou === 1 ? ' falhou' : ' falharam')); process.exit(falhou ? 1 : 0);
+  console.log('\n' + ok + ' OK, ' + falhou + ' falhou'); process.exit(falhou ? 1 : 0);
 })();
