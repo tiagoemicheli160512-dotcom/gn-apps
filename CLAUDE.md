@@ -2025,6 +2025,12 @@ do 🏠 Hoje) viram uma linha "📋 Acompanhamento · N" que abre no lugar. Liga
 e `gn_painel_idx = 'antigo'` (padrão das suítes, `tests/_env.js`) ficam como antes. Aba nova em
 `DASH_GRUPOS` entra na folha sozinha. Teste: `tests/e2e/e2e_painel_indice_abas.js`.
 
+**O alto do "🗂 Abas" em duas linhas** (01/01/2027, prévia aprovada, "Montar as quatro em ordem"): `public/gn-painel-topo.js`. Loja, Trocar loja e chips
+numa linha; Acompanhamento no botão 📋 N; recentes dentro do "Trocar"; WhatsApp, PDF e lojas do relatório num botão "📄 Relatório", que toca nos botões e
+caixas de sempre (acha os botões pelo texto e as caixas pelo título "Relatório de (marque..."); explicação comprida em `--t4` vira "ⓘ Como ler estes números" e
+em `--t3` mostra duas linhas. Aviso (⚠, 🔒, "Não deu", "Não carregou") nunca encolhe: **não escreva aviso em cinza sem um desses**. Só celular, só em Abas.
+`gn_painel_alto = 'antigo'` (padrão das suítes) desliga. Teste: `e2e_painel_alto.js`, que passa por todas as abas em 320, 390 e 412 px.
+
 ## Painel — linha do Acompanhamento abre por cima (desde 25/12/2026)
 
 Pedido do dono: os botões que abrem informação devem funcionar "igual fizemos no da home das lojas em números". `public/gn-painel-folha.js`:

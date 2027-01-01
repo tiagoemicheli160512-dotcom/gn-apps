@@ -141,9 +141,11 @@
     var gs = grupos(), atual = abaAtual(), total = 0;
     gs.forEach(function (g) { total += g.abas.length; });
     var bt = function (id, rot) { var p = partes(rot); return '<button type="button" class="pi-gb' + (id === atual ? ' on' : '') + '" data-pi-aba="' + esc(id) + '"' + (id === atual ? ' aria-current="page"' : '') + '><span>' + esc(p[0]) + '</span>' + esc(p[1]) + '</button>'; };
+    // Com o alto em duas linhas, as recentes moram aqui (gn-painel-topo.js).
+    var rec = window._painelAlto && window._painelAlto.ligado() ? recentes().filter(function (id) { return id !== atual; }).slice(0, MAX_REC) : [];
     return '<div class="pi-folha" role="dialog" aria-modal="true" aria-label="Escolher aba">' +
       '<div class="pi-cab"><div><h3>Escolher aba</h3><small>' + total + ' abas em ' + gs.length + ' grupos</small></div><button type="button" class="pi-x" data-pi="fechar" aria-label="Fechar">✕</button></div>' +
-      '<div class="pi-rola">' + gs.map(function (g) {
+      '<div class="pi-rola">' + (rec.length ? '<div class="pi-g">🕘 Recentes</div><div class="pi-grade pi-grade-rec">' + rec.map(function (id) { var x = info(id); return bt(id, x.aba[0] + ' ' + x.aba[1]); }).join('') + '</div>' : '') + gs.map(function (g) {
         var rot = Object.fromEntries ? Object.fromEntries(g.abas) : g.abas.reduce(function (o, a) { o[a[0]] = a[1]; return o; }, {});
         var corpo = g.secoes
           ? g.secoes.map(function (s) { return '<div class="pi-sub">' + esc(s[0]) + '</div><div class="pi-grade">' + s[1].map(function (id) { return bt(id, rot[id]); }).join('') + '</div>'; }).join('')
@@ -206,6 +208,7 @@
     document.body.classList.remove('pi-on', 'pi-acomp-aberto');
     document.querySelectorAll('#dash-section .pi-barra, #dash-section .pi-acomp').forEach(function (x) { x.remove(); });
     fecharFolha();
+    if (window._painelAlto) window._painelAlto.aplicar();
   }
 
   function aplicar() {
@@ -238,6 +241,7 @@
     var h = barraHtml();
     if (barra.innerHTML !== h) barra.innerHTML = h;
     sombra();
+    if (window._painelAlto) window._painelAlto.aplicar();   // alto em duas linhas (gn-painel-topo.js)
   }
   window._painelAbasAplicar = aplicar;
 

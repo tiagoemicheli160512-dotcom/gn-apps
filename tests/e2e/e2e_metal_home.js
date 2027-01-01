@@ -30,7 +30,7 @@ const GERENTE = { id: 7, nome: 'Ana', cargo: 'gerente', loja: 'BANGU', permissoe
     await CAMINHOS.fixarRelogio(ctx, '2026-12-30T13:00:00-03:00');
     await ctx.addInitScript(g => { try {
       if (sessionStorage.getItem('pronto')) return; sessionStorage.setItem('pronto', '1');
-      ['gn_painel_modo', 'gn_painel_pc', 'gn_painel_aba', 'gn_home_aba', 'gn_painel_idx'].forEach(k => localStorage.removeItem(k));
+      ['gn_painel_modo', 'gn_painel_pc', 'gn_painel_aba', 'gn_home_aba', 'gn_painel_idx', 'gn_painel_alto'].forEach(k => localStorage.removeItem(k));
       Object.keys(g).forEach(k => localStorage.setItem(k, g[k]));
     } catch (e) {} }, guarda || {});
     // Guarda o atributo no instante em que o <body> nasce: tem que estar aplicado antes da primeira pintura.
