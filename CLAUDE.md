@@ -2484,7 +2484,7 @@ Desliga: `gn_lj_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `t
 
 ## Pedidos no computador — central com avisos (layout 2027, 31/12/2026)
 
-`public/gn-pedidos-central.js` (fim do `gn-pedidos.html`, logo depois do `gn-tema.js`): em telas de 1100 px ou mais, o mesmo layout do Painel,
+`public/gn-pedidos-central.js` (fim do `gn-pedidos.html`): em telas de 1100 px ou mais, o mesmo layout do Painel,
 da Home da loja, do Check-list e do Lojas. Coluna com Pedido, Entrega, Estoque, Catálogo e Controle, as 20 abas em botões no topo e "Precisa
 de você" preso à direita. **É só layout**: o conteúdo de cada aba é o de sempre, letra por letra (a suíte compara), e a aparência muda por CSS
 em `body.pdc-on[data-pdc=<aba>]`. Os botões chamam `setTab()`; quem vê cada aba é o botão dela na `.nav`.
@@ -2500,8 +2500,10 @@ em `body.pdc-on[data-pdc=<aba>]`. Os botões chamam `setTab()`; quem vê cada ab
   inteiro (`data-v`, posto pelo `_vendaSemanaAntCardHtml`); no celular e no Antigo continua "16,5k".
 - Dois avisos do hortifruti ou mais (`#hc-faixas`) viram uma linha com o número, que abre (`#pdc-horti`); com um só, o aviso fica direto. Quais
   aparecem e o que o botão faz continuam no `gn-horti-conferir.js`.
-- **Tema escuro só na central**: o Pedidos não tinha. A paleta são as variáveis do app (`--bg`, `--card`, `--text`…) em
-  `:root[data-tema="escuro"] body.pdc-on`; cor escrita à mão segue por `TINTAS`. No celular, no Antigo e abaixo de 1100 px o `data-tema` sai.
+- **Tema escuro**: a paleta são as variáveis do app (`--bg`, `--card`, `--text`…). Na central (sem escolha, abre escura), em
+  `:root[data-tema="escuro"] body.pdc-on`; **no celular e até 1099 px**, desde 01/01/2027, em `public/gn-pedidos-cores.js`, só para quem
+  escolheu no 🌙 do topo (sem escolha, claro como sempre). Cor escrita à mão segue por `TINTAS`, lista única em `gnPedidosTintas()`.
+  No Antigo do computador o `data-tema` e o metal saem da tela (a escolha continua guardada).
 
 Desliga: `gn_pd_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_pedidos_central.js`.
 
@@ -2534,12 +2536,15 @@ logo depois do `gn-tema.js` (que não mudou), no `gn-home.html`, no `gn-lojas.ht
 - **Usuários**: `data-app="usuarios"`. Só o mestre usa; sem cor de loja. Brilho em Total, Ativos e Bloqueados. A bolinha da pessoa guarda a cor do cargo mesmo com a cor única.
 - **Gorjetas Mestra**: `data-app="mestra"`. Sem cor de loja (é a rede toda). Brilho nos 4 números e no cartão de cada loja.
 - **Gorjetas**: `data-app="gorjetas"`, mesma folha da Mestra (`GORJETAS`). A central do computador põe as cores em `body.gjc-on`; por isso o metal também escreve lá. Cor nova na central entra nos dois lugares.
+- **Pedidos**: `data-app="pedidos"`. Os tokens vão em `body:is(.pdc-on,:not(.pdc-on))` para ganhar da central, que entra depois. O que os metais dividem com o escuro
+  no celular mora em `gn-pedidos-cores.js`. Brilho em `.pedido-bar`, `.loja-total` e `.trio-resumo`. A faixa do hortifruti é creme em todos os tons. Região (RJ/SP), "Obrigar" e a trava
+  do hortifruti guardam a cor mesmo com a cor única: são aviso (pedido na região errada vira entrega no lugar errado). O 🌙 do topo sai quando o 💾 Salvar aparece.
 - **Comandas** ficou de fora: o app saiu da Página Inicial em dez/2026.
 - **Botões e números numa cor só** (pedido dele, 31/12/2026: "todos os botões na mesma cor, exemplo laranja, ou a cor da loja"): `data-destaque` = `laranja` | `loja`,
   guardado em `gn_destaque`; sem escolha nada muda. Só vale nos metais e a escolha fica na mesma janela dos tons. Tokens `--dq` (a cor), `--dq-txt` (letra e número),
   `--dq-cheio`/`--dq-sobre` (botão cheio e a letra dele), legíveis a 4,5:1 com a cor de qualquer loja. Número em vermelho/verde/âmbar de aviso, faixa de alerta e botão
   de apagar **não** entram: a cor deles é informação. Por isso `--txt-orange` não muda; laranja que é marca usa `--mt-marca`. No Lojas a cor da loja chega por `--cor-loja` (`render()`).
-Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js`, `e2e_metal_checklist.js`, `e2e_metal_rh.js`, `e2e_metal_manutencao.js`, `e2e_metal_inventario.js`, `e2e_metal_avaliacoes.js`, `e2e_metal_usuarios.js` e o que elas dividem em `tests/fixtures/metal_cor.js` (`GN_FOTOS=pasta` guarda as telas).
+Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js`, `e2e_metal_checklist.js`, `e2e_metal_rh.js`, `e2e_metal_manutencao.js`, `e2e_metal_inventario.js`, `e2e_metal_avaliacoes.js`, `e2e_metal_usuarios.js`, `e2e_metal_pedidos.js` (e `e2e_pedidos_escuro.js`, o escuro do celular) e o que elas dividem em `tests/fixtures/metal_cor.js` (`GN_FOTOS=pasta` guarda as telas).
 
 ## RH no computador — central com avisos (layout 2027, 31/12/2026)
 

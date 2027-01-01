@@ -15,8 +15,8 @@
    Nada é copiado. Os botões chamam o setTab() de sempre, e quem vê cada aba é o botão dela na .nav
    (as permissões escondem lá). Os cartões da direita são os mesmos do app, mudados de lugar.
 
-   TEMA: este app não tinha tema escuro. Ele existe só aqui, em variáveis (--bg, --card, --text…); no
-   celular e no "Antigo" o atributo data-tema sai e a tela continua a clara de sempre.
+   TEMA: as cores do escuro da central estão aqui, em variáveis (--bg, --card, --text…); as do celular, em
+   gn-pedidos-cores.js. No "Antigo" o atributo data-tema sai e a tela continua a clara de sempre.
 
    Onde NÃO vale: abaixo de 1100 px, tela de login e gn_pd_pc = 'antigo' (o botão "Antigo" grava isso; no
    menu antigo aparece "Layout 2027" para voltar). 'antigo' também é o padrão das suítes (tests/_env.js).
@@ -58,23 +58,11 @@
     return 'body.pdc-on :is(#content,#pdc-topo,#pdc-lado,#modal-box) :is([style*="font-size:' + t + 'px"],[style*="font-size: ' + t + 'px"]):not(svg *){font-size:' + LETRAS[t] + 'px!important}';
   }).join('\n');
 
-  // Cor de letra escrita à mão no app segue o tema. Fica de fora quem tem fundo cheio próprio.
-  var TINTAS = [['--text', '#1A1D23 #3d3d52'], ['--txt-amber', '#B45309 #92400E #F59E0B #FBBF24 #D97706'], ['--txt-red', '#DC2626 #B91C1C #991B1B #EF4444 #F87171 #BE123C'],
-    ['--txt-green', '#059669 #16A34A #22C55E #4ADE80 #34D399 #6BCB77'], ['--txt-blue', '#2563EB #1D4ED8 #0EA5E9 #0E7490 #60A5FA #4EA8DE'], ['--txt-purple', '#7C3AED #8B5CF6'], ['--muted', '#94A3B8 #64748B']];
-  function rgb(h) { return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); }).join(', '); }
-  var FUNDO = ':not([style*="background:#"],[style*="background: rgb("],[style*="background:linear"],[style*="background:#"] *,[style*="background:linear"] *)';
-  var tintas = TINTAS.map(function (t) {
-    var a = [];
-    t[1].split(' ').forEach(function (h) {
-      [';color:' + h, '; color:' + h, '  color:' + h, '; color: rgb(' + rgb(h) + ')'].forEach(function (x) { a.push('[style*="' + x + '" i]'); });
-      ['color:' + h, 'color: rgb(' + rgb(h) + ')'].forEach(function (x) { a.push('[style^="' + x + '" i]'); });
-    });
-    ({ '--txt-green': ['--ok'], '--txt-red': ['--err'], '--txt-amber': ['--warn'] }[t[0]] || []).forEach(function (v) { a.push('[style*=";color:var(' + v + ')"]', '[style*="  color:var(' + v + ')"]', '[style^="color:var(' + v + ')"]'); });
-    return 'body.pdc-on :is(#content,#pdc-topo,#pdc-lado,#modal-box) :is(' + a.join(',') + ')' + FUNDO + '{color:var(' + t[0] + ')!important}';
-  }).join('\n');
+  // Cor de letra escrita à mão no app segue o tema: a lista mora em gn-pedidos-cores.js, a mesma do celular.
+  var tintas = window.gnPedidosTintas ? window.gnPedidosTintas('body.pdc-on :is(#content,#pdc-topo,#pdc-lado,#modal-box)') : '';
 
   var css = `
-  #pdc-col,#pdc-abas,#pdc-tit,#pdc-lado,#pdc-topo,#pdc-horti,.pdc-voltar,.pdc-busca,#pdc-tema{display:none}
+  #pdc-col,#pdc-abas,#pdc-tit,#pdc-lado,#pdc-topo,#pdc-horti,.pdc-voltar,.pdc-busca{display:none}
   @media ${TELA}{
     .pdc-voltar{display:flex;align-items:center;gap:9px;margin:10px 14px 0;padding:8px 12px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--text);font-weight:700;font-size:13px;font-family:inherit;cursor:pointer}
     /* cores: só variáveis. Um tom novo é mais um bloco como este */
@@ -368,10 +356,15 @@
     (document.head || document.documentElement).appendChild(st);
   })();
 
-  // ── Tema: o do aparelho; sem escolha, escuro. Fora da central o app só tem o claro. ──
+  // ── Tema: o do aparelho; sem escolha, escuro na central e claro fora dela. Abaixo de 1100 px o escuro só vale
+  // para quem escolheu (gn-pedidos-cores.js). No "Antigo" do computador fica a tela clara de sempre, sem metal. ──
+  var semMetal = false;
   function tema(liga) {
     if (!window.gnTema) return;
-    var quer = liga ? (ler('gn_tema') || 'escuro') : 'claro';
+    var antigo = !liga && larga(), R = document.documentElement, guardado = ler('gn_tema');
+    var quer = liga ? (guardado || 'escuro') : !antigo && guardado === 'escuro' ? 'escuro' : 'claro';
+    if (antigo && R.hasAttribute('data-acabamento')) { semMetal = true; R.removeAttribute('data-acabamento'); }
+    else if (!antigo && semMetal) { semMetal = false; if (ler('gn_acabamento') === 'metal') R.setAttribute('data-acabamento', 'metal'); }
     if (window.gnTema.atual() !== quer) window.gnTema.aplicar(quer);
   }
   tema(ligado());
@@ -413,9 +406,6 @@
       t = document.createElement('div'); t.id = 'pdc-tit'; cab.insertBefore(t, cab.firstChild);
       el = document.createElement('div'); el.id = 'pdc-abas'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Abas desta parte'); cab.appendChild(el);
       el.addEventListener('click', function (e) { var b = e.target.closest('[data-aba]'); if (b) ir(b.getAttribute('data-aba')); });
-      var tm = document.createElement('button'); tm.type = 'button'; tm.id = 'pdc-tema'; tm.setAttribute('data-botao-tema', ''); tm.setAttribute('aria-label', 'Trocar entre claro e escuro');
-      tm.addEventListener('click', function () { window.gnTema.trocar(); });
-      var sino = id('btn-alertas-compras'); sino.parentNode.insertBefore(tm, sino);
       window.gnTema.aplicar(window.gnTema.atual());   // desenha o sol ou a lua no botão novo
     }
     var k = parteDe(vez), p = acha(k), l = p ? abasDe(p) : [];
