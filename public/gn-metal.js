@@ -316,6 +316,52 @@
   ${D} :is(.ftab:not(.ativo),.week-nav button,.hdr-refresh,.btn-sec,#rhc-abas button:not(.on)){color:var(--dq-txt);border-color:color-mix(in srgb,var(--dq) 45%,var(--b2))}
   ${D} :is(.stat:not(.g):not(.r):not(.a) .stat-val:not([style*="color:"]),.loja-metric-val:not([style*="color:"]),.doss-stat-val:not([style*="color:"])){color:var(--dq-txt)}
   ` };
+  /* Manutenção e Inventário nasceram da mesma folha: mesmas classes e mesmos nomes de cor (--card, --card2, --mut, --ouro...). */
+  var IRMAOS = `
+  ${M}{--cor:#E8580A}
+  ${ESC}{--mt-fundo:none;--bg:#1D2025;--card:#2A2E35;--card2:#363C45;--mut:#C3CAD4;--txt:#F6F7F9;--bd:rgba(222,230,240,.2);--ouro:#FFCB57;--ok:#7FEDB3;--erro:#FFB9B9;--warn:#FFCB57;--azul:#B3CAFF}
+  ${CLA}{--mt-fundo:none;--bg:#CBCFD5;--card:#E9EBEE;--card2:#DBDEE3;--mut:#3E454F;--txt:#14171C;--bd:rgba(28,34,44,.24);--ouro:#713600;--ok:#0A5226;--erro:#8C1212;--warn:#713600;--azul:#17358F}
+  ${M} .hdr{background:var(--chrome-bg);border-bottom-color:var(--b2)}
+  ${M} :is(.btn-logout,.hist-del){opacity:1}
+
+  /* liso: cartão de lista e formulário */
+  ${M} :is(.icard,.form-card,.mkt-card,.relat-card,.loja-group,.visita-card,.visita-quick,.gasto-card,.gasto-form,.gastos-loja-resumo,.guia-acc,.guia-intro,.cat-form,.cat-item,.ucard){border-top-color:var(--mt-borda);border-right-color:var(--mt-borda);border-bottom-color:var(--mt-borda);box-shadow:var(--mt-liso)}
+  ${M} :is(.icard,.visita-card):not(.pendente,.andamento,.resolvido,.aberta,.fechada),${M} :is(.form-card,.mkt-card,.relat-card,.loja-group,.visita-quick,.gasto-card,.gasto-form,.gastos-loja-resumo,.guia-acc,.guia-intro,.cat-form,.cat-item){border-left-color:var(--mt-borda)}
+  /* cartão dentro de cartão não leva a mesma sombra duas vezes */
+  ${M} .loja-group .icard{box-shadow:none;border-top-color:var(--b2);border-right-color:var(--b2);border-bottom-color:var(--b2)}
+  /* borda clara escrita na folha (#E1E4E9) riscava o metal */
+  ${M} :is(.btn-ref,.chip:not(.sel),.status-sel,.form-input,.inv-busca,.qty-input,.qty-btn,.btn-sm.sec,.back-btn,.visita-form-input,.gasto-input,.cat-input,.ufield-input,.utens-subtab:not(.sel),.cat-item-btn:not(.del),.visita-hora-box,.visitas-stats,.gastos-total-bar,.relat-summary-cell,#busca-input,.gasto-add-btn,[style*="solid #E1E4E9"]){border-color:var(--b2)!important}
+
+  /* menu de baixo e coluna: escuros nos dois metais */
+  ${M} :is(#mnm-menu,.bot-nav,#sidebar-nav){--card:#2A2E35;--card2:rgba(222,230,240,.16);--mut:#C3CAD4;--txt:#F6F7F9;--ouro:#FFCB57;background:linear-gradient(180deg,#32373F,#22262C)!important;border-color:#565E69}
+  ${M} #sidebar-nav{background:linear-gradient(90deg,#22262C,#2B3037)!important}
+
+  /* uma cor só */
+  ${D} body{--laranja:var(--dq-cheio);--ouro:var(--dq-txt)}
+  ${DL} :is(#mnm-menu,.bot-nav,#sidebar-nav){--dq-txt:#FF9F66;--ouro:#FF9F66;--laranja:#E8580A}
+  ${DJ} :is(#mnm-menu,.bot-nav,#sidebar-nav){--dq-txt:color-mix(in srgb,var(--dq) 40%,#FFF);--ouro:var(--dq-txt);--laranja:var(--dq)}
+  ${D} :is(.chip.sel,.btn-save,.btn-sm.pri,.form-btn.pri,.gasto-btn.pri,.cat-btn.pri,.ufield-save,.utens-subtab.sel,.mnm-tipos button.on,.fab){color:var(--dq-sobre)}
+  ${D} .chip.loja-chip.sel{color:var(--dq-txt)}
+  ${D} :is(.btn-ref,.chip:not(.sel):not([style*="--lc"]),.btn-sm:is(.sec,.edit,.ok),.back-btn,.qty-btn,.form-btn.sec,.gasto-btn.sec,.mnm-tipos button:not(.on)){color:var(--dq-txt);border-color:color-mix(in srgb,var(--dq) 45%,var(--b2))!important}
+  ${D} :is(.btn-sm.ok,.btn-sm.edit){background:color-mix(in srgb,var(--dq) 16%,var(--s2))}
+  `;
+  SO_DO_APP.manutencao = IRMAOS + `
+  ${M} :is(.mnm-hero,.relat-summary-cell,.gastos-total-bar,.visitas-stats){background:var(--mt-sulco),var(--mt-cone);border-color:var(--mt-borda)!important;box-shadow:var(--mt-sobe)}
+  ${M} :is(.mnm-hero .s,.mnm-hero .l,.relat-summary-lab,.gastos-total-label){color:var(--t2)}
+  ${M} :is(.mnm-hero .n:not(.ok),.gasto-add-btn,.guia-ui){color:var(--mt-marca,var(--txt-orange))}
+  ${M} .chip.loja-chip.sel{background:color-mix(in srgb,var(--ouro) 16%,var(--card))}
+  /* aviso cor-de-rosa tem fundo claro nos dois metais: vermelho e cinza escuros */
+  ${M} :is(.pend-badge,.alert-banner){--erro:#B91C1C;--mut:#3E454F} ${M} .pend-badge .pt{color:#991B1B}
+  /* concluído continua mais apagado, mas dá para ler */
+  ${M} .icard.resolvido{opacity:.9} ${M} .visita-card.fechada{opacity:1}
+  @media (max-width:767px){
+    ${M} body.mnm-on #mnm-menu{left:8px;right:8px;width:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));padding-bottom:8px;border:1px solid #6A727D;border-radius:28px;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 18px rgba(0,0,0,.45)}
+    ${M} body.mnm-on .items{padding-bottom:calc(108px + env(safe-area-inset-bottom,0px))}
+    ${M} body.mnm-on #gn-vendahist-faixa{bottom:calc(92px + env(safe-area-inset-bottom,0px))!important}
+    ${M} body.mnm-on #gn-deploy-update-banner{bottom:calc(98px + env(safe-area-inset-bottom,0px))!important}
+    ${M} body.mnm-on #toast{bottom:calc(104px + env(safe-area-inset-bottom,0px))}
+  }
+  `;
   (function () {
     if (doc.getElementById('gn-metal-css')) return;
     var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS + (SO_DO_APP[APP] || '') + UMA_COR;
@@ -365,8 +411,15 @@
     try { if (v) raiz.localStorage.setItem(DESTAQUE, v); else raiz.localStorage.removeItem(DESTAQUE); } catch (e) {}
     return v;
   };
+  // Cor da loja aberta, por qualquer um dos nomes dela em gn-lojas-config.js. "Todas as lojas": sem cor própria, vale a do app.
+  T.loja = function (nome) {
+    var l = (raiz.GN_LOJAS || []).filter(function (x) { return x.userKey === nome || x.chkKey === nome || x.comKey === nome || x.display === nome || x.lojaSlug === nome; })[0];
+    if (l) R.style.setProperty('--cor-loja', l.cor); else R.style.removeProperty('--cor-loja');
+  };
   var CORES = [['', 'Como é hoje', 'linear-gradient(90deg,#16A34A,#2563EB,#E8580A)'], ['loja', 'Cor da loja', 'var(--cor-loja,var(--cor))'], ['laranja', 'Laranja', '#E8580A']];
   var TONS = [['claro', 'Claro', '#F5F6F8'], ['escuro', 'Escuro', '#14171C'], ['metal-claro', 'Metal claro', CONE_CLA], ['metal-escuro', 'Metal escuro', CONE_ESC]];
+  // App novo no metal entra aqui: é o que a janela diz.
+  var ONDE = ['no Painel', 'na Home', 'no Lojas', 'no Check-list', 'no RH', 'na Manutenção'];
   var volta = null;
   function fechar() {
     var j = doc.getElementById('gn-tons'); if (!j) return;
@@ -385,7 +438,7 @@
   function abrir(quem) {
     fechar(); volta = quem || null;
     var j = doc.createElement('div'); j.id = 'gn-tons';
-    j.innerHTML = '<div role="dialog" aria-modal="true" aria-labelledby="gn-tons-t"><h2 id="gn-tons-t">Cor do app</h2><p>Vale para este aparelho. O metal está no Painel, na Home, no Lojas, no Check-list e no RH; nos outros apps fica o claro ou o escuro.</p>' +
+    j.innerHTML = '<div role="dialog" aria-modal="true" aria-labelledby="gn-tons-t"><h2 id="gn-tons-t">Cor do app</h2><p>Vale para este aparelho. O metal está ' + ONDE.slice(0, -1).join(', ') + ' e ' + ONDE.slice(-1) + '; nos outros apps fica o claro ou o escuro.</p>' +
       '<div class="op" role="radiogroup" aria-labelledby="gn-tons-t">' + TONS.map(function (t) {
         return '<button type="button" role="radio" aria-checked="false" data-tom="' + t[0] + '"><i style="background:' + t[2] + '"></i><b>' + t[1] + '</b></button>'; }).join('') +
       '</div><div class="cor"><h3 id="gn-tons-c">Botões e números</h3><div class="op" role="radiogroup" aria-labelledby="gn-tons-c">' + CORES.map(function (c) {
