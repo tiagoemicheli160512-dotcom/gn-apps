@@ -230,6 +230,7 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_painel_pc')) localStorage.setItem('gn_painel_pc', 'antigo');   // idem, Painel no computador como central (gn-painel-central.js)
   if (!localStorage.getItem('gn_painel_folha')) localStorage.setItem('gn_painel_folha', 'antigo'); // idem, linha do acompanhamento por cima (gn-painel-folha.js)
   if (!localStorage.getItem('gn_home_folha')) localStorage.setItem('gn_home_folha', 'antigo'); // idem, cards da Home da loja por cima (gn-home-folha.js)
+  if (!localStorage.getItem('gn_rh_menu')) localStorage.setItem('gn_rh_menu', 'antigo');     // idem, menu de 5 e listas do RH no celular (gn-rh-celular.js)
   if (!localStorage.getItem('gn_rh_folha')) localStorage.setItem('gn_rh_folha', 'antigo');   // idem, informação do RH por cima (gn-rh-folha.js)
   if (!localStorage.getItem('gn_ut_partes')) localStorage.setItem('gn_ut_partes', 'antigo'); // idem, Utensílios em três partes (gn-utens-partes.js)
   if (!localStorage.getItem('gn_av_equipe')) localStorage.setItem('gn_av_equipe', 'antigo'); // idem, Avaliações › Equipe primeiro (gn-aval-equipe.js)
