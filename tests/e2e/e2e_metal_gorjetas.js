@@ -17,5 +17,8 @@ require('../fixtures/metal_app')({
     : /gn_comissoes_auditoria/.test(u) ? [{ id: 1, acao: 'CONFIRMAR_SAIDA', detalhes: { semana: 'S49', valor: 50, motivo: 'Confraternização' }, usuario: 'Ana', criado_em: '2026-12-26T14:00:00Z' }]
     : /gn_usuarios_publico/.test(u) ? [{ id: 1, nome: 'Teste', cargo: 'mestre', loja: 'GERAL', ativo: true, permissoes: perm }] : [],
   telas: ['semana', 'funcs', 'pool', 'saldo', 'resumo', 'relatorio', 'whatsapp', 'backup', 'log', 'auditoria', 'guia'].map(aba),
-  iguais: ['semana', 'funcs', 'pool'], corLoja: '#1a7a4a', telaBrilho: 'semana', brilho: '.kpi,.gjm-hero,.kpi-sum', telaLiso: 'funcs', liso: '.fc',
+medidas: [['mês: nome e Total sempre à vista, com fundo', 'resumo', () => { const t = document.querySelector('#content .rtbl'), c = t.parentElement; c.scrollLeft = 60; const q = c.getBoundingClientRect(), ruim = [];
+    [...t.rows].forEach(r => { const u = r.cells[r.cells.length - 1], a = r.cells[0], x = u.getBoundingClientRect(), y = a.getBoundingClientRect(); if (x.right > q.right + 1 || x.left < q.left || y.left < q.left - 1) ruim.push([a.textContent, x.right, y.left]); if (/rgba\(.*, 0\)|transparent/.test(getComputedStyle(u).backgroundColor) && getComputedStyle(u).backgroundImage === 'none') ruim.push('sem fundo ' + a.textContent); }); return t.rows.length > 2 ? ruim : ['sem tabela']; }],
+    ['TOTAL não encosta em Bruto Total', 'semana', () => { const l = document.querySelector('.caixa-row.tot .dl'), r = document.createRange(); r.selectNodeContents(l); const a = r.getBoundingClientRect().right, b = l.closest('.caixa-row').children[1].getBoundingClientRect().left; return a <= b ? [] : [a, b]; }]],
+    iguais: ['semana', 'funcs', 'pool'], corLoja: '#1a7a4a', telaBrilho: 'semana', brilho: '.kpi,.gjm-hero,.kpi-sum', telaLiso: 'funcs', liso: '.fc',
 });

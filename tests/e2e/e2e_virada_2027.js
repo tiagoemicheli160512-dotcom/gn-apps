@@ -207,6 +207,13 @@ async function gestao(browser) {
   check('Semanal: o repique não infla a semana atual (700 × 1.000 = -30%)', /R\$ ?700,00/.test(n(o.sem)) && /-30\.0%/.test(o.sem), o.sem.slice(-140));
   check('os três quadros do mês cabem no celular', o.quadros && o.quadros[1] > 0 && o.quadros[0] <= o.quadros[1], o.quadros);
   check('dias da virada na semana certa', o.idx === '51/3,51/6,52/0', o.idx);
+  // Dia a dia com venda grande em todos os dias, feriado e funcionários: a última coluna passava da borda (01/01/2027).
+  for (const w of [360, 390]) { await p.setViewportSize({ width: w, height: 844 });
+    const d = await p.evaluate(() => { const el = document.getElementById('tab-gestao'); document.querySelectorAll('.tab-content').forEach(x => { x.style.display = x === el ? 'block' : 'none'; }); _gestaoView = 'mensal'; _gestaoAno = 2026; _gestaoMes = 11;
+      for (let i = 1; i <= 31; i++) { const k = '2026-12-' + String(i).padStart(2, '0'); _gestaoFatAtual[k] = 24512.3 + i; _gestaoFatAnt[k.replace('2026', '2025')] = 21300.45 + i; _gestaoCMV[k] = 9000; _gestaoFuncCount[k] = 22; }
+      _renderGestaoContent(el); const t = el.querySelector('.ges-dias'); return [t.scrollWidth, t.parentElement.clientWidth, t.rows.length, [...t.rows[0].cells].map(c => Math.round(c.getBoundingClientRect().width))]; });
+    if (process.env.GN_FOTOS) { await p.evaluate(() => document.querySelector('.ges-dias').scrollIntoView()); await p.screenshot({ path: process.env.GN_FOTOS + '/gestao-' + w + '.png' }); }
+    check('dia a dia cabe em ' + w + ' px com venda em todos os dias', d[2] > 30 && d[0] <= d[1], d); }
   check('sem erro de JavaScript (Gestão)', a.erros.length === 0, a.erros);
   await a.ctx.close();
 }

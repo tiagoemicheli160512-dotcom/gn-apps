@@ -30,7 +30,7 @@ const ABAS = ['operacoes', 'auditoria', 'financeiro', 'comparativo', 'despesas',
       const d = busca(q.url()), um = /pgrst\.object/.test(q.headers().accept || '');
       return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'content-range': `0-${d.length}/${d.length}` }, body: JSON.stringify(um ? d[0] || null : d) }); });
     await ctx.route(/supabase-js/, r => r.fulfill({ status: 200, contentType: 'application/javascript', body: SB }));
-    await ctx.addInitScript(g => { try { localStorage.setItem('gn_aviso_guia_v1', '1'); localStorage.removeItem('gn_rh_pc');
+    await ctx.addInitScript(g => { try { localStorage.setItem('gn_aviso_guia_v1', '1'); localStorage.removeItem('gn_rh_pc'); localStorage.removeItem('gn_rh_menu');
       localStorage.setItem('gn_session_v1', JSON.stringify({ id: 1, nome: 'Teste', loja: 'GERAL', cargo: 'mestre', ts: Date.now(), permissoes: { rh: true } }));
       Object.keys(g).forEach(k => localStorage.setItem(k, g[k])); } catch (e) {}
       new MutationObserver((_, o) => { if (document.body) { window.__aoNascer = document.documentElement.getAttribute('data-acabamento'); o.disconnect(); } }).observe(document, { childList: true, subtree: true });
