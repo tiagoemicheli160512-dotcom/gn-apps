@@ -1898,6 +1898,16 @@ Mesmo pedido e mesma prévia da Equipe. **Só desenham**; computador e `gn_ck_es
   de sempre. A tabela fica no HTML: "Carregando" e "Falha ao carregar" são escritos nela, e só com tabela de verdade (`body.bk-tem`) a lista aparece.
 Testes: `e2e_chk_escala_celular.js` e `e2e_chk_banco_celular.js`.
 
+## Check-list › Rotina no celular: uma linha por item (desde 01/01/2027)
+
+Pedido do dono, prévia aprovada ("Montar as quatro em ordem"). `public/gn-chk-rotina.js`: em Abertura, Check-list e Fechamento, a linha inteira marca,
+um setor aberto por vez, com barra; Foto, Problema e Não conforme nos três pontos. Em dezembro de 2026, 160 de 22.268 itens tinham problema ou não conforme.
+- **Só desenho**: as linhas são as do `renderSetorItems`, com os mesmos ids. O arquivo embrulha `renderSetorItems`, `renderCheckGroup`, `updateBadge`,
+  `toggleSetor`, `toggleCheck` e `_valRedesenhar`: a função de sempre roda primeiro. Mudou o nome de uma delas? Mude lá também.
+- O que já foi registrado (problema, foto, não conforme) nunca fica escondido. Setor completo não fecha sozinho: oferece o próximo.
+- Validade: a mesma trava; o painel abre pelo botão da linha e sozinho quando falta algo. Desmarcar item com problema ou foto pergunta antes.
+- Só celular com o menu de baixo. `gn_ck_rotina = 'antigo'` (padrão das suítes) fica como antes; o botão no fim da lista troca. Teste: `e2e_chk_rotina.js`.
+
 ## Check-list › Equipe, Escala e Banco no computador (desde 31/12/2026)
 
 Prévia aprovada pelo dono, dentro da central 2027 do Check-list (`gn-checklist-central.js`, `body.cpc-on`). `public/gn-chk-pc.js` guarda só o que as três
