@@ -9,7 +9,7 @@ const { MEDIDOR } = require('./medidor_contraste');
 const COR = require('./metal_cor');
 const FOTOS = process.env.GN_FOTOS;
 const TONS = ['claro', 'escuro', 'metal-claro', 'metal-escuro'];
-/* o = { nome, arq, sessao, pronto(), responde(url, metodo, corpo), telas: [[nome, fn, arg]...], iguais: [nomes], brilho, liso, corLoja, preparo(page), semLoja } */
+/* o = { nome, arq, sessao, pronto(), responde(url, metodo, corpo), telas: [[nome, fn, arg]...], iguais: [nomes], brilho, liso, corLoja, preparo(page), semLoja, medidas } */
 module.exports = async o => {
   let ok = 0, falhou = 0;
   const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ : falhou++; if (!c && extra !== undefined) console.log('      ' + JSON.stringify(extra).slice(0, 1100)); };
@@ -55,6 +55,8 @@ module.exports = async o => {
       await page.click('#gn-tons [data-tom="metal-escuro"]'); await page.click('#gn-tons .fecha');
       check(n + 'metal escuro vale na hora e fica guardado', await page.evaluate(() => gnTema.tom() === 'metal-escuro' && localStorage.getItem('gn_acabamento') === 'metal' && localStorage.getItem('gn_tema') === 'escuro'));
       check(n + 'nenhum erro na troca', !erros.length, erros); await ctx.close(); }
+    // medidas: [[nome, tela, função que devolve o que está errado (lista vazia = certo)]], no celular, tema claro
+    if (w < 768 && o.medidas) { const { ctx, page } = await abrir(w, h); for (const [q, t, f] of o.medidas) for (const l of [360, 390]) { await page.setViewportSize({ width: l, height: h }); await ir(page, tela(t)); if (FOTOS) await page.screenshot({ path: FOTOS + '/medida-' + (o.arqFoto || o.nome) + '-' + t + '-' + l + '.png' }); const r = await page.evaluate(f); check(l + ' px: ' + q, r.length === 0, r); } await ctx.close(); }
     { const { ctx, page, erros, escritas } = await abrir(w, h, { gn_tema: 'escuro', gn_acabamento: 'metal' });
       check(n + 'quem já escolheu em outro app abre no metal, antes da primeira pintura', await page.evaluate(() => window.__aoNascer) === 'metal');
       const piorou = [], fracoCor = [];

@@ -22,6 +22,7 @@ require('../fixtures/metal_app')({
   telas: [T('equipe', `document.querySelector('[data-av-parte="falta"]')?.click(); ${pausa}`), T('em-dia', `document.querySelector('[data-av-parte="dia"]')?.click(); ${pausa}`), T('fichas', `document.querySelector('[data-av-parte="feitas"]')?.click(); ${pausa}`),
     T('ficha', `document.querySelector('[data-av-parte="dia"]')?.click(); ${pausa} await clica('Ver'); `),
     T('formulario', `await clica('+ Nova');`), T('relatorio', `window._avIrPara('relatorio'); ${pausa}`), T('ranking', `window._avIrPara('mestre'); ${pausa}`), T('por-cargo', `window._avIrPara('mestre'); ${pausa} await clica('Por Cargo');`)],
-  iguais: ['equipe', 'relatorio', 'ranking'], corLoja: '#b81a1a',
+medidas: [['Ranking: o nome da loja não encosta na nota', 'ranking', () => [...document.querySelectorAll('[data-av-loja]')].filter(e => e.children[1].getBoundingClientRect().left - e.children[0].getBoundingClientRect().right < 8).map(e => e.textContent).concat(document.querySelectorAll('[data-av-loja]').length ? [] : ['vazio'])]],
+    iguais: ['equipe', 'relatorio', 'ranking'], corLoja: '#b81a1a',
   telaBrilho: 'equipe', brilho: 'div:has(> #av-eq-hero)', liso: '#av-eq-falta > div', soCelular: true,
 });

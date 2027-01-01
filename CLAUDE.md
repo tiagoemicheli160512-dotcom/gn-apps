@@ -2655,3 +2655,12 @@ Desliga: `gn_mn_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `t
 - Comparativo: item e Total presos dos lados quando as 12 lojas não cabem.
 
 Desliga: `gn_iv_pc = 'antigo'` (botão "Antigo"; padrão das suítes), < 1100 px, login. Teste: `tests/e2e/e2e_inventario_central.js`.
+
+## Acertos pequenos no celular (desde 01/01/2027)
+
+Lista aprovada pelo dono ("podemos seguir com o 5, dos pequenos ajustes"). Só o que se vê; nenhuma conta mudou.
+- **Pedidos**: data de entrega sempre por `_dmEnt` (29/12, também no WhatsApp), nunca `${p.data_entrega}` direto. Catálogo sem etiqueta "null" e com os botões dentro da tela.
+- **Gorjetas e Mestra › Mês** (`.rtbl`): nome preso à esquerda e Total à direita; as semanas correm no meio. Linha nova com fundo próprio: dar `--f` da mesma cor.
+- **Check-list › Gestão › dia a dia** (`.ges-dias`): no celular somem o "R$" e os centavos de cada linha (`.ges-so`); o texto continua no HTML.
+- **Avaliações › Ranking**: o React deste app não põe `px` em número; medida nova vai como texto ("12px").
+- `medidas` em `tests/fixtures/metal_app.js`: conferência de tela no celular, com os dados da suíte de metal do app.
