@@ -153,6 +153,29 @@
   var D = M + '[data-destaque]', DL = M + '[data-destaque="laranja"]', DJ = M + '[data-destaque="loja"]';
   var TELA = ' :is(#home-screen,#header,#content,#ljc-lado,#sidebar-nav,#ljc-abas) ';
   var FORA = ':not(:where(.flow-btn,.loja-btn,.pi-acomp,.pi-qual,.sc-det-btn,.sc-det-todos,.vg-rec,#hb-menu button,#pa-menu button,#ljm-menu button,[onclick*="exclu" i],[onclick*="remov" i],[onclick*="apag" i],[onclick*="delet" i],[onclick^="trocarRegiaoPedido"],[onclick^="marcarCarneObrigatoria"],[onclick^="alternarBloqueioHortifruti"],[style*="background:rgba(255,255,255,."],:is([style*="background:#"],[style*="gradient("]):not(button,.section) button))';
+  /* LUZ em volta do botão cheio. Pedido do Tiago (01/01/2027), com a foto do "+ Adicionar" do Check-list: "parece ter um tom
+     florescente nas bordas, é possível fazer esse efeito onde tem?". Só nos metais, na cor do próprio botão; com uma cor só, na cor dela.
+     Ganha luz: ação principal e escolha marcada. Não ganha: apagar, bloquear, aviso, o + e o − de lista (são dezenas na tela) e
+     botão em fila que corre para o lado (a borda da fila cortaria a luz; a suíte mede). Botão em relevo guarda o degrau de baixo. */
+  var HALO = '0 2px 14px color-mix(in srgb,var(--luz) var(--mt-luz),transparent)';
+  var BT = M + ' :is(button,a):where(:not(:disabled):not(.sidebar-link))';
+  var LUZ = `
+  ${ESC} body{--mt-luz:62%}
+  ${CLA} body{--mt-luz:55%}
+  ${BT}{--luz:var(--dq,${APP === 'rh' ? 'var(--accent,#1F6FEB)' : '#E8580A'})}
+  ${BT}:is(.btn-primary,.btn-add,.btn-orange,.btn-salvar-forn,.btn-sm.pri,.form-btn.pri,.fab,.btn-save,.chip.sel:not(.filtro-row > *,.chips-wrap > *),.loja-btn.on,
+    [style*="background:var(--gn)"],[style*="background:#E8580A" i],[style*="background: rgb(232, 88, 10)"],[style*="background:#C2470A" i],${APP === 'rh' ? '[style*="background:var(--accent,"],' : ''}[style*="background:var(--bl)"][onclick*="auditoria" i]),
+  ${M} :is(#cpc-abas,#ljc-abas,#gjc-abas,#pdc-abas,#rhc-abas,#mnm-topo,#pdm-grupo) button.on,
+  ${M} .ce-partes button[aria-pressed="true"]{box-shadow:${HALO}!important}
+  ${BT}:is([style*="background: var(--laranja)"],#av-det-novo,#inl-novo){box-shadow:0 3px 0 color-mix(in srgb,var(--luz) 70%,#000),${HALO}!important}
+  /* cor própria: a luz é a dela; com uma cor só, o botão que mudou de cor leva a luz junto */
+  ${M} :is(button,a):is(.btn-wha,.wpp-btn,.btn-success,[style*="#25D366" i],[style*="background:#059669" i],[style*="135deg,#059669" i],[style*="background:#15803D" i],[style*="background:#128c7e" i],[style*="background:var(--zap"]){--luz:#16A34A}
+  ${M} :is(button,a):is(.btn-bk:not([style*="#15803D"]),[style*="background:#3b82f6" i],[style*="135deg,#1d4ed8" i],[style*="background:var(--bl)"]){--luz:#2563EB}
+  ${M} :is(button,a)[style*="#7c3aed" i]{--luz:#7C3AED}
+  ${M} :is(button,a):is([style*="background:#c0392b" i],[style*="background:var(--pdf"]){--luz:#C0392B}
+  ${D} :is(.btn-wha,.btn-save),${D} #app button[style*="background:#059669" i],${D}${TELA}button${FORA}:is([style*="background:#"],[style*="gradient("]){--luz:var(--dq)!important}
+  ${M} body:not(.rhc-on) :is(button,a):where(:not(:disabled)):is(.btn-wha,.wpp-btn,.btn-success,[style*="background:#25D366" i],[style*="background:#059669" i],[style*="135deg,#059669" i],[style*="background:#15803D" i],[style*="background:#128c7e" i],[style*="background:#3b82f6" i],[style*="background:#c0392b" i],[style*="135deg,#1d4ed8" i],[style*="135deg,#7c3aed" i],[style*="background:#7c3aed" i],[style*="135deg,#b45309" i]){box-shadow:${HALO}!important}
+  `;
   var UMA_COR = `
   ${DL} body{--cor:#E8580A;--dq:#E8580A;--dq-cheio:#C24704;--dq-sobre:#FFF}
   ${ESC}[data-destaque="laranja"] body{--dq-txt:#FF9F66}
@@ -261,6 +284,22 @@
   ${M} body.cpc-on .dados-prog{background:none;box-shadow:none}
   ${M} .dados-hoje-item{background:color-mix(in srgb,var(--s2) 62%,transparent);border-color:var(--b2)}
 
+  /* quadrinho do dia da escala: cor viva e cheia, como a do laranja (Tiago, 01/01/2027). Verde trabalha, azul folga, vermelho falta ou atestado */
+  ${M} body :is(.ce-st,.es-7,.p3-r) i:is(.p,.f,.x){color:#FFF}
+  ${M} body :is(.ce-st i:not(.f,.x),.es-7 i.p,.p3-r i.p){color:#FFF;background:#15803D}
+  ${M} body :is(.ce-st,.es-7,.p3-r) i.f{background:#0B6FB8}
+  ${M} body :is(.ce-st,.es-7,.p3-r) i.x{background:#D21F1F}
+  ${M} body .dia-sel:is([data-s="PRESENTE"]){background:#15803D;border-color:#15803D;color:#FFF}
+  ${M} body .dia-sel:is([data-s="MEIO TURNO"]){background:#A65A00;border-color:#A65A00;color:#FFF}
+  ${M} body .dia-sel:is([data-s="FALTA"]){background:#D21F1F;border-color:#D21F1F;color:#FFF}
+  ${M} body .dia-sel:is([data-s="ATESTADO"],[data-s="SUSPENSÃO"]){background:#B4450A;border-color:#B4450A;color:#FFF}
+  ${M} body .dia-sel:is([data-s="HORISTA"]){background:#2556D9;border-color:#2556D9;color:#FFF}
+  ${M} body .dia-sel:is([data-s="JOVEM APRENDIZ"]){background:#8B33D1;border-color:#8B33D1;color:#FFF}
+  ${M} body .dia-sel:is([data-s="FOLGA"],[data-s="FÉRIAS"]){background:#0B6FB8;border-color:#0B6FB8;color:#FFF}
+  ${M} body .dia-sel:is([data-s="BANCO DE HORAS"]){background:#6D45D9;border-color:#6D45D9;color:#FFF}
+  ${M} body .dia-sel:is([data-s="AFASTAMENTO"]){background:#0B7A70;border-color:#0B7A70;color:#FFF}
+  ${M} body .dia-sel:is([data-s="JUSTIFICATIVA"]){background:#C2277A;border-color:#C2277A;color:#FFF}
+  ${M} body :is(.ce-st,.es-7,.p3-r) i.hj{box-shadow:inset 0 0 0 2px #FFF,0 0 0 1.5px var(--t1)}
   /* menu de baixo e coluna: escuros nos dois metais */
   ${M} :is(#clm-menu,#sidebar-nav){--blue:#9DBBFF;--purple:#D3B1FF;--green:#7FEDB3;--red:#FFB9B9;--yellow:#FFCB57;--gn:#FF7A33;--s1:#1D2025;--s2:#2A2E35;--s4:#363C45;--b1:rgba(222,230,240,.13);--b2:rgba(222,230,240,.2);--b3:rgba(222,230,240,.32);
     --t1:#F6F7F9;--t2:#DDE2E9;--t3:#C3CAD4;--t4:#A9B2BF}
@@ -524,7 +563,7 @@
   `;
   (function () {
     if (doc.getElementById('gn-metal-css')) return;
-    var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS + (SO_DO_APP[APP] || '') + UMA_COR;
+    var st = doc.createElement('style'); st.id = 'gn-metal-css'; st.textContent = CSS + (SO_DO_APP[APP] || '') + UMA_COR + LUZ;
     (doc.head || R).appendChild(st);
   })();
 
