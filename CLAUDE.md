@@ -2548,7 +2548,8 @@ logo depois do `gn-tema.js` (que não mudou), no `gn-home.html`, no `gn-lojas.ht
   (`--luz`). Ganha: ação principal e escolha marcada. Não ganha: apagar, bloquear, aviso, o + e o − de lista e botão em fila que corre para o lado (a fila corta a luz).
   Botão novo cheio: pôr a classe na lista do `LUZ`. `metal_cor.js` mede em todas as telas se a luz está inteira e na cor do botão.
 - **Dia da escala em cor viva** (pedido dele, 01/01/2027): `.ce-st`, `.es-7`, `.p3-r` e `.dia-sel` cheios nos metais, letra a 4,5:1. Uma cor por situação, a mesma nos três
-  lugares: verde trabalha, verde-oliva meio turno, azul folga, dourado férias, roxo banco de horas, vermelho falta, laranja atestado, vinho suspensão. Na grade a situação é lida do `title`. Teste: `e2e_chk_escala_viva.js`.
+  lugares: verde trabalha, verde-oliva meio turno, azul folga, dourado férias, roxo banco de horas, vermelho falta, laranja atestado, vinho suspensão. Na grade a situação é lida do `title`.
+- **Detalhes iguais em todos os apps** (bloco `DETALHES` e `WPP` do gn-metal.js, só nos metais, 01/01/2027): etiqueta do que pede ação é cheia (vermelho urgente, vencido ou falta; amarelo pendente; azul em andamento) e a do que já está resolvido fica suave; a Escala do RH usa as cores do Check-list (pelo `title`); aviso claro vira escuro com borda viva só no metal escuro; WhatsApp é verde cheio (ou a cor única). Etiqueta nova: use as classes que o app já tem. Teste: `e2e_detalhes_cor.js`. Teste: `e2e_chk_escala_viva.js`.
 Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js`, `e2e_metal_checklist.js`, `e2e_metal_rh.js`, `e2e_metal_manutencao.js`, `e2e_metal_inventario.js`, `e2e_metal_avaliacoes.js`, `e2e_metal_usuarios.js`, `e2e_metal_pedidos.js` (e `e2e_pedidos_escuro.js`, o escuro do celular) e o que elas dividem em `tests/fixtures/metal_cor.js` (`GN_FOTOS=pasta` guarda as telas).
 
 ## RH no computador — central com avisos (layout 2027, 31/12/2026)
