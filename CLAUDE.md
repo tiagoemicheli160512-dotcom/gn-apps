@@ -2561,3 +2561,23 @@ compara cada gravação, os três relatórios e o conteúdo das abas, letra por 
 - "Salvar observação" estava com letra branca em fundo claro no tema claro, em todos os aparelhos: agora usa `--txt`.
 
 Desliga: `gn_cx_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_caixa_central.js`.
+
+## Gorjetas no computador — central com avisos (layout 2027, 31/12/2026)
+
+`public/gn-gorjeta-central.js` (fim do `gn-comissoes.html`): em telas de 1100 px ou mais, o mesmo layout dos outros apps no computador. **É só layout**:
+`calcSemana`, `getWD`, gravação, travas, permissões, WhatsApp, PDF e impressão são os de sempre. A suíte faz os mesmos lançamentos nos dois layouts
+e compara cada gravação, os cinco relatórios e o conteúdo das 11 abas, letra por letra. **O módulo não troca nenhuma função do app**: só escuta
+(MutationObserver, `change`, `focusout`) e chama `setTab`, `setSemIdx` e `abasPermitidas`.
+
+- `body.gjc-on` = central ligada; `data-gjc` = aba aberta. Só entra com a loja aberta (login e escolha de loja ficam como são).
+- **Equipe**: uma linha por pessoa com os sete dias, feita por CSS (`display:contents` no `.fc-hdr`, `.fc-body` e `.dias-g`, colunas em `--eq`).
+  Os `select` de presença já existiam no HTML com a pessoa fechada; a central só os mostra. Tipo, conta, rateio e excluir continuam atrás da seta.
+  Campo novo no `.fc-body` nasce escondido na linha fechada: dar o lugar dele na grade.
+- **Troca de semana no topo** (`#gjc-sem`): passa pelo `setSemIdx` de sempre, com a mesma pergunta ao sair da semana atual. Antes de trocar, tira o
+  foco do campo aberto, senão o valor digitado iria para a outra semana.
+- Direita: bruto, base 90%, pool, líquido e retido vêm de `getWD` + `calcSemana` (só leitura) e só aparecem para quem tem a aba. "Precisa de você"
+  não cobra dia em que a loja fechou (`gnLojaFechada`).
+- Saldo Pool esconde por CSS as semanas que ainda não chegaram, menos a escolhida; no HTML elas continuam.
+- Erro dentro da central volta sozinho ao layout antigo.
+
+Desliga: `gn_gj_pc = 'antigo'` (botão "Antigo"; padrão das suítes). Teste: `tests/e2e/e2e_gorjeta_central.js`.
