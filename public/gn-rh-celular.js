@@ -30,6 +30,7 @@
   function iniciais(n) { var p = String(n).trim().split(/\s+/); return ((p[0] || '')[0] || '') + ((p.length > 1 ? p[p.length - 1] : '')[0] || ''); }
 
   var css = '#rhm-nav,#rhm-abas,#rhm-mais,.rhm-loja,.rhm-lista,.rhm-oc{display:none}@media (max-width:767px){' + `
+  .rhm-on .loja-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.rhm-on .loja-metric:nth-child(3){border-right:0}.rhm-on .loja-metric:nth-child(n+4){border-top:1px solid var(--border)}.rhm-on .loja-metric-lbl{font-size:10px}
   body.rhm-on .nav-bottom:not(#rhm-nav){display:none}
   body.rhm-on #rhm-nav{display:grid;grid-template-columns:repeat(var(--n,5),minmax(0,1fr));height:auto;overflow:visible;padding:7px 6px calc(8px + env(safe-area-inset-bottom,0px))}
   #rhm-nav button{border:0;background:none;font-family:inherit;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11.5px;font-weight:800;min-height:54px;padding:0;position:relative;cursor:pointer}
