@@ -2544,6 +2544,11 @@ logo depois do `gn-tema.js` (que não mudou), no `gn-home.html`, no `gn-lojas.ht
   guardado em `gn_destaque`; sem escolha nada muda. Só vale nos metais e a escolha fica na mesma janela dos tons. Tokens `--dq` (a cor), `--dq-txt` (letra e número),
   `--dq-cheio`/`--dq-sobre` (botão cheio e a letra dele), legíveis a 4,5:1 com a cor de qualquer loja. Número em vermelho/verde/âmbar de aviso, faixa de alerta e botão
   de apagar **não** entram: a cor deles é informação. Por isso `--txt-orange` não muda; laranja que é marca usa `--mt-marca`. No Lojas a cor da loja chega por `--cor-loja` (`render()`).
+- **Luz em volta do botão** (pedido dele, 01/01/2027, com a foto do "+ Adicionar": "fazer esse efeito onde tem"): bloco `LUZ` do `gn-metal.js`, só nos metais, na cor do próprio botão
+  (`--luz`). Ganha: ação principal e escolha marcada. Não ganha: apagar, bloquear, aviso, o + e o − de lista e botão em fila que corre para o lado (a fila corta a luz).
+  Botão novo cheio: pôr a classe na lista do `LUZ`. `metal_cor.js` mede em todas as telas se a luz está inteira e na cor do botão.
+- **Dia da escala em cor viva** (pedido dele, 01/01/2027): `.ce-st`, `.es-7`, `.p3-r` e `.dia-sel` cheios nos metais, letra a 4,5:1. Uma cor por situação, a mesma nos três
+  lugares: verde trabalha, verde-oliva meio turno, azul folga, dourado férias, roxo banco de horas, vermelho falta, laranja atestado, vinho suspensão. Na grade a situação é lida do `title`. Teste: `e2e_chk_escala_viva.js`.
 Testes: `e2e_metal_home.js`, `e2e_metal_lojas.js`, `e2e_metal_checklist.js`, `e2e_metal_rh.js`, `e2e_metal_manutencao.js`, `e2e_metal_inventario.js`, `e2e_metal_avaliacoes.js`, `e2e_metal_usuarios.js`, `e2e_metal_pedidos.js` (e `e2e_pedidos_escuro.js`, o escuro do celular) e o que elas dividem em `tests/fixtures/metal_cor.js` (`GN_FOTOS=pasta` guarda as telas).
 
 ## RH no computador — central com avisos (layout 2027, 31/12/2026)

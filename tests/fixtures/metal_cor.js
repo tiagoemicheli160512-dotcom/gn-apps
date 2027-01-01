@@ -2,13 +2,25 @@
 //  - medir: texto que ficou fraco por causa da cor única, contra o mesmo metal sem ela;
 //  - conferir: escolha, memória, desligar, claro/escuro intactos, cores de aviso, leitura com a cor das 12 lojas.
 const { MEDIDOR } = require('./medidor_contraste');
+// Luz em volta do botão (LUZ no gn-metal.js): inteira, na cor do botão, e nunca em botão de apagar ou bloquear.
+const LUZ = () => { const x = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), px = c => { x.clearRect(0, 0, 1, 1); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data]; };
+  const mat = ([r, g, b]) => { const M = Math.max(r, g, b), m = Math.min(r, g, b), d = M - m || 1; return 60 * (M === r ? ((g - b) / d + 6) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4); };
+  let n = 0; const ruim = []; for (const b of document.querySelectorAll('button,a')) { const r = b.getBoundingClientRect(); if (!r.width) continue; const c = getComputedStyle(b), s = c.boxShadow; if (!/0px 2px 14px/.test(s)) continue; n++; const quem = (b.id || b.className || b.textContent).trim().slice(0, 30);
+    if (/exclu|remov|apag|delet|bloque/i.test(b.getAttribute('onclick') || '')) ruim.push(quem + ': botão de apagar com luz');
+    const luz = px((s.match(/((?:rgba?|color|oklch)\([^()]*\)) 0px 2px 14px/) || [])[1]), g = /gradient/.test(c.backgroundImage) && c.backgroundImage.match(/rgba?\([^()]*\)/), f = px(g ? g[0] : c.backgroundColor), dif = Math.abs(mat(luz) - mat(f)); if (Math.min(dif, 360 - dif) > 45) ruim.push(quem + ': luz ' + luz + ' em botão ' + f);
+    for (let a = b.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) { const k = getComputedStyle(a), q = a.getBoundingClientRect(), y = k.overflowY !== 'visible', h = k.overflowX !== 'visible';
+      if (y && (r.top - q.top < 7 && r.top >= q.top - 1 || q.bottom - r.bottom < 9 && r.bottom <= q.bottom + 1) || h && (r.left - q.left < 7 && r.left >= q.left - 1 || q.right - r.right < 7 && r.right <= q.right + 1)) { ruim.push(quem + ': luz cortada por ' + (a.id || a.className)); break; } if (y || h) break; } }
+  return { n, ruim }; };
 module.exports.medir = async (page, onde, base, ruins, fora) => {
   for (const t of ['metal-claro', 'metal-escuro']) { const tem = new Set(base[t].map(x => x.txt)); await page.evaluate(t => gnTema.escolher(t), t);
     for (const d of ['laranja', 'loja']) { await page.evaluate(d => gnTema.destaque(d), d);
-      (await page.evaluate(MEDIDOR)).filter(x => !tem.has(x.txt) && !(fora && fora(x))).forEach(x => ruins.push([onde, t, d, x.txt, x.cor, x.fundo, x.r])); } }
+      (await page.evaluate(MEDIDOR)).filter(x => !tem.has(x.txt) && !(fora && fora(x))).forEach(x => ruins.push([onde, t, d, x.txt, x.cor, x.fundo, x.r]));
+      const l = await page.evaluate(LUZ); page.__luz = page.__luz || { n: 0, ruim: [] }; page.__luz.n += l.n; l.ruim.forEach(x => page.__luz.ruim.push(onde + ' ' + t + ' ' + d + ' ' + x)); }
+    await page.evaluate(() => gnTema.destaque('')); const l = await page.evaluate(LUZ); page.__luz.n += l.n; l.ruim.forEach(x => page.__luz.ruim.push(onde + ' ' + t + ' ' + x)); }
   await page.evaluate(() => gnTema.destaque(''));
 };
 module.exports.conferir = async (page, check, n) => {
+  const L = page.__luz || { n: 0, ruim: ['não mediu'] }; check(n + 'a luz em volta dos botões aparece inteira e na cor do botão (' + L.n + ' medidos)', (L.n > 0 || /^Painel/.test(n)) && !L.ruim.length, [...new Set(L.ruim)].slice(0, 12));
   const tela = async () => { for (let i = 0, a = null; i < 6; i++) { const b = await page.screenshot({ caret: 'hide' }); if (a && !Buffer.compare(a, b)) return b; a = b; await page.waitForTimeout(80); } return page.screenshot({ caret: 'hide' }); };
   for (const t of ['claro', 'escuro']) { await page.evaluate(t => { gnTema.escolher(t); gnTema.destaque(''); }, t);
     // O Check-list atualiza a tela sozinho: diferença de verdade aparece em TODAS as tentativas.
