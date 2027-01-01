@@ -1,7 +1,7 @@
 // Check-list › Equipe e Escala nos tons de metal: o quadrinho de cada dia em cor viva (gn-metal.js, 01/01/2027).
 // Pedido do Tiago: "colocar a cor do dia da escala. Mais vivo no estilo do laranja, cor viva". Cobra, no celular e no computador:
 //  - no claro e no escuro de sempre, nada muda; nos metais o quadrinho é cheio, sem transparência, e a letra se lê (4,5:1);
-//  - trabalha, folga e falta têm três cores bem diferentes, as mesmas na Equipe, na Escala e na ficha; hoje continua marcado;
+//  - cada situação tem uma cor só, a mesma na Equipe, na Escala e na ficha; trabalha, folga, férias, falta e atestado bem diferentes; hoje continua marcado;
 //  - o "+ Adicionar" tem luz em volta; trocar de tom não grava nada; nenhum erro.
 const C = require('../_env');
 const { chromium } = require('playwright');
@@ -61,7 +61,7 @@ const HORAS = { '2026-10': [2, -8.5, 3], '2026-11': [-1, -3, 0], '2026-12': [4, 
   const QUAD = ':is(.ce-st,.es-7,.p3-r) i:is(.p,.f,.x)';
   const ver = (pg, q) => pg.evaluate(q => { const n = c => c.match(/[\d.]+/g).map(Number), lum = p => { const f = p.map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; };
     return [...document.querySelectorAll(q)].filter(e => e.getClientRects().length).map(e => { const c = getComputedStyle(e), f = n(c.backgroundColor), t = n(c.color), l = [lum(f.slice(0, 3)), lum(t.slice(0, 3))].sort((a, b) => b - a);
-      return { k: e.dataset.s || (e.className.match(/\b[pfx]\b/) || [''])[0], cor: c.backgroundColor, cheio: f.length < 4 || f[3] === 1, viva: Math.max(...f.slice(0, 3)) - Math.min(...f.slice(0, 3)), r: +((l[0] + .05) / (l[1] + .05)).toFixed(2), hj: e.classList.contains('hj') ? c.boxShadow : '' }; }); }, q);
+      return { k: e.dataset.s || e.title.replace(/.*: /, '').toUpperCase(), cor: c.backgroundColor, cheio: f.length < 4 || f[3] === 1, viva: Math.max(...f.slice(0, 3)) - Math.min(...f.slice(0, 3)), r: +((l[0] + .05) / (l[1] + .05)).toFixed(2), hj: e.classList.contains('hj') ? c.boxShadow : '' }; }); }, q);
   await Promise.all([390, 1366].map(async w => {
     const b = await abrir({ largura: w }), pg = b.pg, n = w + ' px: ', tom = t => pg.evaluate(t => gnTema.escolher(t), t);
     const cores = {};
@@ -72,16 +72,22 @@ const HORAS = { '2026-10': [2, -8.5, 3], '2026-11': [-1, -3, 0], '2026-12': [4, 
         if (modo !== 'mensal' || com.length) check(onde + t + ': igual a antes', com.length > 0 && JSON.stringify(com) === JSON.stringify(sem), [com.length, com[0], sem[0]]); }
       for (const t of ['metal-claro', 'metal-escuro']) { await tom(t); const v = await ver(pg, QUAD); if (!v.length && modo === 'mensal') continue;
         v.forEach(x => { (cores[t + x.k] = cores[t + x.k] || new Set()).add(x.cor); });
-        check(onde + t + ': cor cheia, viva e legível em ' + v.length + ' quadrinhos', v.length > 6 && v.every(x => x.cheio && x.viva > 90 && x.r >= 4.5), v.filter(x => !(x.cheio && x.viva > 90 && x.r >= 4.5)).slice(0, 3));
+        check(onde + t + ': cor cheia, viva e legível em ' + v.length + ' quadrinhos', v.length > 6 && v.every(x => x.cheio && (x.viva > 90 || x.k === 'NÃO TRABALHADO') && x.r >= 4.5), v.filter(x => !(x.cheio && (x.viva > 90 || x.k === 'NÃO TRABALHADO') && x.r >= 4.5)).slice(0, 3));
         if (aba === 'equipe') check(onde + t + ': hoje continua marcado', v.some(x => /inset/.test(x.hj)));
         if (FOTOS) await pg.waitForTimeout(400); if (FOTOS) await pg.screenshot({ path: `${FOTOS}/escala-${aba}-${modo || 'lista'}-${t}-${w}.png` }); }
     }
-    check(n + 'trabalha, folga e falta: uma cor para cada, a mesma em toda tela', ['metal-claro', 'metal-escuro'].every(t => ['p', 'f', 'x'].every(k => cores[t + k] && cores[t + k].size === 1) && new Set(['p', 'f', 'x'].map(k => [...cores[t + k]][0])).size === 3), Object.fromEntries(Object.entries(cores).map(([k, v]) => [k, [...v]])));
     await b.ir('equipe'); await tom('metal-escuro');
     check(n + 'o "+ Adicionar" tem luz em volta, também com uma cor só', await pg.evaluate(() => { const e = [...document.querySelectorAll('#dados-grupo-equipe .btn-primary')].find(x => x.getClientRects().length); if (!e) return false; const r = ['', 'laranja', 'loja'].map(d => { gnTema.destaque(d); return getComputedStyle(e).boxShadow; }); gnTema.destaque(''); return r.every(s => /0px 2px 14px/.test(s)); }));
+    for (const t of ['metal-claro', 'metal-escuro']) { await tom(t); await pg.waitForTimeout(300); const r = await pg.evaluate(() => ['', 'laranja', 'loja'].map(d => { gnTema.destaque(d); const v = [...document.querySelectorAll('#app .btn-primary,#app [onclick^="_irCompletarCadastro"]')].filter(x => x.getClientRects().length).map(x => getComputedStyle(x).color); gnTema.destaque(''); return [v.length, new Set(v).size]; }));
+      check(n + t + ': "+ Adicionar" e "Completar" com a letra da mesma cor', r.every(x => x[0] > 1 && x[1] === 1), r); }
     await pg.locator('#func-lista .ce-linha:has-text("Dora")').first().click(); await pg.waitForTimeout(400);
     for (const t of ['metal-claro', 'metal-escuro']) { await tom(t); const v = await ver(pg, '#ce-folha .dia-sel');
-      check(n + 'ficha da pessoa, ' + t + ': os 7 dias cheios e legíveis', v.length === 7 && v.every(x => x.cheio && x.r >= 4.5), v); if (FOTOS) await pg.waitForTimeout(400); if (FOTOS) await pg.screenshot({ path: `${FOTOS}/escala-ficha-${t}-${w}.png` }); }
+      check(n + 'ficha da pessoa, ' + t + ': os 7 dias cheios e legíveis', v.length === 7 && v.every(x => x.cheio && x.r >= 4.5), v); v.forEach(x => (cores[t + x.k] = cores[t + x.k] || new Set()).add(x.cor)); if (FOTOS) await pg.waitForTimeout(400); if (FOTOS) await pg.screenshot({ path: `${FOTOS}/escala-ficha-${t}-${w}.png` }); }
+    const dif = (a, b) => { const q = c => c.match(/\d+/g).map(Number), x = q(a), y = q(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
+    for (const t of ['metal-claro', 'metal-escuro']) { const c = Object.keys(cores).filter(k => k.startsWith(t)).map(k => [k.slice(t.length), [...cores[k]]]), de = k => (c.find(x => x[0] === k) || [0, ['0,0,0']])[1][0];
+      check(n + t + ': ' + c.length + ' situações, cada uma com a mesma cor na Equipe, na Escala e na ficha', c.length >= 10 && c.every(x => x[1].length === 1), c.filter(x => x[1].length !== 1));
+      const P5 = ['PRESENTE', 'FOLGA', 'FÉRIAS', 'FALTA', 'ATESTADO', 'BANCO DE HORAS', 'SUSPENSÃO'], perto = []; P5.forEach((a, i) => P5.slice(i + 1).forEach(z => { if (dif(de(a), de(z)) < 48) perto.push(a + ' × ' + z + ' ' + Math.round(dif(de(a), de(z)))); }));
+      check(n + t + ': trabalha, folga, férias, falta, atestado, banco e suspensão se distinguem pela cor', !perto.length, perto); }
     check(n + 'trocar de tom e andar pelas telas não grava nada', !b.grava.length && !b.banco.length, b.grava);
     await b.ctx.close();
   }));

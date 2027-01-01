@@ -275,6 +275,7 @@
   /* botão claro escrito à mão (abas de Carnes, + Add): ficava branco no metal escuro */
   ${M} #app button:is([style*="background: rgb(235, 238, 242)"],[style*="background:#F7F1E9"]){background:var(--s2)!important;color:var(--t1)!important;border-color:var(--b3)!important}
 
+  ${M} #app .btn-primary{color:#FFF}   /* letra igual à dos outros botões laranja; com uma cor só, vale a regra dela */
   /* liso: cartões e itens da rotina (cartão dentro de grupo fica como é: o grupo já é o cartão) */
   ${M} :is(.card:not(:where(.dados-grupo .card)),.dados-grupo,.cpc-vez),${M} #clm-grade button{background:var(--s2);border-color:var(--mt-borda);box-shadow:var(--mt-liso)}
   ${M} body.cpc-on .check-row:not(.naoconf):not(.cpc-da-vez):not(.done){background:var(--s2);border-color:var(--b2)!important}
@@ -284,21 +285,31 @@
   ${M} body.cpc-on .dados-prog{background:none;box-shadow:none}
   ${M} .dados-hoje-item{background:color-mix(in srgb,var(--s2) 62%,transparent);border-color:var(--b2)}
 
-  /* quadrinho do dia da escala: cor viva e cheia, como a do laranja (Tiago, 01/01/2027). Verde trabalha, azul folga, vermelho falta ou atestado */
+  /* quadrinho do dia da escala: cor viva e cheia, como a do laranja (Tiago, 01/01/2027). Uma cor por situação, a mesma na Equipe, na Escala e na
+     ficha: verde trabalha (meio turno, verde-oliva), azul folga, dourado férias, vermelho falta, laranja atestado, vinho suspensão. */
   ${M} body :is(.ce-st,.es-7,.p3-r) i:is(.p,.f,.x){color:#FFF}
   ${M} body :is(.ce-st i:not(.f,.x),.es-7 i.p,.p3-r i.p){color:#FFF;background:#15803D}
   ${M} body :is(.ce-st,.es-7,.p3-r) i.f{background:#0B6FB8}
   ${M} body :is(.ce-st,.es-7,.p3-r) i.x{background:#D21F1F}
-  ${M} body .dia-sel:is([data-s="PRESENTE"]){background:#15803D;border-color:#15803D;color:#FFF}
-  ${M} body .dia-sel:is([data-s="MEIO TURNO"]){background:#A65A00;border-color:#A65A00;color:#FFF}
-  ${M} body .dia-sel:is([data-s="FALTA"]){background:#D21F1F;border-color:#D21F1F;color:#FFF}
-  ${M} body .dia-sel:is([data-s="ATESTADO"],[data-s="SUSPENSÃO"]){background:#B4450A;border-color:#B4450A;color:#FFF}
-  ${M} body .dia-sel:is([data-s="HORISTA"]){background:#2556D9;border-color:#2556D9;color:#FFF}
-  ${M} body .dia-sel:is([data-s="JOVEM APRENDIZ"]){background:#8B33D1;border-color:#8B33D1;color:#FFF}
-  ${M} body .dia-sel:is([data-s="FOLGA"],[data-s="FÉRIAS"]){background:#0B6FB8;border-color:#0B6FB8;color:#FFF}
+  ${M} body :is(.ce-st,.es-7,.p3-r) i:is(.p,.f,.x)[title$="Meio turno"]{background:#5F7300}
+  ${M} body :is(.ce-st,.es-7,.p3-r) i:is(.p,.f,.x)[title$="Férias"]{background:#F2B705;color:#14171C}
+  ${M} body :is(.ce-st,.es-7,.p3-r) i:is(.p,.f,.x)[title$="Banco de horas"]{background:#6D45D9}
+  ${M} body :is(.ce-st,.es-7,.p3-r) i:is(.p,.f,.x)[title$="Justificativa"]{background:#B8246F}
+  ${M} body :is(.ce-st,.es-7,.p3-r) i:is(.p,.f,.x)[title$="Afastamento"]{background:#7C4A21}
+  ${M} body :is(.ce-st,.es-7,.p3-r) i:is(.p,.f,.x)[title$="Não trabalhado"]{background:#5A6472}
+  ${M} body :is(.ce-st,.es-7,.p3-r) i:is(.p,.f,.x)[title$="Atestado"]{background:#B4450A}
+  ${M} body :is(.ce-st,.es-7,.p3-r) i:is(.p,.f,.x)[title$="Suspensão"]{background:#8E1540}
+  ${M} body .dia-sel:is([data-s="PRESENTE"],[data-s="HORISTA"],[data-s="JOVEM APRENDIZ"]){background:#15803D;border-color:#15803D;color:#FFF}
+  ${M} body .dia-sel:is([data-s="MEIO TURNO"]){background:#5F7300;border-color:#5F7300;color:#FFF}
+  ${M} body .dia-sel:is([data-s="FOLGA"]){background:#0B6FB8;border-color:#0B6FB8;color:#FFF}
+  ${M} body .dia-sel:is([data-s="FÉRIAS"]){background:#F2B705;border-color:#F2B705;color:#14171C}
   ${M} body .dia-sel:is([data-s="BANCO DE HORAS"]){background:#6D45D9;border-color:#6D45D9;color:#FFF}
-  ${M} body .dia-sel:is([data-s="AFASTAMENTO"]){background:#0B7A70;border-color:#0B7A70;color:#FFF}
-  ${M} body .dia-sel:is([data-s="JUSTIFICATIVA"]){background:#C2277A;border-color:#C2277A;color:#FFF}
+  ${M} body .dia-sel:is([data-s="JUSTIFICATIVA"]){background:#B8246F;border-color:#B8246F;color:#FFF}
+  ${M} body .dia-sel:is([data-s="AFASTAMENTO"]){background:#7C4A21;border-color:#7C4A21;color:#FFF}
+  ${M} body .dia-sel:is([data-s="NÃO TRABALHADO"]){background:#5A6472;border-color:#5A6472;color:#FFF}
+  ${M} body .dia-sel:is([data-s="FALTA"]){background:#D21F1F;border-color:#D21F1F;color:#FFF}
+  ${M} body .dia-sel:is([data-s="ATESTADO"]){background:#B4450A;border-color:#B4450A;color:#FFF}
+  ${M} body .dia-sel:is([data-s="SUSPENSÃO"]){background:#8E1540;border-color:#8E1540;color:#FFF}
   ${M} body :is(.ce-st,.es-7,.p3-r) i.hj{box-shadow:inset 0 0 0 2px #FFF,0 0 0 1.5px var(--t1)}
   /* menu de baixo e coluna: escuros nos dois metais */
   ${M} :is(#clm-menu,#sidebar-nav){--blue:#9DBBFF;--purple:#D3B1FF;--green:#7FEDB3;--red:#FFB9B9;--yellow:#FFCB57;--gn:#FF7A33;--s1:#1D2025;--s2:#2A2E35;--s4:#363C45;--b1:rgba(222,230,240,.13);--b2:rgba(222,230,240,.2);--b3:rgba(222,230,240,.32);
