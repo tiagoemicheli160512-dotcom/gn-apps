@@ -1829,6 +1829,13 @@ parte que abre tem `.rf-det`; o estado é o de sempre (`S.*`) e a folha pega o c
 + entrada em `TIPOS` + o nome da função do toque. Conferência, foto e período do relatório fecham com o voltar do celular, que antes saía do RH
 (`camadaAbrir`/`camadaFechar`): janela nova por cima passa por lá. `gn_rh_folha = 'antigo'` desliga. Teste: `e2e_rh_folha.js`.
 
+**RH no celular: menu de 5 e uma linha por pessoa** (01/01/2027, prévia aprovada, "Montar as quatro em ordem"): `public/gn-rh-celular.js`, abaixo de 768 px.
+Operações, Financeiro, Despesas, Equipe e Mais no lugar da fila de 14; as abas de cada parte ficam no alto. Equipe abre o RH / BH em três vistas
+(Banco, Escala, Setores) sem buscar de novo. **Só desenho**: lê o que cada `render*` escreveu e arruma; conta, permissão e relatório são os de sempre.
+- Quem vê cada aba é o botão dela na `.nav-bottom` antiga, que fica no HTML, escondida: **aba nova = botão lá e entrada em `PARTES`**. Os selos também vêm de lá.
+- As listas leem as tabelas pelo título da coluna (`Total`, `Seg` a `Dom`) e pelos quadros do Dossiê: mudou uma coluna? Mude lá também.
+- Carrega **antes** do `gn-rh-folha.js`, para o ‹ › seguir a ordem da lista. `gn_rh_menu = 'antigo'` (padrão das suítes) desliga; em "Mais" há o botão. Teste: `e2e_rh_celular.js`.
+
 **A folha agora é uma peça comum** (26/12/2026): `public/gn-folha.js` (`gnFolha.ligar`, instruções no topo do arquivo). App novo com
 "abre por cima" usa ela + um arquivo curto com o que abre; não copiar a do RH. **Manutenção** (`gn-manutencao-folha.js`): loja em Chamados
 (com mais de uma loja na lista), Resolvidos e Guia; a foto e o "Mais" fecham com o voltar. O status escolhido e não salvo sobrevive à
