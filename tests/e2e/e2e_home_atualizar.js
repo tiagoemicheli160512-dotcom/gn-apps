@@ -125,5 +125,5 @@ const GERENTE = { id: 2, nome: 'Ana', loja: 'BANGU', cargo: 'gerente', permissoe
     await c.cx.close();
   }
   await b.close(); srv.close();
-  console.log(`\n${ok} OK, ${falhou} falharam`); process.exit(falhou ? 1 : 0);
+  console.log(`\n${ok} OK, ${falhou} falhou`); process.exit(falhou ? 1 : 0);
 })();
