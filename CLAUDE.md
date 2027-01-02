@@ -2750,3 +2750,11 @@ Lista aprovada pelo dono ("podemos seguir com o 5, dos pequenos ajustes"). Só o
 - **Check-list › Gestão › dia a dia** (`.ges-dias`): no celular somem o "R$" e os centavos de cada linha (`.ges-so`); o texto continua no HTML.
 - **Avaliações › Ranking**: o React deste app não põe `px` em número; medida nova vai como texto ("12px").
 - `medidas` em `tests/fixtures/metal_app.js`: conferência de tela no celular, com os dados da suíte de metal do app.
+
+## 📒 Fichas de Pedidos e Lojas = a ficha oficial, só para ler (desde 02/01/2027)
+
+Os dois apps editavam uma cópia antiga das fichas (`fichasCustom`) que nenhuma conta usa: quem corrigia ali achava que tinha mudado o custo.
+`public/gn-fichas-ver.js` mostra a MESMA tela do Painel › DRE › 📒 Fichas (`gn-fichas.js`, baixado só ao abrir a aba), sem editar.
+Custo e CMV só para mestre, compras e financeiro (`opts.semCusto` no gn-fichas.js para os outros). Corrigir é no Painel. Não recolocar formulário aqui.
+Lojas › Gestão perdeu a auditoria e o de-para da cópia antiga. Dados antigos seguem no banco.
+`gn_fichas_oficial = 'antigo'` traz de volta (padrão das suítes antigas). Teste: `e2e_fichas_oficial.js`.

@@ -194,6 +194,7 @@
   // ── Tela ────────────────────────────────────────────────────────────────────────────
   var _est = new WeakMap();
   var FILTROS = [['cardapio', 'Cardápio'], ['alto', 'CMV acima de 30%'], ['producao', 'Produção'], ['pend', 'Com pendência'], ['fora', 'Fora do cardápio'], ['confirmadas', 'Confirmadas'], ['todas', 'Todas']];
+  var SEM_CUSTO = ['cardapio', 'producao', 'todas'];   // filtros que não falam de custo nem de correção
   var CATS = ['NOVIDADES', 'DESTAQUES', 'SÓ TEM AQUI', 'PETISCOS', 'PASTÉIS', 'CUSCUZ', 'BAHIA', 'CAMBADA', 'PF', 'EXECUTIVO', 'LANCHINHO', 'GUARNIÇÕES', 'SOBREMESAS', 'DRINKS', 'BEBIDAS'];
   var VERM = '#a81e17';   // faixa da ficha (texto branco em cima, claro e escuro)
   function n3(n) { return String(n).padStart(3, '0'); }
@@ -266,6 +267,10 @@
 
   // Preço da unidade em que a ficha guarda (R$/kg, R$/L, R$/un): custo ÷ quantidade, como no PDF.
   function precoCheio(l, u) { return l.valor && l.qtd ? brl(l.valor / l.qtd) + (u ? '/' + (u === 'l' ? 'L' : u) : '') : '—'; }
+  // Fora do Painel (02/01/2027, gn-fichas-ver.js): a mesma ficha, só para ler. `semCusto` mostra só
+  // ingrediente e quantidade (quem não é mestre/compras); `onde` diz onde se corrige.
+  function semCusto(st) { return !!st.opts.semCusto; }
+  function soMestre(st) { return 'Só o mestre edita' + (st.opts.onde ? ', em ' + st.opts.onde : ''); }
   function ehMestre(st) { return !!(st.opts.podeEditar && st.opts.podeEditar()); }
   var CSS = '<style>.fichas{color:var(--t1,#111)}.fichas button{font-family:inherit;cursor:pointer}.fichas .fx-cat{font-size:15px;font-weight:900;color:var(--txt-red,#b91c1c);padding:16px 0 4px;border-bottom:2px solid ' + VERM + '}' +
     '.fichas .fichas-cab{display:grid;grid-template-columns:minmax(0,1fr) auto 58px;gap:10px;align-items:center;width:100%;min-height:48px;padding:7px 0;border:0;border-bottom:1px solid var(--b1,rgba(0,0,0,.1));background:none;color:inherit;text-align:left}' +
@@ -306,7 +311,9 @@
   }
   // Uma linha: nome · preço (ou custo, fora do cardápio) · CMV.
   function linhaFicha(st, f, k) {
-    var d = st.d, cm = cmvDe(d, f), x = k == null ? null : cm[k], c = custoFicha(d, f.num), sub = [];
+    var d = st.d, cm = cmvDe(d, f), x = k == null ? null : cm[k], c = custoFicha(d, f.num), sub = [], sc = semCusto(st);
+    if (sc) return '<div class="fichas-item" data-num="' + f.num + '"><button class="fichas-cab" data-num="' + f.num + '" data-k="' + (k || 0) + '"><span class="fx-n">' + esc(x ? x.item : f.nome) +
+      '</span><span class="fx-p" style="color:' + C.mut + '">' + (f.ingredientes || []).length + ' itens</span><span class="fx-c" aria-hidden="true">›</span></button></div>';
     if (k == null) sub.push(n3(f.num) + (f.tipo !== 'prato' ? ' · ' + (f.tipo === 'producao' ? 'produção' : 'funcionário') : '') + ' · custo');
     if (f.status !== 'confirmada') sub.push('<span style="color:' + C.warn + '">' + ((f.motivos || []).length ? '⚠️ ' + f.motivos.length + ' a ver' : 'a confirmar') + '</span>');
     if (f.tipo === 'producao' && divergencias(d)[f.num]) sub.push('<span style="color:' + C.warn + '">conferir rendimento</span>');
@@ -331,13 +338,13 @@
       });
       html = Object.keys(g).sort(function (a, z) { var i = CATS.indexOf(a), j = CATS.indexOf(z); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j); }).map(function (ct) { return '<div class="fx-cat">' + esc(ct) + '</div>' + g[ct].join(''); }).join('');
     } else html = fl.map(function (f) { return linhaFicha(st, f, null); }).join('');
-    return '<div class="fx-top" style="padding-top:13px"><div class="fx-tit">Cardápio e fichas técnicas</div><div class="fx-sub">Toque no prato para abrir a ficha. Uso interno, com CMV.' + (ehMestre(st) ? '' : ' <b>Só o mestre edita.</b>') + '</div>' +
+    return '<div class="fx-top" style="padding-top:13px"><div class="fx-tit">Cardápio e fichas técnicas</div><div class="fx-sub">Toque no prato para abrir a ficha. Uso interno' + (semCusto(st) ? '' : ', com CMV') + '.' + (ehMestre(st) ? '' : ' <b>' + soMestre(st) + '.</b>') + '</div>' +
       '<input id="fichas-busca" type="search" placeholder="Buscar prato ou ficha" aria-label="Buscar prato ou ficha" value="' + esc(st.busca) + '" style="width:100%;height:44px;box-sizing:border-box;border:0;border-radius:9px;padding:0 12px;font-size:16px;margin-top:10px;font-family:inherit;background:#fff;color:#241a18"></div>' +
-      '<div class="fx-corpo"><div style="display:flex;flex-wrap:wrap;gap:6px;padding:11px 0 8px">' + FILTROS.map(function (x) {
+      '<div class="fx-corpo"><div style="display:flex;flex-wrap:wrap;gap:6px;padding:11px 0 8px">' + FILTROS.filter(function (x) { return !semCusto(st) || SEM_CUSTO.indexOf(x[0]) >= 0; }).map(function (x) {
         var on = st.filtro === x[0];
         return '<button class="fichas-filtro" data-f="' + x[0] + '" aria-pressed="' + on + '" style="min-height:36px;border:1px solid ' + (on ? C.t1 : C.b1) + ';background:' + (on ? C.t1 : 'transparent') + ';color:' + (on ? C.s2 : C.t2) + ';border-radius:9px;padding:5px 11px;font-size:12px;font-weight:700">' + x[1] + '</button>';
       }).join('') + '</div>' +
-      '<div class="fichas-resumo" style="font-size:11.5px;color:' + C.mut + ';line-height:1.5">' + todas.length + ' fichas · ' + pend + ' com pendência · ' + conf + ' confirmada' + (conf === 1 ? '' : 's') + ' · ' + acima + ' com CMV acima de 30%<br>Mostrando ' + n + (st.busca ? ' com "' + esc(st.busca) + '"' : '') + '</div>' +
+      '<div class="fichas-resumo" style="font-size:11.5px;color:' + C.mut + ';line-height:1.5">' + todas.length + ' fichas' + (semCusto(st) ? '' : ' · ' + pend + ' com pendência · ' + conf + ' confirmada' + (conf === 1 ? '' : 's') + ' · ' + acima + ' com CMV acima de 30%') + '<br>Mostrando ' + n + (st.busca ? ' com "' + esc(st.busca) + '"' : '') + '</div>' +
       (html || '<div style="padding:14px 0;font-size:12.5px;color:' + C.mut + '">Nada neste filtro.</div>') + '</div>';
   }
 
@@ -361,9 +368,13 @@
     if (dv) avisos += '<div class="fx-nota fx-diverge" style="color:' + C.warn + '">Nos pratos esta receita entra a ' + brl(dv.uso) + ' o quilo, mas por ela mesma o quilo sai a ' + brl(dv.rec) + '. Confirme quanto ela rende pronta' + (mestre ? ' em "Corrigir quantidades e rendimento"' : '') + '.</div>';
     var usa = !prod || ed ? [] : Object.keys(d.fichas).map(function (k) { return d.fichas[k]; }).filter(function (y) { return (y.ingredientes || []).some(function (i) { var v = d.vinc[up(i.insumo)]; return v && v.tipo === 'subficha' && +v.ficha === f.num && y.num !== f.num; }); });
     var temSub = c.linhas.some(function (l) { return l.vinculo && l.vinculo.tipo === 'subficha' && d.fichas[l.vinculo.ficha] && l.vinculo.ficha !== f.num; });
+    if (semCusto(st)) return '<div class="fx-top"><button class="fx-volta">← ' + (ant ? esc(ant.nome) : 'Voltar ao cardápio') + '</button><div class="fx-tit">' + esc(x && !prod ? x.item : f.nome) + '</div>' +
+        '<div class="fx-sub">' + (prod ? 'Ficha de produção' : 'Ficha técnica') + ' nº ' + n3(f.num) + ' · ' + (f.status === 'confirmada' ? '✓ confirmada' : 'a confirmar') + ' · ' + soMestre(st) + '</div></div>' +
+      '<div class="fx-corpo fichas-det">' + (prod && num(f.rendimento) ? '<div class="fx-nota">Rende ' + (undRend(f) ? mede(num(f.rendimento), undRend(f)) : nBr(num(f.rendimento), 3)) + '</div>' : '') + tabela(st, f, c, false) +
+      (temSub ? '<div class="fx-nota">Os itens em vermelho são receitas de produção: toque para abrir.</div>' : '') + (f.obs ? '<div class="fx-nota">Obs.: ' + esc(f.obs) + '</div>' : '') + '</div>';
     var hist = (f.historico || []).slice(-3).reverse().map(function (h) { return esc(h.por) + ' · ' + new Date(h.em).toLocaleDateString('pt-BR') + ' · ' + esc(h.o_que); }).join('<br>');
     return '<div class="fx-top"><button class="fx-volta">← ' + (ant ? esc(ant.nome) : 'Voltar ao cardápio') + '</button><div class="fx-tit">' + esc(x && !prod ? x.item : f.nome) + '</div>' +
-        '<div class="fx-sub">' + (prod ? 'Ficha de produção' : 'Ficha técnica') + ' nº ' + n3(f.num) + ' · custos de hoje · ' + (f.status === 'confirmada' ? '✓ confirmada' : 'a confirmar') + (mestre ? '' : ' · Só o mestre edita') + '</div></div>' +
+        '<div class="fx-sub">' + (prod ? 'Ficha de produção' : 'Ficha técnica') + ' nº ' + n3(f.num) + ' · custos de hoje · ' + (f.status === 'confirmada' ? '✓ confirmada' : 'a confirmar') + (mestre ? '' : ' · ' + soMestre(st)) + '</div></div>' +
       '<div class="fx-corpo fichas-det"><div class="fx-nums">' + numeros(ed ? fichaEditada(st) : f, ed && x ? Object.assign({}, x, { incompleta: false }) : x, cE.total) + '</div>' + avisos +
       (ed ? editor(st, cE) : tabela(st, f, c, mestre)) +
       (temSub && !ed ? '<div class="fx-nota">Os itens em vermelho são receitas de produção: toque para ver como o custo deles é formado.</div>' : '') +
@@ -378,18 +389,19 @@
       (hist ? '<div style="font-size:11px;color:' + C.mut + ';margin-top:10px;line-height:1.5">' + hist + '</div>' : '') + '</div>';
   }
   function tabela(st, f, c, mestre) {
-    var d = st.d, corF = { catalogo: C.ok, subficha: C.ok, abril: C.warn, sem: C.bad }, nomeF = { catalogo: 'catálogo', subficha: 'sub-ficha', abril: 'custo de abril', sem: 'sem custo' };
+    var d = st.d, corF = { catalogo: C.ok, subficha: C.ok, abril: C.warn, sem: C.bad }, nomeF = { catalogo: 'catálogo', subficha: 'sub-ficha', abril: 'custo de abril', sem: 'sem custo' }, sc = semCusto(st);
     var rows = (f.ingredientes || []).map(function (i, k) {
       var l = c.linhas[k] || {}, un = unidadeDe(d, i), v = l.vinculo, sf = v && v.tipo === 'subficha' && d.fichas[v.ficha] && v.ficha !== f.num;
       var fonte = l.fonte === 'abril' && l.ref ? 'custo do PDF ' + esc(l.ref) : nomeF[l.fonte];
       return '<tr><td>' + (sf ? '<button class="fe-sub" data-num="' + v.ficha + '">' + esc(i.insumo) + '</button>' : esc(i.insumo)) +
           (un.conferir ? '<small style="color:' + C.warn + '">conferir a unidade</small>' : '') +
-          (l.fonte === 'abril' || l.fonte === 'sem' || st.fontes ? '<small style="color:' + corF[l.fonte] + '">' + fonte + '</small>' : '') +
+          (!sc && (l.fonte === 'abril' || l.fonte === 'sem' || st.fontes) ? '<small style="color:' + corF[l.fonte] + '">' + fonte + '</small>' : '') +
           (st.fontes ? '<small style="color:' + C.mut + '">' + esc(l.det || '') + (i.custo_caderno != null ? (l.det ? ' · ' : '') + 'em abril ' + brl(num(i.custo_caderno)) : '') + (v && v.status === 'conferir' ? ' <span style="color:' + C.warn + '">· vínculo a conferir' + (v.obs ? ': ' + esc(v.obs) : '') + '</span>' : '') + '</small>' +
             (mestre ? '<button class="fe-vinc" data-ins="' + esc(i.insumo) + '" style="border:0;background:none;padding:6px 0;min-height:32px;color:' + C.t2 + ';font-size:11.5px;font-weight:700;text-decoration:underline">' + (v && v.tipo !== 'nenhum' ? 'trocar vínculo' : 'vincular ao catálogo') + '</button>' : '') : '') + '</td>' +
-        '<td style="font-weight:800">' + mede(num(i.qtd), un.u) + '</td><td style="font-size:11.5px">' + precoCheio(l, un.u) + '</td><td>' + brl(l.valor) + '</td></tr>' +
+        '<td style="font-weight:800">' + mede(num(i.qtd), un.u) + '</td>' + (sc ? '</tr>' : '<td style="font-size:11.5px">' + precoCheio(l, un.u) + '</td><td>' + brl(l.valor) + '</td></tr>') +
         (st.fontes && st.vinc === up(i.insumo) ? '<tr><td colspan="4">' + vincForm(st, i) + '</td></tr>' : '');
     }).join('');
+    if (sc) return '<table class="fx-t"><thead><tr><th>Ingrediente</th><th>Quantidade</th></tr></thead><tbody>' + rows + '</tbody></table>';
     return '<table class="fx-t"><thead><tr><th>Ingrediente</th><th>Quantidade</th><th>Preço cheio</th><th>Custo no prato</th></tr></thead><tbody>' + rows + '</tbody><tfoot><tr><td>Custo total</td><td></td><td></td><td>' + brl(c.total) + '</td></tr></tfoot></table>';
   }
   // ── Correção ────────────────────────────────────────────────────────────────────────
