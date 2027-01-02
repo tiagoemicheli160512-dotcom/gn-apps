@@ -267,6 +267,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 </style>
 <script src="gn-armazenamento.js"></script>
 <script src="gn-lojas-config.js"></script>
+<script src="gn-leitura.js"></script>
 <script src="gn-travas-registro.js"></script>
 <script src="gn-cartao.js"></script>
 <script src="gn-escala-acesso.js"></script>
@@ -908,8 +909,9 @@ function _epHistFiltroVisivel() {
 }
 function _epSetHistJanela(dias) {
   if (_epHistJanelaDias === dias) return;
+  const antes = _epHistJanelaDias;
   _epHistJanelaDias = dias;
-  carregarEntregas(false);
+  carregarEntregas(false).then(() => { if (gnLeitura.de(_leuCh('entrega')).falhou) { _epHistJanelaDias = antes; _renderNoFundo(); } });
 }
 const _EP_HIST_OPCOES = [ {dias:7,lbl:'Semana'}, {dias:30,lbl:'Mês'}, {dias:90,lbl:'Trimestre'} ];
 function _epHistJanelaLabel() {
@@ -5698,7 +5700,7 @@ function _iniciarVigiaHorario() {
 function prevWeek()  { if (!_podeNavSemana()) return; semana = addDays(semana, -7); checklistFat = null; checklistVendasItens = null; if(tab==="vendas") loadChecklistFat(); if(tab==="pedido") _carregarEstAntHistorico(); render(); }
 function nextWeek()  { if (!_podeNavSemana()) return; semana = addDays(semana,  7); checklistFat = null; checklistVendasItens = null; if(tab==="vendas") loadChecklistFat(); if(tab==="pedido") _carregarEstAntHistorico(); render(); }
 function irParaSemana(isoStr) { semana = new Date(isoStr); tab = "relatorio"; render(); }
-function changeLoja(v) { if (lojaForcada) return; loja = v; tab = "home"; checklistFat = null; checklistVendasItens = null; _epGruposAbertos.clear(); notasEntrega = []; _epNotasAbertas.clear(); if (window.gnPend) { gnPend.abrir(loja); if (gnPend.tem(loja)) sbScheduleSync(); } render(); _epProcessarFila(); _pedSyncFilaProcessar(); }
+function changeLoja(v) { if (lojaForcada) return; loja = v; tab = "home"; checklistFat = null; checklistVendasItens = null; _epGruposAbertos.clear(); notasEntrega = []; _epNotasAbertas.clear(); provisoesEntrega = []; provisoesHistorico = []; barrisAtivos = []; if (window.gnPend) { gnPend.abrir(loja); if (gnPend.tem(loja)) sbScheduleSync(); } render(); carregarEntregas(true); carregarBarris(true); _epProcessarFila(); _pedSyncFilaProcessar(); }
 function carregarPermissaoLoja() {
   try {
     var s = JSON.parse(localStorage.getItem('gn_session_v1') || 'null');
@@ -8370,7 +8372,7 @@ async function _carregarEstAntHistorico() {
 // Busca, por catalogo_id, a contagem mais recente já gravada em gn_contagens_pedido pra
 // essa loja — é essa tabela que recebe o Est.Atual/Avulso confirmado (⚡Urgência/✅Confirmar),
 // não gn_pedido_itens (essa é só pro campo "Pedido" que só o Compras preenche).
-async function _buscarContagensRecentes() {
+async function _buscarContagensRecentes(avisar) {
   try {
     await _carregarCatalogo();
     const lojaSlug = LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_');
@@ -8382,7 +8384,26 @@ async function _buscarContagensRecentes() {
       if (!(r.catalogo_id in porCatalogo)) porCatalogo[r.catalogo_id] = r; // 1ª ocorrência = mais recente (order desc)
     });
     return porCatalogo;
-  } catch(e) { return {}; }
+  } catch(e) { if (avisar) throw e; return {}; }
+}
+
+// A conferência não foi lida: a que já estava aberta fica, com o aviso em cima; sem ela, só o aviso.
+function _confSyncFalhou(aberta) {
+  showToast('⚠️ Não deu para conferir. Confira a internet.', 'err', 4000);
+  let m = aberta && aberta.isConnected ? aberta : null;
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'confSyncModal';
+    m.style.cssText = 'position:fixed;inset:0;z-index:50;display:flex;align-items:flex-end;justify-content:center;background:rgba(5,10,25,.85);backdrop-filter:blur(6px)';
+    m.innerHTML = `<div style="background:var(--s2);color:var(--t1);width:100%;max-width:480px;border-radius:24px 24px 0 0;border:1px solid rgba(0,0,0,.08);padding:16px 20px 24px">
+      <div style="display:flex;align-items:center;justify-content:space-between"><div style="font-size:15px;font-weight:800">🔍 Conferência</div>
+      <button onclick="document.getElementById('confSyncModal').remove()" aria-label="Fechar" style="background:var(--fill-sutil2);border-radius:9px;padding:8px 13px;color:var(--t2);font-size:13px">✕</button></div>
+      <div class="conf-corpo"></div></div>`;
+    document.body.appendChild(m);
+  }
+  m.querySelectorAll('.gn-leitura-aviso').forEach(a => a.remove());
+  const corpo = m.querySelector('.conf-corpo') || m.firstElementChild.children[1];
+  corpo.insertAdjacentHTML('afterbegin', gnLeitura.html(m._lidoEm, 'abrirConferenciaSync()'));
 }
 
 /* Confere, item a item, se o Est.Atual/Avulso que a loja lançou e confirmou já está gravado
@@ -8393,8 +8414,7 @@ async function _buscarContagensRecentes() {
    enviado. */
 async function abrirConferenciaSync() {
   const existing = document.getElementById('confSyncModal');
-  if (existing) existing.remove();
-  showToast('🔄 Conferindo com o app Estoque e Pedido…', '', 1500);
+  showToast('🔄 Conferindo com o app Estoque e Pedido…', '', 30000);
 
   const temItensSemana = (semAlvo) => {
     const k = loja + "|" + wkKey(semAlvo);
@@ -8405,7 +8425,12 @@ async function abrirConferenciaSync() {
   const kAlvo = loja + "|" + wkKey(semanaAlvo);
 
   await _carregarCatalogo();
-  const contagensPorCatalogo = await _buscarContagensRecentes();
+  // Não leu = não sabe. Antes todo item virava "⏳ ainda não chegou lá" e a loja mandava a contagem de novo.
+  let contagensPorCatalogo;
+  try {
+    if (!_catalogoMap) throw new Error('catálogo não lido');
+    contagensPorCatalogo = await _buscarContagensRecentes(true);
+  } catch (e) { _confSyncFalhou(existing); return; }
   await carregarDivergencias(); // garante window._divergLojaSet fresco (marcações do Compras)
 
   // Itens que o Compras marcou como divergência no app Estoque e Pedido (⚑) — métrica
@@ -8452,6 +8477,9 @@ async function abrirConferenciaSync() {
 
   const modal = document.createElement("div");
   modal.id = "confSyncModal";
+  modal._lidoEm = new Date();
+  document.querySelectorAll("#confSyncModal").forEach(m => m.remove());
+  showToast('✓ Conferido às ' + gnLeitura.hora());
   modal.style.cssText = "position:fixed;inset:0;z-index:50;display:flex;align-items:flex-end;justify-content:center;background:rgba(5,10,25,.85);backdrop-filter:blur(6px)";
   modal.innerHTML = `
     <div style="background:var(--s2);width:100%;max-width:480px;border-radius:24px 24px 0 0;display:flex;flex-direction:column;max-height:90vh;border:1px solid rgba(0,0,0,.08)">
@@ -13411,9 +13439,10 @@ function render() {
         <div class="sec-label" style="margin-bottom:0">📦 Entregas — ${lojaDisp(loja)}</div>
         <div class="let-fixa" style="display:flex;gap:6px;flex-shrink:0;white-space:nowrap">
           <button onclick="gerarWppEntregas()" style="background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.3);border-radius:8px;padding:5px 10px;color:var(--txt-green);font-size:11px;font-weight:700">📲 WhatsApp</button>
-          <button onclick="carregarEntregas(false)" style="background:var(--fill-sutil2);border:1px solid rgba(0,0,0,.12);border-radius:8px;padding:5px 10px;color:var(--t2);font-size:11px">↻ Atualizar</button>
+          <button onclick="_atualizarLista('entrega')" style="background:var(--fill-sutil2);border:1px solid rgba(0,0,0,.12);border-radius:8px;padding:5px 10px;color:var(--t2);font-size:11px">↻ Atualizar</button>
         </div>
       </div>
+      ${gnLeitura.aviso(_leuCh('entrega'), `_atualizarLista('entrega')`)}
       ${(()=>{
         // Selo pra pular direto pro fornecedor digitando o nome — com muitos fornecedores
         // na lista (ordem alfabética), rolar até achar o certo era o principal atrito aqui.
@@ -13432,7 +13461,7 @@ function render() {
       <div id="nf-fila">${window.gnNotaFoto?gnNotaFoto.avisoHtml():''}</div>
       ${(()=>{
         const idsConfirmadosSessao=Object.keys(_epConfirmadosSessao);
-        if(provisoesEntrega.length===0 && idsConfirmadosSessao.length===0) return `<div class="card" style="padding:16px;text-align:center;color:var(--t2);font-size:12px">✅ Nenhuma entrega pendente de confirmação</div>`;
+        if(provisoesEntrega.length===0 && idsConfirmadosSessao.length===0) return _leuVazio('entrega','Carregando as entregas…') ?? `<div class="card" style="padding:16px;text-align:center;color:var(--t2);font-size:12px">✅ Nenhuma entrega pendente de confirmação</div>`;
         const porForn={};
         // Itens ainda de fato pendentes (AGUARDANDO) — exclui os já confirmados nesta
         // sessão (mesmo que ainda aguardando sincronizar): sem isso, o item aparecia
@@ -13782,6 +13811,7 @@ function render() {
     if(window.gnHortiConf) gnHortiConf.naEntrega();
   } else if (tab === "notas") {
     const grupos = _epAgruparNotas(notasEntrega);
+    const _epNotasNaoLeu = !grupos.length && !gnLeitura.lido(_leuCh('notas'));
     const totalNotas = grupos.reduce((s,g) => s + (g.notaValor != null ? g.notaValor : g.totalItens), 0);
     const semNota = grupos.filter(g => !g.numero).length;
     const pills = _EP_NOTAS_OPCOES.map(o => {
@@ -13794,13 +13824,14 @@ function render() {
     <div class="section">
       <div style="display:flex;align-items:center;justify-content:space-between">
         <div class="sec-label" style="margin-bottom:0">🧾 Notas de Entrega — ${lojaDisp(loja)}</div>
-        <button onclick="carregarNotasEntrega(false)" style="background:var(--fill-sutil2);border:1px solid rgba(0,0,0,.12);border-radius:8px;padding:5px 10px;color:var(--t2);font-size:11px">↻ Atualizar</button>
+        <button onclick="_atualizarLista('notas')" style="background:var(--fill-sutil2);border:1px solid rgba(0,0,0,.12);border-radius:8px;padding:5px 10px;color:var(--t2);font-size:11px">↻ Atualizar</button>
       </div>
       <div style="font-size:11px;color:var(--t3);margin-top:4px">Espelho somente-leitura do que foi confirmado na aba Entrega — número da nota, valor, data e quem confirmou.</div>
 
       <div style="display:flex;gap:6px;margin-top:12px">${pills}</div>
+      ${gnLeitura.aviso(_leuCh('notas'), `_atualizarLista('notas')`)}
 
-      <div class="card" style="padding:12px 14px;margin-top:10px;display:flex;justify-content:space-between;align-items:center">
+      <div class="card" style="padding:12px 14px;margin-top:10px;display:${_epNotasNaoLeu?'none':'flex'};justify-content:space-between;align-items:center">
         <div>
           <div style="font-size:10px;color:var(--t3);font-weight:700;text-transform:uppercase">Notas no período</div>
           <div style="font-size:19px;font-weight:900;color:var(--txt-amber)">${grupos.length}</div>
@@ -13815,7 +13846,7 @@ function render() {
       ${_epNotasCarregando && !grupos.length
         ? `<div class="card" style="padding:16px;text-align:center;color:var(--t3);font-size:12px;margin-top:10px">Carregando notas…</div>`
         : (!grupos.length
-          ? `<div class="card" style="padding:16px;text-align:center;color:var(--t2);font-size:12px;margin-top:10px">Nenhum recebimento confirmado nesse período.</div>`
+          ? _leuVazio('notas','Carregando notas…') ?? `<div class="card" style="padding:16px;text-align:center;color:var(--t2);font-size:12px;margin-top:10px">Nenhum recebimento confirmado nesse período.</div>`
           : grupos.map(g => {
             const gid = 'ep_nota_' + g.chave.replace(/[^a-z0-9]/gi,'_');
             const aberto = _epNotasAbertas.has(gid);
@@ -14075,13 +14106,14 @@ function render() {
     <div class="section">
       <div style="display:flex;align-items:center;justify-content:space-between">
         <div class="sec-label" style="margin-bottom:0">🍺 Barris — ${lojaDisp(loja)}</div>
-        <button onclick="carregarBarris(false)" style="background:var(--fill-sutil2);border:1px solid rgba(0,0,0,.12);border-radius:8px;padding:5px 10px;color:var(--t2);font-size:11px">↻ Atualizar</button>
+        <button onclick="_atualizarLista('barris')" style="background:var(--fill-sutil2);border:1px solid rgba(0,0,0,.12);border-radius:8px;padding:5px 10px;color:var(--t2);font-size:11px">↻ Atualizar</button>
       </div>
       <div style="font-size:11px;color:var(--t3);margin-top:6px;line-height:1.4">Validade lançada ao confirmar a entrega na aba Entrega. Toque em "Finalizar" quando o barril acabar no tirador.</div>
+      ${gnLeitura.aviso(_leuCh('barris'), `_atualizarLista('barris')`)}
       ${_barrisConfAvisoHtml()}
       ${_barrisRespHojeHtml()}
       ${_barrisOrdenados.length === 0
-        ? `<div class="card" style="padding:16px;text-align:center;color:var(--t2);font-size:12px;margin-top:10px">Nenhum barril em acompanhamento no momento.</div>`
+        ? _leuVazio('barris','Carregando os barris…') ?? `<div class="card" style="padding:16px;text-align:center;color:var(--t2);font-size:12px;margin-top:10px">Nenhum barril em acompanhamento no momento.</div>`
         : `<div class="card" style="margin-top:10px;padding:0">
             ${_barrisOrdenados.map(b => {
               const crit = _barrilCriticidade(b);
@@ -15186,7 +15218,35 @@ async function _epFetchHistorico(slug, desde) {
   }
   return all;
 }
+// Leitura que não veio nunca vira "nenhuma entrega" (gn-leitura.js). A chave leva a loja: lista de uma não vale para outra.
+function _leuCh(q) { return q + '|' + loja; }
+// Falhou: avisa por cima da lista que já estava. Só redesenha se a aba está aberta e o aviso ainda não estava lá.
+function _leuFalhou(q, lj, aba) {
+  if (lj !== loja) return;
+  const ja = gnLeitura.de(_leuCh(q)).falhou;
+  gnLeitura.falhou(_leuCh(q));
+  if (!ja && tab === aba) _renderNoFundo();
+}
+// Quadro no lugar de "nenhuma…" enquanto não se sabe: ou está lendo, ou o aviso de cima já explicou.
+function _leuVazio(q, txt) {
+  const l = gnLeitura.de(_leuCh(q));
+  if (l.em) return null;
+  return l.falhou ? '' : `<div class="card" style="padding:16px;text-align:center;color:var(--t3);font-size:12px;margin-top:10px">${txt}</div>`;
+}
+// Os botões ↻ Atualizar: leem de novo e dizem se deu certo.
+let _atualizandoLista = false;
+async function _atualizarLista(q) {
+  if (_atualizandoLista) return;
+  _atualizandoLista = true;
+  const lj = loja;
+  showToast('🔄 Atualizando…', '', 30000);
+  try { await { entrega: carregarEntregas, notas: carregarNotasEntrega, barris: carregarBarris }[q](false); } finally { _atualizandoLista = false; }
+  if (lj !== loja) return;
+  if (gnLeitura.de(_leuCh(q)).falhou) showToast('⚠️ Não deu para atualizar. Confira a internet.', 'err', 4000);
+  else showToast('✓ Atualizado às ' + gnLeitura.hora());
+}
 async function carregarEntregas(silent) {
+  const lj = loja;
   try{
     const slug=LOJA_SLUG[loja]||loja.toLowerCase().replace(/ /g,'_');
     // Histórico: janela por atualizado_em (quando foi confirmado), não um limit fixo de
@@ -15202,6 +15262,8 @@ async function carregarEntregas(silent) {
       sbRequest('gn_provisoes?loja_slug=eq.'+slug+'&status=eq.AGUARDANDO&select=*,gn_catalogo(produto,und,und_por_caixa,item_id,origem_item_id),gn_pedidos(data_pedido,regiao)&order=data_entrega',{method:'GET'}),
       _epFetchHistorico(slug, desde)
     ]);
+    if (lj !== loja) return;   // trocaram de loja enquanto a resposta vinha
+    gnLeitura.ok(_leuCh('entrega'));
     provisoesEntrega=rowsPend||[];
     provisoesHistorico=rowsHist||[];
     _hortiConfCarregar();
@@ -15225,6 +15287,7 @@ async function carregarEntregas(silent) {
     // sem ninguém saber — agravando o risco de confirmar recebimento de um item que outra
     // sessão já pode ter processado nesse meio tempo.
     if (typeof window.gnLogError === 'function') window.gnLogError('lojas:carregarEntregas', e);
+    _leuFalhou('entrega', lj, 'entrega');
   }
 }
 
@@ -15239,14 +15302,19 @@ const _EP_NOTAS_OPCOES = [ {dias:7,lbl:'7 dias'}, {dias:30,lbl:'30 dias'}, {dias
 let _epNotasAbertas = new Set();  // notas expandidas (mesma ideia de _epGruposAbertos)
 
 async function carregarNotasEntrega(silent) {
+  const lj = loja;
   _epNotasCarregando = true;
   if (!silent && tab === 'notas') render();
   try {
     const slug = LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_');
     const desde = new Date(Date.now() - _epNotasJanelaDias*86400000).toISOString();
-    notasEntrega = await _epFetchHistorico(slug, desde);
+    const lidas = await _epFetchHistorico(slug, desde);
+    if (lj !== loja) return;
+    notasEntrega = lidas;
+    gnLeitura.ok(_leuCh('notas'));
   } catch(e) {
     if (typeof window.gnLogError === 'function') window.gnLogError('lojas:carregarNotasEntrega', e);
+    if (lj === loja) gnLeitura.falhou(_leuCh('notas'));
   } finally {
     _epNotasCarregando = false;
     if (tab === 'notas') render();
@@ -15254,8 +15322,10 @@ async function carregarNotasEntrega(silent) {
 }
 function _epSetNotasJanela(dias) {
   if (_epNotasJanelaDias === dias) return;
+  const antes = _epNotasJanelaDias;
   _epNotasJanelaDias = dias;
-  carregarNotasEntrega(false);
+  // Não leu o período novo: volta o botão para o período da lista que está na tela.
+  carregarNotasEntrega(false).then(() => { if (gnLeitura.de(_leuCh('notas')).falhou) { _epNotasJanelaDias = antes; if (tab === 'notas') render(); } });
 }
 function toggleNotaEntrega(gid) {
   if (_epNotasAbertas.has(gid)) _epNotasAbertas.delete(gid); else _epNotasAbertas.add(gid);
@@ -15338,12 +15408,15 @@ async function carregarCorrecoesSetor(silent) {
 }
 
 async function carregarBarris(silent) {
+  const lj = loja;
   try {
     const slug = LOJA_SLUG[loja] || loja.toLowerCase().replace(/ /g, '_');
     // Só os barris recebidos: a contagem de vazios saiu daqui (é feita na aba Barris do
     // Painel de Gestão), então não precisa mais buscar gn_barris_vazios nesta tela.
     const rows = await sbRequest('gn_barris_validade?loja_slug=eq.' + slug + '&status=eq.ATIVO&select=*&order=validade', { method: 'GET' });
+    if (lj !== loja) return;
     barrisAtivos = rows || [];
+    gnLeitura.ok(_leuCh('barris'));
     // Contagem semanal desta semana (do banco, vale pra qualquer aparelho da loja) — base da
     // conferência dos barris em acompanhamento. Best-effort: sem ela, só não há aviso.
     try {
@@ -15365,6 +15438,7 @@ async function carregarBarris(silent) {
     if (!silent || tab === 'barris') render();
   } catch (e) {
     if (typeof window.gnLogError === 'function') window.gnLogError('lojas:carregarBarris', e);
+    _leuFalhou('barris', lj, 'barris');
   }
 }
 
