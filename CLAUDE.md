@@ -2758,3 +2758,10 @@ Os dois apps editavam uma cópia antiga das fichas (`fichasCustom`) que nenhuma 
 Custo e CMV só para mestre, compras e financeiro (`opts.semCusto` no gn-fichas.js para os outros). Corrigir é no Painel. Não recolocar formulário aqui.
 Lojas › Gestão perdeu a auditoria e o de-para da cópia antiga. Dados antigos seguem no banco.
 `gn_fichas_oficial = 'antigo'` traz de volta (padrão das suítes antigas). Teste: `e2e_fichas_oficial.js`.
+
+## 🏪 Lojas sem as telas antigas (desde 02/01/2027)
+
+`LJ_ENXUTO` (gn-lojas.html): Vendas, Contagem e Relatório somem também para o mestre (última venda lançada na semana de 29/06/2026,
+última contagem na de 10/08/2026; `_fluxoAntigoVisivel()` é a porta única). "⚙️ Mínimos", o número "Alertas" e o filtro "Com alerta"
+só aparecem em loja com mínimo manual preenchido (hoje nenhuma): o mínimo que vale é o 📉 Mínimo do Painel › Estoque. Não recolocar.
+Dados no banco intactos. `gn_lj_enxuto = 'antigo'` traz de volta (padrão das suítes antigas). Teste: `e2e_lojas_enxuto.js`.
