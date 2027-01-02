@@ -130,6 +130,13 @@ const ESCONDE = '#loginOverlay,#telaLogin,#telaBloqueioCaixa,[id^="gn-"][id$="-b
     await toca(p, '.cxl-so[data-k=x0] .cxl-l'); check('e a da foto leva à aba Saídas', await p.evaluate(() => !document.getElementById('pane-saidas').classList.contains('hidden'))); await p.evaluate(() => irPara('fechar'));
     // conferência por bandeira obrigatória e com diferença
     await p.evaluate(() => { window.gnConfBandeiraExigida = () => true; S.fech.conferencia_loja = { Pix: 2400 }; renderTudo(); renderFechar(); }); l = await linha(p, 'ban'); check('bandeira obrigatória sem valor: falta', l.d === 'Falta', l);
+    // digitar a última bandeira na tela muda a linha na hora (ficava em "Falta" até o redesenho de 30 s)
+    if (!(await abertas(p)).includes('ban')) await toca(p, '[data-cxl=ban]');
+    const faltam = await p.evaluate(() => confBandeirasFaltando()); for (const b of faltam) { const c = p.locator('#pane-fechar .cb-linha', { hasText: b }).locator('.cb-in'); await c.fill(b === 'Dinheiro' ? '117,07' : '187,47'); await c.press('Tab'); } await p.waitForTimeout(150);
+    l = await linha(p, 'ban'); check('digitou a última bandeira: a linha deixa de dizer "Falta" na hora', faltam.length > 0 && l.ok && l.d !== 'Falta', [faltam, l]);
+    const falta1 = () => p.evaluate(() => /○<\/span><span>Total do sistema/.test(document.getElementById('preFecharCheck').innerHTML));
+    const antesT = await p.evaluate(() => { const e = document.getElementById('totalSistema'), v = e.value; e.value = ''; renderPreFechamento(); return v; }), f0 = await falta1(); await p.evaluate(() => _usarSomaBandeiras());
+    check('"Usar a soma como total" também tira o total da lista do que falta', f0 && !(await falta1()), [antesT, f0]); await p.evaluate(v => { document.getElementById('totalSistema').value = v; renderFechar(); }, antesT);
     await p.evaluate(() => { S.fech.conferencia_loja = { Pix: 2400, Dinheiro: 117.07 }; renderTudo(); renderFechar(); }); l = await linha(p, 'ban'); check('preenchida e sem bater: diz quantas', l.ok && l.d === '1 não bate' && l.e === 'e', l); await toca(p, '[data-cxl=ban]'); await foto(p, '11-bandeira');
     // resumos e aviso do RH
     await toca(p, '#pane-fechar .cxm-rec > h3'); await p.waitForTimeout(250); check('Entradas abre por cima, como já era', await ve(p, '#cx-folha')); await p.evaluate(() => history.back()); await p.waitForTimeout(300); check('e volta ao lugar', !(await ve(p, '#cx-folha')) && await p.evaluate(() => !!document.querySelector('#pane-fechar > .secao #resEntradas')));
