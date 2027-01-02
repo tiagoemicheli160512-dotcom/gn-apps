@@ -192,7 +192,7 @@ let ABSURDA = false;
   await p.waitForFunction(() => /semana em andamento/.test((document.querySelector('.e5-nav') || {}).innerText || '') && document.querySelector('.e5-falta'), null, { timeout: 15000 });
   check('semana em andamento: "—" e quando a falta sai (14/12), sem botão para o futuro', /rede — A falta sai com a contagem de 14\/12/.test(await tx(p, '.e5-falta')) && await p.evaluate(() => document.querySelector('[data-sem-nav="7"]').disabled), await tx(p, '.e5-falta'));
   // Venda por produto em Vendidos
-  check('Venda por produto saiu do Estoque', !(await p.$('.est-vendaprod')) && !(await p.$('[data-est-vista="vendaprod"]')));
+  check('Venda por produto não é tela do Estoque: só um botão que abre a pesquisa (e2e_estoque_botao_venda.js)', !(await p.$('.est-vendaprod')) && (await p.$$('[data-est-vista="vendaprod"]')).length === 1);
   await p.evaluate(() => { _vendGerLoaded = true; _vendGerData = { erro: true }; _setDashTab('vendidos'); });
   await p.click('#vend-prod-abre'); await p.waitForFunction(() => /Escolha um/.test(document.body.innerText), null, { timeout: 8000 });
   check('e abre em Operação › Vendidos, guardando a escolha quando a aba redesenha', await p.evaluate(() => { const n = _vendProdNode; renderDashboard(); return new Promise(r => setTimeout(() => r(n === _vendProdNode && n.isConnected), 80)); }));

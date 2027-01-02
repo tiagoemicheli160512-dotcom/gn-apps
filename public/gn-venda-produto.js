@@ -184,6 +184,11 @@
 
   // ── Tela ───────────────────────────────────────────────────────────────────
   var mem = null;     // a escolha continua se a pessoa troca de aba e volta
+  // A mesma pesquisa abre em dois lugares (Vendidos e Estoque), com uma escolha só. `dono` é a tela que está em
+  // dia com a escolha; ao voltar para a outra, reabrir() redesenha. Quem está em dia não perde o que digita.
+  var dono = null;
+  function soltar(el) { if (dono === el) dono = null; }
+  function reabrir(el) { return dono === el ? Promise.resolve() : painel(el); }
   function hojeIso() { return iso(new Date()); }
   function novo() { return { sel: [], nome: '', b: '', loja: '', p: { tipo: 'semana', off: dt(hojeIso()).getDay() === 1 ? -1 : 0, ini: '', fim: '' }, D: null, msg: '', vez: 0 }; }
   function lojasVP() { return (window.GN_LOJAS || []).filter(function (l) { return l.userKey !== 'MAGLIA'; }); }
@@ -192,12 +197,13 @@
   function tit(t) { return '<div style="font-size:13px;font-weight:800;color:var(--t1,#111);margin:18px 0 6px">' + t + '</div>'; }
 
   function painel(el) {
+    dono = el;
     var st = mem && mem.dia === hojeIso() ? mem : (mem = Object.assign(novo(), { dia: hojeIso() }));
     if (st.cad) { quadro(el, st); return Promise.resolve(); }
     el.innerHTML = '<div class="vp-msg" style="padding:16px;font-size:13px;color:var(--t3,#64748b)">Carregando os produtos…</div>';
     return cadastro().then(function (c) {
-      if (!el.isConnected) return;
-      if (!c) { el.querySelector('.vp-msg').textContent = 'Não deu para carregar os produtos agora. Troque de aba e volte.'; return; }
+      if (!el.isConnected) { if (c) st.cad = c; soltar(el); return; }
+      if (!c) { el.querySelector('.vp-msg').textContent = 'Não deu para carregar os produtos agora. Troque de aba e volte.'; soltar(el); return; }
       st.cad = c; quadro(el, st);
     });
   }
@@ -268,7 +274,7 @@
       if (vez !== st.vez) return;                                         // já pediu outra coisa: esta resposta não vale
       if (!r[0] || !r[2]) { st.msg = 'Não deu para buscar agora. Confira a internet e tente de novo.'; st.erro = true; }
       else { st.msg = ''; st.P = P; st.rows = r[0]; st.antes = r[1]; st.fech = r[2]; conta(st); }
-      if (el.isConnected) resultado(el, st);
+      if (el.isConnected) resultado(el, st); else soltar(el);             // saiu da aba no meio da busca
     });
   }
   function barra(rot, v, max, dir, x) {
@@ -299,5 +305,5 @@
     c.querySelector('[data-vp-pdf]').onclick = function () { window.gnRelatorioPDF(pdf(st, D, lojasVP())); };
     var w = c.querySelector('[data-vp-pdfw]'); if (w) w.onclick = function () { window.gnRelatorioPDFCompartilhar(pdf(st, D, lojasVP())); };
   }
-  window.gnVendaProduto = { REGRA: R, buscar: buscar, periodo: periodo, calcular: calcular, evolucao: evolucao, texto: texto, pdf: pdf, painel: painel, _limpar: function () { mem = null; } };
+  window.gnVendaProduto = { REGRA: R, buscar: buscar, periodo: periodo, calcular: calcular, evolucao: evolucao, texto: texto, pdf: pdf, painel: painel, reabrir: reabrir, _limpar: function () { mem = null; } };
 })();
