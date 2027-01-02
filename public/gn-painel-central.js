@@ -270,7 +270,7 @@
         '<button type="button" data-pc="sino" title="Notificações" aria-label="Notificações">🔔</button>' +
         '<button type="button" data-botao-tema data-pc="tema" aria-label="Trocar o tema claro ou escuro">🌙</button>' +
         '<button type="button" data-pc="senha" title="Trocar login e senha" aria-label="Trocar login e senha">🔑</button>' +
-        '<button type="button" data-pc="atualizar" title="Atualizar o app" aria-label="Atualizar o app">↻</button>' +
+        '<button type="button" data-pc="atualizar" title="Atualizar tudo" aria-label="Atualizar tudo">↻</button>' +
         '<button type="button" class="texto" data-pc="antigo" title="Voltar ao layout antigo neste computador" aria-label="Voltar ao layout antigo">Antigo</button>' +
         '<button type="button" class="texto" data-pc="sair">Sair</button>';
       nav.appendChild(ac);

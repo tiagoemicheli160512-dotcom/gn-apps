@@ -76,15 +76,12 @@ async function abrir(browser, sessao) {
   check('o primeiro desenho virou uma chamada no fim do script', vivos.bootNoFim);
 
   // ── 3. Atualizar segue funcionando depois da recarga ───────────────────────────────
-  const atualizou = await r.page.evaluate(async () => {
-    const el = document.getElementById('dash-section');
-    el.innerHTML = '';
-    let erro = null;
-    try { await forcarAtualizacao(); } catch (e) { erro = String(e); }
-    return { erro, titulo: /Painel de Gestão/.test(el.innerHTML) };
-  });
-  check('o botão Atualizar redesenha o painel sem estourar',
-    atualizou.erro === null && atualizou.titulo === true);
+  // Desde 02/01/2027 o ↻ recarrega a página (gn-home-atualizar.js): é mais uma volta por este mesmo caminho.
+  r.erros.length = 0;
+  await Promise.all([r.page.waitForNavigation({ waitUntil: 'load', timeout: 20000 }), r.page.evaluate(() => { document.getElementById('btn-atualizar').click(); })]);
+  await r.page.waitForTimeout(2500);
+  const atualizou = await r.page.evaluate(() => /Painel de Gestão/.test(document.getElementById('dash-section').innerHTML));
+  check('o botão Atualizar traz o painel de volta, sem erro', atualizou && r.erros.length === 0);
 
   // ── 4. O card de alertas abre e fecha, e a escolha sobrevive ao redesenho ──────────
   const acc = await r.page.evaluate(() => {
