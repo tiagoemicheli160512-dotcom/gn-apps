@@ -35,7 +35,7 @@
     var t = emChamados() ? 'Chamados' : S.filtro;
     if (h1.textContent !== t) h1.textContent = t;
     var av = id('alertBanner'); av.classList.toggle('mnc-info', /^🔧/.test(av.textContent));
-    if (!emChamados()) { por(el, ''); return; }
+    if (!emChamados() || (window._mnNaoLeu && window._mnNaoLeu())) { por(el, ''); return; }   // não leu: número nenhum, nem zero
     var b = abertos(), q = {}, urg = 0, atr = 0, and = 0;
     b.forEach(function (m) { var k = m.tipo || 'Estrutura'; q[k] = (q[k] || 0) + 1; if (m.prioridade === 'Urgente') urg++; if (prazo(m)) atr++; if (m.status === 'Em andamento') and++; });
     function num(v, l, s, cor) { return '<div><b' + (cor && v ? ' style="color:var(' + cor + ')"' : '') + '>' + v + '</b><span>' + l + '</span>' + (s ? '<small>' + esc(s) + '</small>' : '') + '</div>'; }
