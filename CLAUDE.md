@@ -2772,3 +2772,11 @@ Dados no banco intactos. `gn_lj_enxuto = 'antigo'` traz de volta (padrão das su
 Tudo soma as edições do aparelho, com a "Atualização" sem detalhe junta por pessoa, semana e dia. Quem só tinha uma das duas no cadastro vê só ela
 (`ajustar()` mexe no `abasPermitidas` depois de lido). O que se grava não mudou. Falha de leitura avisa (antes parecia "nenhum registro").
 `gn_gj_historico = 'antigo'` traz de volta (padrão das suítes antigas). Teste: `e2e_gorjeta_historico.js`.
+
+## 🔧📦 Manutenção sem Gastos e Inventário sem abas vazias (desde 02/01/2027)
+
+- Manutenção: `_mnEnxuto()` tira a aba **Gastos** (menu, fila, central, guia). `gn_manut_gastos` nunca teve registro; despesa da loja é no Caixa,
+  vista no RH › Despesas. Tela, tabela e funções ficam. `gn_mn_enxuto = 'antigo'` traz de volta.
+- Inventário: `_abaVazia(t)` esconde **Inventário** e **Marketing** na loja que não tem nada lançado neles (Marketing hoje só em Norte Shopping e Caxias);
+  recebimento para confirmar nunca fica escondido; "Mostrar", no pé do Patrimônio, abre as duas. `gn_iv_enxuto = 'antigo'` traz de volta.
+Padrão das suítes antigas = 'antigo'. Teste: `e2e_manut_inv_enxutos.js`.

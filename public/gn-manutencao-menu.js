@@ -29,6 +29,7 @@
 
   var CHAVE = 'gn_mn_menu';   // 'antigo' desliga
   var MENU = [['Chamados', '🛠️', 'Chamados'], ['Visitas', '📍', 'Visitas'], ['Gastos', '💰', 'Gastos'], ['Relatórios', '📊', 'Relatórios'], ['mais', '☰', 'Mais']];
+  if (window._mnEnxuto && _mnEnxuto()) MENU = MENU.filter(function (m) { return m[0] !== 'Gastos'; });   // nunca teve registro (02/01/2027)
   var MAIS = [['Auditoria', '📜', 'Auditoria', 'histórico de alterações'], ['Guia', '📖', 'Guia', 'passo a passo do app'],
     ['Registrar', '📋', 'Registrar', 'lançar um chamado oficial', true]];
   var FORA_CHAMADOS = ['Visitas', 'Gastos', 'Relatórios', 'Auditoria', 'Guia', 'Registrar', 'Utensílios'];
@@ -38,7 +39,7 @@
   @media (max-width:767px){
     body.mnm-on #botNav{display:none!important}
     html.mnm-on,body.mnm-on{overflow-x:hidden;max-width:100%}
-    body.mnm-on #mnm-menu{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:31;
+    body.mnm-on #mnm-menu{display:grid;grid-template-columns:repeat(${MENU.length},minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:31;
       width:100%;box-sizing:border-box;background:var(--card);border-top:1px solid var(--card2);box-shadow:0 -4px 16px rgba(0,0,0,.06);
       padding:7px 4px calc(8px + env(safe-area-inset-bottom,0px))}
     #mnm-menu button{border:none;background:none;font-family:inherit;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:3px;

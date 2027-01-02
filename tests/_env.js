@@ -236,6 +236,8 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_painel_folha')) localStorage.setItem('gn_painel_folha', 'antigo'); // idem, linha do acompanhamento por cima (gn-painel-folha.js)
   if (!localStorage.getItem('gn_home_folha')) localStorage.setItem('gn_home_folha', 'antigo'); // idem, cards da Home da loja por cima (gn-home-folha.js)
   if (!localStorage.getItem('gn_ms_enxuto')) localStorage.setItem('gn_ms_enxuto', 'antigo'); // idem, Gorjetas Mestra só com gorjeta (gn-comissoes-mestra.html)
+  if (!localStorage.getItem('gn_mn_enxuto')) localStorage.setItem('gn_mn_enxuto', 'antigo'); // idem, Manutenção sem a aba Gastos (gn-manutencao.html)
+  if (!localStorage.getItem('gn_iv_enxuto')) localStorage.setItem('gn_iv_enxuto', 'antigo'); // idem, Inventário sem as abas vazias (gn-inventario.html)
   if (!localStorage.getItem('gn_gj_historico')) localStorage.setItem('gn_gj_historico', 'antigo'); // idem, Log e Auditoria das Gorjetas numa aba só (gn-gorjeta-historico.js)
   if (!localStorage.getItem('gn_lj_enxuto')) localStorage.setItem('gn_lj_enxuto', 'antigo'); // idem, Lojas sem as telas antigas (gn-lojas.html)
   if (!localStorage.getItem('gn_fichas_oficial')) localStorage.setItem('gn_fichas_oficial', 'antigo'); // idem, ficha oficial só para ler no Pedidos e no Lojas (gn-fichas-ver.js)

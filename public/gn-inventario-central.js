@@ -322,7 +322,7 @@
     vez: function () { return S.tab; },
     partes: function () {
       return [['patrimonio', '🏛️', 'Patrimônio', S.lido ? _patPendentesDestino('patrimonio').length : 0], ['inventario', '📦', 'Inventário', S.lido ? baixos().length : 0],
-        ['marketing', '📣', 'Marketing', S.lido ? _patPendentesDestino('mkt').length : 0], ['relatorio', '📊', 'Relatório']];
+        ['marketing', '📣', 'Marketing', S.lido ? _patPendentesDestino('mkt').length : 0], ['relatorio', '📊', 'Relatório']].filter(function (p) { return !_abaVazia(p[0]); });
     },
     minis: function () { return [['auditoria', '📜 Auditoria']]; },
     ir: function (k) { if (k === 'sair') doLogout(); else setTab(k); },
