@@ -2766,6 +2766,12 @@ Lojas › Gestão perdeu a auditoria e o de-para da cópia antiga. Dados antigos
 só aparecem em loja com mínimo manual preenchido (hoje nenhuma): o mínimo que vale é o 📉 Mínimo do Painel › Estoque. Não recolocar.
 Dados no banco intactos. `gn_lj_enxuto = 'antigo'` traz de volta (padrão das suítes antigas). Teste: `e2e_lojas_enxuto.js`.
 
+## 📅 Lojas: topo em duas linhas para quem troca de loja (desde 02/01/2027)
+
+Até 640 px, mestre, compras e supervisão (`!lojaForcada`) têm o seletor de loja no topo e não cabia tudo numa linha: a data da semana saía
+por cima das setas e o 🔄 ficava fora da tela. Classe `lj-duas-linhas` no `#header` (`render()`): loja e botões em cima, semana embaixo.
+Quem é de uma loja só e as telas maiores não mudam. Teste: `e2e_lojas_cabecalho_mestre.js`.
+
 ## 🕘 Gorjetas: um histórico só (desde 02/01/2027)
 
 `public/gn-gorjeta-historico.js`: Log e Auditoria viraram a aba **Histórico** (id `log`; `auditoria` redireciona). Importantes = `gn_comissoes_auditoria`;
