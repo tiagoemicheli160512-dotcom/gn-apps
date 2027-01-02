@@ -2138,6 +2138,17 @@ Nova América anotou a **base de 90%** no livro e achou que a comissão tinha mu
 `_contaLiquido(calc)` (`gn-comissoes.html`, só mostra): base + saldo da semana anterior − o que fica para a próxima − ADM = líquido. Linha zerada
 não aparece, e a última é a soma dos líquidos dos cartões. Muda junto com a presença (`updDia`). Teste: `e2e_gorjeta_conta_liquido.js`.
 
+## Gorjetas: saldo guardado, vai para a equipe ou foi usado? (desde 02/01/2027)
+
+Nova América segurou R$ 1.541,96 para uma restituição (Distribuir NÃO) sem lançar a saída; na semana seguinte, que nasce em SIM, o app somou
+na comissão sozinho. `public/gn-gorjeta-pergunta.js`: a semana que recebe saldo pergunta (atual e última fechada; quem tem a aba Pool; só com
+Distribuir SIM sem valor). **Não trava e não muda a `calcSemana`**: sem resposta, vai para a equipe e a faixa fica.
+- "Foi usado" grava a saída na semana **anterior**, igual ao Saldo Pool; `cabe` impede que o mesmo dinheiro saia duas vezes.
+- "Vai para a equipe" grava `saldoResp` na semana. Campo novo do bloco de distribuição precisa entrar em `_metaWD` **e** no retorno do `mergeWD`, senão some.
+- "Continua guardado" só abre o Pool (São Gonçalo segura toda semana). Sobra de menos de R$ 50 não pergunta (Boulevard).
+- Mudar SIM/NÃO vai para a auditoria (`ALTERAR_DISTRIBUIR`). Só pergunta depois de ler o banco. Maglia fora. `gn_gj_pergunta = 'antigo'` (padrão das suítes) desliga.
+Teste: `e2e_gorjeta_pergunta_saldo.js`.
+
 ## Gorjetas Mestra › Menu de baixo (layout 2027, prévia aprovada em 26/12/2026)
 - `public/gn-mestra-menu.js`. Só celular (< 768 px) com o app à vista; `gn_ms_menu = 'antigo'` desliga (padrão das suítes em `tests/_env.js`).
 - Rede (consolidado) · Lojas (ranking) · Equipe (frequência) · Dinheiro (`financeiro` e `resumo`, com a chave CMV / Mês) · Mais (Alertas, WhatsApp, Auditoria). Aba nova em
