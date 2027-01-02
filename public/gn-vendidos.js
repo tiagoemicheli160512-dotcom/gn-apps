@@ -612,7 +612,7 @@
       var b = String(busca.value || '').trim().toUpperCase();
       _overlay.querySelectorAll('.gv-sec').forEach(function (sec) {
         var vis = 0;
-        sec.querySelectorAll('.gv-linha').forEach(function (l) { var ok = !b || l.dataset.nome.indexOf(b) >= 0; l.style.display = ok ? '' : 'none'; if (ok) vis++; });
+        sec.querySelectorAll('.gv-linha').forEach(function (l) { var ok = !b || l.dataset.nome.indexOf(b) >= 0; l.style.display = ok ? 'flex' : 'none'; if (ok) vis++; });
         sec.style.display = vis ? '' : 'none';
       });
     };

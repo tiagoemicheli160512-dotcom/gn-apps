@@ -81,10 +81,13 @@ const campos = page => page.evaluate(() => ({
   const b1 = await a.page.evaluate(() => ({ vis: [...document.querySelectorAll('.gv-linha')].filter(l => l.style.display !== 'none').map(l => l.querySelector('.gv-q').dataset.id),
     secVis: [...document.querySelectorAll('.gv-sec')].filter(s => s.style.display !== 'none').map(s => s.dataset.grupo) }));
   check('buscar "carto" deixa só a Cartola', b1.vis.join() === 'card2_cartola' && b1.secVis.join() === 'todos', b1);
+  const lado = () => a.page.evaluate(() => [...document.querySelectorAll('.gv-linha')].filter(l => l.offsetParent).every(l => { const n = l.firstElementChild.getBoundingClientRect(), c = l.querySelector('input').getBoundingClientRect(); return getComputedStyle(l).display === 'flex' && c.left >= n.right - 1 && c.top < n.bottom; }));
+  check('com a busca, os campos continuam ao lado do nome', await lado());
   await a.page.fill('.gv-q[data-id="card2_cartola"]', '2');
   await a.page.fill('#gv-busca', '');
   const b2 = await a.page.evaluate(() => ({ n: [...document.querySelectorAll('.gv-linha')].filter(l => l.style.display !== 'none').length, cupim: document.querySelector('.gv-q[data-id="card2_pastel_de_cupim"]').value }));
   check('limpando a busca volta tudo, e o que foi digitado antes continua (pastel de cupim 7)', b2.n === 7 && b2.cupim === '7', b2);
+  check('e sem a busca também', await lado());
 
   const tot = await a.page.evaluate(() => document.getElementById('gv-tot').innerText.replace(/\s+/g, ' '));
   check('a conta ao vivo das carnes não muda com os itens novos (carne de sol 5,6 kg · Coca 30 · chopp 7 L)', /Carne de Sol: 5,6 kg/.test(tot) && /Coca-Cola: 30 un/.test(tot) && /Chopp claro: 7,0 L/.test(tot), tot);
