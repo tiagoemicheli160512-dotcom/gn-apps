@@ -302,7 +302,7 @@
     return '<div class="ini-t">Todo dia</div>' + dia.map(item).join('') + '<div class="ini-t" style="margin-top:20px">Toda semana</div>' + sem.map(item).join('') +
       '<button type="button" class="ini-bt" data-ini="tudo" aria-expanded="' + S.tudo + '" style="margin:14px 0">' + (S.tudo ? 'Esconder as outras ' + n + ' abas' : 'Ver tudo: mais ' + n + ' abas') + '</button>' +
       (S.tudo ? '<div class="ini-bl"><button type="button" class="ini-l" data-ini="topo"><span class="i">📋</span><span class="x"><b>Acompanhamento</b><small>Alertas, fechamento da semana, férias e visitas do dia.</small></span></button></div>' + resto +
-        '<p class="ini-x">Já pegou o jeito? Desligue e veja o Painel completo. Para ligar de novo, abra o ❔ Guia.</p><button type="button" class="ini-bt" data-ini="desligar">Desligar o modo iniciante</button>' : '');
+        '<p class="ini-x">Já pegou o jeito? Desligue e veja o Painel completo. Para ligar de novo, abra a 🛟 Ajuda, em Painel.</p><button type="button" class="ini-bt" data-ini="desligar">Desligar o modo iniciante</button>' : '');
   }
   function cabecalho() {
     return '<div class="ini-v"><button type="button" data-ini="voltar">‹ ' + (S.passo == null ? 'Abas' : 'Roteiro') + '</button>' +
