@@ -2822,3 +2822,13 @@ Padrão das suítes antigas = 'antigo'. Teste: `e2e_manut_inv_enxutos.js`.
 Home › 📅 Ano × ano passado (`gn-ano-ano.js`), que compara os mesmos dias da semana; aqui era dia contra dia e os números brigavam. Semanal e relatório iguais.
 Corrigido junto: duas cargas ao mesmo tempo dobravam a venda do mês (os mapas são zerados de novo depois da espera).
 `gn_ck_gestao = 'antigo'` traz de volta (padrão das suítes antigas). Teste: `e2e_checklist_gestao_sem_ano.js`.
+
+## ↻ Atualizar da Página Inicial e do Painel (desde 02/01/2027)
+
+Pedido do dono: "era para puxar todas as informações sempre, 100%. Só que às vezes não acontece". O botão refazia só uma parte (para o gerente, nenhum
+cartão) e voltava ao normal sem dizer se a internet falhou. Agora `public/gn-home-atualizar.js` recarrega a página e volta na mesma loja, aba, período e altura.
+- Confere a internet antes: sem ela, nada muda na tela. No fim diz "Atualizado às HH:MM" ou quantas partes não vieram; nunca "atualizado" com falha.
+- Pergunta se há coisa digitada, gravação no ar ou notas do Google lidas e não salvas (`perde`). Tela nova que guarda algo só na memória: pôr ali.
+- Resposta guardada por minutos sai junto (`GUARDADOS`): cache novo de trava entra nessa lista. Nunca pôr fila ou rascunho nela.
+- Não escrever no botão: no celular ele é só o ícone, e a palavra de volta cortava o nome da pessoa.
+Teste: `e2e_home_atualizar.js`.

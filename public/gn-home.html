@@ -677,6 +677,7 @@
 <script src="gn-home-folha.js"></script>
 <script src="gn-push-lembrete.js"></script>
 <script src="gn-versao-nova.js"></script>
+<script src="gn-home-atualizar.js"></script>
 <script src="gn-sem-rede.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <!-- Letras maiores no celular: por último no <head>, depois de todos os estilos. -->
@@ -697,7 +698,7 @@
   <div id="sb-modules" style="flex:1;overflow-y:auto;padding-bottom:8px"></div>
   <div class="sbn-footer">
     <button class="sbn-sair" id="sbn-btn-instalar" onclick="instalarApp()" style="display:none;margin-bottom:6px;border-color:rgba(250,204,21,.45);color:var(--cor)">⬇ Instalar app</button>
-    <button class="sbn-sair" id="sbn-btn-atualizar" onclick="forcarAtualizacao()" style="margin-bottom:6px;border-color:var(--t4)">↻ Atualizar app</button>
+    <button class="sbn-sair" id="sbn-btn-atualizar" onclick="forcarAtualizacao()" style="margin-bottom:6px;border-color:var(--t4)">↻ Atualizar</button>
     <button class="sbn-sair" onclick="doLogout()">Sair</button>
   </div>
 </nav>
@@ -729,7 +730,7 @@
     <button class="hdr-chave" id="hdr-bell" onclick="_abrirNotificacoes()" title="Notificações" style="position:relative">🔔<span id="hdr-bell-badge" style="display:none;position:absolute;top:-3px;right:-4px;background:#ef4444;color:#fff;font-size:9px;font-weight:800;line-height:1;border-radius:999px;padding:2px 4px;min-width:14px;text-align:center">0</span></button>
     <button class="hdr-chave" data-botao-tema onclick="gnTrocarTema()" title="Mudar pro tema escuro">🌙</button>
     <button class="hdr-chave" onclick="abrirTrocarSenha()" title="Trocar login e senha">🔑</button>
-    <button class="hdr-sair" id="btn-atualizar" onclick="forcarAtualizacao()" title="Forçar atualização do app" aria-label="Atualizar o app" style="font-size:11px">↻<span class="hdr-lbl"> Atualizar</span></button>
+    <button class="hdr-sair" id="btn-atualizar" onclick="forcarAtualizacao()" title="Atualizar tudo" aria-label="Atualizar tudo" style="font-size:11px">↻<span class="hdr-lbl"> Atualizar</span></button>
     <button class="hdr-sair" id="btn-instalar" onclick="instalarApp()" title="Instalar app na tela inicial" style="display:none;color:var(--cor);border-color:rgba(250,204,21,.45);font-size:11px">⬇ Instalar</button>
     <button class="hdr-sair" onclick="doLogout()">Sair</button>
   </header>
@@ -10035,6 +10036,7 @@ if (session && (session.loja === 'GERAL' || !!(session.permissoes||{}).master)) 
 // causa disso) e mordeu de novo a cada variável nova de card. Chamar no fim resolve a
 // classe inteira: quando _bootPrimeiraTela() roda, não existe mais TDZ nenhum.
 function _bootPrimeiraTela() {
+  if (window.gnHomeAtualizar) gnHomeAtualizar.antes();   // voltando do ↻: mesmo período
   if (session) {
     const _unico = _appUnicoPermitido(session);
     if (_unico) {
@@ -10150,56 +10152,7 @@ function _refreshPermUI(sess) {
   _renderBotNav(sess, isMaster);
 }
 
-// ── FORCE UPDATE ──────────────────────────────────────────────────────────────
-// Recarrega apenas os DADOS da tela atual — nunca toca em visibilidade de
-// elementos nem chama showHome. Isso evita qualquer risco de sumir o dashboard.
-async function forcarAtualizacao() {
-  if (!session) return;
-  const btns = [document.getElementById('btn-atualizar'), document.getElementById('sbn-btn-atualizar')];
-  btns.forEach(b => { if (b) { b.textContent = '⟳'; b.disabled = true; } });
-
-  // Recarrega dados conforme a vista atual — sem chamar showHome
-  const isMaster = session.loja === 'GERAL' || !!(session.permissoes||{}).master;
-  if (isMaster && !masterLoja && _podeVerPainelGestao(session)) {
-    // Vista "Todas as lojas": garante visibilidade do painel e recarrega dados
-    const dashEl = document.getElementById('dash-section');
-    if (dashEl) dashEl.style.display = 'block'; // força visível caso tenha sumido por qualquer motivo
-    _dashFat = null; _dashFatPrev = null;
-    _dashLoading = false; // reseta guard para permitir nova carga mesmo se anterior travou
-    renderDashboard();
-    _loadDashAll();
-    _iniciarPollVisitasHoje();
-    _renderHealthChips();
-  } else if (isMaster && masterLoja) {
-    // Vista loja específica: recarrega chips da loja
-    _loadLojaHealthChips(masterLoja);
-    _renderAcessosHoje(masterLoja);
-  }
-  loadBadges(session, isMaster);
-
-  // Reabilita botões imediatamente (dados carregam em background)
-  btns.forEach(b => { if (b) { b.textContent = b.id === 'sbn-btn-atualizar' ? '↻ Atualizar app' : '↻ Atualizar'; b.disabled = false; } });
-
-  // Atualiza permissões em background (usa _refreshPermUI, nunca showHome)
-  fetch(`${SB_URL}/rest/v1/gn_usuarios_publico?id=eq.${session.id}&ativo=eq.true&select=id,nome,loja,cargo,permissoes`,
-    { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } })
-  .then(r => r.json()).then(data => {
-    if (!data || !data.length) return;
-    const u = data[0];
-    const localMetas = (session.permissoes||{}).dashboard_metas;
-    const stripMeta = p => { const c = Object.assign({}, p||{}); delete c.dashboard_metas; return c; };
-    const changed = JSON.stringify(stripMeta(session.permissoes)) !== JSON.stringify(stripMeta(u.permissoes))
-                 || session.nome !== u.nome || session.cargo !== u.cargo;
-    if (changed) {
-      session.permissoes = u.permissoes || {};
-      if (localMetas && !session.permissoes.dashboard_metas) session.permissoes.dashboard_metas = localMetas;
-      session.nome  = u.nome;
-      session.cargo = u.cargo;
-      gnGuardar(SESSION_KEY, JSON.stringify(session));
-      _refreshPermUI(session);
-    }
-  }).catch(() => {});
-}
+// O botão ↻ (forcarAtualizacao) mora em gn-home-atualizar.js desde 02/01/2027.
 
 // ── THEME ─────────────────────────────────────────────────────────────────────
 function setTheme(loja) {
