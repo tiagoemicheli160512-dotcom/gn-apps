@@ -17,7 +17,7 @@
 (function () {
   'use strict';
   if (window.gnNotaFoto) return;
-  var REGRA = { desde: '2027-01-11', tudoDesde: '2027-01-11', fora: ['maglia'], diasAntes: 2, janela: 120, espera: 5000 };
+  var REGRA = { desde: '2027-01-02', tudoDesde: '2027-01-02', fora: ['maglia'], diasAntes: 2, janela: 120, espera: 5000 };
   var CARNES = [207, 209, 392, 237];
   var MOTIVOS = ['Câmera do celular não funciona', 'O motorista levou a nota', 'Nota rasgada ou apagada', 'Outro motivo'];
   var LADO = 1600, TESTE = window.name === 'gn-teste';

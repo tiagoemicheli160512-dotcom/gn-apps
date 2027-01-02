@@ -1,5 +1,5 @@
 // Foto da nota na Entrega e número de nota já usado (dono, 28/12/2026). gn-nota-foto.js.
-// Aviso do número: todas menos a Maglia, já. Foto obrigatória: todos os itens, a partir de 11/01/2027. O código de barras: e2e_nota_codigo.js.
+// Aviso do número: todas menos a Maglia, já. Foto obrigatória: todos os itens, a partir de 02/01/2027. O código de barras: e2e_nota_codigo.js.
 // Dados inventados. Servido por http: o IndexedDB guarda a foto entre uma abertura e outra.
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
@@ -62,10 +62,10 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   const ver = page => page.evaluate(() => { const m = document.getElementById('modalNotaEntrega'), t = i => ((document.getElementById(i) || {}).innerText || '').replace(/\s+/g, ' ').trim(); return { aberto: !!m, caixa: t('nf-caixa'), usada: t('nf-usada'), erro: t('notaEntregaErro'), seguiu: window.__seguiu, nota: _epNotaGet('FRIGO'), obs: _epNotaGet('FRIGO') && _epObsRecebimento(_epNotaGet('FRIGO')) }; });
   const fila = page => page.evaluate(() => gnNotaFoto.fila().then(l => l.length));
 
-  // ── Antes de 11/01: só o aviso do número ──
+  // ── Antes de 02/01: só o aviso do número ──
   let p = await abrir('2026-12-28'), r;
   hist = []; await nova(p); r = await ver(p);
-  check('antes de 11/01 a loja não vê a foto', r.aberto && r.caixa === '', r);
+  check('antes de 02/01 a loja não vê a foto', r.aberto && r.caixa === '', r);
   await por(p, '7654321'); await salvar(p); r = await ver(p);
   check('número novo: salva com um toque só e segue para a confirmação', !r.aberto && r.seguiu.length === 1 && !r.obs, r);
   hist = [REC('7.654.321', 'FRIGO', 27, 'Carne de Sol', 100), REC('7654321', 'FRIGO', 27, 'Carne Seca', 20)];
@@ -89,7 +89,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   check('o mestre já vê a foto antes da data', /Tirar foto da nota/.test(r.caixa), r);
   check('nenhum erro de JavaScript (antes da data)', p._erros.length === 0, p._erros); await p.context().close();
 
-  // ── A partir de 11/01 ──
+  // ── A partir de 02/01 ──
   p = await abrir('2027-01-12'); reg = []; sobe = [];
   await nova(p); await por(p, '5551234'); await salvar(p); r = await ver(p);
   check('carne sem foto: não salva e diz o que falta', r.aberto && /Falta a foto/.test(r.erro) && r.seguiu.length === 0, r);

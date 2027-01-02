@@ -1618,8 +1618,8 @@ nota de novembro). Tudo em `public/gn-nota-foto.js`, dentro da tela "Nota fiscal
 - **Número já usado: só aviso.** Mesmo número em outro dia (2 a 120 dias antes; número de até 4 dígitos, só no mesmo fornecedor).
   O segundo toque em Salvar segue, e a observação ganha `NÚMERO DE NOTA JÁ USADO EM…, CONFERIDO`. Em 2+ dias é quase sempre inventado
   ("1234"): a frase ensina a marcar nota manual. De 23/11 a 28/12, 66 de 1.158 notas repetiram.
-- **Foto obrigatória a partir de 11/01/2027** (`REGRA.desde`), uma por nota, de **todos os itens** (`REGRA.tudoDesde`, decisão do dono em 02/01/2027;
-  era só carne). O mestre já vê. Trocou o número = foto nova.
+- **Foto obrigatória desde 02/01/2027** (`REGRA.desde`), uma por nota, de **todos os itens** (`REGRA.tudoDesde`; o dono antecipou de 11/01 para
+  testar com as lojas e ir corrigindo; era só carne). Para dar um passo atrás: pôr as duas datas para frente. Trocou o número = foto nova.
 - **O número entra sozinho** (`public/gn-nota-codigo.js`): lê o código de barras da foto original, antes de encolher. A chave tem 44 algarismos e um
   dígito que confere os outros; a que não fecha nunca vira número. Traz número, CNPJ e mês, **não** traz valor nem dia. Não leu = "Foto do código" (a foto
   da folha fica) ou digitar. Duas notas = duas fotos, cada uma guardada com o número dela.

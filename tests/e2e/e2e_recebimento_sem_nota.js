@@ -22,6 +22,7 @@ const check = (n, c) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n); c ? ok++ :
 (async () => {
   const browser = await chromium.launch({ executablePath: CAMINHOS.CHROMIUM });
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 900 } });
+  await require('../_env').fixarRelogio(ctx, '2026-12-28T15:00:00Z');   // antes da foto obrigatória da nota (e2e_nota_foto.js): aqui o assunto é o número
   await ctx.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   await ctx.route('https://cdn.jsdelivr.net/**', r => r.abort());
   const page = await ctx.newPage();
