@@ -57,7 +57,7 @@ const LEITURA_RPC = /rpc\/(gn_nf_tokens|gn_caixa_bandeiras_dif|gn_cartoes_ativos
   // ── 2) O trecho em todos os apps, antes de qualquer script ──────────────────
   const apps = fs.readdirSync(CAMINHOS.pub('')).filter(f => /^gn-.*\.html$/.test(f) && f !== 'gn-testar-travas.html');
   const sem = apps.filter(f => { const h = fs.readFileSync(CAMINHOS.pub(f), 'utf8'), i = h.search(/<script/i); return h.slice(i, i + 200).indexOf("window.name==='gn-teste'") < 0 || h.slice(i, i + 200).indexOf('__gnTeste.iniciar(window)') < 0; });
-  check('os ' + apps.length + ' apps têm a proteção como 1º script', apps.length === 13 && sem.length === 0, sem);
+  check('os ' + apps.length + ' apps têm a proteção como 1º script', apps.length === 14 && sem.length === 0, sem);
 
   // ── 3) A ficha ──────────────────────────────────────────────────────────────
   const A = await novo('mestre'), p = A.page;
