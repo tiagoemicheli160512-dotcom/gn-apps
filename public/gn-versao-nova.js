@@ -254,6 +254,8 @@
     tentar: tentar,
     voltouRede: function () { motivoRede = true; pendente = true; tentar('rede'); },
     motivoParaEsperar: function () { return motivoParaEsperar(Date.now() - ultimaInteracao); },
+    // O que se perderia numa recarga pedida pela pessoa: 'digitado', 'salvando' ou ''. (gn-home-atualizar.js)
+    porSalvar: function () { return temDigitado() ? 'digitado' : (escritasNoAr > 0 || chama('gnVersaoOcupadoExtra') || chama('gnDeployOcupadoExtra')) ? 'salvando' : ''; },
     estado: function () {
       return { ativo: ativo, app: app, base: base, pendente: pendente, escritasNoAr: escritasNoAr,
                ociosoMs: Date.now() - ultimaInteracao, faixa: !!document.getElementById('gn-versao-nova-faixa') };
