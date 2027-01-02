@@ -326,6 +326,7 @@ summary.loja-card-header::-webkit-details-marker{display:none}
 </style>
 <script src="gn-armazenamento.js"></script>
 <script src="gn-lojas-config.js"></script>
+<script src="gn-leitura.js"></script>
 <script src="gn-travas-registro.js"></script>
 <script src="gn-cartao.js"></script>
 <script src="gn-escala-acesso.js"></script>
@@ -693,7 +694,8 @@ function getWDComFallback(allData, semIdx) {
 async function _rhEscalaDaLoja(comKey) {
   const rows = await gnFetchJson(`${SUPA_URL}/rest/v1/gn_comissoes?loja=eq.${encodeURIComponent(comKey)}&select=all_data`,
     { apikey: SUPA_KEY, Authorization: 'Bearer ' + SUPA_KEY }, 'rh:escala', null, { gnJunto: true, gnRev: true, gnBuscar: _dbFetchComTimeout });
-  return rows && rows.length ? { data: rows[0], error: null } : { data: null, error: { message: 'falha ao ler a Escala' } };
+  if (!rows) return { data: null, error: { message: 'falha ao ler a Escala' } };
+  return { data: rows[0] || null, error: null };
 }
 // Só as semanas pedidas da Escala, no mesmo formato de sempre ({ loja, all_data: { "50": {…} } }). A linha inteira das
 // lojas tem ~11 MB. As aspas no número são obrigatórias: sem elas o banco lê como posição de lista e devolve vazio.
@@ -882,7 +884,7 @@ async function carregarOperacoes() {
     _rhEscalaSemanas(semanas),
   ]);
 
-  S.opCaixa = resCaixa.data || [];
+  S.opCaixa = _lido(resCaixa) || [];
   S.comissoesData = {};
   escala.forEach(r => { S.comissoesData[r.loja] = r.all_data; });
 }
@@ -917,8 +919,7 @@ async function carregarFinanceiro() {
     .gte('data', ini).lte('data', fim)
     .order('data').order('loja').order('turno');
   if (S.finLoja) { const _lo=LOJAS.find(l=>l.chkKey===S.finLoja); q=q.eq('loja',_lo?_lo.userKey:S.finLoja); }
-  const { data: caixaData } = await q;
-  S.caixaSemana = caixaData || [];
+  S.caixaSemana = _lido(await q) || [];
 
   // Comprovantes, despesas, suprimentos e gorjetas
   S.caixaComprovantes = {};
@@ -958,10 +959,10 @@ async function carregarFinanceiro() {
     const ini1f = isoDate(new Date(S.finSemana.getTime() + 86400000)); // terça (fuso UTC)
     let qf = db.from('gn_comissao_foto').select('*').in('semana_ini', [ini, ini1f]);
     if (S.finLoja) qf = qf.eq('loja', S.finLoja);
-    const { data: fotos, error: fErr } = await qf;
-    if (fErr && fErr.code === '42P01') { S.comissaoFotoSuportado = false; }
-    else { S.comissaoFotos = fotos || []; S.comissaoFotoSuportado = true; }
-  } catch(_) { S.comissaoFotoSuportado = false; }
+    const rf = await qf;
+    if (rf.error && rf.error.code === '42P01') { S.comissaoFotoSuportado = false; }
+    else { S.comissaoFotos = _lido(rf) || []; S.comissaoFotoSuportado = true; }
+  } catch(e) { if (e.leitura) throw e; S.comissaoFotoSuportado = false; }
 
   // Fotos do Caixa do Sistema — hoje vêm direto de gn_caixa_fechamento.foto_sistema (por turno).
   // Este objeto guarda só o fallback de fotos antigas (tiradas antes da mudança pro app Caixa),
@@ -970,17 +971,16 @@ async function carregarFinanceiro() {
 
   // Conferências de caixa (gn_lojas.all_data.caixa_conferencias) — ligadas ao fechamento
   S.caixaConferencias = {};
+  // Sem saber o que já foi conferido, a aba não abre: o caixa pronto voltava em branco, e finalizar gravava por cima.
   if (S.caixaSemana.length > 0) {
-    try {
       const comKeys = [...new Set(
         S.caixaSemana.map(r => LOJAS.find(l => l.userKey === r.loja)?.comKey).filter(Boolean)
       )];
-      const { data: lojaConfs } = await db.from('gn_lojas').select('loja,' + gnCampos('caixa_conferencias')).in('loja', comKeys);
+      const lojaConfs = _lido(await db.from('gn_lojas').select('loja,' + gnCampos('caixa_conferencias')).in('loja', comKeys));
       gnComAllData(lojaConfs || []).forEach(lr => {
         const confs = lr.all_data?.caixa_conferencias || {};
         Object.entries(confs).forEach(([fid, conf]) => { S.caixaConferencias[fid] = conf; });
       });
-    } catch(_) {}
   }
 
   // Fotos do caixa do sistema — carrega SEMPRE para todas as lojas (independente de ter fechamento)
@@ -988,7 +988,7 @@ async function carregarFinanceiro() {
     const fotoKeys = S.finLoja
       ? [LOJAS.find(l => l.chkKey === S.finLoja)?.comKey].filter(Boolean)
       : LOJAS.map(l => l.comKey);
-    const { data: lojaFotos } = await db.from('gn_lojas').select('loja,' + gnCampos('fotos_caixa_sistema')).in('loja', fotoKeys);
+    const lojaFotos = _lido(await db.from('gn_lojas').select('loja,' + gnCampos('fotos_caixa_sistema')).in('loja', fotoKeys), true);
     gnComAllData(lojaFotos || []).forEach(lr => {
       const lojaObj = LOJAS.find(l => l.comKey === lr.loja);
       if (!lojaObj) return;
@@ -1000,7 +1000,7 @@ async function carregarFinanceiro() {
     // Fallback: linhas antigas escritas com userKey em vez de comKey
     const oldKeyLojas = LOJAS.filter(l => l.comKey !== l.userKey);
     if (oldKeyLojas.length > 0) {
-      const { data: oldRows } = await db.from('gn_lojas').select('loja,' + gnCampos('fotos_caixa_sistema')).in('loja', oldKeyLojas.map(l => l.userKey));
+      const oldRows = _lido(await db.from('gn_lojas').select('loja,' + gnCampos('fotos_caixa_sistema')).in('loja', oldKeyLojas.map(l => l.userKey)), true);
       gnComAllData(oldRows || []).forEach(lr => {
         const lojaObj = LOJAS.find(l => l.userKey === lr.loja);
         if (!lojaObj) return;
@@ -1011,7 +1011,7 @@ async function carregarFinanceiro() {
         });
       });
     }
-  } catch(_) {}
+  } catch(e) { if (e.leitura) throw e; }
 
   // Bandas do dia (gn_trios_agenda) — cachê/consumação para exibir no fechamento
   S.trioBandas = {};
@@ -1019,10 +1019,11 @@ async function carregarFinanceiro() {
     const lojasEscopo = S.finLoja ? LOJAS.filter(l => l.chkKey === S.finLoja) : LOJAS;
     const trioSlugs = [...new Set(lojasEscopo.map(l => trioLojaSlug(l.comKey)).filter(Boolean))];
     if (trioSlugs.length > 0) {
-      const { data: trios, error: trioErr } = await db.from('gn_trios_agenda')
+      const rt = await db.from('gn_trios_agenda')
         .select('loja,data,horario_inicio,artista,cache,couver_valor,presenca_confirmada,banda_nao_veio,banda_nao_veio_motivo')
         .gte('data', ini).lte('data', fim).in('loja', trioSlugs);
-      if (!trioErr) {
+      const trios = _lido(rt, true);
+      if (!rt.error) {
         (trios || []).forEach(t => {
           const lojaObj = lojasEscopo.find(l => trioLojaSlug(l.comKey) === t.loja);
           if (!lojaObj) return;
@@ -1032,7 +1033,7 @@ async function carregarFinanceiro() {
         });
       }
     }
-  } catch(_) { S.trioBandas = {}; }
+  } catch(e) { if (e.leitura) throw e; S.trioBandas = {}; }
 
   // Consumação da banda (checklist_diario.banda) — lançada no fechamento do caixa
   // (app Check-list), já com a franquia de consumação aplicada (mesma constante/lógica
@@ -1042,15 +1043,15 @@ async function carregarFinanceiro() {
   S.bandaChecklist = {};
   try {
     const lojasEscopo = S.finLoja ? LOJAS.filter(l => l.chkKey === S.finLoja) : LOJAS;
-    const { data: bandaRows } = await db.from('checklist_diario').select('loja,data_operacao,banda')
+    const bandaRows = _lido(await db.from('checklist_diario').select('loja,data_operacao,banda')
       .gte('data_operacao', ini).lte('data_operacao', fim)
-      .in('loja', lojasEscopo.map(l => l.chkKey));
+      .in('loja', lojasEscopo.map(l => l.chkKey)), true);
     (bandaRows || []).forEach(r => {
       if (!r.banda || !r.banda.nome || !r.banda.nome.trim()) return;
       const lojaObj = lojasEscopo.find(l => l.chkKey === r.loja);
       if (lojaObj) S.bandaChecklist[`${lojaObj.userKey}|${r.data_operacao}`] = r.banda;
     });
-  } catch(_) { S.bandaChecklist = {}; }
+  } catch(e) { if (e.leitura) throw e; S.bandaChecklist = {}; }
 }
 
 // ══════════════════════════════════════════════
@@ -1070,7 +1071,8 @@ async function carregarComparativo() {
   ]);
   // Prefere entrada da segunda quando há dois registros para a mesma loja
   const fotoMap = {};
-  (resFotos.data || []).forEach(f => {
+  _lido(resLojas);
+  (_lido(resFotos) || []).forEach(f => {
     if (!fotoMap[f.loja] || f.semana_ini === ini) fotoMap[f.loja] = f;
   });
   S.compFotos = Object.values(fotoMap);
@@ -1100,6 +1102,7 @@ async function carregarRH() {
     db.from('gn_banco_horas').select('mes,registros').eq('loja', loja.chkKey),
     _rhEscalaDaLoja(loja.comKey),
   ]);
+  _lido(resBH); _lido(resCom);
   const configRow = (resBH.data || []).find(r => r.mes === 'CONFIG');
   S.bhConfig = configRow?.registros || null;
   S.bancoHoras = (resBH.data || []).filter(r => r.mes !== 'CONFIG');
@@ -2239,19 +2242,14 @@ function _fmtDetalhesAuditoriaRH(acao, d) {
 }
 
 async function carregarAuditoria() {
-  try {
-    let q = db.from('gn_rh_auditoria').select('*').order('criado_em', { ascending: false }).limit(150);
-    if (S.audLoja) q = q.eq('loja', S.audLoja);
-    const { data, error } = await q;
-    if (error) throw error;
-    S.auditoriaData = data || [];
-  } catch(e) { S.auditoriaData = []; }
+  let q = db.from('gn_rh_auditoria').select('*').order('criado_em', { ascending: false }).limit(150);
+  if (S.audLoja) q = q.eq('loja', S.audLoja);
+  S.auditoriaData = _lido(await q) || [];
 }
 
 function filtrarAudLoja(display) {
   S.audLoja = display;
-  $('content').innerHTML = `<div class="empty"><div class="spin"></div></div>`;
-  carregarAuditoria().then(renderAuditoria);
+  return renderContent();
 }
 
 function renderAuditoria() {
@@ -2763,8 +2761,7 @@ async function _admPatch(id, patch) {
   const { error } = await db.from('gn_admissoes')
     .update({ ...patch, atualizado_em: new Date().toISOString() }).eq('id', id);
   if (error) { alert('Não salvou: ' + error.message); return; }
-  await carregarAdmissoes();
-  renderAdmissoes();
+  await renderContent(true);
 }
 const _admQuem = () => (S.usuario && S.usuario.nome) || '';
 function admissaoCiencia(id)      { _admPatch(id, { visto_rh_em: new Date().toISOString(), visto_rh_por: _admQuem() }); }
@@ -3114,37 +3111,100 @@ async function confirmarAvariaRH(lojaKey, avId) {
 
     _logAuditoriaRH('CONFIRMAR_AVARIA', lojaKey, { insumo: av.insumo, valor: av.valorTotal });
     toast('✅ Pagamento confirmado pelo RH!', 'ok');
-    await carregarAvarias();
-    renderAvarias();
+    await renderContent(true);
   } catch(e) {
     toast('Erro: ' + e.message, 'err');
   }
 }
 
-function renderContent() {
-  $('content').innerHTML = `<div class="empty"><div class="spin"></div></div>`;
-  Promise.resolve().then(async () => {
-    try {
-      if (S.tab === 'operacoes')    { await carregarOperacoes();    renderOperacoes();    }
-      if (S.tab === 'financeiro')  { await carregarFinanceiro();  renderFinanceiro();   }
-      if (S.tab === 'despesas')   { await carregarDespesas();    renderDespesas();     }
-      if (S.tab === 'rh')          { await carregarRH();          renderRH();           }
-      if (S.tab === 'admissoes')   { await carregarAdmissoes();   renderAdmissoes();    }
-      if (S.tab === 'comparativo') { await carregarComparativo(); renderComparativo();  }
-      if (S.tab === 'avarias')     { await carregarAvarias();     renderAvarias();      }
-      if (S.tab === 'documentos') { await carregarDocumentos(); renderDocumentos();   }
-      if (S.tab === 'dossie')      { await carregarDossie();      renderDossie();       }
-      if (S.tab === 'vencimentos'){ await carregarVencimentos(); renderVencimentos();  }
-      if (S.tab === 'ferias')     { await carregarFerias();      renderFerias();       }
-      if (S.tab === 'auditoria')  { await carregarAuditoria();   renderAuditoria();    }
-      if (S.tab === 'guia')      { renderGuia();                                       }
-    } catch(e) {
-      $('content').innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div><div class="empty-text">Erro ao carregar: ${e.message}</div></div>`;
-    }
-  });
+// A leitura falhou? Erro, e nada de "nenhum" nem R$ 0,00 (02/01/2027, pedido do dono). supabase-js não lança erro de
+// rede: devolve { data: null, error }. `brando`: parte acessória; recusa do banco (com código) segue sem ela, queda de
+// internet não.
+function _lido(r, brando) {
+  if (r && r.error && !(brando && r.error.code)) { const e = new Error(r.error.message || 'falha ao ler o banco'); e.leitura = true; throw e; }
+  return r ? r.data : null;
 }
+// Cada aba: quem lê, quem desenha, o que a escolha da pessoa muda (par) e onde a leitura fica guardada (dados).
+// Aba nova que lê o banco entra aqui. O que a leitura troca em S e não estiver em `dados` fica pela metade quando a internet cai.
+const RH_LEITURA = {
+  operacoes:   { le: () => carregarOperacoes(),   des: () => renderOperacoes(),   par: ['opMode','opData'], dados: ['opCaixa','comissoesData'] },
+  financeiro:  { le: () => carregarFinanceiro(),  des: () => renderFinanceiro(),  par: ['finLoja','finSemana'],
+                 dados: ['caixaSemana','caixaComprovantes','caixaDespesas','caixaSuprimentos','caixaGorjetas','finIncompleto','comissaoFotos','comissaoFotoSuportado','fotosCaixaSistema','caixaConferencias','trioBandas','bandaChecklist'] },
+  despesas:    { le: () => carregarDespesas(),    des: () => renderDespesas(),    par: ['despMode','despData'], dados: ['despIni','despFim','despLista'] },
+  rh:          { le: async () => { await carregarRH(); if (S.rhSetorTodas) await carregarSetorTodasLojas(); }, des: () => renderRH(),
+                 par: ['rhLoja','rhSemana','rhSetorTodas'], dados: ['bhConfig','bancoHoras','presencaSemana','_setorTodasPorLoja'] },
+  admissoes:   { le: () => carregarAdmissoes(),   des: () => renderAdmissoes(),   par: [], dados: ['admissoes'] },
+  comparativo: { le: () => carregarComparativo(), des: () => renderComparativo(), par: ['compSemana'], dados: ['compFotos','compComissoes','compOk'] },
+  avarias:     { le: () => carregarAvarias(),     des: () => renderAvarias(),     par: [], dados: ['avariasData'] },
+  documentos:  { le: () => carregarDocumentos(),  des: () => renderDocumentos(),  par: [], dados: ['documentos'] },
+  dossie:      { le: () => carregarDossie(),      des: () => renderDossie(),      par: ['dossLoja'],
+                 dados: ['dossComData','dossBH','dossBHPeriodo','dossBHFuncs','dossAvaliacoesColab','dossArquivados'] },
+  vencimentos: { le: () => carregarVencimentos(), des: () => renderVencimentos(), par: [], dados: ['vencimentosData'] },
+  ferias:      { le: () => carregarFerias(),      des: () => renderFerias(),      par: [], dados: ['feriasData'] },
+  auditoria:   { le: () => carregarAuditoria(),   des: () => renderAuditoria(),   par: ['audLoja'], dados: ['auditoriaData'] },
+};
+const _rhBoa = {};       // aba → { ch, par } da última leitura que deu certo (é o que está em S)
+const _rhFila = {};      // uma leitura por vez em cada aba: a atrasada não entra por cima da nova
+let _rhVez = 0, _rhErro = '';
+const _rhPega = ks => Object.fromEntries(ks.map(k => [k, S[k] instanceof Date ? new Date(S[k]) : S[k]]));
+function _rhChave(tab) {
+  const d = RH_LEITURA[tab];
+  return d ? tab + '|' + d.par.map(k => { const v = S[k]; return v instanceof Date ? isoDate(v) : v && v.comKey ? v.comKey : String(v == null ? '' : v); }).join('|') : tab;
+}
+// Lê uma aba sem desenhar. Falhou: S volta ao que era, inteiro. Devolve true, false ou null (outra leitura entrou na frente).
+function _rhLer(tab, vale) {
+  const d = RH_LEITURA[tab];
+  const vez = (_rhFila[tab] || Promise.resolve()).then(async () => {
+    if (vale && !vale()) return null;
+    const antes = _rhPega(d.dados);
+    try {
+      await d.le();
+      // Veio pela metade e a tela tinha tudo: fica a de antes, com a hora.
+      if (tab === 'financeiro' && S.finIncompleto && !antes.finIncompleto && _rhBoa[tab] && _rhBoa[tab].ch === _rhChave(tab)) throw new Error('fetch: detalhe dos caixas');
+    }
+    catch (e) { Object.assign(S, antes); gnLeitura.falhou(_rhChave(tab)); _rhErro = _rhRede(e) ? '' : String(e.message || e).slice(0, 160); return false; }
+    // Detalhe dos caixas que não chegou (#fin-incompleto) tem o aviso próprio e também não conta como lido.
+    if (!(tab === 'financeiro' && S.finIncompleto)) gnLeitura.ok(_rhChave(tab));
+    _rhBoa[tab] = { ch: _rhChave(tab), par: _rhPega(d.par) };
+    return true;
+  });
+  _rhFila[tab] = vez.catch(() => {});
+  return vez;
+}
+const _rhRede = e => e.name === 'AbortError' || /fetch|network|load failed|abort|tempo|falha ao ler/i.test(e.message || '');
+// O aviso fica preso ao conteúdo: abrir um cartão redesenha a aba e ele tiraria o "não deu para atualizar" de cima de número velho.
+function _rhAviso() {
+  const c = $('content'), ch = _rhChave(S.tab);
+  if (!c || !RH_LEITURA[S.tab] || !gnLeitura.de(ch).falhou || c.querySelector('.gn-leitura-aviso,.spin')) return;
+  const boa = _rhBoa[S.tab], outra = boa && boa.ch !== ch;
+  const em = boa && !outra ? gnLeitura.de(ch).em : null;
+  c.insertAdjacentHTML('afterbegin', gnLeitura.html(em, 'recarregar()'));
+  const a = c.querySelector('.gn-leitura-aviso');
+  if (outra) a.insertAdjacentHTML('beforeend', '<button type="button" onclick="_rhVoltar()" style="background:none;border:1px solid rgba(245,158,11,.6);border-radius:9px;padding:9px 13px;font-size:13px;font-weight:700;color:inherit;cursor:pointer">← Voltar ao que eu via</button>');
+  if (_rhErro) a.insertAdjacentHTML('beforeend', '<div style="flex-basis:100%;font-size:11.5px;opacity:.8">O banco respondeu: ' + esc(_rhErro) + '</div>');
+}
+function _rhDesenhar(tab) {
+  if (_rhBoa[tab] && _rhBoa[tab].ch === _rhChave(tab)) {
+    try { RH_LEITURA[tab].des(); }
+    catch (e) { $('content').innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div><div class="empty-text">Erro ao mostrar: ${esc(e.message)}</div></div>`; }
+  } else $('content').innerHTML = '';
+  _rhAviso();
+}
+function _rhVoltar() {   // a semana ou a loja nova não abriu: volta pra que estava na tela, dizendo que é de antes
+  const boa = _rhBoa[S.tab]; if (!boa) return;
+  Object.assign(S, boa.par); gnLeitura.falhou(_rhChave(S.tab)); _rhDesenhar(S.tab);
+}
+// `quieto`: sem a tela de "carregando" (depois de gravar, a lista não pisca).
+function renderContent(quieto) {
+  const tab = S.tab, minha = ++_rhVez, vale = () => minha === _rhVez && S.tab === tab;
+  if (!RH_LEITURA[tab]) { if (tab === 'guia') renderGuia(); return Promise.resolve(true); }
+  if (!quieto) $('content').innerHTML = `<div class="empty"><div class="spin"></div></div>`;
+  return _rhLer(tab, vale).then(ok => { if (vale() && ok !== null) _rhDesenhar(tab); return ok; });
+}
+document.addEventListener('DOMContentLoaded', () => { new MutationObserver(_rhAviso).observe($('content'), { childList: true }); });
 
-function recarregar() { renderContent(); }
+// Botão Atualizar: diz a hora quando deu certo; quando não deu, o aviso fica na tela (_rhAviso).
+function recarregar() { return renderContent().then(ok => { if (ok && !S.finIncompleto) toast('✓ Atualizado às ' + gnLeitura.hora(), 'ok'); }); }
 
 // ══════════════════════════════════════════════
 // DESPESAS DO CAIXA — o dinheiro que sai da gaveta, loja por loja
@@ -3220,6 +3280,7 @@ async function carregarDespesas() {
     .gte('data', ini).lte('data', fim).order('data');
   // Caixa já conferido: a foto da despesa foi apagada de propósito na conferência
   // (_limparFotosCaixaConferido — desde 17/12/2026 o link sai junto). Não é "sem foto".
+  _lido(res);
   const confs = await _despConferidos((res.data || []).map(f => f.loja));
   const lista = [];
   (res.data || []).forEach(f => {
@@ -3964,15 +4025,13 @@ async function gerarRelPeriodo(saida) {
 // ══════════════════════════════════════════════
 async function filtrarFinLoja(chkKey) {
   S.finLoja = chkKey;
-  $('content').innerHTML = `<div class="empty"><div class="spin"></div></div>`;
-  await carregarFinanceiro(); renderFinanceiro();
+  return renderContent();
 }
 
 async function navegarFinSemana(delta) {
   S.finSemana = datePlusWeeks(S.finSemana, delta);
   if (S.finSemana > getMondayOfWeek()) S.finSemana = getMondayOfWeek();
-  $('content').innerHTML = `<div class="empty"><div class="spin"></div></div>`;
-  await carregarFinanceiro(); renderFinanceiro();
+  return renderContent();
 }
 
 // Ordem canônica das bandeiras de entrada (mesma lista/rótulos do app Caixa —
@@ -4141,10 +4200,10 @@ async function salvarFotoComissao(loja, semanaIni) {
     if (fotoAtual?.foto_base64) window.gnDeleteFotoStorage(SUPA_URL, SUPA_KEY, fotoAtual.foto_base64);
     toast('Foto salva! Analisando com IA...', 'ok');
     fecharModal();
-    await carregarFinanceiro(); renderFinanceiro();
+    await renderContent();
     // Dispara análise OCR em background
     analisarFotoComissao(loja, semanaIni)
-      .then(() => carregarFinanceiro().then(renderFinanceiro))
+      .then(() => renderContent())
       .catch(e => toast('OCR: ' + e.message, 'err'));
   } catch(e) { toast('Erro: ' + e.message, 'err'); }
 }
@@ -4238,7 +4297,7 @@ async function triggerAnalisarFoto(loja, semanaIni) {
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Analisando...'; }
   try {
     await analisarFotoComissao(loja, semanaIni);
-    await carregarFinanceiro();
+    await _rhLer('financeiro');
     toast('Análise concluída!', 'ok');
     fecharModal();
     verFoto(loja, semanaIni);
@@ -4258,7 +4317,7 @@ async function excluirFoto(loja, semanaIni) {
   _logAuditoriaRH('EXCLUIR_FOTO_GORJETA', loja, { semanaIni });
   toast('Foto removida', 'ok');
   fecharModal();
-  await carregarFinanceiro(); renderFinanceiro();
+  await renderContent();
 }
 
 function verFotoCaixaRH(lojaUserKey, data) {
@@ -4705,6 +4764,11 @@ async function salvarConferencia(fechId, lojaUserKey) {
 
   try {
     await gnAllDataMudar({ url: SUPA_URL, key: SUPA_KEY, loja: comKey, criar: true, mudar: function (allData) {
+      // Alguém conferiu este caixa depois que a tela foi lida: não grava por cima.
+      var ja = (allData.caixa_conferencias || {})[fechId], visto = (S.caixaConferencias || {})[fechId];
+      if (ja && (!visto || ja.conferido_em !== visto.conferido_em)) {
+        throw new Error('este caixa já foi conferido por ' + (ja.conferido_por || 'outra pessoa') + '. Toque em Atualizar e confira de novo. Nada foi gravado agora.');
+      }
       var conferencias = Object.assign({}, allData.caixa_conferencias);
       conferencias[fechId] = conferencia;
       return Object.assign({}, allData, { caixa_conferencias: conferencias });
@@ -4783,8 +4847,7 @@ async function filtrarRHLoja(comKey) {
   S.rhBusca = '';
   S.rhSetorExpandido = new Set();
   S.rhSetorTodas = false;
-  $('content').innerHTML = `<div class="empty"><div class="spin"></div></div>`;
-  await carregarRH(); renderRH();
+  return renderContent();
 }
 
 function toggleRhSetor(chave) {
@@ -4808,11 +4871,7 @@ function setRhSetorRelModo(modo) {
 async function toggleRhSetorTodas() {
   S.rhSetorTodas = !S.rhSetorTodas;
   S.rhSetorExpandido = new Set();
-  if (S.rhSetorTodas) {
-    $('content').innerHTML = `<div class="empty"><div class="spin"></div></div>`;
-    await carregarSetorTodasLojas();
-  }
-  renderRH();
+  return renderContent();
 }
 
 async function carregarSetorTodasLojas() {
@@ -4837,10 +4896,7 @@ async function carregarSetorTodasLojas() {
 async function navegarRHSemana(delta) {
   S.rhSemana = datePlusWeeks(S.rhSemana, delta);
   if (S.rhSemana > getMondayOfWeek()) S.rhSemana = getMondayOfWeek();
-  $('content').innerHTML = `<div class="empty"><div class="spin"></div></div>`;
-  await carregarRH();
-  if (S.rhSetorTodas) await carregarSetorTodasLojas();
-  renderRH();
+  return renderContent();
 }
 
 // ── Relatórios do card "Saldo Banco de Horas" ──────────────────────────────
@@ -4977,7 +5033,7 @@ async function _escalaRelPeriodo(range, bold) {
   const b = s => bold ? `*${s}*` : s;
   const DIAS_SEM = ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
   const PRESENTE_SET = new Set(['PRESENTE','HORISTA','JOVEM APRENDIZ','FOLGA','BANCO DE HORAS','FÉRIAS','MEIO TURNO']);
-  const { data } = await _rhEscalaDaLoja(S.rhLoja.comKey);
+  const data = _lido(await _rhEscalaDaLoja(S.rhLoja.comKey));
   const allData = data?.all_data;
   if (!allData) return null;
 
@@ -5074,6 +5130,7 @@ async function carregarDossie() {
     db.from('gn_avaliacoes_colab').select('all_data').eq('loja', loja.userKey).maybeSingle(),
     db.from('gn_lojas').select(gnCampos('funcionarios_arquivados')).eq('loja', loja.comKey).maybeSingle().then(r => ({ ...r, data: gnComAllData(r.data) })),
   ]);
+  _lido(resCom); _lido(resBH); _lido(resAval, true); _lido(resLoja, true);
   S.dossComData = resCom.data?.all_data || null;
   S.dossBH = (resBH.data || []).filter(r => r.mes !== 'CONFIG');
   const cfgBH = (resBH.data || []).find(r => r.mes === 'CONFIG')?.registros || null;
@@ -5685,9 +5742,7 @@ async function filtrarDossLoja(comKey) {
   S.dossLoja = LOJAS_COM_TESTE.find(l => l.comKey === comKey) || LOJAS[0];
   S.dossExpanded = null;
   S.dossBusca = '';
-  $('content').innerHTML = `<div class="empty"><div class="spin"></div></div>`;
-  await carregarDossie();
-  renderDossie();
+  return renderContent();
 }
 
 function toggleDossArquivo() { S.dossArquivoAberto = !S.dossArquivoAberto; renderDossie(); }

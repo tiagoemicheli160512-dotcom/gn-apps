@@ -863,6 +863,7 @@ select option { background: var(--graf2); color: var(--txt); }
 </style>
 <script src="gn-armazenamento.js"></script>
 <script src="gn-lojas-config.js"></script>
+<script src="gn-leitura.js"></script>
 <script src="gn-travas-registro.js"></script>
 <script src="gn-cartao.js"></script>
 <script src="gn-escala-acesso.js"></script>
@@ -2000,7 +2001,46 @@ async function abrirCaixa() {
     }
     await carregarFilhos();
     entrarApp();
-  } catch(e) { $('turnoErro').textContent = 'Não abriu o caixa. ' + e.message; }
+  } catch(e) { $('turnoErro').textContent = 'Não abriu o caixa. ' + _cxErro(e); }
+}
+
+// Cancelamentos, transferências e pratos refeitos: se a leitura falha, o caixa abre (nunca para por isto), mas a tela diz
+// que ainda não sabe. Antes aparecia "nenhum lançado" e pedia para assinar "dia sem cancelamento" (02/01/2027).
+const CX_PARTES = { cancel: ['gn_caixa_cancelamento', 'os cancelamentos'], transf: ['gn_caixa_transferencia', 'as transferências de mesa'], refeito: ['gn_caixa_refeito', 'os pratos refeitos'] };
+async function _cxParte(p, fid) {
+  for (let i = 0; i < 2; i++) {
+    if (i) await new Promise(z => setTimeout(z, 600));
+    try { return await sb(`${p[0]}?fechamento_id=eq.${fid}&select=*&order=criado_em`) || []; } catch (_) {}
+  }
+  return null;
+}
+const _cxFaltaLer = () => (S.fech && S._naoLidos || []).map(k => CX_PARTES[k][1]).join(' e ');
+// O que se manda ou se assina sem ter lido tudo sairia dizendo que não houve nada.
+function _cxLeuTudo() { const f = _cxFaltaLer(); if (f) alert(`Ainda não consegui ler ${f} deste caixa. Confira a internet e toque em Tentar de novo.`); return !f; }
+function _cxAvisoLeitura() {
+  let e = $('cx-aviso-leitura'); const f = _cxFaltaLer();
+  if (!f) { if (e) e.remove(); return; }
+  if (!e) { e = document.createElement('div'); e.id = 'cx-aviso-leitura'; e.style.cssText = 'padding:0 14px'; const t = $('app').querySelector('.tabs'); t.parentNode.insertBefore(e, t.nextSibling); }
+  const h = `<div role="status" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45);border-radius:12px;padding:11px 12px;margin:10px 0">
+    <div style="flex:1;min-width:170px;font-size:13px;line-height:1.4"><b>⚠️ Ainda não li ${f} deste caixa.</b> Confira a internet. Estou tentando de novo sozinho.</div>
+    <button type="button" onclick="_cxReler()" style="background:rgba(245,158,11,.22);border:1px solid rgba(245,158,11,.6);border-radius:9px;padding:9px 13px;font-size:13px;font-weight:800;color:inherit;cursor:pointer">Tentar de novo</button></div>`;
+  if (e.innerHTML !== h) e.innerHTML = h;
+}
+let _cxRelerT = 0;
+function _cxRelerLogo() { clearTimeout(_cxRelerT); if ((S._naoLidos || []).length) _cxRelerT = setTimeout(_cxReler, 5000); _cxAvisoLeitura(); }
+async function _cxReler() {
+  clearTimeout(_cxRelerT);
+  const fid = S.fech && S.fech.id, ks = S._naoLidos || [];
+  if (!fid || !ks.length) { _cxAvisoLeitura(); return; }
+  const grav = _cxGravacoes, l = await Promise.all(ks.map(k => _cxParte(CX_PARTES[k], fid)));
+  if (!S.fech || S.fech.id !== fid || S._naoLidos !== ks) return;
+  // Alguém lançou no meio: esta leitura é de antes, a próxima vale.
+  if (!_cxGravando && _cxGravacoes === grav) {
+    l.forEach((r, i) => { if (r) S[ks[i]] = r.concat((S[ks[i]] || []).filter(x => x._pendente)); });
+    S._naoLidos = ks.filter((_, i) => !l[i]);
+    if (S._naoLidos.length < ks.length) { renderTudo(); if (!$('pane-fechar').classList.contains('hidden')) renderFechar(); }
+  }
+  _cxRelerLogo();
 }
 
 async function carregarFilhos() {
@@ -2012,10 +2052,10 @@ async function carregarFilhos() {
     sb(`gn_caixa_suprimento?fechamento_id=eq.${fid}&select=*&order=criado_em`),
     sb(`gn_caixa_gorjeta?fechamento_id=eq.${fid}&select=*&order=criado_em`),
     sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=${gnCampos('caixa_conferencias')}`).then(gnComAllData).catch(() => null),
-    sb(`gn_caixa_cancelamento?fechamento_id=eq.${fid}&select=*&order=criado_em`).catch(() => []),
-    sb(`gn_caixa_transferencia?fechamento_id=eq.${fid}&select=*&order=criado_em`).catch(() => []),
-    sb(`gn_caixa_refeito?fechamento_id=eq.${fid}&select=*&order=criado_em`).catch(() => []),
+    ...Object.values(CX_PARTES).map(p => _cxParte(p, fid)),
   ]);
+  S._naoLidos = [cancel, transf, refeito].map((l, i) => l ? null : Object.keys(CX_PARTES)[i]).filter(Boolean);
+  _cxRelerLogo();
   S.comprovantes = c || []; S.saidas = s || []; S.supr = n || []; S.notas10 = d || [];
   _carregarGarconsEscala();   // sem await: a lista de garçons não segura a abertura do caixa
   S.cancel = cancel || [];
@@ -2072,6 +2112,7 @@ async function refreshCaixaVivo() {
     if (cancel) S.cancel = cancel.concat(S.cancel.filter(x => x._pendente));
     if (refeito) S.refeito = refeito;
     if (transf) S.transf = transf.concat(S.transf.filter(x => x._pendente));
+    if ((S._naoLidos || []).length) { S._naoLidos = S._naoLidos.filter(k => !({ cancel, transf, refeito })[k]); _cxRelerLogo(); }
     if (f && f.length) {
       const statusMudou = S.fech.status !== f[0].status;
       S.fech = f[0];
@@ -2175,7 +2216,7 @@ function irPara(p) {
 }
 
 function voltarTurno() {
-  S.fech = null; S.turnoSel = null; S.comprovantes = []; S.saidas = []; S.supr = []; S.notas10 = []; S.modoConsulta = false; S.confAtual = null; S._saidasFechId = null;
+  S.fech = null; S.turnoSel = null; S.comprovantes = []; S.saidas = []; S.supr = []; S.notas10 = []; S.modoConsulta = false; S.confAtual = null; S._saidasFechId = null; S._naoLidos = [];
   document.querySelectorAll('.turno-op').forEach(o => o.classList.remove('sel'));
   $('app').classList.add('hidden');
   mostrarHome();
@@ -3158,6 +3199,9 @@ async function fecharCaixa() {
   // Reabertura exige autorização de cargo superior
   if (S.fech.status === 'FECHADO') { abrirModalReabrir(); return; }
 
+  if (_cxFaltaLer()) await _cxReler();
+  if (!_cxLeuTudo()) return;
+
   // Validação dos campos obrigatórios
   const erros = [];
   if ($('repiqueInput').value.trim() === '')
@@ -3349,13 +3393,15 @@ function reabrirDoHome(id, origin) {
 // reabrem normalmente turnos não conferidos, ou com divergência (que é justamente o que
 // pede reabertura pra corrigir). Mesma leitura de gn_lojas.all_data.caixa_conferencias
 // já usada em mostrarHome()/_carregarHistoricoMes() pros badges "✅ Conferido".
+const _cxErro = e => /fetch|network|load failed/i.test(e && e.message || '') ? 'Confira a internet e tente de novo.' : (e && e.message || String(e));
+const CX_SEM_CONF = '<div class="cx-sem-conf" style="font-size:12px;border:1px solid rgba(245,158,11,.45);background:rgba(245,158,11,.12);border-radius:10px;padding:9px 12px;margin-bottom:10px">⚠️ Não consegui ler as conferências do RH agora. O selo "Conferido" pode estar faltando.</div>';
 async function _caixaJaConferido(fechamentoId) {
   try {
     const comKey = LOJA_COM_MAP[S.loja] || S.loja;
     const lojaRow = gnComAllData(await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=${gnCampos('caixa_conferencias')}`));
     const conf = (lojaRow?.[0]?.all_data?.caixa_conferencias || {})[fechamentoId];
     return !!conf && !conf.tem_divergencia;
-  } catch(_) { return false; }
+  } catch(e) { throw new Error('não consegui ver se o RH já conferiu este caixa. ' + _cxErro(e)); }   // não sei ≠ não conferido
 }
 
 async function confirmarReabrir() {
@@ -3396,7 +3442,7 @@ async function confirmarReabrir() {
       toast('Caixa reaberto por ' + u.nome);
     }
   } catch(e) {
-    $('reabrirErro').textContent = 'Erro: ' + e.message;
+    $('reabrirErro').textContent = 'Não reabriu: ' + _cxErro(e);
   } finally {
     btn.disabled = false; btn.textContent = 'Reabrir';
   }
@@ -3749,11 +3795,11 @@ async function carregarHistorico() {
     if (!rows || !rows.length) { el.innerHTML = '<div class="vazio">Sem histórico ainda.</div>'; return; }
 
     // Fetch conferência status for this loja
-    let conferencias = {};
+    let conferencias = {}, confLida = false;
     try {
       const comKey = LOJA_COM_MAP[S.loja] || S.loja;
       const lojaRow = gnComAllData(await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=${gnCampos('caixa_conferencias')}`));
-      conferencias = lojaRow?.[0]?.all_data?.caixa_conferencias || {};
+      conferencias = lojaRow?.[0]?.all_data?.caixa_conferencias || {}; confLida = true;
     } catch(_) {}
 
     // Resumo do mês atual
@@ -3779,7 +3825,7 @@ async function carregarHistorico() {
            ⚠️ ${abertos} turno${abertos>1?'s':''} ${abertos>1?'estão':'está'} ABERTO${abertos>1?'s':''} — pendente${abertos>1?'s':''} de fechamento
          </div>`
       : '';
-    el.innerHTML = resumoMes + alertaBanner + rows.map(f => {
+    el.innerHTML = (confLida ? '' : CX_SEM_CONF) + resumoMes + alertaBanner + rows.map(f => {
       const data = f.data.split('-').reverse().join('/');
       const chip = f.turno === 'DIA' ? '<span class="chip dia">DIA</span>' : '<span class="chip noite">NOITE</span>';
       const sts = f.status === 'FECHADO' ? '<span class="hist-sts hs-ok">FECHADO</span>' : '<span class="hist-sts hs-warn">ABERTO</span>';
@@ -3803,7 +3849,7 @@ async function carregarHistorico() {
         <div class="hi-right">${sts}<div class="hi-val">${real}</div><div style="font-size:10px;color:var(--mut)">${f.total_real != null ? 'dinheiro ' + money(f.total_real) : ''}</div>${aprov}${confBadge}</div>
       </div>`;
     }).join('');
-  } catch(e) { el.innerHTML = '<div class="vazio">Erro ao carregar histórico.</div>'; }
+  } catch(e) { el.innerHTML = gnLeitura.html(null, 'carregarHistorico()'); }
 }
 
 // Bloco de cancelamentos pros relatórios (WhatsApp, PDF e impressora). Sem isto o
@@ -3857,6 +3903,7 @@ function _buildTextoCaixa(fromDb) {
   return `GN CAIXA — ${S.loja}\n${S.fech.data.split('-').reverse().join('/')} · ${S.turnoSel}\n━━━━━━━━━━━━━\nRESUMO\nEntradas: ${money(totEntradas())}\niFood: ${money(ifoodVal())}  Online: ${money(onlineVal())}\nDelivery: ${money(deliveryVal())}${_txtDeliveryDecl()}\nRepique: ${money(repiqueVal())}\nVenda Salão: ${money(vendaSalao())}\nSaídas: ${money(totSaidas())}\nTOTAL GERAL: ${money(totalGeral())}\nVALOR LÍQUIDO: ${money(totLiquido())}\nTotal real: ${money(real)}\n➡ ${difTxt}\n━━━━━━━━━━━━━\nCARTÕES\n${cart || '  —'}\nTotal cartões: ${money(totCartoes())}\n━━━━━━━━━━━━━\nFundo: ${money(fundo())} (notas ${money(suprNotas())} / dinh ${money(suprDinheiro())})\n━━━━━━━━━━━━━\nNOTAS SEM 10%\nValor das notas: ${money(notasTotal())}\n10% não cobrado: ${money(repique())}${_txtNota10Decl()}\n━━━━━━━━━━━━━\n${_txtCancelamentos()}${_txtTransferencias()}`;
 }
 function enviarWhats() {
+  if (!_cxLeuTudo()) return;
   if (S.fech && S.fech.status !== 'FECHADO') {
     if (!confirm('⚠️ O caixa ainda está ABERTO.\nDeseja enviar o resumo assim mesmo?')) return;
   }
@@ -3876,12 +3923,14 @@ function gerarPDF(texto, titulo) {
   window.gnRelatorioPDFTexto(texto, titulo);
 }
 function gerarPDFCaixa() {
+  if (!_cxLeuTudo()) return;
   if (S.fech && S.fech.status !== 'FECHADO') {
     if (!confirm('⚠️ O caixa ainda está ABERTO.\nDeseja gerar o PDF assim mesmo?')) return;
   }
   gerarPDF(_buildTextoCaixa(), `GN Caixa — ${S.loja}`);
 }
 function imprimirMapaCaixa(fromDb) {
+  if (!_cxLeuTudo()) return;
   if (S.fech && S.fech.status !== 'FECHADO' && !fromDb) {
     if (!confirm('⚠️ O caixa ainda está ABERTO.\nDeseja imprimir o mapa assim mesmo?')) return;
   }
@@ -3906,7 +3955,7 @@ async function reimprimirDoHome(id) {
   // ela só mandou reimprimir.
   const antes = { fech: S.fech, turnoSel: S.turnoSel, modoConsulta: S.modoConsulta,
     comprovantes: S.comprovantes, saidas: S.saidas, supr: S.supr, notas10: S.notas10,
-    cancel: S.cancel, transf: S.transf, refeito: S.refeito };
+    cancel: S.cancel, transf: S.transf, refeito: S.refeito, _naoLidos: S._naoLidos, _saidasFechId: S._saidasFechId, confAtual: S.confAtual };
   try {
     const rows = await sb(`gn_caixa_fechamento?id=eq.${id}&select=*`);
     if (!rows || !rows.length) { toast('Caixa não encontrado.'); return; }
@@ -3916,9 +3965,9 @@ async function reimprimirDoHome(id) {
     await carregarFilhos();
     imprimirMapaCaixa(true);
   } catch(e) {
-    toast('Erro ao reimprimir: ' + e.message);
+    toast('Erro ao reimprimir: ' + _cxErro(e));
   } finally {
-    Object.assign(S, antes);
+    Object.assign(S, antes); _cxRelerLogo();
   }
 }
 
@@ -4753,6 +4802,7 @@ function renderSemCancelamento() {
 async function declararSemCancelamento() {
   const resp = ($('semCancelResp')?.value || '').trim();
   const senha = $('semCancelSenha')?.value || '';
+  if (!_cxLeuTudo()) return;
   if (S.cancel.length > 0) { $('semCancelMsg').textContent = 'Já existe cancelamento lançado neste dia.'; return; }
   const { u, erro } = await _verificarAssinatura(resp, senha, 'gn-caixa:sem-cancelamento');
   if (erro) { $('semCancelMsg').textContent = erro; return; }
@@ -4927,6 +4977,7 @@ function renderSemTransferencia() {
 async function declararSemTransferencia() {
   const resp = ($('semTransfResp')?.value || '').trim();
   const senha = $('semTransfSenha')?.value || '';
+  if (!_cxLeuTudo()) return;
   if (S.transf.length > 0) { $('semTransfMsg').textContent = 'Já existe transferência lançada neste dia.'; return; }
   const { u, erro } = await _verificarAssinatura(resp, senha, 'gn-caixa:sem-transferencia', window.CARGOS_TRANSFERENCIA);
   if (erro) { $('semTransfMsg').textContent = erro; return; }
@@ -5324,6 +5375,8 @@ async function mostrarHome() {
     el.innerHTML = '<div style="text-align:center;color:var(--mut);font-size:12px;padding:16px">Sem loja definida.</div>';
     return;
   }
+  // A lista que já estava na tela (desta loja) volta se a leitura falhar, com a hora dela.
+  const velho = S._homeDe === S.loja ? S._homeHtml || '' : '';
   el.innerHTML = '<div style="text-align:center;color:var(--mut);font-size:12px;padding:16px">Carregando...</div>';
   try {
     const rows = await sb(`gn_caixa_fechamento?loja=eq.${encodeURIComponent(S.loja)}&order=data.desc,turno.desc&limit=25&select=*`);
@@ -5332,11 +5385,11 @@ async function mostrarHome() {
 
     // Conferência/divergência (feita pelo RH) — busca antes de montar as seções pra poder
     // destacar os caixas com divergência acima dos demais, logo depois do abrir novo caixa.
-    let conferencias = {};
+    let conferencias = {}, confLida = false;
     try {
       const comKey = LOJA_COM_MAP[S.loja] || S.loja;
       const lojaRow = gnComAllData(await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=${gnCampos('caixa_conferencias')}`));
-      conferencias = lojaRow?.[0]?.all_data?.caixa_conferencias || {};
+      conferencias = lojaRow?.[0]?.all_data?.caixa_conferencias || {}; confLida = true;
     } catch(_) {}
     S._homeConferencias = conferencias;   // a "Outra data" mostra os mesmos selos
 
@@ -5435,11 +5488,13 @@ async function mostrarHome() {
           style="flex:1;min-width:0;background:var(--graf3);border:1px solid var(--linha);border-radius:8px;padding:8px 10px;color:var(--txt);font-size:13px;font-family:inherit">
       </div>
       <div id="homeOutraDataRes"></div>`;
-    el.innerHTML = html || '<div style="text-align:center;color:var(--mut);font-size:12px;padding:16px">Sem histórico ainda.</div>';
+    html = html || '<div style="text-align:center;color:var(--mut);font-size:12px;padding:16px">Sem histórico ainda.</div>';
+    S._homeDe = S.loja; S._homeHtml = html; S._homeEm = new Date();
+    el.innerHTML = (confLida ? '' : CX_SEM_CONF) + html;
     // Relançar redesenha a Home: a data escolhida volta junto, com o resultado atualizado.
     if (S._homeOutraData) _homeOutraData(S._homeOutraData);
   } catch(e) {
-    el.innerHTML = `<div style="text-align:center;color:var(--erro);font-size:12px;padding:16px">Erro: ${e.message}</div>`;
+    el.innerHTML = gnLeitura.html(velho ? S._homeEm : null, 'mostrarHome()') + velho;
   }
 }
 
@@ -5503,7 +5558,7 @@ async function _homeOutraData(data) {
       </div>`;
     }).join('');
   } catch (e) {
-    box.innerHTML = `<div style="text-align:center;color:var(--erro);font-size:12px;padding:10px">Erro: ${e.message}</div>`;
+    if (data === S._homeOutraData) box.innerHTML = gnLeitura.html(null, `_homeOutraData('${data}')`);
   }
 }
 
@@ -5552,11 +5607,11 @@ async function _carregarHistoricoMes() {
     const rows = await sb(`gn_caixa_fechamento?loja=eq.${encodeURIComponent(S.loja)}&data=gte.${inicio}&data=lte.${fim}&order=data.desc,turno.desc&select=*`);
     if (!rows || !rows.length) { el.innerHTML = '<div class="vazio">Sem caixas nesse mês.</div>'; return; }
 
-    let conferencias = {};
+    let conferencias = {}, confLida = false;
     try {
       const comKey = LOJA_COM_MAP[S.loja] || S.loja;
       const lojaRow = gnComAllData(await sb(`gn_lojas?loja=eq.${encodeURIComponent(comKey)}&select=${gnCampos('caixa_conferencias')}`));
-      conferencias = lojaRow?.[0]?.all_data?.caixa_conferencias || {};
+      conferencias = lojaRow?.[0]?.all_data?.caixa_conferencias || {}; confLida = true;
     } catch(_) {}
 
     // Fechamento (soma de todas as bandeiras/comprovantes) e Dinheiro (só a bandeira
@@ -5643,9 +5698,9 @@ async function _carregarHistoricoMes() {
         ${reabrirBtn}
       </div>`;
     }).join('');
-    el.innerHTML = resumoMes + lista;
+    el.innerHTML = (confLida ? '' : CX_SEM_CONF) + resumoMes + lista;
   } catch(e) {
-    el.innerHTML = `<div class="vazio" style="color:var(--erro)">Erro: ${e.message}</div>`;
+    el.innerHTML = gnLeitura.html(null, '_carregarHistoricoMes()');
   }
 }
 
@@ -5670,7 +5725,7 @@ async function acessarCaixaDireto(id) {
     // é a Home — sem esconder ela, o caixa abriria por baixo do bloqueio.
     $('telaBloqueioCaixa').classList.add('hidden');
     entrarApp();
-  } catch(e) { alert('Erro ao acessar: ' + e.message); }
+  } catch(e) { alert('Não abriu o caixa. ' + _cxErro(e)); }
 }
 
 function irParaTurno() {
@@ -5708,7 +5763,7 @@ async function consultarCaixa() {
     S.modoConsulta = true;
     await carregarFilhos();
     entrarApp();
-  } catch(e) { $('turnoErro').textContent = 'Erro ao consultar. ' + e.message; }
+  } catch(e) { $('turnoErro').textContent = 'Erro ao consultar. ' + _cxErro(e); }
 }
 
 function sairConsulta() {

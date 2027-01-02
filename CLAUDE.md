@@ -1361,18 +1361,20 @@ computador: **🧮 Semana** (Painel + Semana + Contagem + Relatório), **📉 M�
 - Nenhuma conta nova: `vSemana5` usa `carregarSemana`, e as linhas que abrem reaproveitam pedaços do `vPainel`/`vSemana`/`vContagem`.
 - Abre na **semana passada** (a em andamento ainda não tem falta). Selo de Notas = o número da tela: esta semana e a passada.
 - Perdas: avaria de uma loja acima de R$ 1.000 e de 25% do consumo dela pede "confira" (Bangu, 26/12: 700 "barris" de chopp).
-- **🔎 Venda por produto** foi para Operação › 🧾 Vendidos. `gn_est_menu = 'antigo'` volta aos 12 botões (padrão das suítes antigas).
+- **🔎 Venda por produto** foi para Operação › 🧾 Vendidos; desde 02/01/2027 a Semana tem um botão que a abre ali mesmo (ver abaixo). `gn_est_menu = 'antigo'` volta aos 12 botões (padrão das suítes antigas).
 Teste: `e2e_estoque_menu5.js`.
 
 ## 🔎 Venda por produto (Estoque, desde 31/12/2026)
 
-DRE › 📦 Estoque › **🔎 Venda por produto** (`public/gn-venda-produto.js`), pedido do dono, **só leitura**: um ou mais produtos por semana, mês,
+Operação › 🧾 Vendidos › **🔎 Venda por produto**, e pelo botão em DRE › 📦 Estoque › Semana (`public/gn-venda-produto.js`), pedido do dono, **só leitura**: um ou mais produtos por semana, mês,
 trimestre (o do BI: dez–fev) ou datas; total somado em cima e cada tipo embaixo, por loja, salão × delivery, contra os mesmos dias do período anterior.
 - Pede ao banco **só os produtos escolhidos** (`itens->id->>q`), nunca a linha inteira do dia; páginas de 1.000. `q` já inclui o delivery.
 - Dia sem lançamento nunca vira zero; dia fechado aparece como "fechado". Preço = o do dia, naquela loja (`gnFichas.precoEm`). Maglia fora.
 - Item com `desde` até 30/11/2026 já vendia antes e só não era lançado: antes disso não há número nem comparação. `desde` depois = produto novo.
 - Busca por apelido da categoria ("hambúrguer" acha os LANCHINHO): `SINONIMO`. O texto do WhatsApp é o formato aprovado pelo dono em 30/12.
-Teste: `e2e_venda_produto.js`.
+- **Botão no Estoque** (02/01/2027; o dono procurou lá e não achou): é a MESMA pesquisa, com uma escolha só para os dois lugares. Nó que volta
+  para a tela chama `gnVendaProduto.reabrir(el)`, que só redesenha se a escolha mudou no outro. Não criar segunda cópia.
+Teste: `e2e_venda_produto.js`, `e2e_estoque_botao_venda.js`.
 
 ## 👷 Extra › ⚖️ Caixa × Pool (desde 23/12/2026)
 
@@ -2851,3 +2853,14 @@ Sem internet, a leitura falhava calada e a tela dizia "nenhuma entrega", "nenhum
   `falhou()` e `pronta()`. A chave leva aba + filtros. supabase-js **não lança erro** de rede: sempre ler `error`, e `_fetchTodasPaginas` só avisa pelo `status`.
 - `carregarItensPedido` devolve false e mantém o que estava (`_pid`). Confirmar fornecedor para se não conseguiu ler o pedido ou quem já foi confirmado.
 Teste: `e2e_atualizar_lojas_pedidos.js`.
+
+## ↻ Atualizar do RH, da Manutenção e do Caixa: não leu não é zero (desde 02/01/2027)
+
+Sem internet, o RH mostrava R$ 0,00 e "sem dados", e caixa já conferido voltava em branco (finalizar gravava por cima). Mesmo `gn-leitura.js`.
+- **RH**: aba que lê o banco entra em `RH_LEITURA` (quem lê, quem desenha, `par` = escolha da pessoa, `dados` = o que a leitura troca em `S`). Falhou: `S` volta
+  inteiro e o aviso fica (`_rhAviso`). Recarregar é sempre `renderContent()`, nunca `carregarX(); renderX()`. Resposta do supabase-js passa por `_lido(r)`.
+  Finalizar conferência relê o banco: outra pessoa conferiu antes = não grava.
+- **Manutenção**: o 🔄 (`atualizarAgora`) relê também Visitas e Auditoria. Registro oficial ou lista de excluídos que falha = a carga inteira falha.
+- **Caixa**: `S._naoLidos` = cancelamentos, transferências ou pratos refeitos que não vieram; o caixa abre, avisa e tenta sozinho. Enquanto isso não assina "dia sem…",
+  não fecha nem manda relatório (`_cxLeuTudo`). Reabrir caixa sem ler a conferência do RH não passa (`_caixaJaConferido`).
+Teste: `e2e_atualizar_rh_manut_caixa.js`.

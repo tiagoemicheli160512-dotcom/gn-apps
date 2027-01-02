@@ -591,7 +591,7 @@
     var nNomes = nomes.filter(function (v) { return v.status === 'conferir' || v.status === 'sem_vinculo'; }).length;
     var semPend = semanaIni(addDias(d.hoje, -7)), nEnt = d.pend.filter(function (p) { return String(p.semana).slice(0, 10) >= (menu5() ? semPend : addDias(semPend, -7)); }).reduce(function (s, p) { return s + (+p.n || 0); }, 0);
     var vistas = [['painel', '📊 Painel'], ['semana', '🧮 Semana'], ['minimo', '📉 Mínimo'], ['fichareal', '⚖️ Ficha × real'], ['vendaprod', '🔎 Venda por produto'], ['rel', '🖨 Relatórios'], ['contagem', '🗓 Contagem da semana'], ['entregas', '🚚 Entregas sem conferência' + (nEnt ? ' (' + nEnt + ')' : '')], ['peso', '🧾 Entrega × Nota'], ['preconota', '💵 Preço da nota'], ['conv', '⚖️ Conversões' + (nConf ? ' (' + nConf + ')' : '')], ['nomes', '🔗 Nomes de avarias/transf.' + (nNomes ? ' (' + nNomes + ')' : '')]];
-    var novo = menu5(); if (novo) { if (st.vista === 'painel' || st.vista === 'vendaprod') st.vista = 'semana'; if (!st.semIni) st.semIni = semanaPassada(d.hoje); }
+    var novo = menu5(); if (novo) { if (st.vista === 'painel') st.vista = 'semana'; if (!st.semIni) st.semIni = semanaPassada(d.hoje); }
     var html = novo ? menuHtml(st, { notas: nEnt, cad: nConf + nNomes }) : cab + '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px">' + vistas.map(function (v) { return chip(st.vista === v[0], 'data-est-vista="' + v[0] + '"', v[1]); }).join('') + '</div>';
     html += '<div class="est-corpo' + (novo ? ' e5' : '') + '">' + (novo && st.vista === 'semana' && !st.semLoja ? vSemana5(st, d) : novo && st.vista === 'entregas' ? vEntregas5(d) : st.vista === 'painel' ? vPainel(st) : st.vista === 'preconota' ? '<div class="est-preconota"></div>' : st.vista === 'vendaprod' ? '<div class="est-vendaprod"></div>' : st.vista === 'minimo' ? '<div class="est-minimo"></div>' : st.vista === 'fichareal' ? '<div class="est-fichareal"></div>' : ehRel(st) ? vRel(el, st) : st.vista === 'semana' ? vSemana(el, st) : st.vista === 'contagem' ? vContagem(d) : st.vista === 'entregas' ? vEntregas(d) : st.vista === 'peso' ? '<div class="est-peso"></div>' : st.vista === 'conv' ? vConv(st, d) : vNomes(st, d, nomes)) + '</div>';
     el.innerHTML = html;
@@ -626,7 +626,7 @@
       if (!st.sem[ini] && !st.semCarregando) {
         st.semCarregando = ini;
         carregarSemana(ini).then(function (S) { st.sem[ini] = S || { erro: true }; }).catch(function (e) { window.gnLogError && window.gnLogError('estoque:semana', e); st.sem[ini] = { erro: true }; })
-          .then(function () { st.semCarregando = null; if (el.isConnected !== false) desenhar(el); });
+          .then(function () { st.semCarregando = null; if (el.isConnected !== false && st.vista !== 'vendaprod') desenhar(el); });   // não redesenha por cima de quem está digitando na busca
       }
     }
     el.querySelectorAll('[data-conv-salvar]').forEach(function (b) { b.onclick = function () { salvarConv(el, b); }; });
@@ -772,13 +772,14 @@
   //   🧮 Semana   = Painel + Semana + Contagem da semana + Relatório do estoque
   //   🧾 Notas    = Entregas sem conferência + Entrega × Nota + Preço da nota + Relatórios › Preços
   //   📒 Fichas   = Ficha × real + Relatórios › Fichas      ⚙️ Cadastro = Conversões + Nomes
-  //   🔎 Venda por produto foi para Operação › 🧾 Vendidos (é venda, não estoque).
+  //   🔎 Venda por produto mora em Operação › 🧾 Vendidos (é venda, não estoque). Em 02/01/2027 ganhou um
+  //   botão na Semana, a pedido do dono ("não estou achando"): é a MESMA pesquisa, com a mesma escolha.
   // gn_est_menu = 'antigo' volta aos 12 botões (é o padrão das suítes antigas, tests/_env.js).
   // Abre na SEMANA PASSADA, a última que já tem a contagem dos dois lados: na semana em andamento
   // a falta ainda não existe e a tela abria toda em "—".
   // Teste: tests/e2e/e2e_estoque_menu5.js
   var QUAL_REL = { rel: 'estoque', relfichas: 'fichas', precos: 'precos' };
-  var PARTES = [['semana', '🧮', 'Semana', [['semana'], ['rel']]], ['minimo', '📉', 'Mínimo', [['minimo']]],
+  var PARTES = [['semana', '🧮', 'Semana', [['semana'], ['rel'], ['vendaprod']]], ['minimo', '📉', 'Mínimo', [['minimo']]],
     ['notas', '🧾', 'Notas', [['entregas', 'Sem confirmar'], ['peso', 'Peso da nota'], ['preconota', 'Preço da nota'], ['precos', 'Preço no mês']]],
     ['fichas', '📒', 'Fichas', [['fichareal', 'Ficha × real'], ['relfichas', 'O que falta nas fichas']]],
     ['cad', '⚙️', 'Cadastro', [['conv', 'Conversões'], ['nomes', 'Nomes']]]];
@@ -806,17 +807,18 @@
       '.e5-l>span:first-child{flex:1;min-width:0}.e5-l b{display:block;font-size:14.5px;color:var(--t1,#111)}.e5-v{font-size:15px;font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap}.e5-l em{font-style:normal;color:var(--t3,#64748b);font-size:18px}' +
       '.e5-bt{' + bot + ';width:100%;min-height:50px;border-radius:99px;font-weight:800;font-size:14px;margin:0 0 12px}' +
       '.e5-f{' + bot + ';width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:52px;border-radius:16px;padding:0 14px;margin-bottom:8px;font-size:13.5px;font-weight:800;text-align:left}.e5-f span{font-size:12px;font-weight:700;color:var(--t3,#64748b);text-align:right}' +
-      '.e5-dentro{margin:0 0 12px}.e5-como{margin-bottom:10px;font-size:12px;color:var(--t3,#64748b)}.e5-como summary{cursor:pointer;font-weight:800;min-height:32px;display:flex;align-items:center}' +
-      '@media (min-width:1100px){.e5-menu{max-width:620px}.e5-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}.e5-sub{max-width:620px}}';
+      '.e5-vp{margin-bottom:12px}.e5-dentro{margin:0 0 12px}.e5-como{margin-bottom:10px;font-size:12px;color:var(--t3,#64748b)}.e5-como summary{cursor:pointer;font-weight:800;min-height:32px;display:flex;align-items:center}' +
+      '@media (min-width:1100px){.e5-menu,.e5-vp{max-width:620px}.e5-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}.e5-sub{max-width:620px}}';
     document.head.appendChild(t);
   }
   function menuHtml(st, n) {
     estilo5();
-    var eu = parteDe(st.vista); st.ult = st.ult || {}; st.ult[eu[0]] = st.vista === 'rel' ? 'semana' : st.vista;
+    var eu = parteDe(st.vista); st.ult = st.ult || {}; st.ult[eu[0]] = eu[0] === 'semana' ? 'semana' : st.vista;
     var h = '<div class="e5-menu">' + PARTES.map(function (p) {
       return '<button type="button" data-e5-parte="' + p[0] + '" class="' + (p === eu ? 'on' : '') + '"' + (p === eu ? ' aria-current="true"' : '') + '><span aria-hidden="true">' + p[1] + '</span>' + p[2] + (n[p[0]] ? '<i>' + n[p[0]] + '</i>' : '') + '</button>';
     }).join('') + '</div>';
-    if (st.vista === 'rel') return h + '<button type="button" class="e5-bt" data-est-vista="semana">‹ Voltar para a semana</button>';
+    if (st.vista === 'rel' || st.vista === 'vendaprod') return h + '<button type="button" class="e5-bt" data-est-vista="semana">‹ Voltar para a semana</button>';
+    if (st.vista === 'semana' && !st.semLoja) h += '<button type="button" class="e5-f e5-vp" data-est-vista="vendaprod">🔎 Venda por produto<span>quanto saiu de cada item ›</span></button>';
     return h + (eu[3].length > 1 && eu[3][0][1] ? '<div class="e5-sub">' + eu[3].map(function (s) { return '<button type="button" data-est-vista="' + s[0] + '" class="' + (s[0] === st.vista ? 'on' : '') + '">' + s[1] + '</button>'; }).join('') + '</div>' : '');
   }
   function ligar5(el, st) {
