@@ -392,7 +392,7 @@
           ? (semLib ? 'Passou das ' + PRAZO_H + 'h sem o lançamento dos vendidos (pratos com carne, Coca-Cola e chopp). O acesso aos apps fica fechado até a <b>supervisão</b> liberar.'
                     : 'A supervisão liberou o lançamento atrasado. Lance agora — vale em qualquer aparelho da loja, por qualquer gerente ou sub.')
           : 'Todo dia a gerência lança quanto vendeu no dia anterior de cada prato com carne ou camarão, de Coca-Cola e de chopp. Prazo: <b>até ' + PRAZO_H + 'h</b> — depois trava.') +
-      '</div>' + linhas +
+      '</div>' + linhas + (window.gnTravaVideoHtml ? window.gnTravaVideoHtml('vendidos', 'margin:0 0 8px') : '') +
       (semLib
         ? '<button id="gn-vend-sup" style="' + CSS_BTN2 + ';border:1px solid rgba(255,255,255,.12);margin-top:4px">🔑 Supervisão</button>'
         : atrasado ? '' : '<button id="gn-vend-depois" style="' + CSS_BTN + ';background:none;color:rgba(232,234,237,.55);margin-top:2px">Lembrar daqui a ' + ADIA_MIN + ' min</button>'));

@@ -111,6 +111,7 @@
         '<button id="gn-utens-ir" style="width:100%;margin-top:14px;background:#fff;color:#7c2d12;border:none;' +
           'border-radius:12px;padding:13px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit">' +
           '🍽️ Abrir Utensílios no Check-list</button>' +
+        (window.gnTravaVideoHtml ? window.gnTravaVideoHtml('utensilios') : '') +
         '<button id="gn-utens-rever" style="width:100%;margin-top:8px;background:transparent;color:#fff;' +
           'border:1px solid rgba(255,255,255,.5);border-radius:12px;padding:11px;font-size:13px;font-weight:700;' +
           'cursor:pointer;font-family:inherit">Já cadastrei — verificar de novo</button>' +

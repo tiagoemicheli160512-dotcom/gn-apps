@@ -253,6 +253,7 @@
         }).join('') + (r.vencidos.length > 15 ? '<div style="font-size:12px;opacity:.8;margin-top:5px">+ ' + (r.vencidos.length - 15) + ' — lista completa no card da Página Inicial</div>' : '') +
       '</div>' +
       '<button id="gn-aval-abrir" style="width:100%;margin-top:14px;background:#fff;color:#4c1d95;border:none;border-radius:12px;padding:13px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit">⭐ Abrir as Avaliações</button>' +
+      (window.gnTravaVideoHtml ? window.gnTravaVideoHtml('avaliacoes') : '') +
       '<button id="gn-aval-rever" style="width:100%;margin-top:8px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:12px;padding:11px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">Já avaliei — verificar de novo</button>' +
       (window.gnTravaSairHtml ? window.gnTravaSairHtml() : '') +
       '<div style="font-size:11px;opacity:.75;margin-top:12px;line-height:1.5">Sem acesso ao app Avaliações? Peça à supervisão. Supervisão e Master não são bloqueados.</div>' +

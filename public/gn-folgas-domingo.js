@@ -502,6 +502,7 @@
   function _lista(al, ds) { return ds.length ? ds.map(function (d) { return _dia(al, d); }).join(' e ') : 'nenhum dia'; }
   function _linksPe(al) {
     return '<div class="lk">' + (al.modo === 'aviso' ? '<button class="gnfd-lk" data-a="depois">Deixar para depois</button>' : '<button class="gnfd-lk" data-a="sup">Liberar hoje com senha da supervisão</button>') +
+      (_tela === 'conf' && window.gnTravaVideo ? '<button class="gnfd-lk gn-trava-video-bt" data-tipo="folgas" onclick="window.gnTravaVideo(\'folgas\',this)">▶ Ver o vídeo</button>' : '') +
       '<button class="gnfd-lk" data-gn-sair="1" onclick="window.gnTravaSair&&window.gnTravaSair()">Sair da conta</button></div>';
   }
 
@@ -513,7 +514,7 @@
     el.innerHTML = '<style>' + CSS + '</style><div class="gnfd"><div class="gnfd-c"><div class="t">' + _esc(r.loja.display || sess.loja) + '</div><div class="l" style="font-size:24px">Confirme as folgas de ' + _semana(r.alvo) + '</div>' +
       '<div class="s">' + (r.alvo.modo === 'aviso' ? 'A partir do domingo 03/01 esta conferência vai travar o app.' : 'O app abre depois que a gerência confirmar.') + '</div></div>' +
       '<p class="d" style="margin-top:16px;font-size:16px">O Check-list mostra, nome por nome, quem precisa trocar a folga e para qual dia. O gerente ou o subgerente que abriu a loja confere e confirma com a senha.</p>' +
-      '<div style="padding:0 14px"><button class="gnfd-bt" data-a="ir">Conferir as folgas agora</button><button class="gnfd-b2" data-a="rever">Já confirmaram, verificar de novo</button><div data-sup></div></div></div>' +
+      '<div style="padding:0 14px"><button class="gnfd-bt" data-a="ir">Conferir as folgas agora</button>' + (window.gnTravaVideoHtml ? window.gnTravaVideoHtml('folgas') : '') + '<button class="gnfd-b2" data-a="rever">Já confirmaram, verificar de novo</button><div data-sup></div></div></div>' +
       '<div class="gnfd-pe"><div>' + _linksPe(r.alvo) + '</div></div>';
   }
 

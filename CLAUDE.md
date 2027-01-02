@@ -2146,6 +2146,15 @@ Entre "por app" e "por momento do dia", escolheu **por app**. `public/gn-ajuda.h
 - O Guia da Home saiu da grade e continua em `gn-home.html?guia=1`, aberto por Ajuda › Painel › Modo iniciante.
 Teste: `tests/e2e/e2e_ajuda.js`.
 
+### O vídeo dentro da trava (desde 02/01/2027)
+Pedido do dono: quem está travado "não sabe como resolver"; mostrar ali "o que ela precisa fazer para poder destravar".
+- Cada tela de trava tem um botão (`window.gnTravaVideoHtml(tipo, estilo)`) que abre por cima dela a folha de `public/gn-trava-video.js`:
+  vídeo, passos e os outros casos. Fechou, volta para a mesma trava. **Só mostra**: não lê, não grava e não libera nada.
+- O mapa trava → assunto da Ajuda é `GN_TRAVAS_RESOLVER`, em `gn-travas-registro.js` (`v: 1` = o primeiro assunto tem vídeo). **Trava nova = uma linha
+  ali** + o botão na tela dela; a suíte reprova a que faltar. Conteúdo e vídeo só baixam no toque; sem internet o botão avisa.
+- Sem botão de propósito: venda de 2026 (a trava já é o formulário) e escala por folga, férias ou fora do horário (não há o que a pessoa resolver).
+Teste: `tests/e2e/e2e_travas_video.js`.
+
 ## Gorjetas › Equipe: a conta do líquido (desde 02/01/2027)
 
 Nova América anotou a **base de 90%** no livro e achou que a comissão tinha mudado com o layout: o app mostra o **líquido**. No alto da aba Equipe,

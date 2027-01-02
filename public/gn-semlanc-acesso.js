@@ -208,6 +208,7 @@
         'A confirmação de "não houve" (com a senha) é na <b>Página Inicial</b>.</div>' +
       linhas +
       '<button id="gn-semlanc-home" style="width:100%;margin-top:14px;background:#fff;color:#7f1d1d;border:none;border-radius:12px;padding:13px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit">Abrir a Página Inicial pra confirmar</button>' +
+      (window.gnTravaVideoHtml ? window.gnTravaVideoHtml('semlanc') : '') +
       '<button id="gn-semlanc-rever" style="width:100%;margin-top:8px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:12px;padding:11px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">Já resolvi — verificar de novo</button>' +
       window.gnTravaSairHtml() +
       '<div style="font-size:11px;opacity:.75;margin-top:12px;line-height:1.5">Supervisão e Master não são bloqueados.</div>' +
