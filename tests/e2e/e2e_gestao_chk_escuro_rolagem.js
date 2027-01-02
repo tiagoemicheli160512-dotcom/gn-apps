@@ -31,6 +31,7 @@ const DIAS = Array.from({ length: 17 }, (_, i) => ({ data_operacao: `2026-11-${S
   const erros = []; page.on('pageerror', e => erros.push(String(e.message || e)));
   await page.addInitScript(() => {
     localStorage.clear();
+    localStorage.setItem('gn_ck_gestao', 'antigo');   // os cartões com o ano ao lado; a tela nova é do e2e_checklist_gestao_sem_ano.js
     localStorage.setItem('gn_session_v1', JSON.stringify({ id: 1, nome: 'Tiago', cargo: 'mestre', loja: 'GERAL', permissoes: { checklist: true, master: true }, ts: Date.now() }));
   });
   await page.goto('file://' + CHK);
