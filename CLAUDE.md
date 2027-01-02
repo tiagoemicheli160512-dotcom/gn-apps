@@ -2765,3 +2765,10 @@ Lojas › Gestão perdeu a auditoria e o de-para da cópia antiga. Dados antigos
 última contagem na de 10/08/2026; `_fluxoAntigoVisivel()` é a porta única). "⚙️ Mínimos", o número "Alertas" e o filtro "Com alerta"
 só aparecem em loja com mínimo manual preenchido (hoje nenhuma): o mínimo que vale é o 📉 Mínimo do Painel › Estoque. Não recolocar.
 Dados no banco intactos. `gn_lj_enxuto = 'antigo'` traz de volta (padrão das suítes antigas). Teste: `e2e_lojas_enxuto.js`.
+
+## 🕘 Gorjetas: um histórico só (desde 02/01/2027)
+
+`public/gn-gorjeta-historico.js`: Log e Auditoria viraram a aba **Histórico** (id `log`; `auditoria` redireciona). Importantes = `gn_comissoes_auditoria`;
+Tudo soma as edições do aparelho, com a "Atualização" sem detalhe junta por pessoa, semana e dia. Quem só tinha uma das duas no cadastro vê só ela
+(`ajustar()` mexe no `abasPermitidas` depois de lido). O que se grava não mudou. Falha de leitura avisa (antes parecia "nenhum registro").
+`gn_gj_historico = 'antigo'` traz de volta (padrão das suítes antigas). Teste: `e2e_gorjeta_historico.js`.

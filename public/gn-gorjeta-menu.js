@@ -38,6 +38,9 @@
     ['saldo', '🏦', 'Saldo Pool', 'o que ficou retido'], ['backup', '💾', 'Dados', 'cópia e restauração'],
     ['log', '📋', 'Log', 'o que foi mexido'], ['auditoria', '📜', 'Auditoria', 'histórico de alterações'], ['guia', '❓', 'Guia', 'passo a passo do app']];
 
+  // Log e Auditoria numa aba só (gn-gorjeta-historico.js)
+  if (window.gnGorjHist && gnGorjHist.ligado()) MAIS = MAIS.map(function (m) { return m[0] === 'log' ? ['log', '🕘', 'Histórico', 'quem fez o quê'] : m; });
+
   var SEMANA_EM = ['pool', 'saldo'];   // abas com a troca de semana no topo
 
   var css = `
@@ -112,7 +115,7 @@
   function html(e, h) { if (e && e.innerHTML !== h) e.innerHTML = h; }
   function brl(v) { try { return fmtBRL(v); } catch (e) { return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ','); } }
   function abaAtual() { try { return state.tab; } catch (e) { return 'semana'; } }
-  function permitida(t) { try { return t === 'guia' || t === 'mais' || !abasPermitidas || abasPermitidas.indexOf(t) >= 0; } catch (e) { return true; } }
+  function permitida(t) { try { if (t === 'auditoria' && window.gnGorjHist && gnGorjHist.ligado()) return false; return t === 'guia' || t === 'mais' || !abasPermitidas || abasPermitidas.indexOf(t) >= 0; } catch (e) { return true; } }
 
   // Números da semana na tela — só leitura (getWD não grava; calcSemana é conta pura).
   function numeros() {
