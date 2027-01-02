@@ -256,7 +256,7 @@
     vez: function () { return emChamados() ? 'Chamados' : S.filtro; },
     partes: function () {
       var u = abertos().filter(function (m) { return m.prioridade === 'Urgente'; }).length;
-      return [['Chamados', '🛠️', 'Chamados', u], ['Visitas', '📍', 'Visitas'], ['Gastos', '💰', 'Gastos'], ['Relatórios', '📊', 'Relatórios']].concat(isMaster() ? [['Registrar', '📋', 'Registrar']] : []);
+      return [['Chamados', '🛠️', 'Chamados', u], ['Visitas', '📍', 'Visitas'], ['Gastos', '💰', 'Gastos'], ['Relatórios', '📊', 'Relatórios']].filter(function (p) { return p[0] !== 'Gastos' || !_mnEnxuto(); }).concat(isMaster() ? [['Registrar', '📋', 'Registrar']] : []);
     },
     minis: function () { return [['Auditoria', '📜 Auditoria'], ['Guia', '📖 Guia']]; },
     ir: function (k) { if (k === 'sair') doLogout(); else setFiltro(k === 'Chamados' ? 'Todos' : k); },
