@@ -1629,9 +1629,21 @@ nota de novembro). Tudo em `public/gn-nota-foto.js`, dentro da tela "Nota fiscal
 - **Nunca prende**: "Não consigo tirar a foto" pede o motivo (`SEM FOTO DA NOTA: …`); sem internet a entrega confirma e a foto espera no
   IndexedDB `gn_nota_foto` (nunca no localStorage: encheria o espaço das filas). Precisa do crachá para subir.
 - **Foto fechada** (CNPJ e preço): armazenamento `gn-notas`, tabela `gn_notas_fotos`. Só abre com o crachá de mestre, supervisor,
-  administrador ou compras no cabeçalho `x-gn-cracha`, e **sempre com `?v=` sorteado**: a rede guarda cópia por endereço sem olhar o crachá.
+  administrador ou compras (e a loja, só as dela) no cabeçalho `x-gn-cracha`, e **sempre com `?v=` sorteado**: a rede guarda cópia por endereço sem olhar o crachá.
 - Painel › Estoque › 🧾 Entrega × Nota mostra a foto no que não bate, as notas com número diferente da foto e quem confirmou sem foto. O app não lê o peso da foto.
 Testes: `e2e_nota_foto.js` e `tests/sql/nota_foto_teste.sql`.
+
+## Lançar a nota direto da lista (Lojas › Notas, desde 02/01/2027)
+
+Pedido do dono. `public/gn-nota-lancar.js`: **Lançar** em cada nota que falta enche o formulário de sempre com número, fornecedor e itens confirmados na
+Entrega. **Só preenche e pergunta**: quem grava é o `salvarNota`, com as mesmas travas. Maglia fora.
+- Data e vencimento ficam em branco de propósito (data errada põe a nota na semana errada). Soma dos itens × valor da nota aparece e pergunta no Salvar.
+- KG, CX e UND seguem a compra (`gn_catalogo`); saco, fardo e pote, a unidade que a loja já usa. Campo com duas notas avisa para tirar os itens da outra.
+- `render` é embrulhado: a tela se redesenha e o digitado volta; trocou de loja ou o número apareceu nas Entradas, encerra.
+- XML de outra nota pergunta (`xmlConfere`): pelo número e pela chave lida na foto. Vale também no botão de sempre.
+- Foto: gerente, sub e estoquista veem **só a da própria loja** (`gn_notas_fotos_loja`, `gn_nota_foto_ve_loja`, pelo crachá). Não pede senha sozinho.
+- Painel › Entrega × Nota: "📊 Como as lojas estão fotografando" (número lido, digitado, sem foto).
+Testes: `e2e_nota_lancar.js` e `tests/sql/nota_foto_loja_teste.sql`.
 
 ## 🛒 Comprei por fora (Lojas › Entrega, desde 28/12/2026)
 
