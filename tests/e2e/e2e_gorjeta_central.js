@@ -170,6 +170,8 @@ const SOBRE = () => { const l = [...document.querySelectorAll('#content > .pad >
           torto: ls.filter(f => { const d = [...f.querySelectorAll('.dia-sel')]; return d.length !== 7 || d.some((s, i) => s.getBoundingClientRect().width < 30 || Math.abs(c(s) - c(tit[i])) > 3 || Math.abs(s.getBoundingClientRect().top - d[0].getBoundingClientRect().top) > 1); }).length }; });
       check('os sete dias das 14 pessoas à vista, embaixo do dia certo', g.n === 14 && !g.torto && g.tit === 'Seg 28,Ter 29,Qua 30,Qui 31,Sex 01,Sáb 02,Dom 03' && g.hoje === 'Qui 31', g);
       check('na tela de notebook cabem 8 pessoas ou mais sem rolar', g.vistos >= 8, g.vistos);
+      const q2 = await page.evaluate(() => { const c = document.querySelector('#gj-conta'), h = c.offsetHeight; c.style.paddingRight = '200px'; const r = { h, quebrada: c.offsetHeight, n: [...document.querySelectorAll('.fc')].filter(f => f.getBoundingClientRect().bottom < innerHeight).length }; c.style.paddingRight = ''; return r; });
+      check('e continuam cabendo 8 mesmo com a conta do líquido em duas linhas (letra mais larga)', q2.quebrada > q2.h && q2.n >= 8, q2);
       // Nos dados reais há loja com 24 de 27 nomes acima de 24 letras: cortado, dá para marcar falta na pessoa errada.
       const nm = () => page.evaluate(() => [...document.querySelectorAll('.fc-nome')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.value));
       const n1 = await nm();

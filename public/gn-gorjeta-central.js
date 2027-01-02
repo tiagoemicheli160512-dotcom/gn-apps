@@ -159,6 +159,9 @@
     body.gjc-on[data-gjc=funcs] #gjc-dias > :nth-child(9){text-align:right}
     #gjc-dias .hoje{color:var(--lar);font-weight:850}
     body.gjc-on[data-gjc=funcs] #content > .pad{padding-top:12px}
+    body.gjc-on[data-gjc=funcs] .pad > .row-sb:first-child{margin-bottom:4px!important}
+    body.gjc-on[data-gjc=funcs] .pad > .row-sb:first-child + div{margin-bottom:6px!important}
+    body.gjc-on .gj-conta{font-size:12.5px;gap:0 14px;padding:4px 12px;margin-bottom:7px}
     body.gjc-on .fc{display:grid;grid-template-columns:var(--eq);gap:0 7px;align-items:center;padding:5px 12px;margin-bottom:5px;border-radius:13px;overflow:visible}
     body.gjc-on .fc.falt{border-color:color-mix(in srgb,var(--rd) 55%,transparent);background:color-mix(in srgb,var(--rd) 7%,var(--bg2))}
     body.gjc-on :is(.fc-hdr,.fc-body,.fc-body.open,.fc .dias-g){display:contents}
