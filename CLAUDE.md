@@ -1336,6 +1336,17 @@ refeição da equipe, não perda de uma loja.
 - "Teria X g por venda" é a conta se a causa fosse só a ficha: pesar antes de mudar. SP e Maglia fora.
 Teste: `e2e_ficha_real.js`.
 
+## 📦 Estoque com 5 botões (desde 01/01/2027)
+
+Pente fino do dono ("funcional e direto, sem repetição"). Eram 12 botões e a mesma semana em três deles. Agora, no celular e no
+computador: **🧮 Semana** (Painel + Semana + Contagem + Relatório), **📉 Mínimo**, **🧾 Notas** (Sem confirmar, Peso, Preço da nota, Preço no mês),
+**📒 Fichas** (Ficha × real, O que falta) e **⚙️ Cadastro** (Conversões, Nomes). Código: "Menu de 5" em `public/gn-estoque.js`.
+- Nenhuma conta nova: `vSemana5` usa `carregarSemana`, e as linhas que abrem reaproveitam pedaços do `vPainel`/`vSemana`/`vContagem`.
+- Abre na **semana passada** (a em andamento ainda não tem falta). Selo de Notas = o número da tela: esta semana e a passada.
+- Perdas: avaria de uma loja acima de R$ 1.000 e de 25% do consumo dela pede "confira" (Bangu, 26/12: 700 "barris" de chopp).
+- **🔎 Venda por produto** foi para Operação › 🧾 Vendidos. `gn_est_menu = 'antigo'` volta aos 12 botões (padrão das suítes antigas).
+Teste: `e2e_estoque_menu5.js`.
+
 ## 🔎 Venda por produto (Estoque, desde 31/12/2026)
 
 DRE › 📦 Estoque › **🔎 Venda por produto** (`public/gn-venda-produto.js`), pedido do dono, **só leitura**: um ou mais produtos por semana, mês,
