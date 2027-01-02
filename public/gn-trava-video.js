@@ -20,7 +20,7 @@
     '.d{background:rgba(245,217,138,.13);color:#F8E3A8;border-radius:14px;padding:11px 14px;margin-top:12px}' +
     '.o{margin-top:18px}.o button{display:block;width:100%;min-height:50px;text-align:left;background:rgba(255,255,255,.08);border-radius:14px;padding:10px 14px;margin-top:8px;font-weight:700}' +
     'footer{flex:none;padding:10px 16px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(255,255,255,.12)}footer button{display:block;width:100%;max-width:520px;margin:0 auto;min-height:52px;border-radius:999px;background:#E8580A;color:#fff;font-weight:800;font-size:17px}' +
-    '@media (min-width:800px){.t{display:grid;grid-template-columns:300px minmax(0,1fr);gap:32px;align-items:start}.v{width:min(300px,36vh);margin:0 auto}}';
+    '@media (min-width:800px){.t{display:grid;grid-template-columns:300px minmax(0,1fr);gap:32px;align-items:start}.v{width:min(300px,36vh);margin:0 auto 16px}}';
   var _host = null, _antes = null;
   function _esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function _tempo(s) { return s < 90 ? s + ' segundos' : Math.round(s / 60) + ' minutos'; }
