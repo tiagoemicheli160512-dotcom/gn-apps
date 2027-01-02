@@ -23,12 +23,14 @@
   if (window._msCentral) return;
   var CHAVE = 'gn_ms_pc', MEDIA = '(min-width: 1100px)', TELA = 'screen and ' + MEDIA;
   // [chave, ícone, nome, abas]. Aba nova: uma linha em TABS_MESTRA (app), em ABAS e em PARTES.
+  var ENXUTO = typeof MS_ENXUTO !== 'undefined' && MS_ENXUTO;   // só gorjeta: sem caixa, manutenção, CMV e datas
   var PARTES = [['rede', '🏠', 'Rede', ['consolidado']], ['lojas', '🏪', 'Lojas', ['ranking', 'loja']], ['equipe', '👥', 'Equipe', ['frequencia']],
-    ['dinheiro', '💰', 'Dinheiro', ['financeiro', 'resumo']], ['alertas', '🚨', 'Alertas', ['alertas']], ['whatsapp', '📲', 'WhatsApp', ['whatsapp']], ['auditoria', '📜', 'Auditoria', ['auditoria']]];
+    ENXUTO ? ['mes', '📅', 'Mês', ['resumo']] : ['dinheiro', '💰', 'Dinheiro', ['financeiro', 'resumo']], ['alertas', '🚨', 'Alertas', ['alertas']], ['whatsapp', '📲', 'WhatsApp', ['whatsapp']], ['auditoria', '📜', 'Auditoria', ['auditoria']]];
   // [ícone, nome, título, explicação na busca]
   var ABAS = { consolidado: ['🏠', 'Rede', 'Rede', 'todas as lojas na semana'], ranking: ['🏆', 'Ranking', 'Ranking das lojas', 'lojas e pessoas que mais receberam'], loja: ['📋', 'Uma loja', 'Loja', 'dia a dia e cada pessoa'],
     frequencia: ['👥', 'Equipe', 'Equipe na semana', 'quem trabalhou, folga e falta'], financeiro: ['💰', 'CMV', 'CMV e feriados', 'custo sobre a venda'], resumo: ['📅', 'Mês', 'Resumo do mês', 'semanas do mês por loja'],
     alertas: ['🚨', 'Alertas', 'Alertas', 'faltas e atestados por mês'], whatsapp: ['📲', 'WhatsApp', 'WhatsApp', 'texto pronto para mandar'], auditoria: ['📜', 'Auditoria', 'Auditoria', 'quem mudou o quê'] };
+  if (ENXUTO) delete ABAS.financeiro;
   var SEMANA_EM = ['consolidado', 'ranking', 'loja', 'frequencia', 'whatsapp'];
   var ultima = {}, imprimindo = false, sel = 0, relogio = 0;
 
@@ -121,10 +123,10 @@
     body.gjc-on[data-gjc=consolidado] #content > .pad{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;align-items:start}
     body.gjc-on[data-gjc=consolidado] #content > .pad > *{grid-column:1/-1}
     body.gjc-on[data-gjc=consolidado] #content > .pad > .kpi-g{display:none}
-    body.gjc-on[data-gjc=consolidado] #content > .pad > .kpi-g + div + div{grid-column:1}
-    body.gjc-on[data-gjc=consolidado] #content > .pad > .kpi-g + div + div + div{grid-column:2}
+    :root:not(.ms-enxuto) body.gjc-on[data-gjc=consolidado] #content > .pad > .kpi-g + div + div{grid-column:1}
+    :root:not(.ms-enxuto) body.gjc-on[data-gjc=consolidado] #content > .pad > .kpi-g + div + div + div{grid-column:2}
     body.gjc-on[data-gjc=consolidado] #content > .pad > .kpi-g ~ div[style]{background:var(--bg2)!important;border-color:var(--bd)!important;box-shadow:var(--sobe);border-radius:16px!important}
-    body.gjc-on[data-gjc=consolidado] .kpi-g + div > div:last-child{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));overflow:visible!important}
+    :root:not(.ms-enxuto) body.gjc-on[data-gjc=consolidado] .kpi-g + div > div:last-child{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));overflow:visible!important}
     body.gjc-on .cons-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
     body.gjc-on .cons-card{border-radius:16px}
     body.gjc-on .cons-card:hover,body.gjc-on .rank-row[onclick]:hover{border-color:var(--b3)}

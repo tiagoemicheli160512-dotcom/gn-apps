@@ -17,9 +17,10 @@
   window.__gnMestraMenu = true;
 
   var CHAVE = 'gn_ms_menu';
-  var MENU = [['consolidado', '🏠', 'Rede'], ['ranking', '🏪', 'Lojas'], ['frequencia', '👥', 'Equipe'], ['financeiro', '💰', 'Dinheiro'], ['mais', '☰', 'Mais']];
+  var ENXUTO = typeof MS_ENXUTO !== 'undefined' && MS_ENXUTO;   // sem a aba CMV, "Dinheiro" vira "Mês"
+  var MENU = [['consolidado', '🏠', 'Rede'], ['ranking', '🏪', 'Lojas'], ['frequencia', '👥', 'Equipe'], ENXUTO ? ['resumo', '📅', 'Mês'] : ['financeiro', '💰', 'Dinheiro'], ['mais', '☰', 'Mais']];
   var MAIS = [['alertas', '🚨', 'Alertas', 'faltas e atestados por mês'], ['whatsapp', '📲', 'WhatsApp', 'texto pronto para mandar'], ['auditoria', '📜', 'Auditoria', 'quem mudou o quê']];
-  var PAI = { loja: 'ranking', resumo: 'financeiro', alertas: 'mais', whatsapp: 'mais', auditoria: 'mais' };
+  var PAI = { loja: 'ranking', resumo: ENXUTO ? 'resumo' : 'financeiro', alertas: 'mais', whatsapp: 'mais', auditoria: 'mais' };
   var SEMANA_EM = ['consolidado', 'ranking', 'loja', 'frequencia', 'whatsapp'];
   var AUD_VEZ = 20;
 
@@ -162,7 +163,7 @@
     var nome = ''; if (t === 'loja') LOJAS_LIST_COM_TESTE.forEach(function (l) { if (l[0] === state.lojaAtiva) nome = l[1]; }); else MAIS.forEach(function (m) { if (m[0] === t) nome = m[2]; });
     el('mnm-volta').querySelector('b').textContent = nome;
     classe(el('mnm-volta'), 'on', comVolta);
-    classe(el('mnm-din'), 'on', !lista && (t === 'financeiro' || t === 'resumo'));
+    classe(el('mnm-din'), 'on', !ENXUTO && !lista && (t === 'financeiro' || t === 'resumo'));
     [].forEach.call(el('mnm-din').children, function (b) { var o = b.getAttribute('data-ir') === t; classe(b, 'on', o); b.setAttribute('aria-pressed', o); });
     classe(el('mnm-semana'), 'on', comSem); classe(B, 'mnm-sem', comSem);
     classe(B, 'mnm-fila', !lista && t === 'whatsapp' && state.whaTipo === 'loja');

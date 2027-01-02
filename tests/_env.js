@@ -235,6 +235,7 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_painel_alto')) localStorage.setItem('gn_painel_alto', 'antigo'); // idem, alto do "🗂 Abas" em duas linhas (gn-painel-topo.js)
   if (!localStorage.getItem('gn_painel_folha')) localStorage.setItem('gn_painel_folha', 'antigo'); // idem, linha do acompanhamento por cima (gn-painel-folha.js)
   if (!localStorage.getItem('gn_home_folha')) localStorage.setItem('gn_home_folha', 'antigo'); // idem, cards da Home da loja por cima (gn-home-folha.js)
+  if (!localStorage.getItem('gn_ms_enxuto')) localStorage.setItem('gn_ms_enxuto', 'antigo'); // idem, Gorjetas Mestra só com gorjeta (gn-comissoes-mestra.html)
   if (!localStorage.getItem('gn_rh_menu')) localStorage.setItem('gn_rh_menu', 'antigo');     // idem, menu de 5 e listas do RH no celular (gn-rh-celular.js)
   if (!localStorage.getItem('gn_rh_folha')) localStorage.setItem('gn_rh_folha', 'antigo');   // idem, informação do RH por cima (gn-rh-folha.js)
   if (!localStorage.getItem('gn_ut_partes')) localStorage.setItem('gn_ut_partes', 'antigo'); // idem, Utensílios em três partes (gn-utens-partes.js)

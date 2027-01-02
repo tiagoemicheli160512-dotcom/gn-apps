@@ -1336,6 +1336,13 @@ refeição da equipe, não perda de uma loja.
 - "Teria X g por venda" é a conta se a causa fosse só a ficha: pesar antes de mudar. SP e Maglia fora.
 Teste: `e2e_ficha_real.js`.
 
+## 🏆 Gorjetas Mestra só com gorjeta (desde 01/01/2027)
+
+Dono: "tem informações que nem competem a ele". `MS_ENXUTO` (gn-comissoes-mestra.html) tira caixa do dia, check-list, manutenções,
+CMV de compras e datas especiais, e **não baixa** mais nada disso. Onde ficam: chips do alto do Painel, app Manutenção, DRE › CMV ›
+Compras por loja, Vendas › Comparativo. "Dinheiro" virou **Mês**. Faltas ficam: mexem no rateio. Não recolocar.
+`gn_ms_enxuto = 'antigo'` traz de volta (padrão das suítes antigas). Teste: `e2e_mestra_enxuta.js`.
+
 ## 🗂 Abas do Painel que eram o mesmo assunto (desde 01/01/2027)
 
 Pente fino do dono. `DASH_IRMAS` (gn-home.html): **🍽️ CMV** = Esperado × real (`cmvteo`) + Por prato (`custo`) + Compras por loja
