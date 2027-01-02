@@ -24,6 +24,8 @@ const check = (n, c, x) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c || x
     const base = () => ({ id: 'f1', loja: 'BANGU', data: '2026-12-29', turno: 'NOITE', status: 'ABERTO', operador: 'Ana', suprimento_inicial: 700, repique: 100, foto_sistema: 'https://x/a.jpg', conferencia_loja: {} });
     const p = await ctx.newPage(); p.setDefaultTimeout(8000); p.on('pageerror', e => erros.push(String(e)));
     await p.addInitScript(() => localStorage.setItem('gn_session_v1', JSON.stringify({ id: 1, nome: 'Bia', cargo: 'gerente', loja: 'BANGU', permissoes: { caixa: true }, ts: Date.now() })));
+    // A cobrança dos Vendidos (gn-vendidos.js) entra segundos depois de abrir, conforme a hora real: com a máquina lenta cobria a pergunta no meio do teste.
+    await p.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '#gn-vend-overlay{display:none!important}'; document.head.appendChild(s); }));
     await p.goto('file://' + (process.env.ARQ_CAIXA || C.pub('gn-caixa.html')));
     await p.waitForFunction(() => { try { return typeof fecharCaixa === 'function' && !!S; } catch (e) { return false; } }, null, { timeout: 20000 });
     await p.waitForTimeout(300);

@@ -220,6 +220,7 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_topo_linhas')) localStorage.setItem('gn_topo_linhas', 'antigo'); // idem, alto do Pedido em linhas, Pedidos e Lojas (gn-topo-linhas.js)
   if (!localStorage.getItem('gn_pd_menu')) localStorage.setItem('gn_pd_menu', 'antigo');     // idem, menu de baixo do Pedidos (gn-pedidos-menu.js)
   if (!localStorage.getItem('gn_pd_pc')) localStorage.setItem('gn_pd_pc', 'antigo');         // idem, Pedidos no computador como central (gn-pedidos-central.js)
+  if (!localStorage.getItem('gn_cx_linhas')) localStorage.setItem('gn_cx_linhas', 'antigo'); // idem, Caixa › Fechar em linhas no celular (gn-caixa-linhas.js)
   if (!localStorage.getItem('gn_cx_pc')) localStorage.setItem('gn_cx_pc', 'antigo');         // idem, Caixa no computador como central (gn-caixa-central.js)
   if (!localStorage.getItem('gn_painel_sel')) localStorage.setItem('gn_painel_sel', 'antigo'); // idem, seletor de lojas em cartões (gn-painel-seletor.js)
   if (!localStorage.getItem('gn_painel_idx')) localStorage.setItem('gn_painel_idx', 'antigo'); // idem, índice de abas do "🗂 Abas" (gn-painel-abas.js)
