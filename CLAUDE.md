@@ -2132,6 +2132,18 @@ Lista nova: a linha precisa de classe própria e `data-loja`, o detalhe de class
 - Embrulha `window.render`; telas, cálculos, travas e relatórios iguais. Faixas presas no pé (`#gn-vendahist-faixa`, `#gn-deploy-update-banner`) sobem para cima do menu.
 - Teste: `tests/e2e/e2e_gorjeta_menu.js` (toque de verdade, 320/360 px; esconde `#gate-presenca` e as travas).
 
+## Ajuda (desde 02/01/2027)
+
+Pedido do dono: ícone próprio na Home, "igual a gente tem os ícones de loja, checklist", com os vídeos refeitos na versão nova e um tutorial por app.
+Entre "por app" e "por momento do dia", escolheu **por app**. `public/gn-ajuda.html` (tela) + `public/gn-ajuda-conteudo.js` (apps e assuntos).
+- **Guia completo** de cada app não é cópia: `scripts/gn-ajuda-guias.js` tira o `GUIA_SECOES` de cada app no prebuild (`public/ajuda/guia-<app>.js`, fora do git).
+  Mudou o guia do app, mudou a Ajuda. Sem o arquivo gerado, a tela só não mostra essa parte.
+- **Vídeo** em `public/ajuda/<id>.mp4` com a capa `<id>.jpg`. `preload="none"`: nada baixa antes do toque. Até 3 MB cada. Repositório público: só dados inventados.
+- Mudou a tela de um app? Conferir os `passos` do assunto e o vídeo.
+- Cada pessoa vê os apps que tem (`podeVer`, a mesma regra da grade da Home). Não lê nem grava no banco.
+- O Guia da Home saiu da grade e continua em `gn-home.html?guia=1`, aberto por Ajuda › Painel › Modo iniciante.
+Teste: `tests/e2e/e2e_ajuda.js`.
+
 ## Gorjetas › Equipe: a conta do líquido (desde 02/01/2027)
 
 Nova América anotou a **base de 90%** no livro e achou que a comissão tinha mudado com o layout: o app mostra o **líquido**. No alto da aba Equipe,

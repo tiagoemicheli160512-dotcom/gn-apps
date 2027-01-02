@@ -62,7 +62,7 @@ const contraste = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, 
   const bol = await page.evaluate(() => {
     const ler = id => { const e = document.getElementById('badge-' + id); const cs = getComputedStyle(e); const depois = getComputedStyle(e, '::after');
       return { vis: cs.display !== 'none', fundo: cs.backgroundColor, cor: cs.color, n: depois.content.replace(/"/g, ''), txt: e.textContent, title: e.title, aria: e.getAttribute('aria-label'), w: Math.round(e.getBoundingClientRect().width) }; };
-    const antes = { guia: ler('guia') };
+    const antes = { ajuda: ler('ajuda') };
     setBadge('pedidos', '2 faltas hoje', 'o');
     setBadge('checklist', '90% · Hoje ✓', 'g');
     setBadge('comissoes', 'R$ 439 retido', 'o');
@@ -84,7 +84,7 @@ const contraste = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, 
   check('sem dado / sem turno → bolinha cinza', bol.caixa.vis && /100, 116, 139/.test(bol.caixa.fundo), JSON.stringify(bol.caixa));
   check('número grande demais não entra (1234 → sem número)', bol.utensilios.n === '', bol.utensilios.n);
   check('"Online" → bolinha verde', bol.lojas.vis && /21, 128, 61/.test(bol.lojas.fundo));
-  check('app sem status (Guia, "⋯") não mostra bolinha', !bol.guia.vis, JSON.stringify(bol.guia));
+  check('app sem status (Ajuda, "⋯") não mostra bolinha', !bol.ajuda.vis, JSON.stringify(bol.ajuda));
   check('"Todas as lojas" (mestre sem loja) não é status: sem bolinha', !bol.mestre.vis, JSON.stringify(bol.mestre));
   check('o texto inteiro continua no elemento (texto, title e aria-label)',
     bol.pedidos.txt === '2 faltas hoje' && bol.pedidos.title === '2 faltas hoje' && bol.pedidos.aria === '2 faltas hoje', JSON.stringify(bol.pedidos));
