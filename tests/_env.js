@@ -239,6 +239,7 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_ck_gestao')) localStorage.setItem('gn_ck_gestao', 'antigo'); // idem, Check-list › Gestão sem a comparação com o ano passado (gn-checklist.html)
   if (!localStorage.getItem('gn_mn_enxuto')) localStorage.setItem('gn_mn_enxuto', 'antigo'); // idem, Manutenção sem a aba Gastos (gn-manutencao.html)
   if (!localStorage.getItem('gn_iv_enxuto')) localStorage.setItem('gn_iv_enxuto', 'antigo'); // idem, Inventário sem as abas vazias (gn-inventario.html)
+  if (!localStorage.getItem('gn_gj_pergunta')) localStorage.setItem('gn_gj_pergunta', 'antigo'); // idem, pergunta do saldo guardado (gn-gorjeta-pergunta.js)
   if (!localStorage.getItem('gn_gj_historico')) localStorage.setItem('gn_gj_historico', 'antigo'); // idem, Log e Auditoria das Gorjetas numa aba só (gn-gorjeta-historico.js)
   if (!localStorage.getItem('gn_lj_enxuto')) localStorage.setItem('gn_lj_enxuto', 'antigo'); // idem, Lojas sem as telas antigas (gn-lojas.html)
   if (!localStorage.getItem('gn_fichas_oficial')) localStorage.setItem('gn_fichas_oficial', 'antigo'); // idem, ficha oficial só para ler no Pedidos e no Lojas (gn-fichas-ver.js)
