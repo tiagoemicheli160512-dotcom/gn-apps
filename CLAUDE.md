@@ -2780,3 +2780,10 @@ Tudo soma as edições do aparelho, com a "Atualização" sem detalhe junta por 
 - Inventário: `_abaVazia(t)` esconde **Inventário** e **Marketing** na loja que não tem nada lançado neles (Marketing hoje só em Norte Shopping e Caxias);
   recebimento para confirmar nunca fica escondido; "Mostrar", no pé do Patrimônio, abre as duas. `gn_iv_enxuto = 'antigo'` traz de volta.
 Padrão das suítes antigas = 'antigo'. Teste: `e2e_manut_inv_enxutos.js`.
+
+## 📊 Check-list › Gestão sem o ano passado (desde 02/01/2027)
+
+`_gestaoSemAno()` tira a comparação com o ano anterior (cartões, duas colunas da tabela, datas especiais) e nem baixa esses dias: ela mora na
+Home › 📅 Ano × ano passado (`gn-ano-ano.js`), que compara os mesmos dias da semana; aqui era dia contra dia e os números brigavam. Semanal e relatório iguais.
+Corrigido junto: duas cargas ao mesmo tempo dobravam a venda do mês (os mapas são zerados de novo depois da espera).
+`gn_ck_gestao = 'antigo'` traz de volta (padrão das suítes antigas). Teste: `e2e_checklist_gestao_sem_ano.js`.

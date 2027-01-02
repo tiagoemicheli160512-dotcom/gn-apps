@@ -23034,6 +23034,11 @@ function _renderDatasEspeciaisReminder(elId, maxItems) {
   </div>`;
 }
 
+// 02/01/2027 — pente fino aprovado pelo dono ("funcional e direto. Sem repetição"): a comparação com o
+// ano passado sai da Gestão. Ela já está na Home › 📅 Ano × ano passado, e com conta melhor: lá são os
+// mesmos DIAS DA SEMANA; aqui era dia 5 contra dia 5, terça contra domingo, e os dois números brigavam.
+// gn_ck_gestao='antigo' traz de volta.
+function _gestaoSemAno() { try { return localStorage.getItem('gn_ck_gestao') !== 'antigo'; } catch(e) { return true; } }
 let _gestaoMes = null, _gestaoAno = null;
 let _gestaoView = 'mensal'; // 'diario' | 'semanal' | 'mensal'
 let _gestaoSemIni = null, _gestaoDataDia = null;
@@ -23203,7 +23208,7 @@ const GUIA_SECOES = [
   { id:'gestao', num:'18', titulo:'Gestão', roles:['loja','supervisao'],
     resumo:'Dashboard de CMV de compras, faturamento e quadro de funcionários — Mensal, Semanal ou Diário.',
     corpo: _guiaCallout('info','ℹ️','100% automático — nenhum campo é digitado aqui, tudo vem do que já foi lançado nas outras abas e no app Lojas.')
-      + _guiaPlain(['CMV de compras (notas fiscais), com cores: verde abaixo de 28%, amarelo 28–35%, vermelho acima de 35%. O CMV teórico (vendas × ficha técnica) fica no Painel › CMV teórico × real.', 'Faturamento diário comparado ao mesmo mês do ano anterior.', 'Indicador de "quadro ideal" pelo faturamento por funcionário.'])
+      + _guiaPlain(['CMV de compras (notas fiscais), com cores: verde abaixo de 28%, amarelo 28–35%, vermelho acima de 35%. O CMV teórico (vendas × ficha técnica) fica no Painel › CMV teórico × real.', 'Faturamento de cada dia do mês. A comparação com o ano passado fica na Home › 📅 Ano × ano passado.', 'Indicador de "quadro ideal" pelo faturamento por funcionário.'])
   },
   { id:'supervisao-avaliacoes', num:'19', titulo:'Avaliações de supervisão', roles:['supervisao'],
     resumo:'Três avaliações completas, abertas de dentro da aba Visitas ao registrar uma chegada — não ficam no menu principal.',
@@ -23284,17 +23289,21 @@ async function _loadGestaoData() {
   if (!sb || !LOJA) return;
   const vendaDe = r => (parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0);
   // Sexta-feira Santa de 2027 é 26/03, a de 2026 foi 03/04: a data do ano anterior pode ser de outro mês.
-  const espFora = _getDatasEspeciais(a).filter(f=>f.data.startsWith(`${a}-${pad(m+1)}`)).map(f=>_gestaoDataAnoAnt(f)).filter(d=>d<fromA||d>toA);
+  const semAno = _gestaoSemAno();
+  const espFora = semAno ? [] : _getDatasEspeciais(a).filter(f=>f.data.startsWith(`${a}-${pad(m+1)}`)).map(f=>_gestaoDataAnoAnt(f)).filter(d=>d<fromA||d>toA);
   try {
     const [r1, r2, lojaRow, comissoesDt, hist, esp] = await Promise.all([
       sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery').eq('loja',LOJA).gte('data_operacao',from).lte('data_operacao',to),
-      sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery').eq('loja',LOJA).gte('data_operacao',fromA).lte('data_operacao',toA),
+      semAno ? {data:[]} : sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery').eq('loja',LOJA).gte('data_operacao',fromA).lte('data_operacao',toA),
       sb.from('gn_lojas').select(gnCampos('entradasAll')).eq('loja',LOJA_MAP[LOJA]||LOJA).maybeSingle().then(r=>({...r,data:gnComAllData(r.data)})),
       fetchComissoesAllData(comissoesLojaKey()).catch(()=>({})),
       sb.from('gn_venda_historico').select('tipo,ref,valor,fechada').eq('loja',LOJA),
       espFora.length ? sb.from('checklist_diario').select('data_operacao,venda_salao,venda_delivery').eq('loja',LOJA).in('data_operacao',espFora) : {data:[]}
     ]);
     if (r1.error) return;
+    // Duas cargas ao mesmo tempo (abrir a aba e a atualização automática) somavam em cima uma da outra e a
+    // venda do mês saía dobrada. Zera de novo aqui: daqui para baixo não há mais espera (02/01/2027).
+    _gestaoFatAtual = {}; _gestaoFatAnt = {}; _gestaoCMV = {}; _gestaoFuncCount = {}; _gestaoHist = {}; _gestaoFatEsp = {};
     ((hist&&hist.data)||[]).forEach(r => { const v=parseFloat(r.valor)||0; if(!r.fechada && v>0) _gestaoHist[r.ref]=v; });
     ((esp&&esp.data)||[]).forEach(r => { const v=vendaDe(r); if(v>0) _gestaoFatEsp[(r.data_operacao||'').slice(0,10)]=v; });
     (r1.data||[]).forEach(r => { const v=(parseFloat(r.venda_salao)||0)+(parseFloat(r.venda_delivery)||0); const k=(r.data_operacao||'').slice(0,10); _gestaoFatAtual[k]=(_gestaoFatAtual[k]||0)+v; });
@@ -23335,6 +23344,7 @@ function _renderGestaoContent(el) {
   const datasEsp = _getDatasEspeciais(a);
   const tipoIcon = {nacional:'🏛️', comercial:'🛍️', estadual:'🗺️', municipal:'🏙️'};
 
+  const semAno = _gestaoSemAno();
   let totAtual=0, totAnt=0, totCMV=0;
   // Dia sem venda no Check-list: vale o que a loja lançou daquela data (vendas de 2026 pro comparativo).
   const vendaDia = (mapa, iso) => mapa[iso] || _gestaoHist[iso] || 0;
@@ -23364,7 +23374,7 @@ function _renderGestaoContent(el) {
   const deltaPct = totAnt>0 && totAtual>0 && !emAndamento ? ((delta/totAnt)*100).toFixed(1) : null;
   const cmvPct = totDias>0 && !mesInfAtual ? (totCMV/totDias*100).toFixed(1) : null;
   const cmvColor = !cmvPct?'#888':parseFloat(cmvPct)>35?'#f87171':parseFloat(cmvPct)>28?'#fbbf24':'#4ade80';
-  const maxFat = Math.max(...dias.map(d=>Math.max(d.fat,d.fatA,1)));
+  const maxFat = Math.max(...dias.map(d=>Math.max(d.fat,semAno?0:d.fatA,1)));
 
   let funcDias=0, funcSoma=0;
   dias.forEach(({fat,func}) => { if(fat>0 && func>0){ funcDias++; funcSoma+=func; } });
@@ -23374,7 +23384,15 @@ function _renderGestaoContent(el) {
   const _qdrLabel = r => !r?'—':r>=18000?'✓ Quadro OK':r>=15000?'⚠ Atenção':'✗ Quadro acima';
 
   // Summary cards
-  const sumHtml = `<div class="let-fixa" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px">
+  const diasComVenda = dias.filter(x=>x.fat>0).length;
+  const sumHtml = semAno ? `<div class="let-fixa ges-topo" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px">
+    ${[[`Venda de ${MESES[m]}`, totAtual], ['Média por dia', diasComVenda ? totDias/diasComVenda : 0]].map(([r,v])=>`<div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:12px 6px;text-align:center">
+      <div style="font-size:11px;color:var(--t1);margin-bottom:4px">${r}</div>
+      <div style="font-size:clamp(14px,4.6vw,20px);font-weight:700;color:var(--t1);font-family:Consolas,monospace">${v>0?_fmtBRL(v):'—'}</div>
+    </div>`).join('')}
+  </div>
+  ${mesInfAtual?`<div style="font-size:11px;color:var(--t3);margin:0 0 8px;text-align:center">Total do mês informado pela loja</div>`:''}
+  <a class="ges-ano" href="gn-home.html" style="display:flex;align-items:center;min-height:44px;font-size:12.5px;font-weight:700;color:var(--t1);margin-bottom:12px">📅 Comparar com o ano passado: Home › Ano × ano passado</a>` : `<div class="let-fixa" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px">
     <div style="background:var(--s2);border:1px solid #505050;border-radius:10px;padding:10px 4px;text-align:center">
       <div style="font-size:11px;color:var(--t1);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">${MESES[m]} ${a}</div>
       <div style="font-size:clamp(12px,3.6vw,16px);font-weight:700;color:var(--t1);font-family:Consolas,monospace">${_fmtBRL(totAtual)}</div>
@@ -23445,8 +23463,8 @@ function _renderGestaoContent(el) {
     return `<tr style="${bg}${isFuture?'opacity:.4':''}">
       <td style="padding:4px 3px;font-size:10px;color:${dColor};font-weight:600;white-space:nowrap">${pad(d)} ${DSEM[fw]}${ferBadge}</td>
       <td style="text-align:right;padding:4px 3px"><div style="font-size:11px;font-weight:700;color:${fat>0?'var(--t1)':'var(--t3)'};font-family:Consolas,monospace;white-space:nowrap">${fat>0?_v(fat):'—'}</div>${barA}</td>
-      <td style="text-align:right;padding:4px 3px"><div style="font-size:10px;color:var(--t3);font-family:Consolas,monospace;white-space:nowrap">${fatA>0?_v(fatA):'—'}</div>${barAnt}</td>
-      <td style="text-align:right;padding:4px 3px;font-size:10px;color:${dltC}">${dlt!==null?(parseFloat(dlt)>=0?'+':'')+dlt+'%':'—'}</td>
+      ${semAno?'':`<td style="text-align:right;padding:4px 3px"><div style="font-size:10px;color:var(--t3);font-family:Consolas,monospace;white-space:nowrap">${fatA>0?_v(fatA):'—'}</div>${barAnt}</td>
+      <td style="text-align:right;padding:4px 3px;font-size:10px;color:${dltC}">${dlt!==null?(parseFloat(dlt)>=0?'+':'')+dlt+'%':'—'}</td>`}
       <td style="text-align:right;padding:4px 3px;font-size:10px;color:${cmvDC}">${cmvD!==null?cmvD+'%':'—'}</td>
       <td style="text-align:right;padding:4px 3px;font-size:10px;color:${fpfC};font-weight:600">${fpf>0?'R$'+(fpf/1000).toFixed(0)+'k<br><span style="font-size:10px;color:var(--t2)">('+func+'f)</span>':'—'}</td>
     </tr>`;
@@ -23456,9 +23474,9 @@ function _renderGestaoContent(el) {
     <table class="ges-dias" style="width:100%;border-collapse:collapse">
       <thead><tr style="border-bottom:1px solid var(--b2,var(--b1))">
         <th style="text-align:left;padding:5px 3px;font-size:10px;color:var(--t1);font-weight:600;text-transform:uppercase;letter-spacing:.4px">Dia</th>
-        <th style="text-align:right;padding:5px 3px;font-size:10px;color:var(--t1);font-weight:600;text-transform:uppercase;letter-spacing:.4px">${a}</th>
-        <th style="text-align:right;padding:5px 3px;font-size:10px;color:var(--t3);font-weight:600;text-transform:uppercase;letter-spacing:.4px">${a-1}</th>
-        <th style="text-align:right;padding:5px 3px;font-size:10px;color:var(--t3);font-weight:600;text-transform:uppercase;letter-spacing:.4px">Δ%</th>
+        <th style="text-align:right;padding:5px 3px;font-size:10px;color:var(--t1);font-weight:600;text-transform:uppercase;letter-spacing:.4px">${semAno?'Venda':a}</th>
+        ${semAno?'':`<th style="text-align:right;padding:5px 3px;font-size:10px;color:var(--t3);font-weight:600;text-transform:uppercase;letter-spacing:.4px">${a-1}</th>
+        <th style="text-align:right;padding:5px 3px;font-size:10px;color:var(--t3);font-weight:600;text-transform:uppercase;letter-spacing:.4px">Δ%</th>`}
         <th style="text-align:right;padding:5px 3px;font-size:10px;color:var(--t3);font-weight:600;text-transform:uppercase;letter-spacing:.4px">CMV</th>
         <th style="text-align:right;padding:5px 3px;font-size:10px;color:var(--t1);font-weight:600;text-transform:uppercase;letter-spacing:.4px">👥/func</th>
       </tr></thead>
@@ -23466,8 +23484,8 @@ function _renderGestaoContent(el) {
         <tr style="border-top:2px solid var(--b2,var(--b1))">
           <td style="padding:5px 3px;font-size:11px;color:var(--t1);font-weight:700">TOTAL</td>
           <td style="text-align:right;padding:5px 3px;font-size:12px;font-weight:700;color:var(--t1);font-family:Consolas,monospace">${_v(totAtual)}</td>
-          <td style="text-align:right;padding:5px 3px;font-size:11px;font-weight:700;color:var(--t1);font-family:Consolas,monospace">${_v(totAnt)}</td>
-          <td style="text-align:right;padding:5px 3px;font-size:10px;color:${delta>=0?'#4ade80':'#f87171'};font-weight:700">${deltaPct?(delta>=0?'+':'')+deltaPct+'%':'—'}</td>
+          ${semAno?'':`<td style="text-align:right;padding:5px 3px;font-size:11px;font-weight:700;color:var(--t1);font-family:Consolas,monospace">${_v(totAnt)}</td>
+          <td style="text-align:right;padding:5px 3px;font-size:10px;color:${delta>=0?'#4ade80':'#f87171'};font-weight:700">${deltaPct?(delta>=0?'+':'')+deltaPct+'%':'—'}</td>`}
           <td style="text-align:right;padding:5px 3px;font-size:10px;color:${cmvColor};font-weight:700">${cmvPct?cmvPct+'%':'—'}</td>
           <td style="text-align:right;padding:5px 3px;font-size:10px;color:${_qdrClr(fatPerFuncMes)};font-weight:700">${fatPerFuncMes>0?'R$'+(fatPerFuncMes/1000).toFixed(0)+'k':'—'}</td>
         </tr>
@@ -23489,6 +23507,8 @@ function _renderGestaoContent(el) {
         const fatAntF=_gestaoHist[dsAAnt]||_gestaoFatAnt[dsAAnt]||_gestaoFatEsp[dsAAnt]||0;
         const dltF=fatAntF>0&&fatAtual>0?((fatAtual-fatAntF)/fatAntF*100).toFixed(0):null;
         const isFut=f.data>hojeStr;
+        if (semAno) return `<div class="ges-data" style="display:flex;align-items:center;gap:8px;background:var(--s2);border:1px solid #505050;border-radius:8px;padding:10px 12px;margin-bottom:6px;font-size:12px;color:var(--t1)">
+          <span>${tipoIcon[f.tipo]||'📅'}</span><b style="flex:1;min-width:0;overflow-wrap:anywhere">${f.nome}</b><span style="color:var(--t3);white-space:nowrap">${pad(fd)}/${pad(m+1)} ${DSEM[fw]}</span><b style="font-family:Consolas,monospace;white-space:nowrap">${fatAtual>0?_fmtBRL(fatAtual):''}</b></div>`;
         return `<div style="background:var(--s2);border:1px solid ${isFut?'#505050':'#505050'};border-radius:8px;padding:10px 12px;margin-bottom:6px">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
             <div><span>${tipoIcon[f.tipo]||'📅'}</span><span style="font-size:11px;font-weight:700;color:var(--t1);margin-left:4px">${f.nome}</span></div>
