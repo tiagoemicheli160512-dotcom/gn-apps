@@ -251,6 +251,16 @@ input.bruto:focus{
   margin-bottom:6px;box-shadow:0 0 20px rgba(22,163,74,.06);
 }
 .row-sb{display:flex;justify-content:space-between;align-items:center}
+/* Base + saldo − ADM = líquido, no alto da Equipe. Em linhas no celular, lado a lado no computador. */
+.gj-conta{background:var(--bg2);border:1px solid var(--bd);border-radius:12px;padding:8px 12px;margin-bottom:12px;font-size:13px;color:var(--txt)}
+.gj-conta > div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:4px 0}
+.gj-conta b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.gj-conta .t{border-top:1px solid var(--bd);margin-top:3px;padding-top:7px;font-weight:800}
+@media (min-width:768px){
+  .gj-conta{display:flex;flex-wrap:wrap;gap:0 22px;padding:5px 12px;margin-bottom:10px}
+  .gj-conta > div{gap:7px;padding:1px 0}
+  .gj-conta .t{border-top:0;margin-top:0;padding-top:1px}
+}
 
 /* ── FUNCIONÁRIOS ───────────────────────────────────────────────── */
 .fc{
@@ -1711,6 +1721,13 @@ function updDia(fi,d,sel){
   // Recalcular e atualizar só os valores de cota no DOM, sem recriar cards
   const saldo=getSaldoAntes(state.semIdx);
   const calc=calcSemana(wd,saldo);
+  const ct=document.getElementById('gj-conta');
+  if(ct){
+    const liq=fmtBRL(calc.funcCalc.reduce((s,f)=>s+f.liquido,0)), tl=document.getElementById('gj-tot-liq'), gr=document.querySelector('#gjm-hero .n.gr');
+    ct.innerHTML=_contaLiquidoHtml(calc);
+    if(tl) tl.textContent='Total líquido: '+liq;
+    if(gr) gr.textContent=liq;
+  }
   wd.funcs.forEach((_,i)=>{
     const fc=document.getElementById('fc-val-liq-'+i);
     if(fc){
@@ -2129,6 +2146,27 @@ async function fazerLogin(){
 }
 function trocarUsuario(){usuarioAtual='';usuarioObjAtual=null;sv('usuario','');showLogin();}
 
+// A conta que liga a base de 90% (o que a loja anota no livro) ao total líquido pago à equipe. Nova América,
+// 02/01/2027: 28.654,73 anotado × 30.146,69 no app, e era o saldo da semana anterior menos o ADM.
+// Só mostra: cada parte sai pronta da calcSemana, e a última linha é a soma dos líquidos, a mesma dos cartões.
+function _contaLiquido(calc){
+  const soma=c=>calc.funcCalc.reduce((s,f)=>s+f[c],0), liq=soma('liquido'), adm=soma('adm');
+  const l=[['b','Base de 90%',calc.baseTotal]];
+  const poe=(k,t,v)=>{ if(Math.abs(v)>=0.005) l.push([k,t,v]); };
+  poe('a','Saldo da semana anterior',calc.saldoAnt);
+  poe('r','Fica para a próxima semana',-calc.retido);
+  // Distribuir SIM sem ninguém com direito ao rateio: o dinheiro não fica retido nem chega na equipe.
+  poe('n','Sem ninguém para receber o rateio',liq+adm-calc.baseTotal-calc.saldoAnt+calc.retido);
+  poe('d','ADM da semana',-adm);
+  l.push(['t','Líquido da equipe',liq]);
+  return l;
+}
+function _contaLiquidoHtml(calc){
+  return _contaLiquido(calc).map(([k,t,v],i)=>{
+    const fim=k==='t', s=fmtBRL(Math.abs(v));
+    return `<div data-k="${k}"${fim?' class="t"':''}><span>${t}</span><b>${i===0?'':fim?'= ':v<0?'− ':'+ '}${fim&&v<0?'−':''}${s}</b></div>`;
+  }).join('');
+}
 // ── RENDER FUNCS (visual novo) ────────────────────────────────────
 function renderFuncs(ct,sem){
   const wd=getWD(state.semIdx);
@@ -2153,8 +2191,9 @@ function renderFuncs(ct,sem){
     ${nAtivos>0?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
       <span style="background:var(--gr-bg);color:var(--gr2);border-radius:20px;padding:3px 10px;font-size:10px;font-weight:700">${nElegiveis} elegíveis</span>
       ${nComFalta>0?`<span style="background:var(--rd-bg);color:var(--rd2);border-radius:20px;padding:3px 10px;font-size:10px;font-weight:700">${nComFalta} com falta</span>`:''}
-      <span style="background:rgba(245,217,138,.1);color:var(--gd);border-radius:20px;padding:3px 10px;font-size:10px;font-weight:700">Total líquido: ${fmtBRL(totalLiqSem)}</span>
-    </div>`:''}
+      <span style="background:rgba(245,217,138,.1);color:var(--gd);border-radius:20px;padding:3px 10px;font-size:10px;font-weight:700" id="gj-tot-liq">Total líquido: ${fmtBRL(totalLiqSem)}</span>
+    </div>
+    <div class="gj-conta" id="gj-conta" role="group" aria-label="Como se chega no líquido da equipe">${_contaLiquidoHtml(calc)}</div>`:''}
     <hr class="div" style="margin-bottom:12px">`;
   // Semana sem nome nenhum enquanto a anterior tem gente é o sintoma de uma semana gravada
   // vazia: antes a aba só abria em branco e não dizia nada, e quem olhava não tinha como
@@ -2760,6 +2799,7 @@ const GUIA_SECOES = [
       ['Atestado/Justificativa','Não corta a cota base, mas tira o funcionário do rateio extra do pool naquela semana.'],
       ['Jovem Aprendiz','Recebe METADE da cota de cada dia trabalhado — a outra metade vai pro pool e é distribuída entre os demais. E nunca participa do rateio extra, mesmo com presença perfeita.'],
       ['Meio Turno (MT)','Dia de meio expediente. Ao marcar MT aparece um seletor logo abaixo do dia, pra dizer se foi o turno do <b>dia</b> (paga 70% da cota daquele dia) ou o da <b>noite</b> (paga 30%). O que não foi pago não some: vai pro pool e é distribuído entre quem tem direito ao rateio. O funcionário continua no rateio normalmente, e aquele dia pesa 0,7 ou 0,3 na divisão, em vez de 1.'],
+      ['A conta no alto da aba','Base de 90% + saldo da semana anterior − ADM da semana = líquido da equipe. Para pagar, use sempre o <b>líquido</b>. A base de 90% não é o valor pago.'],
     ]) + _guiaCallout('danger','🗑️','Excluir um funcionário exige tocar duas vezes (confirmação) — não pede senha, mas fica registrado na Auditoria.')
   },
   { id:'pool', num:'04', titulo:'Pool', roles:['acao'],
