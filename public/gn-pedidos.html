@@ -611,6 +611,7 @@ body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSy
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <script src="gn-armazenamento.js"></script>
 <script src="gn-lojas-config.js"></script>
+<script src="gn-leitura.js"></script>
 <script src="gn-travas-registro.js"></script>
 <script src="gn-cartao.js"></script>
 <script src="gn-escala-acesso.js"></script>
@@ -1216,7 +1217,8 @@ async function carregarLojas() {
 
 async function carregarDevolucoesLojas() {
   try {
-    const { data } = await db.from('gn_lojas').select('loja,' + gnCampos('devolucoesAll'));
+    const { data, error } = await db.from('gn_lojas').select('loja,' + gnCampos('devolucoesAll'));
+    if (error) return false;   // fica a lista que já estava
     S.devolucoesLojas = [];
     gnComAllData(data || []).forEach(row => {
       const devs = (row.all_data?.devolucoesAll || {})[row.loja] || [];
@@ -1225,7 +1227,7 @@ async function carregarDevolucoesLojas() {
         S.devolucoesLojas.push({ ...dev, lojaKey: row.loja, lojaDisplay });
       });
     });
-  } catch(e) {}
+  } catch(e) { return false; }
 }
 
 async function confirmarDevolucaoPedidos(lojaKey, devId) {
@@ -1724,13 +1726,18 @@ async function carregarItensPedido() {
   // isso precisa paginar de verdade (ver _fetchTodasPaginas) pra não sumir com
   // quantidades reais de várias lojas mesmo já gravadas no banco.
   const pid = S.pedidoAtual.id, edicoesAntes = _pedEdicoes, itensAntes = S.pedidoItens;
+  const st = {};
   const data = await _fetchTodasPaginas(() => db.from('gn_pedido_itens')
     .select('*, gn_catalogo(id,produto,grupo,fornecedor,und,custo)')
     .eq('pedido_id', pid)
-    .order('id'));
+    .order('id'), null, st);
   if (S.pedidoAtual?.id !== pid) return;   // trocou de pedido enquanto vinha
+  // A leitura falhou (ou veio pela metade) e este pedido já estava na tela: fica o que estava. Antes a
+  // lista virava {} e o pedido da semana aparecia zerado para o comprador.
+  if (st.erro && S.pedidoItens._pid === pid) return false;
 
   S.pedidoItens = {};
+  if (!st.erro) Object.defineProperty(S.pedidoItens, '_pid', { value: pid, enumerable: false });
   S.pedidosConfirmados = {};
   (data || []).forEach(item => {
     const cid = item.catalogo_id;
@@ -1768,6 +1775,7 @@ async function carregarItensPedido() {
   });
   _lojasSemInativas();
   calcularTotais();
+  return !st.erro;
 }
 
 async function carregarUltimoPedido() {
@@ -1811,15 +1819,17 @@ async function carregarUltimoPedido() {
 }
 
 async function carregarConfirmadosSemana() {
+  const antes = S.pedidosConfirmados, st = {};
   S.pedidosConfirmados = {};
   if (!S.semanaAtiva) return;
   const semIsoStr = S.semanaAtiva.toISOString().split('T')[0];
   try {
-    const { data: peds } = await db.from('gn_pedidos')
+    const { data: peds, error } = await db.from('gn_pedidos')
       .select('id')
       .eq('semana_inicio', semIsoStr)
       .eq('regiao', S.regiao)
       .in('status', ['CONFIRMADO', 'ENVIADO']);
+    if (error) { S.pedidosConfirmados = antes; return false; }
     if (!peds || peds.length === 0) return;
 
     const ids = peds.map(p => p.id);
@@ -1827,7 +1837,8 @@ async function carregarConfirmadosSemana() {
     const itens = await _fetchTodasPaginas(() => db.from('gn_pedido_itens')
       .select('catalogo_id,loja_slug,qtd_pedida')
       .in('pedido_id', ids)
-      .order('id'));
+      .order('id'), null, st);
+    if (st.erro) { S.pedidosConfirmados = antes; return false; }
 
     const soma = {};   // à parte: duas leituras ao mesmo tempo somavam em dobro
     (itens || []).forEach(i => {
@@ -2133,6 +2144,7 @@ async function carregarProvisoes() {
   const monday = semAtiva.toISOString().split('T')[0];
   const sunday = getSundayOfWeek(semAtiva).toISOString().split('T')[0];
 
+  const st = {};
   const SEL = '*, gn_catalogo(produto,und,grupo), gn_recebimentos(validado_por,qtd_recebida,valor_recebido,diferenca_qtd,observacao), gn_pedido_itens(variante)';
 
   // Itens pendentes: filtro direto por data_entrega da semana
@@ -2144,7 +2156,7 @@ async function carregarProvisoes() {
     if (S.provLoja) q = q.eq('loja_slug', S.provLoja);
     else q = _filtrarProvisoesDaRegiao(q);
     return q;
-  });
+  }, null, st);
 
   // Itens confirmados: a semana de uma provisão confirmada é a da PRÓPRIA entrega
   // (data_entrega), não a do pedido que a originou — um fornecedor com janela de dias
@@ -2158,7 +2170,7 @@ async function carregarProvisoes() {
   // data_entrega), mas a parte já RECEBIDO_OK sumia (filtro por pedido_id da semana
   // errada). Só cai pro fallback por pedido_id quando data_entrega vier nulo (não dá pra
   // saber a semana da entrega só pelo dado da provisão nesse caso).
-  const { data: pedidos } = await db.from('gn_pedidos').select('id')
+  const { data: pedidos, error: erroPed } = await db.from('gn_pedidos').select('id')
     .or(`semana_inicio.eq.${monday},and(data_pedido.gte.${monday},data_pedido.lte.${sunday})`);
   const pedidoIds = (pedidos || []).map(p => p.id);
   const filtroConf = pedidoIds.length
@@ -2173,19 +2185,22 @@ async function carregarProvisoes() {
     if (S.provLoja) q = q.eq('loja_slug', S.provLoja);
     else q = _filtrarProvisoesDaRegiao(q);
     return q;
-  });
+  }, null, st);
 
   const [pending, confirmed] = await Promise.all([qPend, qConf]);
+  if (st.erro || erroPed) return false;
   const seen = new Set();
   const all = [...(pending || []), ...(confirmed || [])];
   S.provisoes = all.filter(p => { if (seen.has(p.id)) return false; seen.add(p.id); return true; });
 }
 
 async function carregarEntregasPendentes() {
+  const st = {};
   const data = await _fetchTodasPaginas(() => db.from('gn_provisoes')
     .select('*, gn_catalogo(produto,und), gn_pedidos(data_pedido)')
     .eq('status', 'AGUARDANDO')
-    .order('data_entrega').order('id'));
+    .order('data_entrega').order('id'), null, st);
+  if (st.erro) return false;
   S.entregasPendentes = data || [];
 }
 
@@ -2197,18 +2212,20 @@ async function carregarEntregasConfirmadas() {
   // própria data_entrega, não a do pedido que a originou (ver comentário lá — pedido
   // confirmado numa semana pode gerar entrega calculada pra semana seguinte, ou o
   // oposto). Só cai pro fallback por pedido_id quando data_entrega vier nulo.
-  const { data: pedidos } = await db.from('gn_pedidos')
+  const { data: pedidos, error: erroPed } = await db.from('gn_pedidos')
     .select('id')
     .or(`semana_inicio.eq.${monday},and(data_pedido.gte.${monday},data_pedido.lte.${sunday})`);
   const pedidoIds = (pedidos || []).map(p => p.id);
   const filtro = pedidoIds.length
     ? `and(data_entrega.gte.${monday},data_entrega.lte.${sunday}),and(data_entrega.is.null,pedido_id.in.(${pedidoIds.join(',')}))`
     : `and(data_entrega.gte.${monday},data_entrega.lte.${sunday})`;
+  const st = {};
   const data = await _fetchTodasPaginas(() => db.from('gn_provisoes')
     .select('*, gn_catalogo(produto,und), gn_pedidos(data_pedido), gn_recebimentos(qtd_recebida,valor_recebido,validado_por,diferenca_qtd,observacao)')
     .in('status', ['RECEBIDO_OK','DIVERGENCIA'])
     .or(filtro)
-    .order('data_entrega').order('id'));
+    .order('data_entrega').order('id'), null, st);
+  if (st.erro || erroPed) return false;
   S.entregasConfirmadas = data || [];
 }
 
@@ -2219,10 +2236,11 @@ async function carregarEntregasConfirmadas() {
 // troca de validade (validade_nova_solicitada) e acompanha/corrige a contagem de cascos
 // vazios (gn_barris_vazios).
 async function carregarBarris() {
-  const [{ data }, { data: vaziosData }] = await Promise.all([
+  const [{ data, error }, { data: vaziosData, error: erroVz }] = await Promise.all([
     db.from('gn_barris_validade').select('*').eq('status', 'ATIVO').order('validade'),
     db.from('gn_barris_vazios').select('*'),
   ]);
+  if (error || erroVz) return false;
   S.barris = (data || []).filter(b => !gnLojaInativa(b.loja_slug));
   S.barrisVazios = (vaziosData || []).filter(b => !gnLojaInativa(b.loja_slug));
 }
@@ -2853,11 +2871,15 @@ async function _confirmarFornecedoresSelecionados() {
     // de fornecedor (TOP ALTO/DIFERENCIAL confirmados 2x, cada um em uma sessão, gerando
     // provisões e recebimentos em dobro). Fornecedor em "2ª rodada" (fornecedoresReabertos)
     // é esperado já ter provisão da rodada anterior, então não conta como duplicidade.
-    const { data: jaNoBanco } = await db.from('gn_provisoes')
+    const { data: jaNoBanco, error: erroJa } = await db.from('gn_provisoes')
       .select('fornecedor')
       .eq('pedido_id', S.pedidoAtual.id)
       .neq('status', 'CANCELADO')
       .in('fornecedor', selecionados);
+    if (erroJa) {   // sem saber quem já foi confirmado, confirmar poderia dobrar a entrega
+      toast('⚠️ Não deu para ler o pedido. Nada foi confirmado: confira a internet e tente de novo.', 'err');
+      renderPedido(); return;
+    }
     const fornsJaNoBanco = new Set((jaNoBanco || []).map(p => p.fornecedor));
     const fornsDuplicados = selecionados.filter(f => fornsJaNoBanco.has(f) && !S.fornecedoresReabertos.has(f));
     if (fornsDuplicados.length > 0) {
@@ -2868,7 +2890,10 @@ async function _confirmarFornecedoresSelecionados() {
     }
 
     // 1. Recarregar itens do banco para garantir que todos têm id
-    await carregarItensPedido();
+    if ((await carregarItensPedido()) === false) {
+      toast('⚠️ Não deu para ler o pedido. Nada foi confirmado: confira a internet e tente de novo.', 'err');
+      renderPedido(); return;
+    }
 
     await _atualizarFornecedorDoCatalogo();
 
@@ -3598,6 +3623,56 @@ function _manterRolagem() {
     window.scrollTo(0, y);
     requestAnimationFrame(() => window.scrollTo(0, y));
   };
+}
+
+// ── Telas que leem o banco para desenhar ──────────────────────────────────────────────────────
+// _telaAbrir mostra o "carregando" e devolve três respostas:
+//   vale()    a pessoa ainda está nesta aba e ninguém pediu outra leitura? Sem isto a resposta atrasada
+//             das Faltas era desenhada por cima do Histórico.
+//   pronta()  desenhou o que veio do banco.
+//   falhou()  não leu: volta a lista que estava na tela (com a hora dela) e o aviso com "Tentar de novo".
+// chave = aba + filtros: lista de outra loja ou de outra semana não volta no lugar desta.
+let _telaVez = 0, _telaBoa = null;
+function _telaAbrir(chave, acao, semApagar) {
+  const c = $('content'), vez = ++_telaVez, aba = S.tab;
+  chave = JSON.stringify(chave);
+  if (_telaBoa && _telaBoa.chave !== chave) _telaBoa = null;
+  const naTela = () => !!(_telaBoa && _telaBoa.el && _telaBoa.el.parentNode === c);
+  if (!semApagar) {
+    if (naTela()) {
+      _telaBoa.nos = document.createDocumentFragment();
+      while (c.firstChild) _telaBoa.nos.appendChild(c.firstChild);
+    }
+    c.innerHTML = '<div class="empty"><div class="spin"></div></div>';
+  }
+  const vale = () => vez === _telaVez && aba === S.tab;
+  return {
+    vale,
+    pronta() { _telaBoa = { chave, em: new Date(), el: c.firstElementChild, nos: null }; return true; },
+    falhou() {
+      if (!vale()) return;
+      if (_telaBoa && _telaBoa.nos) { c.innerHTML = ''; c.appendChild(_telaBoa.nos); _telaBoa.nos = null; }
+      else if (!naTela()) { c.innerHTML = ''; _telaBoa = null; }
+      c.querySelectorAll('.gn-leitura-aviso').forEach(a => a.remove());
+      c.insertAdjacentHTML('afterbegin', gnLeitura.html(_telaBoa && _telaBoa.em, `_atualizarTela(() => ${acao})`));
+      return false;
+    }
+  };
+}
+function _atualizarToast(ok) {
+  if (ok) toast('✓ Atualizado às ' + gnLeitura.hora(), 'ok');
+  else toast('⚠️ Não deu para atualizar. Confira a internet.', 'err');
+}
+// Os botões ↻ Atualizar: além de ler de novo, dizem se deu certo.
+async function _atualizarTela(ler) {
+  const r = await ler();
+  if (r === true || r === false) _atualizarToast(r);   // indefinido = a pessoa saiu da aba
+}
+async function _recarregarDevolucoes() {
+  const aba = S.tab;
+  const ok = (await carregarDevolucoesLojas()) !== false;
+  if (S.tab !== aba) return;
+  return ok ? renderProvisoes() : false;
 }
 
 // Cada troca de aba, de dia ou de região ganha um número. Quem estava buscando um pedido avulso
@@ -4680,10 +4755,12 @@ async function carregarEnvioSemana() {
     const mudou = JSON.stringify(_envioAssinatura(porSlug)) !== JSON.stringify(_envioAssinatura(S.envioSemana));
     S.envioSemana = porSlug;
     S.envioSemanaIni = semana;
+    gnLeitura.ok('envio');
     return mudou;
   } catch (e) {
     // Mantém o que já tinha: um painel vazio por falha de rede diria "nenhuma loja enviou",
     // que é pior que não dizer nada.
+    gnLeitura.falhou('envio');
     return false;
   }
 }
@@ -4705,15 +4782,18 @@ function _envioAssinatura(mapa) {
 // digita aqui, então não há o que perder.
 async function _recarregarDadosDasLojas() {
   const st = {};
-  try { await carregarContagens(st); } catch (e) { console.error('recarregar contagens:', e); }
+  try { await carregarContagens(st); } catch (e) { st.erro = true; console.error('recarregar contagens:', e); }
+  if (st.erro) return false;   // sem internet: não adianta esperar as outras
   if (S.pedidoAtual && _ppCount() === 0) {
     try {
-      await carregarItensPedido();
+      const confirmados = S.pedidosConfirmados;
+      if ((await carregarItensPedido()) === false) return false;
       // carregarItensPedido zera S.pedidosConfirmados; quem preenche é esta, logo depois —
       // mesma ordem de carregarPedidoAtual().
-      await carregarConfirmadosSemana();
-    } catch (e) { console.error('recarregar itens:', e); }
+      if ((await carregarConfirmadosSemana()) === false) { S.pedidosConfirmados = confirmados; return false; }
+    } catch (e) { console.error('recarregar itens:', e); return false; }
   }
+  return true;
 }
 
 // Campo em foco ou modal aberto: redesenhar agora apagaria o que o comprador está lançando.
@@ -4739,15 +4819,22 @@ setInterval(async () => {
   // status já teria sido dado por "visto".
   if (_pedidoOcupado()) { _pedidoRenderAdiado = true; return; }
   _pedidoRenderAdiado = false;
+  if (S.tab !== 'pedido') return;   // saiu da aba enquanto a resposta vinha
   renderPedido();
 }, 60000);
 
 // O 🔄 do painel. Mesma recarga, sem depender de ter mudado status nenhum — é o botão de
 // quem desconfia que a tela está velha.
 async function atualizarPainelEnvio() {
+  const aba = S.tab;
+  toast('🔄 Atualizando…', 'ok');
   await carregarEnvioSemana();
-  await _recarregarDadosDasLojas();
+  let ok = !gnLeitura.de('envio').falhou;
+  if (ok) ok = (await _recarregarDadosDasLojas()) !== false;
+  if (!ok) gnLeitura.falhou('envio');
+  if (S.tab !== aba) return;   // foi para outra aba enquanto a resposta vinha
   renderPedido();
+  _atualizarToast(ok);
 }
 
 // 'final' | 'urgencia' | 'nada' — o estado de uma loja nesta semana.
@@ -4813,6 +4900,7 @@ function _painelEnvioSemanaHtml() {
       <button onclick="atualizarPainelEnvio()" title="Reconsultar o status das lojas e puxar as contagens que chegaram"
         style="background:var(--card2);border:none;border-radius:8px;padding:4px 9px;font-size:10.5px;font-weight:700;color:var(--muted);cursor:pointer">🔄 Atualizar</button>
     </div>
+    ${gnLeitura.aviso('envio', 'atualizarPainelEnvio()')}
     ${bloco('nada', 'Não enviou nada')}
     ${bloco('urgencia', 'Mandou só a urgência — falta finalizar')}
     ${bloco('final', 'Pedido feito')}
@@ -7040,8 +7128,10 @@ function _faixaAtrasadasHtml() {
 
 async function renderProvisoes() {
   const _voltarRolagem = _manterRolagem();
-  $('content').innerHTML = '<div class="empty"><div class="spin"></div></div>';
-  await Promise.all([carregarProvisoes(), carregarProvisoesPendentes(), carregarProvisoesExclusaoPendente()]);
+  const _tela = _telaAbrir(['provisoes', S.provLoja || '', S.provStatus || '', S.provComprador || '', +(S.provSemana || 0)], 'renderProvisoes()');
+  const _leu = await Promise.all([carregarProvisoes(), carregarProvisoesPendentes(), carregarProvisoesExclusaoPendente()]);
+  if (_leu.includes(false)) { const f = _tela.falhou(); _voltarRolagem(); return f; }
+  if (!_tela.vale()) return;
 
   const lojas = [{ slug_pedido:'', nome_display:'Todas as lojas' }, ...S.lojas];
   const lojaTabs = lojas.map(l =>
@@ -7175,7 +7265,7 @@ async function renderProvisoes() {
           <div style="font-size:13px;font-weight:800;color:#1A1D23">↩️ Devoluções a Fornecedores</div>
           <div style="font-size:10px;color:var(--muted)">Registradas pelas lojas — ${devsPend.length} aguardando confirmação</div>
         </div>
-        <button onclick="carregarDevolucoesLojas().then(renderProvisoes)" style="background:rgba(124,58,237,.15);border:1px solid rgba(124,58,237,.3);border-radius:6px;padding:5px 10px;color:#1A1D23;font-size:11px;cursor:pointer">↻ Atualizar</button>
+        <button onclick="_atualizarTela(_recarregarDevolucoes)" style="background:rgba(124,58,237,.15);border:1px solid rgba(124,58,237,.3);border-radius:6px;padding:5px 10px;color:#1A1D23;font-size:11px;cursor:pointer">↻ Atualizar</button>
       </div>
       <div style="padding:8px 6px;display:flex;flex-direction:column;gap:4px">
         ${devsAll.map(dev => {
@@ -7254,6 +7344,7 @@ async function renderProvisoes() {
     </div>` : ''}
   `;
   _voltarRolagem();
+  return _tela.pronta();
 }
 
 async function filtrarProvisao(loja) {
@@ -8076,12 +8167,14 @@ async function salvarEditarEntrega(provisaoId) {
 async function carregarProvisoesPendentes() {
   // Busca por data_entrega (início) < hoje — quando há período (data_entrega_fim), o
   // prazo real só vence no fim, então filtra de novo no cliente com a data efetiva.
+  const st = {};
   const data = await _fetchTodasPaginas(() => db.from('gn_provisoes')
     .select('*, gn_catalogo(produto,und)')
     .eq('status', 'AGUARDANDO')
     .not('data_entrega', 'is', null)
     .lt('data_entrega', hoje())
-    .order('data_entrega').order('id'));
+    .order('data_entrega').order('id'), null, st);
+  if (st.erro) return false;
   const h = hoje();
   _atrasadasTodas = (data || []).filter(p => (p.data_entrega_fim || p.data_entrega) < h);
   S.provisoesAtrasadas = _atrasadasTodas.filter(_atrasadaCobravel);
@@ -8107,11 +8200,13 @@ window.addEventListener('gn-lojas-status', () => {
 // Independente de semana/loja selecionada na aba Provisões, pra não depender de navegar
 // até a semana certa pra ver que tem solicitação parada.
 async function carregarProvisoesExclusaoPendente() {
+  const st = {};
   const data = await _fetchTodasPaginas(() => db.from('gn_provisoes')
     .select('*, gn_catalogo(produto,und)')
     .eq('status', 'AGUARDANDO')
     .not('exclusao_solicitada_em', 'is', null)
-    .order('exclusao_solicitada_em').order('id'));
+    .order('exclusao_solicitada_em').order('id'), null, st);
+  if (st.erro) return false;
   S.provisoesExclusao = data || [];
 }
 
@@ -8369,8 +8464,10 @@ async function confirmarEntregasEmLotePorLoja(lojaSlug) {
 // RENDER: ENTREGA (pendentes + confirmados semana)
 // ═══════════════════════════════════════════════
 async function renderEntrega() {
-  $('content').innerHTML = '<div class="empty"><div class="spin"></div></div>';
-  await Promise.all([carregarEntregasPendentes(), carregarEntregasConfirmadas()]);
+  const _tela = _telaAbrir(['entrega', +(S.provSemana || 0)], 'renderEntrega()');
+  const _leu = await Promise.all([carregarEntregasPendentes(), carregarEntregasConfirmadas()]);
+  if (_leu.includes(false)) return _tela.falhou();
+  if (!_tela.vale()) return;
 
   // ── Seção pendentes ──
   let htmlPendentes = '';
@@ -8554,6 +8651,7 @@ async function renderEntrega() {
     ${htmlDiverg}
     ${htmlConfirmados}
   `;
+  return _tela.pronta();
 }
 
 // Os dois únicos catalogo_id de barril de chopp rastreados (mesma config de
@@ -8590,8 +8688,9 @@ function toggleBarrisGrupo(id) {
 // ═══════════════════════════════════════════════
 async function renderBarris() {
   const _voltarRolagem = _manterRolagem();
-  $('content').innerHTML = '<div class="empty"><div class="spin"></div></div>';
-  await carregarBarris();
+  const _tela = _telaAbrir(['barris'], 'renderBarris()');
+  if ((await carregarBarris()) === false) { const f = _tela.falhou(); _voltarRolagem(); return f; }
+  if (!_tela.vale()) return;
   const vaziosResumoHtml = _barrisVaziosResumoHtml();
 
   if (S.barris.length === 0) {
@@ -8603,7 +8702,7 @@ async function renderBarris() {
       <div class="empty-texto">Nenhum barril em acompanhamento no momento.</div>
     </div>`;
     _voltarRolagem();
-    return;
+    return _tela.pronta();
   }
 
   const nCriticos = S.barris.filter(b => _barrilCriticidade(b).nivel !== 'ok').length;
@@ -8677,18 +8776,21 @@ async function renderBarris() {
     ${htmlGrupos}
   `;
   _voltarRolagem();
+  return _tela.pronta();
 }
 
 // ═══════════════════════════════════════════════
 // RENDER: FALTAS DO DIA
 // ═══════════════════════════════════════════════
 async function renderFaltaDia() {
-  $('content').innerHTML = '<div class="empty"><div class="spin"></div></div>';
   const hojeIso = hoje();
+  const _tela = _telaAbrir(['faltas', S.faltaDiaLoja || '', hojeIso], 'renderFaltaDia()');
 
-  const { data: rows } = await db.from('checklist_diario')
+  const { data: rows, error } = await db.from('checklist_diario')
     .select('loja, faltas')
     .eq('data_operacao', hojeIso);
+  if (error) return _tela.falhou();
+  if (!_tela.vale()) return;
 
   const registros = (rows || []).filter(r => Array.isArray(r.faltas) && r.faltas.length > 0);
 
@@ -8775,12 +8877,13 @@ async function renderFaltaDia() {
     }
   };
 
+  if (!_tela.vale()) return;
   $('content').innerHTML = `
     <div class="sec-header">
       <div class="sec-titulo">Faltas do Dia <span class="badge badge-r">${totalFaltas}</span></div>
       <div style="display:flex;align-items:center;gap:8px">
         <div style="font-size:11px;color:var(--muted)">${dataStr}</div>
-        <button onclick="renderFaltaDia()" style="padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:none;color:var(--muted);font-size:11px;cursor:pointer">↻ Atualizar</button>
+        <button onclick="_atualizarTela(renderFaltaDia)" style="padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:none;color:var(--muted);font-size:11px;cursor:pointer">↻ Atualizar</button>
       </div>
     </div>
     <div class="store-tabs" style="margin-bottom:12px">${tabsHtml}</div>
@@ -8791,6 +8894,7 @@ async function renderFaltaDia() {
     </button>`:''}
   `;
   _atualizarFaltasBadge(registros.reduce((n,r)=>n+(r.faltas?.length||0),0));
+  return _tela.pronta();
 }
 
 // Abre um modal pra escolher, no Catálogo, o produto correspondente à falta reportada
@@ -9089,7 +9193,7 @@ function renderGuia() {
 }
 
 async function renderHistorico() {
-  $('content').innerHTML = '<div class="empty"><div class="spin"></div></div>';
+  const _tela = _telaAbrir(['historico', S.histAcaoFiltro || ''], 'renderHistorico()');
 
   let rows = [];
   try {
@@ -9098,8 +9202,7 @@ async function renderHistorico() {
     if (error) throw error;
     rows = data || [];
   } catch (e) {
-    $('content').innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div><div class="empty-texto">Erro ao carregar histórico</div></div>`;
-    return;
+    return _tela.falhou();
   }
 
   const filtroAcao = S.histAcaoFiltro || '';
@@ -9123,10 +9226,11 @@ async function renderHistorico() {
   const opcoesAcao = Object.entries(HISTORICO_ACOES).map(([k,v]) =>
     `<option value="${k}"${filtroAcao===k?' selected':''}>${v.icon} ${v.label}</option>`).join('');
 
+  if (!_tela.vale()) return;
   $('content').innerHTML = `
     <div class="sec-header">
       <div class="sec-titulo">Histórico de Ações <span class="badge badge-r">${rowsFiltradas.length}</span></div>
-      <button onclick="renderHistorico()" style="padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:none;color:var(--muted);font-size:11px;cursor:pointer">↻ Atualizar</button>
+      <button onclick="_atualizarTela(renderHistorico)" style="padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:none;color:var(--muted);font-size:11px;cursor:pointer">↻ Atualizar</button>
     </div>
     <div class="filtros">
       <select class="filtro-select" onchange="S.histAcaoFiltro=this.value;renderHistorico()">
@@ -9137,6 +9241,7 @@ async function renderHistorico() {
     <div style="font-size:11px;color:var(--muted);margin:6px 0 12px">Últimos ${rows.length} registros.</div>
     ${itensHtml}
   `;
+  return _tela.pronta();
 }
 
 // ═══════════════════════════════════════════════
@@ -9221,15 +9326,18 @@ async function _producaoDadosSemana(ids, semanaMonday, donoPorId, idsTodos) {
     (baseRes.data||[]).forEach(r => { baseMap[r.catalogo_id] = r; });
     return { baseMap, saidaMap: {}, saidaPorLoja: {} };
   }
+  const st = {};
   const [baseRes, saida] = await Promise.all([
     db.from('gn_producao_estoque').select('*').eq('semana_inicio', monday).in('catalogo_id', ids),
     _fetchTodasPaginas(() => db.from('gn_provisoes').select('catalogo_id,qtd_prevista,loja_slug')
       .eq('fornecedor','PETISCOS').neq('status','CANCELADO')
       .gte('data_entrega', monday).lte('data_entrega', sunday)
       // Todos os uuids do produto, das duas regiões — é isto que faz a conta ser da rede.
-      .in('catalogo_id', (idsTodos && idsTodos.length) ? idsTodos : ids).order('id')),
+      .in('catalogo_id', (idsTodos && idsTodos.length) ? idsTodos : ids).order('id'), null, st),
   ]);
   if (baseRes.error) throw baseRes.error;
+  // Sem isto, a saída lida pela metade virava estoque errado, e o da semana nova era gravado com ele.
+  if (st.erro) throw new Error('saída não lida');
   const baseMap = {};
   (baseRes.data||[]).forEach(r => { baseMap[r.catalogo_id] = r; });
   const saidaMap = {};
@@ -9257,20 +9365,20 @@ async function renderProducao(silent) {
   // isso a tela "piscava" pro topo (conteúdo sumia por inteiro) e só voltava ao
   // lugar certo quando a busca terminava, alguns instantes depois — mesmo com o
   // scrollTop já sendo restaurado corretamente no fim.
-  if (!silent) $('content').innerHTML = '<div class="empty"><div class="spin"></div></div>';
+  const _tela = _telaAbrir(['producao', S.producaoLoja || '', +(S.producaoSemana || 0)], 'renderProducao()', silent);
 
   // Catálogo e lojas das DUAS regiões (ver _producaoCarregarRede) — e não S.catalogo/S.lojas,
   // que vêm filtrados por S.regiao e deixavam Itaquera e Guarulhos fora da conta.
   let _rede;
   try { _rede = await _producaoCarregarRede(); }
   catch (e) {
-    $('content').innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div><div class="empty-texto">Erro ao carregar o catálogo da Produção</div></div>`;
-    return;
+    return _tela.falhou();
   }
   const produtos = _rede.produtos;
   const lojasProducao = _rede.lojas;
 
   if (!produtos.length) {
+    if (!_tela.vale()) return;
     $('content').innerHTML = `<div class="empty"><div class="empty-icon">🏭</div><div class="empty-texto">Nenhum produto ativo do fornecedor PETISCOS no catálogo</div></div>`;
     return;
   }
@@ -9314,8 +9422,7 @@ async function renderProducao(silent) {
       catch (e) { console.error('Erro semeando Produção da semana:', e.message||e); }
     }
   } catch (e) {
-    $('content').innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div><div class="empty-texto">Erro ao carregar Produção</div></div>`;
-    return;
+    return _tela.falhou();
   }
 
   const lojaTabs = [{ slug_pedido:'', nome_display:'Todas as lojas' }, ...lojasProducao].map(l =>
@@ -9421,10 +9528,11 @@ async function renderProducao(silent) {
       <datalist id="producao-produtos-list">${produtos.map(p=>`<option value="${escapeHtml(p.produto)}">`).join('')}</datalist>
     </div>` : '';
 
+  if (!_tela.vale()) return;
   $('content').innerHTML = `
     <div class="sec-header">
       <div class="sec-titulo">🏭 Produção</div>
-      <button onclick="renderProducao()" style="padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:none;color:var(--muted);font-size:11px;cursor:pointer">↻ Atualizar</button>
+      <button onclick="_atualizarTela(renderProducao)" style="padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:none;color:var(--muted);font-size:11px;cursor:pointer">↻ Atualizar</button>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
       <button onclick="gerarWppProducao()" style="background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.3);border-radius:6px;padding:5px 10px;color:#1A1D23;font-size:11px;font-weight:700;cursor:pointer">📲 WhatsApp</button>
@@ -9447,6 +9555,7 @@ async function renderProducao(silent) {
   `;
 
   if (_contentEl) _contentEl.scrollTop = _scrollAnterior;
+  return _tela.pronta();
 }
 
 // Pula até o card do produto buscado no seletor do topo e dá um destaque
@@ -9727,16 +9836,16 @@ function _despBuffetRelatorio(dados) {
 async function renderTerceiros(modo) {
   modo = modo === 'avarias' ? 'avarias' : 'terceiros';
   S._terceirosModo = modo;
-  $('content').innerHTML = '<div class="empty"><div class="spin"></div></div>';
+  const _tela = _telaAbrir(['terceiros', modo], `renderTerceiros('${modo}')`);
 
   let todos = [], emprestimos = [];
   try {
     [todos, emprestimos] = await Promise.all([_fetchSaidasTerceiros(), modo === 'terceiros' ? _fetchEmprestimosAbertos() : Promise.resolve([])]);
     if (modo === 'avarias') S._despBuffet = await _fetchDesperdicioBuffet();
   } catch (e) {
-    $('content').innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div><div class="empty-texto">Erro ao carregar ${modo === 'avarias' ? 'Avarias' : 'Saídas para Terceiros'}</div></div>`;
-    return;
+    return _tela.falhou();
   }
+  if (!_tela.vale()) return;
   S._terceirosTodos = todos;
   const itens = _itensDaAba(todos, modo);
   S._terceirosCache = itens;
@@ -9808,10 +9917,11 @@ async function renderTerceiros(modo) {
     </div>`;
   };
 
+  if (!_tela.vale()) return;
   $('content').innerHTML = `
     <div class="sec-header">
       <div class="sec-titulo">${modo === 'avarias' ? '⚠️ Avarias' : '🤝 Terceiros'} <span class="badge badge-r">${pendentes.length}</span></div>
-      <button onclick="renderTerceiros('${modo}')" style="padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:none;color:var(--muted);font-size:11px;cursor:pointer">↻ Atualizar</button>
+      <button onclick="_atualizarTela(() => renderTerceiros('${modo}'))" style="padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:none;color:var(--muted);font-size:11px;cursor:pointer">↻ Atualizar</button>
     </div>
     <div style="font-size:11px;color:var(--muted);margin-bottom:12px">
       ${modo === 'avarias'
@@ -9847,6 +9957,7 @@ async function renderTerceiros(modo) {
       </div>` : ''}
     ${modo === 'avarias' ? _despBuffetSecaoHtml(S._despBuffet, 'rodizio') + _despBuffetSecaoHtml(S._despBuffet, 'feijoada') : ''}
   `;
+  return _tela.pronta();
 }
 
 // ── Relatórios da aba Terceiros (WhatsApp / PDF / PDF no Whats) ────────────────
@@ -10371,8 +10482,6 @@ function renderFichas() {
 // RENDER: CONTROLE DE CARNES
 // ═══════════════════════════════════════════════
 async function renderCarnesCtrl() {
-  $('content').innerHTML = '<div class="empty"><div class="spin"></div></div>';
-
   // Abre na SEMANA PASSADA, não na atual. É aqui que se confere divergência: a contagem da
   // semana corrente ainda está sendo feita, então abrir nela mostrava tela vazia pra toda
   // loja e dava a impressão de que o controle não existia. A seta › continua levando pra
@@ -10384,6 +10493,8 @@ async function renderCarnesCtrl() {
   const mondayHoje = getMondayOfWeek();
   const podeAvancar = S.carnesSemana < mondayHoje;
   const semIni = S.carnesSemana.toISOString().slice(0, 10);
+
+  const _tela = _telaAbrir(['carnes', S.carnesLoja, semIni], 'renderCarnesCtrl()');
 
   const lojaObj = lojasComTeste().find(l => l.slug_pedido === S.carnesLoja);
 
@@ -10408,19 +10519,20 @@ async function renderCarnesCtrl() {
     // mais recente.
     const semFimISO = new Date(S.carnesSemana.getTime() + 6 * 864e5).toISOString().slice(0, 10);
     for (const candidato of candidatos) {
-      const { data } = await db.from('checklist_carnes')
+      const { data, error } = await db.from('checklist_carnes')
         .select('carnes,semana_inicio,semana_fim,updated_at')
         .eq('loja', candidato)
         .gte('semana_inicio', semIni)
         .lte('semana_inicio', semFimISO)
         .order('updated_at', { ascending: false });
+      if (error) throw error;
       const linhas = (data || []).filter(r => r && r.carnes);
       if (!linhas.length) continue;
       const exata = linhas.find(r => r.semana_inicio === semIni);
       carnesData = (exata || linhas[0]).carnes;
       break;
     }
-  } catch(e) {}
+  } catch(e) { return _tela.falhou(); }
 
   const lojaTabsHtml = lojasComTeste().map(l =>
     `<button class="store-tab${S.carnesLoja === l.slug_pedido ? ' ativo' : ''}"
@@ -10468,10 +10580,11 @@ async function renderCarnesCtrl() {
   const cardsHtml = _carnesCardsHtml(carnesData);
   const temDados = carnesData && cardsHtml.indexOf('empty') === -1;
 
+  if (!_tela.vale()) return;
   $('content').innerHTML = `
     <div class="sec-header">
       <div class="sec-titulo">Controle de Carnes</div>
-      <button onclick="renderCarnesCtrl()" style="padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:none;color:var(--muted);font-size:11px;cursor:pointer">↻</button>
+      <button onclick="_atualizarTela(renderCarnesCtrl)" style="padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:none;color:var(--muted);font-size:11px;cursor:pointer">↻</button>
     </div>
     <div class="store-tabs" style="margin-bottom:12px">${lojaTabsHtml}</div>
     ${semNavHtml}
@@ -10483,6 +10596,7 @@ async function renderCarnesCtrl() {
       📲 Enviar Relatório por WhatsApp
     </button>` : ''}
   `;
+  return _tela.pronta();
 }
 
 window._carnesNavSemana = function(dir) {
@@ -10581,7 +10695,6 @@ async function renderTrios(silent) {
   // terminava, alguns instantes depois.
   const _contentEl = $('content');
   const _scrollAnterior = _contentEl ? _contentEl.scrollTop : 0;
-  if (!silent) $('content').innerHTML = '<div class="empty"><div class="spin"></div></div>';
 
   // Mês padrão: mês atual
   if (!S.triosMes) {
@@ -10594,6 +10707,7 @@ async function renderTrios(silent) {
   // chegar depois e pisar os dados do mês certo com os do mês anterior, exatamente na
   // hora de programar os trios do mês seguinte com poucos dias de antecedência.
   const _meuReqSeq = ++_triosReqSeq;
+  const _tela = _telaAbrir(['trios', S.triosMes, S.triosLoja || ''], 'renderTrios()', silent);
 
   // 1º dia do mês seguinte a S.triosMes (limite superior exclusivo) — usar
   // S.triosMes + '-31' quebrava em qualquer mês com menos de 31 dias (ex: setembro),
@@ -10613,10 +10727,11 @@ async function renderTrios(silent) {
       .order('data', { ascending: true })
       .order('horario_inicio', { ascending: true });
     if (_meuReqSeq !== _triosReqSeq) return; // uma busca mais recente já está em andamento
-    if (!error) S.triosData = data || [];
+    if (error) return _tela.falhou();
+    S.triosData = data || [];
   } catch(e) {
     if (_meuReqSeq !== _triosReqSeq) return;
-    S.triosData = [];
+    return _tela.falhou();
   }
 
   const registros = S.triosLoja
@@ -10844,8 +10959,10 @@ async function renderTrios(silent) {
     </div>
     ${gruposHtml}`;
 
+  if (!_tela.vale()) return;
   $('content').innerHTML = html;
   if (_contentEl) _contentEl.scrollTop = _scrollAnterior;
+  return _tela.pronta();
 }
 
 // Abre o seletor de lojas do relatório de Trios — mesmo componente do relatório de

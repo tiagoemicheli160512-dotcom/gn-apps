@@ -2832,3 +2832,13 @@ cartão) e voltava ao normal sem dizer se a internet falhou. Agora `public/gn-ho
 - Resposta guardada por minutos sai junto (`GUARDADOS`): cache novo de trava entra nessa lista. Nunca pôr fila ou rascunho nela.
 - Não escrever no botão: no celular ele é só o ícone, e a palavra de volta cortava o nome da pessoa.
 Teste: `e2e_home_atualizar.js`.
+
+## ↻ Atualizar do Lojas e do Pedidos: não leu não é "nenhum" (desde 02/01/2027)
+
+Sem internet, a leitura falhava calada e a tela dizia "nenhuma entrega", "nenhuma falta"; no Pedidos, a queda no meio zerava o pedido da semana na tela.
+`public/gn-leitura.js` (`gnLeitura`): hora de cada leitura e o aviso "Não deu para atualizar" com Tentar de novo. A lista que já estava fica, com a hora dela.
+- Lojas: chave = lista + loja (`_leuCh`). Trocar de loja limpa entregas e barris, e a resposta atrasada da loja anterior é jogada fora.
+- Pedidos: tela que lê o banco abre com `_telaAbrir(chave, acao)` e usa `vale()` depois de cada espera (senão a resposta atrasada entra por cima de outra aba),
+  `falhou()` e `pronta()`. A chave leva aba + filtros. supabase-js **não lança erro** de rede: sempre ler `error`, e `_fetchTodasPaginas` só avisa pelo `status`.
+- `carregarItensPedido` devolve false e mantém o que estava (`_pid`). Confirmar fornecedor para se não conseguiu ler o pedido ou quem já foi confirmado.
+Teste: `e2e_atualizar_lojas_pedidos.js`.
