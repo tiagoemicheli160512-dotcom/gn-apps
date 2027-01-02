@@ -394,11 +394,16 @@
       });
       var sem = o.soItens ? [] : fotos.filter(function (f) { return f.motivo; }), nome = o.nomes || {};
       var dif = o.soItens ? [] : fotos.filter(trocado);
+      // Por loja: quantas o app leu sozinho, quantas foram digitadas e quantas ficaram sem foto.
+      var cont = {}; if (!o.soItens) fotos.forEach(function (f) { var c = cont[f.loja_slug] = cont[f.loja_slug] || { lida: 0, dig: 0, sem: 0, t: 0 }; c.t++; c[f.motivo ? 'sem' : f.chave ? 'lida' : 'dig']++; });
+      var lojasF = Object.keys(cont).sort(function (a, b) { return cont[a].lida / cont[a].t - cont[b].lida / cont[b].t || cont[b].t - cont[a].t; });
+      var leitura = !lojasF.length ? '' : '<details class="nf-leitura" style="margin-top:12px;border:1px solid ' + C.b1 + ';border-radius:10px;padding:0 12px;font-size:13px;color:' + C.t2 + '"><summary style="min-height:44px;line-height:44px;font-weight:800;cursor:pointer">📊 Como as lojas estão fotografando</summary>'
+        + lojasF.map(function (l) { var c = cont[l]; return '<div style="padding:8px 0;border-top:1px solid ' + C.b1 + ';line-height:1.45"><b>' + esc(nome[l] || l) + '</b>: ' + c.t + (c.t === 1 ? ' nota' : ' notas') + '<br>' + c.lida + ' com o número lido, ' + c.dig + ' digitado' + (c.dig === 1 ? '' : 's') + ', ' + c.sem + ' sem foto</div>'; }).join('') + '</details>';
       var lista = function (titulo, l, diz) {
         return !l.length ? '' : '<details style="margin-top:12px;border:1px solid ' + C.b1 + ';border-radius:10px;padding:0 12px;font-size:13px;color:' + C.t2 + '"><summary style="min-height:44px;line-height:44px;font-weight:800;cursor:pointer">' + titulo + '</summary>'
           + l.slice(0, 60).map(function (f) { return '<div style="padding:8px 0;border-top:1px solid ' + C.b1 + ';line-height:1.45"><b>' + esc(nome[f.loja_slug] || f.loja_slug) + '</b>, ' + dm(diaBR(Date.parse(f.tirada_em))) + ': ' + diz(f) + '<br>' + esc(f.fornecedor) + ', nota ' + esc(f.nota_numero) + (f.por ? ', por ' + esc(f.por) : '') + '</div>'; }).join('') + '</details>';
       };
-      p.innerHTML = lista('🔢 ' + dif.length + (dif.length === 1 ? ' nota com número diferente da foto' : ' notas com número diferente da foto'), dif, function (f) { return 'na foto é ' + numeroDoCodigo(f); })
+      p.innerHTML = leitura + lista('🔢 ' + dif.length + (dif.length === 1 ? ' nota com número diferente da foto' : ' notas com número diferente da foto'), dif, function (f) { return 'na foto é ' + numeroDoCodigo(f); })
         + lista('📷 ' + sem.length + (sem.length === 1 ? ' nota sem foto' : ' notas sem foto'), sem, function (f) { return esc(f.motivo); });
     }).catch(function (e) {
       if (!p.isConnected) return;
@@ -410,5 +415,5 @@
   if (/gn-lojas/.test(location.pathname) || document.documentElement.hasAttribute('data-nf-lojas')) {
     window.addEventListener('online', enviar); setInterval(enviar, 60000); setTimeout(enviar, 6000);
   }
-  window.gnNotaFoto = { pareceDePedido: pareceDePedido, encolher: encolher, avulsa: avulsa, REGRA: REGRA, exige: exige, usada: usada, montar: montar, conferir: conferir, gravar: gravar, falta: falta, enviar: enviar, fila: fila, avisoHtml: avisoHtml, senha: senha, painel: painel, ampliar: ampliar, fecharZoom: fecharZoom };
+  window.gnNotaFoto = { pareceDePedido: pareceDePedido, encolher: encolher, avulsa: avulsa, REGRA: REGRA, exige: exige, usada: usada, montar: montar, conferir: conferir, gravar: gravar, falta: falta, enviar: enviar, fila: fila, avisoHtml: avisoHtml, senha: senha, painel: painel, baixar: baixar, ampliar: ampliar, fecharZoom: fecharZoom };
 })();
