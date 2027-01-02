@@ -33,6 +33,7 @@
     saldo: ['🏦', 'Saldo Pool', 'Saldo do pool', 'retido e saídas'], resumo: ['📅', 'Resumo Mensal', 'Resumo do mês', 'semanas do mês somadas'], relatorio: ['📋', 'Relatório', 'Relatório', 'alertas e ranking'],
     whatsapp: ['📲', 'WhatsApp', 'WhatsApp e PDF', 'texto pronto para mandar'], backup: ['💾', 'Dados', 'Dados', 'cópia e restauração'], log: ['📋', 'Log', 'Log', 'o que foi mexido neste aparelho'],
     auditoria: ['📜', 'Auditoria', 'Auditoria', 'quem fez o quê'], guia: ['📖', 'Guia', 'Guia do app', 'passo a passo'] };
+  if (window.gnGorjHist && gnGorjHist.ligado()) ABAS.log = ['🕘', 'Histórico', 'Histórico', 'quem fez o quê'];   // Log e Auditoria numa aba só
   var SEMANA_EM = ['semana', 'funcs', 'pool', 'saldo', 'whatsapp'];   // abas em que a semana escolhida vale
   var ultima = {}, imprimindo = false, sel = 0, relogio = 0;
 
@@ -46,7 +47,7 @@
   function classe(nome, sim) { var c = document.body.classList; if (c.contains(nome) !== !!sim) c.toggle(nome, !!sim); }
   function por(el, h) { if (el && el.__h !== h) { el.__h = h; el.innerHTML = h; } }
   function aba() { return state.tab; }
-  function visivel(k) { return k === 'guia' || !abasPermitidas || abasPermitidas.indexOf(k) >= 0; }
+  function visivel(k) { if (k === 'auditoria' && window.gnGorjHist && gnGorjHist.ligado()) return false; return k === 'guia' || !abasPermitidas || abasPermitidas.indexOf(k) >= 0; }
   function dois(n) { return String(n).padStart(2, '0'); }
   function rotulo(i) { var w = CAL[i]; return w ? 'S' + dois(w.num) : ''; }
   function periodo(i) { var w = CAL[i]; return w ? w.header.replace(/\s*[—–-]\s*/, ' a ') : ''; }
