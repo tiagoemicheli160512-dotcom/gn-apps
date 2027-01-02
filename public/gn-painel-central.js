@@ -322,6 +322,8 @@
     });
     if (noPainel) try {
       DASH_GRUPOS.forEach(function (g) { g.abas.forEach(function (a) { var p = partes(a[1]); out.push({ e: esc(p[0]), n: p[1], t: 'aba de ' + partes(g.rot)[1], f: function () { window._vgIr({ aba: a[0] }); } }); }); });
+      // As partes de uma aba que junta assuntos (🍽️ CMV, 🔒 Bloqueios) também se acham pelo nome.
+      if (typeof DASH_IRMAS !== 'undefined' && _painelEnxuto()) Object.keys(DASH_IRMAS).forEach(function (m) { DASH_IRMAS[m].slice(1).forEach(function (x) { out.push({ e: m === 'cmvteo' ? '🍽️' : '🔒', n: (m === 'cmvteo' ? 'CMV: ' : 'Travas: ') + x[1], t: 'parte de uma aba', f: function () { window._vgIr({ aba: x[0] }); } }); }); });
     } catch (e) {}
     return out;
   }

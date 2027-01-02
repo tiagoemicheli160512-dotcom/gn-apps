@@ -630,6 +630,7 @@
 <script src="gn-estoque-minimo.js"></script>
 <script src="gn-ficha-real.js"></script>
 <script src="gn-venda-produto.js"></script>
+<script src="gn-cmv-compras.js"></script>
 <script src="gn-entrega-peso.js"></script>
 <script src="gn-entrega-preco.js"></script>
 <script src="gn-nota-foto.js"></script>
@@ -21429,6 +21430,7 @@ function _buildVendidosPanel() {
   const { porLoja, iniISO, fimISO, diasISO, barrisFalhou } = _vendGerData;
   const G = window.gnVendidos || { INICIO: '2026-11-23', PRAZO_H: 11 };
   const chaves = Object.keys(porLoja).sort((a, b) => (LOJA_DISPLAY[a] || a).localeCompare(LOJA_DISPLAY[b] || b));
+  const enxuto = _painelEnxuto();   // Coca × estoque da semana fechada e chopp × barris moram no 📊 Acompanhamento
   const agora = new Date(), hojeISO = _carnesISO(agora);
   const ontemISO = _carnesISO(new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 1));
   // O dia cobrado de cada loja: ontem, ou o último dia aberto dela.
@@ -21519,18 +21521,18 @@ function _buildVendidosPanel() {
         <tr><th style="text-align:left;padding:2px 4px;color:var(--t3);position:sticky;left:0;background:var(--s2);box-shadow:1px 0 0 var(--b3)">Item</th>${DIAS_LABEL_HOME.map(l => `<th style="padding:2px 3px;text-align:center;color:var(--t3)">${l}</th>`).join('')}</tr>
         ${linhaCoca}${linhaT('🍺 Claro (L)', 'chopp_l_claro', 1)}${linhaT('🍷 Vinho (L)', 'chopp_l_vinho', 1)}
       </table></div>
-      ${choppHtml ? `<div style="margin-top:6px;border-top:1px solid rgba(0,0,0,.08);padding-top:5px">${choppHtml}</div>` : ''}
-      ${_vendEstoqueHtml(d, _vendGerOff <= 0)}
+      ${choppHtml && !enxuto ? `<div style="margin-top:6px;border-top:1px solid rgba(0,0,0,.08);padding-top:5px">${choppHtml}</div>` : ''}
+      ${enxuto && _vendGerOff <= 0 ? '' : _vendEstoqueHtml(d, _vendGerOff <= 0)}
     </div>`;
   }).join('');
 
   return reportBtns + navHtml + `<div style="font-size:11px;color:var(--t4);margin-bottom:10px;line-height:1.5">
       Vendidos lançados pela gerência (aba 🧾 Vendidos do Check-list) até ${G.PRAZO_H}h do dia seguinte. <span style="color:var(--txt-red);font-weight:700">✕</span> é dia que já devia estar lançado e não está.<br>
       As carnes (pratos × gramatura) estão na aba 🥩 Carnes, ao lado da saída real.<br>
-      <b>🥤 Coca × estoque</b> (semana fechada): contagem de segunda + recebido no app − contagem da segunda seguinte = saída; <b>Dif.</b> positiva é Coca que saiu sem venda lançada.<br>
-      <b>Chopp × barris</b> é referência: o barril é finalizado quando acaba, não no dia em que o chopp saiu — olhe a tendência de algumas semanas, não uma semana sozinha.</div>
-    ${_vendGerData.estoqueFalhou ? `<div style="font-size:11px;color:var(--txt-amber);margin-bottom:8px">⚠ Não deu pra carregar contagem/recebimentos — a Coca × estoque fica de fora.</div>` : ''}
-    ${barrisFalhou ? `<div style="font-size:11px;color:var(--txt-amber);margin-bottom:8px">⚠ Não deu pra carregar os barris — a comparação do chopp fica de fora.</div>` : ''}
+${enxuto ? `Coca e chopp contra o estoque: <button type="button" id="vend-ir-acomp" onclick="_setDashTab('acomp')" style="border:0;background:none;padding:6px 0;color:var(--txt-blue,#2563eb);font-family:inherit;font-size:inherit;font-weight:800;cursor:pointer">ver no Acompanhamento ›</button>` : `<b>🥤 Coca × estoque</b> (semana fechada): contagem de segunda + recebido no app − contagem da segunda seguinte = saída; <b>Dif.</b> positiva é Coca que saiu sem venda lançada.<br>
+      <b>Chopp × barris</b> é referência: o barril é finalizado quando acaba, não no dia em que o chopp saiu — olhe a tendência de algumas semanas, não uma semana sozinha.`}</div>
+    ${_vendGerData.estoqueFalhou && !(enxuto && _vendGerOff <= 0) ? `<div style="font-size:11px;color:var(--txt-amber);margin-bottom:8px">⚠ Não deu pra carregar contagem/recebimentos — a Coca × estoque fica de fora.</div>` : ''}
+    ${barrisFalhou && !enxuto ? `<div style="font-size:11px;color:var(--txt-amber);margin-bottom:8px">⚠ Não deu pra carregar os barris — a comparação do chopp fica de fora.</div>` : ''}
     ${avisoHtml}${redeHtml}${linhas}${_vendCadastroHtml()}`;
 }
 
@@ -26552,6 +26554,8 @@ function renderDashboard() {
     content = _dreRelBarra('cmvteo') + _buildCmvTeoPanel();
   } else if (_dashTab==='custo') {
     content = _dreRelBarra('custo') + _buildCustoPanel();
+  } else if (_dashTab==='cmvcompras') {
+    content = _buildCmvComprasPanel();
   } else if (_dashTab==='fichas') {
     content = _dreRelBarra('fichas') + _buildFichasPanel();
 
@@ -26605,10 +26609,11 @@ function renderDashboard() {
       <div class="dash-tabs-wrap"${_dashGrupoDe(_dashTab).abas.length < 2 || _dashGrupoDe(_dashTab).secoes ? ' style="display:none"' : ''}>
       <button type="button" class="dash-tabs-seta esq off" id="dash-tabs-esq" aria-label="Abas anteriores" onclick="_dashTabsRolar(-1)"><span>‹</span></button>
       <div class="dash-tabs" id="dash-tabs" onscroll="_dashTabsSetas()">
-        ${_dashGrupoDe(_dashTab).abas.map(([id, rot]) => `<button class="dash-tab${_dashTab===id?' on':''}" onclick="_setDashTab('${id}')">${rot}</button>`).join('')}
+        ${_dashGrupoDe(_dashTab).abas.map(([id, rot]) => `<button class="dash-tab${_abaMae(_dashTab)===id?' on':''}" onclick="_setDashTab('${id}')">${rot}</button>`).join('')}
       </div>
       <button type="button" class="dash-tabs-seta dir off" id="dash-tabs-dir" aria-label="Mais abas" onclick="_dashTabsRolar(1)"><span>›</span></button>
       </div>
+      ${_dashIrmasHtml()}
       ${(_dashTab!=='metas'&&_dashTab!=='folgas'&&_dashTab!=='pontos'&&_dashTab!=='efeito5x2'&&_dashTab!=='domingos'&&_dashTab!=='semlanc'&&_dashTab!=='utensent'&&_dashTab!=='emprest'&&_dashTab!=='ferias'&&_dashTab!=='xadrez'&&_dashTab!=='barris'&&_dashTab!=='carnes'&&_dashTab!=='acomp'&&_dashTab!=='vendidos'&&!(_dashTab==='bi'&&_biVista==='graf')&&_dashTab!=='trios'&&_dashTab!=='banco'&&_dashTab!=='extra'&&_dashTab!=='dre'&&_dashTab!=='fichas'&&_dashTab!=='estoque'&&_dashTab!=='efeito'&&_dashTab!=='comp27'&&_dashTab!=='google'&&_dashTab!=='historico'&&_dashTab!=='cadeias'&&_dashTab!=='carnesdia')?periodRow:''}
       ${content}
     </div>`;
@@ -27938,6 +27943,18 @@ function _buildCmvTeoPanel() {
   }, 0);
   return '<div id="cmvteo-ph"></div>';
 }
+// 🧾 Compras ÷ venda por loja (gn-cmv-compras.js, 01/01/2027): veio da Gorjetas Mestra.
+let _cmvComprasNode = null;
+function _buildCmvComprasPanel() {
+  if (!window.gnCmvCompras) return '<div style="padding:16px;font-size:12px;color:var(--t3)">Compras indisponíveis (arquivo não carregou).</div>';
+  setTimeout(() => {
+    const ph = document.getElementById('cmvcompras-ph'); if (!ph) return;
+    if (!_cmvComprasNode) { _cmvComprasNode = document.createElement('div'); _cmvComprasNode.id = 'cmvcompras-painel'; }
+    ph.replaceWith(_cmvComprasNode);
+    window.gnCmvCompras.render(_cmvComprasNode, { periodo: () => _biPeriodo(), lojas: () => _dreRedeLojas(), chkDe: u => LOJA_DB_KEY[u] || u, nome: k => LOJA_DISPLAY[k] || k, H: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } });
+  }, 0);
+  return '<div id="cmvcompras-ph"></div>';
+}
 // Custo e CMV por item (gn-custo-pratos.js, 04/12/2026): custo de hoje de cada prato e bebida
 // (ficha × catálogo atual) ÷ preço, com piores, melhores e onde pesa. O período do Painel só
 // dá o peso (quanto vendeu); o ranking vale em qualquer período.
@@ -28301,6 +28318,18 @@ function gerarPDFC27() {
     html });
 }
 async function enviarPDFC27Wpp() { await _pdfWppComo(gerarPDFC27); }
+// Abas do mesmo assunto viram uma só, com a escolha no alto dela (01/01/2027, pente fino do dono: "sem repetição").
+// Os ids continuam valendo: _setDashTab('custo') abre a mesma tela de antes, agora dentro de 🍽️ CMV.
+// gn_painel_enxuto = 'antigo' volta às abas separadas (padrão das suítes antigas, tests/_env.js).
+// Teste: tests/e2e/e2e_painel_abas_juntas.js
+function _painelEnxuto() { try { return localStorage.getItem('gn_painel_enxuto') !== 'antigo'; } catch (e) { return true; } }
+const DASH_IRMAS = { cmvteo: [['cmvteo', 'Esperado × real'], ['custo', 'Por prato'], ['cmvcompras', 'Compras por loja']], bloqueios: [['bloqueios', 'Quem travou'], ['efeito', 'O que melhorou']] };
+function _abaMae(t) { return _painelEnxuto() && Object.keys(DASH_IRMAS).find(m => DASH_IRMAS[m].some(x => x[0] === t)) || t; }
+function _dashSemIrmas(abas) { return abas.filter(a => _abaMae(a[0]) === a[0]); }
+function _dashIrmasHtml() {
+  const l = _painelEnxuto() && DASH_IRMAS[_abaMae(_dashTab)]; if (!l) return '';
+  return `<div class="dash-irmas" style="display:flex;gap:4px;padding:4px;border-radius:14px;background:var(--fill-sutil);margin-bottom:12px;max-width:620px">${l.map(([id, rot]) => `<button type="button" data-irma="${id}"${id === _dashTab ? ' aria-current="true"' : ''} onclick="_setDashTab('${id}')" style="flex:1;min-width:0;min-height:44px;border:0;border-radius:11px;font-family:inherit;font-weight:800;font-size:12.5px;line-height:1.2;cursor:pointer;padding:4px 2px;${id === _dashTab ? 'background:var(--s1);color:var(--t1);box-shadow:0 1px 3px rgba(0,0,0,.18)' : 'background:none;color:var(--t3)'}">${rot}</button>`).join('')}</div>`;
+}
 const DASH_GRUPOS = [
   { g: 'vendas',   rot: '📈 Vendas',   abas: [['fat', '↓ Faturamento'], ['att', '⚠ Atenção'], ['bi', '📊 BI'], ['comp27', '📅 Comparativo 2027'], ['metas', '⚙ Metas']] },
   { g: 'caixa',    rot: '🧾 Caixa',    abas: [['diverg', '🚨 Divergências'], ['cancel', '🧾 Cancel. e transf.'], ['sem10', '💸 Sem 10%']] },
@@ -28309,19 +28338,19 @@ const DASH_GRUPOS = [
   // 28/11/2026: 12 abas — várias ficavam escondidas atrás da rolagem. Em vez de rolar, a
   // Operação mostra TODAS em duas partes com título (secoes): cobrança/rotina e mercadoria.
   // Continua um grupo só (os 5 grupos cabem numa linha e a DRE segue a um toque).
-  { g: 'operacao', rot: '🛠 Operação', abas: [['nota', '🏆 Nota'], ['google', '⭐ Google'], ['bloqueios', '🔒 Bloqueios'], ['efeito', '📈 Efeito das travas'], ['semlanc', '✅ Validações'], ['trios', '🎵 Trios'], ['historico', '🕓 Histórico'], ['cadeias', '🔎 Conferência'], ['carnesdia', '🥩 Carnes do dia'], ['acomp', '📊 Acompanhamento'], ['barris', '🍺 Barris'], ['carnes', '🥩 Carnes'], ['vendidos', '🧾 Vendidos'], ['avarias', '⚠️ Avarias'], ['utensent', '🍴 Utensílios'], ['emprest', '⇄ Transferências'], ['vinculos', '🔗 Vínculos NF']],
-    secoes: [['Cobrança e rotina', ['nota', 'google', 'bloqueios', 'efeito', 'semlanc', 'trios', 'historico', 'cadeias']], ['Estoque e mercadoria', ['carnesdia', 'acomp', 'barris', 'carnes', 'vendidos', 'avarias', 'utensent', 'emprest', 'vinculos']]] },
+  { g: 'operacao', rot: '🛠 Operação', get abas() { return _dashSemIrmas([['nota', '🏆 Nota'], ['google', '⭐ Google'], ['bloqueios', '🔒 Bloqueios'], ['efeito', '📈 Efeito das travas'], ['semlanc', '✅ Validações'], ['trios', '🎵 Trios'], ['historico', '🕓 Histórico'], ['cadeias', '🔎 Conferência'], ['carnesdia', '🥩 Carnes do dia'], ['acomp', '📊 Acompanhamento'], ['barris', '🍺 Barris'], ['carnes', '🥩 Carnes'], ['vendidos', '🧾 Vendidos'], ['avarias', '⚠️ Avarias'], ['utensent', '🍴 Utensílios'], ['emprest', '⇄ Transferências'], ['vinculos', '🔗 Vínculos NF']]); },
+    get secoes() { return [['Cobrança e rotina', ['nota', 'google', 'bloqueios', ...(_painelEnxuto() ? [] : ['efeito']), 'semlanc', 'trios', 'historico', 'cadeias']], ['Estoque e mercadoria', ['carnesdia', 'acomp', 'barris', 'carnes', 'vendidos', 'avarias', 'utensent', 'emprest', 'vinculos']]]; } },
   // 29/11/2026: Fichas técnicas ao lado da DRE (custo de cada prato × preço = CMV teórico).
   // A DRE continua a primeira: entrar no grupo segue abrindo nela.
-  { g: 'dre',      rot: '💰 DRE',      abas: [['dre', '💰 DRE'], ['fichas', '📒 Fichas'], ['cmvteo', '🍽️ CMV teórico'], ['custo', '🏷️ Custo e CMV'], ['estoque', '📦 Estoque']] },
+  { g: 'dre',      rot: '💰 DRE',      get abas() { return _dashSemIrmas([['dre', '💰 DRE'], ['fichas', '📒 Fichas'], ['cmvteo', _painelEnxuto() ? '🍽️ CMV' : '🍽️ CMV teórico'], ['custo', '🏷️ Custo e CMV'], ['estoque', '📦 Estoque']]); } },
 ];
 const _dashGrupoUltima = {};
-function _dashGrupoDe(t) { return DASH_GRUPOS.find(x => x.abas.some(a => a[0] === t)) || DASH_GRUPOS[0]; }
+function _dashGrupoDe(t) { const m = _abaMae(t); return DASH_GRUPOS.find(x => x.abas.some(a => a[0] === m)) || DASH_GRUPOS[0]; }
 function _dashGrupoIr(g) {
   const gr = DASH_GRUPOS.find(x => x.g === g); if (!gr) return;
   const ult = _dashGrupoUltima[g];
   _dashTabsScroll = 0;
-  _setDashTab(ult && gr.abas.some(a => a[0] === ult) ? ult : gr.abas[0][0]);
+  _setDashTab(ult && gr.abas.some(a => a[0] === _abaMae(ult)) ? ult : gr.abas[0][0]);
 }
 // Grupo com muitas abas (secoes): tudo visível, quebrando linha, com o título de cada parte.
 function _dashSecoesHtml(gr) {
@@ -28329,7 +28358,7 @@ function _dashSecoesHtml(gr) {
   return `<div class="dash-secoes" style="margin-bottom:12px">${gr.secoes.map(([titulo, ids]) => `
     <div class="dash-secao" style="margin-bottom:6px">
       <div style="font-size:9.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:var(--t2);margin:0 0 4px 2px">${titulo}</div>
-      <div style="display:flex;flex-wrap:wrap;gap:5px">${ids.map(id => `<button class="dash-tab${_dashTab === id ? ' on' : ''}" onclick="_setDashTab('${id}')">${rot[id]}</button>`).join('')}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:5px">${ids.map(id => `<button class="dash-tab${_abaMae(_dashTab) === id ? ' on' : ''}" onclick="_setDashTab('${id}')">${rot[id]}</button>`).join('')}</div>
     </div>`).join('')}</div>`;
 }
 function _dashGruposHtml() {

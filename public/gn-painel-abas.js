@@ -88,7 +88,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function celular() { try { return window.matchMedia('(max-width: 767px)').matches; } catch (e) { return false; } }
   function grupos() { try { return typeof DASH_GRUPOS !== 'undefined' ? DASH_GRUPOS : null; } catch (e) { return null; } }
-  function abaAtual() { try { return typeof _dashTab !== 'undefined' ? _dashTab : null; } catch (e) { return null; } }
+  function abaAtual() { try { return typeof _dashTab !== 'undefined' ? (typeof _abaMae === 'function' ? _abaMae(_dashTab) : _dashTab) : null; } catch (e) { return null; } }
   // "🍺 Barris" → ['🍺', 'Barris']; "📈 Vendas" → ['📈', 'Vendas'].
   function partes(rot) { var s = String(rot || ''); var i = s.indexOf(' '); return i > 0 ? [s.slice(0, i), s.slice(i + 1)] : ['', s]; }
   function info(id) {

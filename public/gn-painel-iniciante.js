@@ -269,6 +269,7 @@
   // ── Telas ────────────────────────────────────────────────────────────────────────────────
   function partesRot(rot) { var s = String(rot || ''), i = s.indexOf(' '); return i > 0 ? [s.slice(0, i), s.slice(i + 1)] : ['', s]; }
   function info(id) {
+    if (typeof _abaMae === 'function' && !DIA[id] && !SEMANA[id]) id = _abaMae(id);   // abas do mesmo assunto são uma só
     if (DIA[id]) return DIA[id]; if (SEMANA[id]) return SEMANA[id];
     for (var g = 0; g < DASH_GRUPOS.length; g++) for (var j = 0; j < DASH_GRUPOS[g].abas.length; j++)
       if (DASH_GRUPOS[g].abas[j][0] === id) { var p = partesRot(DASH_GRUPOS[g].abas[j][1]); return { i: p[0], n: p[1], f: FRASES[id] || '' }; }
