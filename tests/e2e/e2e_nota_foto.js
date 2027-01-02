@@ -1,5 +1,5 @@
 // Foto da nota na Entrega e número de nota já usado (dono, 28/12/2026). gn-nota-foto.js.
-// Aviso do número: todas menos a Maglia, já. Foto obrigatória: carnes, a partir de 11/01/2027.
+// Aviso do número: todas menos a Maglia, já. Foto obrigatória: todos os itens, a partir de 11/01/2027. O código de barras: e2e_nota_codigo.js.
 // Dados inventados. Servido por http: o IndexedDB guarda a foto entre uma abertura e outra.
 const CAMINHOS = require('../_env');
 const { chromium } = require('playwright');
@@ -58,7 +58,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   }, o);
   const por = async (page, n, v) => { await page.fill('#notaEntregaNumero', n); await page.fill('#notaEntregaValor', v || '100'); };
   const salvar = async page => { await page.evaluate(() => _salvarNotaEntrega()); await page.waitForTimeout(250); };
-  const foto = async page => { await page.setInputFiles('#nf-arq', { name: 'n.png', mimeType: 'image/png', buffer: png }); await page.waitForSelector('#nf-caixa img', { timeout: 8000 }); };
+  const foto = async page => { await page.setInputFiles('#nf-arq', { name: 'n.png', mimeType: 'image/png', buffer: png }); await page.waitForSelector('#nf-caixa img', { timeout: 8000 }); await page.waitForFunction(() => !/Lendo o código/.test(document.getElementById('nf-caixa').innerText), null, { timeout: 20000 }); };
   const ver = page => page.evaluate(() => { const m = document.getElementById('modalNotaEntrega'), t = i => ((document.getElementById(i) || {}).innerText || '').replace(/\s+/g, ' ').trim(); return { aberto: !!m, caixa: t('nf-caixa'), usada: t('nf-usada'), erro: t('notaEntregaErro'), seguiu: window.__seguiu, nota: _epNotaGet('FRIGO'), obs: _epNotaGet('FRIGO') && _epObsRecebimento(_epNotaGet('FRIGO')) }; });
   const fila = page => page.evaluate(() => gnNotaFoto.fila().then(l => l.length));
 
@@ -93,7 +93,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   p = await abrir('2027-01-12'); reg = []; sobe = [];
   await nova(p); await por(p, '5551234'); await salvar(p); r = await ver(p);
   check('carne sem foto: não salva e diz o que falta', r.aberto && /Falta a foto/.test(r.erro) && r.seguiu.length === 0, r);
-  await foto(p); r = await ver(p); check('a loja vê a foto e pode tirar outra', /✓ Foto da nota/.test(r.caixa) && /Tirar outra/.test(r.caixa), r);
+  await foto(p); r = await ver(p); check('a loja vê a foto e pode tirar outra', /Foto guardada/.test(r.caixa) && /Tirar outra/.test(r.caixa), r);
   const larg = await p.evaluate(() => { const m = document.querySelector('#modalNotaEntrega > div'); return { corta: m.scrollWidth > m.clientWidth + 1, alvo: Math.min(...[...document.querySelectorAll('#nf-caixa button')].map(b => b.getBoundingClientRect().height)) }; });
   check('cabe em 360 px, com botão de 44 px', !larg.corta && larg.alvo >= 44, larg);
   if (process.env.FOTO_NF) await p.screenshot({ path: process.env.FOTO_NF });
@@ -103,10 +103,9 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   check('uma foto só: o segundo item não pede de novo', !outro.modal && outro.s.length === 1, outro);
   await p.evaluate(() => trocarNotaEntrega('FRIGO')); await por(p, '9990001'); await salvar(p); r = await ver(p);
   check('trocou para outra nota: pede a foto dela', r.aberto && /número mudou/.test(r.erro) && /Tirar foto da nota/.test(r.caixa), r);
-  await nova(p, { itens: [['c2', 14, 'Farofa']] }); r = await ver(p); check('sem carne: não pede foto', r.aberto && r.caixa === '', r);
-  await por(p, '5552000'); await salvar(p);
-  const depois = await p.evaluate(() => { provisoesEntrega.push(Object.assign({}, provisoesEntrega[0], { id: 'p9', gn_catalogo: { produto: 'Picanha', und: 'KG', item_id: 999, origem_item_id: 392 } })); window.__seguiu = []; iniciarConfirmacaoEntrega('p9'); return { modal: !!document.getElementById('nf-caixa'), s: window.__seguiu.length }; });
-  check('carne que apareceu depois da nota: pede a foto (vale a carne de SP também)', depois.modal && depois.s === 0, depois);
+  await nova(p, { itens: [['c2', 14, 'Farofa']] }); r = await ver(p); check('sem carne também pede foto (todas as notas)', r.aberto && /Tirar foto da nota/.test(r.caixa), r);
+  const semFoto = await p.evaluate(() => { _epNotaSet('FRIGO', '5552000', 10, {}); window.__seguiu = []; document.getElementById('modalNotaEntrega')?.remove(); iniciarConfirmacaoEntrega('p0'); return { modal: !!document.getElementById('nf-caixa'), s: window.__seguiu.length }; });
+  check('nota do dia que ficou sem foto: pede a foto antes de confirmar', semFoto.modal && semFoto.s === 0, semFoto);
   // Sem câmera
   reg = []; sobe = []; await nova(p); await por(p, '5553000'); await p.click('[data-nf="semfoto"]'); await salvar(p); r = await ver(p);
   const semMotivo = r.aberto && /Escolha por que/.test(r.erro); await p.selectOption('#nf-motivo', { index: 1 }); await salvar(p); await p.waitForTimeout(300); r = await ver(p);
@@ -130,7 +129,7 @@ const check = (n, c, extra) => { console.log((c ? 'OK: ' : 'FALHOU: ') + n + (c 
   // ── Painel ──
   const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, timezoneId: 'America/Sao_Paulo' });
   await CAMINHOS.fixarRelogio(ctx, '2027-01-12T12:00:00'); let lista = 'ok'; const pedidos = [];
-  await ctx.route('**/rest/v1/rpc/gn_notas_fotos_listar', q => lista === 'cracha' ? q.fulfill({ status: 401, contentType: 'application/json', body: '{"code":"28000"}' }) : q.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+  await ctx.route('**/rest/v1/rpc/gn_notas_fotos_listar**', q => lista === 'cracha' ? q.fulfill({ status: 401, contentType: 'application/json', body: '{"code":"28000"}' }) : q.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
     { id: 'a', loja_slug: 'bangu', fornecedor: 'FRIGO', nota_numero: '5551234', motivo: null, por: 'Exemplo', tirada_em: '2027-01-12T13:00:00Z', arquivo: 'bangu/a.jpg' },
     { id: 'b', loja_slug: 'caxias', fornecedor: 'FRIGO <b>', nota_numero: '777000', motivo: 'Nota rasgada ou apagada', por: 'Outro', tirada_em: '2027-01-11T13:00:00Z', arquivo: null }]) }));
   await ctx.route('**/storage/v1/**', q => { pedidos.push({ u: q.request().url(), c: q.request().headers()['x-gn-cracha'] }); q.fulfill({ status: 200, contentType: 'image/png', body: png }); });
