@@ -1336,6 +1336,16 @@ refeição da equipe, não perda de uma loja.
 - "Teria X g por venda" é a conta se a causa fosse só a ficha: pesar antes de mudar. SP e Maglia fora.
 Teste: `e2e_ficha_real.js`.
 
+## 🗂 Abas do Painel que eram o mesmo assunto (desde 01/01/2027)
+
+Pente fino do dono. `DASH_IRMAS` (gn-home.html): **🍽️ CMV** = Esperado × real (`cmvteo`) + Por prato (`custo`) + Compras por loja
+(`cmvcompras`, `public/gn-cmv-compras.js`); **🔒 Bloqueios** = Quem travou + O que melhorou (`efeito`). Os ids antigos continuam valendo em
+`_setDashTab`; `_abaMae(id)` diz a aba que acende. Aba nova com irmã: uma linha em `DASH_IRMAS`.
+- Compras por loja veio da Gorjetas Mestra: notas do Lojas › Entradas (data da nota, só as chaves da própria loja) ÷ venda do Check-list.
+- Vendidos: Coca × estoque da semana fechada e chopp × barris ficam só no 📊 Acompanhamento; o saldo da Coca da semana em andamento continua lá.
+  O relatório (WhatsApp/PDF) dos Vendidos não mudou.
+- `gn_painel_enxuto = 'antigo'` volta às abas separadas (padrão das suítes antigas). Teste: `e2e_painel_abas_juntas.js`.
+
 ## 📦 Estoque com 5 botões (desde 01/01/2027)
 
 Pente fino do dono ("funcional e direto, sem repetição"). Eram 12 botões e a mesma semana em três deles. Agora, no celular e no

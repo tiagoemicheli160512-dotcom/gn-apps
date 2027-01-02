@@ -225,6 +225,7 @@ const MODO_PAINEL_PADRAO = () => { try {
   if (!localStorage.getItem('gn_painel_sel')) localStorage.setItem('gn_painel_sel', 'antigo'); // idem, seletor de lojas em cartões (gn-painel-seletor.js)
   if (!localStorage.getItem('gn_est_menu')) localStorage.setItem('gn_est_menu', 'antigo'); // idem, Estoque do Painel com 5 botões (gn-estoque.js)
   if (!localStorage.getItem('gn_painel_idx')) localStorage.setItem('gn_painel_idx', 'antigo'); // idem, índice de abas do "🗂 Abas" (gn-painel-abas.js)
+  if (!localStorage.getItem('gn_painel_enxuto')) localStorage.setItem('gn_painel_enxuto', 'antigo'); // idem, abas do mesmo assunto juntas no Painel (gn-home.html)
   if (!localStorage.getItem('gn_gj_pc')) localStorage.setItem('gn_gj_pc', 'antigo');         // idem, Gorjetas no computador como central (gn-gorjeta-central.js)
   if (!localStorage.getItem('gn_av_pc')) localStorage.setItem('gn_av_pc', 'antigo');         // idem, Avaliações no computador como central (gn-avaliacoes-central.js)
   if (!localStorage.getItem('gn_mn_pc')) localStorage.setItem('gn_mn_pc', 'antigo');         // idem, Manutenção no computador como central (gn-manutencao-central.js)
