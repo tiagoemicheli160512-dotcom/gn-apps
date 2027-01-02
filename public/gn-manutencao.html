@@ -323,6 +323,7 @@ body{background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSys
 </style>
 <script src="gn-armazenamento.js"></script>
 <script src="gn-lojas-config.js"></script>
+<script src="gn-leitura.js"></script>
 <script src="gn-travas-registro.js"></script>
 <script src="gn-cartao.js"></script>
 <script src="gn-escala-acesso.js"></script>
@@ -401,7 +402,7 @@ body{background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSys
           <button class="btn-logout" onclick="doLogout()">Sair</button>
         </div>
       </div>
-      <button class="btn-ref" id="btnRef" onclick="carregarDados()">🔄</button>
+      <button class="btn-ref" id="btnRef" title="Atualizar" onclick="atualizarAgora()">🔄</button>
     </div>
   </div>
 
@@ -439,6 +440,8 @@ body{background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSys
     <div class="pt" id="pendTxt"></div>
   </div>
 
+  <div id="mn-aviso" style="padding:0 14px"></div>
+  <style>body:has(#mn-aviso > *) #offline-banner{display:none!important}</style>
   <div class="items" id="lista"></div>
 
   <!-- BOTTOM NAV -->
@@ -573,7 +576,7 @@ const S = {
   _gastoFormOpen: false,
   // visitas
   visitasItems:   [],
-  visitasLoaded:  false,
+  _visDe:         null,   // período e loja das visitas que estão em visitasItems
   visitasSuportado: null,
   _visitaFormOpen: false,
   // oficial registros
@@ -758,6 +761,29 @@ function _capturarSelPendentes(){
 function _soltarSel(id){ delete _pendSel[String(id)]; const e=$('sel-'+id); if(e) e.dataset.st=e.value; }
 function _statusSelecionado(m){ return _pendSel[String(m.id)] ?? m.status; }
 
+// Leitura que falhou não é "nenhum": a lista fica, com a hora dela e Tentar de novo (gn-leitura.js, 02/01/2027).
+function _mnFiltroLoja(){ return !isMaster()?S.usuario?.loja:(S.lojaFiltro!=='Todas'?S.lojaFiltro:null); }
+function _visCh(){ const {from,to}=getPeriodoDates(); return ['visitas',from,to,_mnFiltroLoja()||''].join('|'); }
+function _audCh(){ return 'auditoria|'+(_mnFiltroLoja()||''); }
+// Nunca leu os chamados nesta abertura: número nenhum aparece, nem zero (menu do celular e central do computador perguntam aqui).
+window._mnNaoLeu=function(){ const l=gnLeitura.de('chamados'); return l.falhou&&!l.em; };
+function _mnAviso(){
+  const e=$('mn-aviso'); if(!e) return;
+  const f=S.filtro, ch=f==='Visitas'?_visCh():f==='Auditoria'?_audCh():['Gastos','Registrar','Guia','Utensílios'].includes(f)?'':'chamados';
+  const de=ch&&gnLeitura.de(ch), tem=f==='Visitas'?S._visDe===ch:f==='Auditoria'?S._audDe===ch:true;
+  const h=de&&de.falhou?gnLeitura.html(tem?de.em:null,'atualizarAgora()'):'';
+  if(e.innerHTML!==h) e.innerHTML=h;
+}
+// O 🔄 do alto: chamados e também a aba aberta (Visitas e Auditoria ficavam de fora).
+async function atualizarAgora(quieto){
+  const f=S.filtro;
+  await Promise.all([carregarDados(), f==='Visitas'?loadVisitas():f==='Auditoria'?loadAuditoria():null]);
+  if(S.filtro!==f) return;
+  if((f==='Visitas'||f==='Auditoria') && !(window.gnAdiarSeDigitando && window.gnAdiarSeDigitando($('lista'), renderLista))) renderLista();
+  _mnAviso();
+  const ch=f==='Visitas'?_visCh():f==='Auditoria'?_audCh():'chamados';
+  if(!quieto && !gnLeitura.de('chamados').falhou && !gnLeitura.de(ch).falhou) toast('✓ Atualizado às '+gnLeitura.hora());
+}
 let _ultimaCarga=0;
 async function carregarDados(){
   $('btnRef').textContent='⏳';
@@ -767,12 +793,17 @@ async function carregarDados(){
     const itens=_manutItensAtuais(chk.rows, excl);
     _aplicarDatas(itens, chk.inicios);
     S.itens=[...itens, ...ofItems, ..._historicoResolvidos(chk.resolvidos)];
+    gnLeitura.ok('chamados');
     verificarNovos(S.itens);
     _redesenharNumeros();
     // Recarga de 2 em 2 min com alguém digitando na lista (contagem de utensílios: quantidade,
     // avaria, observação): espera sair do campo — senão o número sumia (28/11/2026).
     if(!(window.gnAdiarSeDigitando && window.gnAdiarSeDigitando($('lista'), renderLista))) renderLista();
-  }catch(e){ toast('Erro ao carregar'); }
+  }catch(e){
+    gnLeitura.falhou('chamados');
+    if(window._mnNaoLeu()) renderLista();
+  }
+  _mnAviso();
   $('btnRef').textContent='🔄';
 }
 function _isoDiasAtras(n){ const d=new Date(); d.setDate(d.getDate()-n); return _manutIsoLocal(d); }
@@ -819,7 +850,7 @@ function _separadoTxt(pend){
   return `${c} conserto${c!==1?'s':''} · ${l} louça${l!==1?'s':''}`;
 }
 function _redesenharNumeros(){
-  const pend=_pendentes(), hr=new Date(_ultimaCarga||Date.now()).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  const pend=_pendentes(), hr=gnLeitura.hora(gnLeitura.de('chamados').em);
   $('hdr-sub').textContent=`${pend.length} pendente${pend.length!==1?'s':''} (${_separadoTxt(pend)}) · ${hr}`;
   atualizarTituloTab(pend.length);
   renderFiltros(); renderBotNav(); renderPendBadge();
@@ -865,12 +896,12 @@ function _manutItensAtuais(rows, excluidos){
   return itens;
 }
 async function _manutExclusoesBuscar(desde){
-  try{
+  {   // sem esta lista, o que foi excluído voltaria à tela: falhou, a carga inteira falha
     let url=`gn_chk_auditoria?acao=eq.EXCLUIR_MANUTENCAO&criado_em=gte.${desde}&select=loja,detalhes,criado_em`;
     if(!isMaster() && S.usuario?.loja) url+=`&loja=eq.${encodeURIComponent(S.usuario.loja)}`;
     const rs=await sb(url);
     return (rs||[]).map(r=>({loja:r.loja, setor:(r.detalhes||{}).setor, descricao:(r.detalhes||{}).descricao, em:r.criado_em}));
-  }catch(e){ return []; }
+  }
 }
 
 async function _carregarOfItems(){
@@ -892,7 +923,7 @@ async function _carregarOfItems(){
       }
     }
     return result;
-  }catch(e){ window.gnLogError('manutencao:_carregarOfItems', e); return []; }
+  }catch(e){ window.gnLogError('manutencao:_carregarOfItems', e); throw e; }   // sumiam os registros oficiais, sem aviso
 }
 
 // ─── ALERTAS ─────────────────────────────────────────────
@@ -1093,10 +1124,9 @@ async function setFiltro(f){
     await loadGastos();
     S.gastosLoaded=true;
   }
-  if(f==='Visitas' && !S.visitasLoaded){
+  if(f==='Visitas' && S._visDe!==_visCh()){   // trocou o período ou a loja em outra aba: lê de novo
     $('lista').innerHTML='<div class="empty-state"><div class="empty-icon">⏳</div><div>Carregando visitas…</div></div>';
     await loadVisitas();
-    S.visitasLoaded=true;
   }
   if(f==='Auditoria'){
     $('lista').innerHTML='<div class="empty-state"><div class="empty-icon">⏳</div><div>Carregando auditoria…</div></div>';
@@ -1204,13 +1234,15 @@ function _pendGroupsHtml(pendentes){
 
 function renderLista(){
   _capturarSelPendentes();
-  if(S.filtro==='Relatórios'){ renderRelatoriosPanel(); return; }
+  _mnAviso();
+  if(S.filtro==='Relatórios'){ if(window._mnNaoLeu()) $('lista').innerHTML=''; else renderRelatoriosPanel(); return; }
   if(S.filtro==='Utensílios'){ renderUtensPanel(); return; }
   if(S.filtro==='Gastos'){ renderGastosPanel(); return; }
   if(S.filtro==='Visitas'){ renderVisitasPanel(); return; }
   if(S.filtro==='Auditoria'){ renderAuditoriaPanel(); return; }
   if(S.filtro==='Registrar'){ renderRegistrarPanel(); return; }
   if(S.filtro==='Guia'){ renderGuiaPanel(); return; }
+  if(window._mnNaoLeu()){ $('lista').innerHTML=''; return; }
   let items=getItensChamados();
   const todos=S.filtro==='Todos';   // menu de baixo do celular: todos os tipos juntos
   items=items.filter(m=>todos||(m.tipo||'Estrutura')===S.filtro);
@@ -2287,24 +2319,28 @@ function _hojeLocalVisita(){
 }
 
 async function loadVisitas(){
-  const {from,to}=getPeriodoDates();
+  const {from,to}=getPeriodoDates(), ch=_visCh();
   try{
     let url=`gn_manut_visitas?data=gte.${from}&data=lte.${to}&order=data.desc,criado_em.desc`;
     const l=!isMaster()?S.usuario.loja:(S.lojaFiltro!=='Todas'?S.lojaFiltro:null);
     if(l) url+=`&loja=in.(${encodeURIComponent(_lojaIn(l))})`;
-    S.visitasItems=(await sb(url)).map(v=>({...v,loja:_lojaChk(v.loja)}));
+    const rows=(await sb(url)).map(v=>({...v,loja:_lojaChk(v.loja)}));
+    if(ch!==_visCh()) return;   // trocou a loja ou o período enquanto lia
+    S.visitasItems=rows; S._visDe=ch; gnLeitura.ok(ch);
     S.visitasSuportado=true;
   }catch(e){
     const msg=String(e.message||'');
     if(msg.includes('relation')||msg.includes('does not exist')||msg.includes('42P01')){
-      S.visitasSuportado=false; S.visitasItems=[];
-    } else {
-      toast('Erro ao carregar visitas'); S.visitasItems=[];
-    }
+      S.visitasSuportado=false; S.visitasItems=[]; S._visDe=ch;
+    } else gnLeitura.falhou(ch);
   }
 }
 
 function renderVisitasPanel(){
+  if(S.filtro!=='Visitas') return;   // a localização chega depois, com a pessoa já em outra aba
+  _mnAviso();
+  // Sem ler, não há lista nem "Registrar Nova Visita": pode haver uma em andamento.
+  if(S._visDe!==_visCh() && gnLeitura.de(_visCh()).falhou){ $('lista').innerHTML=''; return; }
   const periodoLabel=PERIODOS.find(p=>p.key===S.periodo)?.label||'Período';
   const lojaLabel=isMaster()&&S.lojaFiltro!=='Todas'?S.lojaFiltro:isMaster()?'Todas as lojas':(S.usuario?.loja||'');
 
@@ -2905,16 +2941,20 @@ function _fmtDetalhesAuditoriaManut(acao, d){
 }
 
 async function loadAuditoria(){
+  const ch=_audCh();
   try{
     let url='gn_manut_auditoria?order=criado_em.desc&limit=150';
     const l=!isMaster()?S.usuario.loja:(S.lojaFiltro!=='Todas'?S.lojaFiltro:null);
     // Registros de antes de 25/12/2026 têm a loja de quem mexeu (GERAL); a do chamado está nos detalhes.
     if(l) url+=`&or=${encodeURIComponent(`(loja.eq."${l}",detalhes->>loja.eq."${l}")`)}`;
-    S.auditoriaItems=await sb(url);
-  }catch(e){ toast('Erro ao carregar auditoria'); S.auditoriaItems=[]; }
+    const rows=await sb(url);
+    if(ch!==_audCh()) return;
+    S.auditoriaItems=rows; S._audDe=ch; gnLeitura.ok(ch);
+  }catch(e){ gnLeitura.falhou(ch); }
 }
 
 function renderAuditoriaPanel(){
+  if(S._audDe!==_audCh() && gnLeitura.de(_audCh()).falhou){ $('lista').innerHTML=''; return; }
   const lojaLabel=isMaster()&&S.lojaFiltro!=='Todas'?S.lojaFiltro:isMaster()?'Todas as lojas':(S.usuario?.loja||'');
   const rows=S.auditoriaItems||[];
   const itensHtml=rows.length===0
@@ -2954,7 +2994,7 @@ function fecharFoto(){
 function doLogout(){
   try{ localStorage.removeItem(SESSION_KEY); }catch(_){}
   S.usuario=null; S.itens=[]; S.utensLoaded=false; S.gastosLoaded=false; S.gastosItems=[]; S._gastoFormOpen=false;
-  S.visitasLoaded=false; S.visitasItems=[]; S._visitaFormOpen=false;
+  S._visDe=S._audDe=null; S.visitasItems=[]; S._visitaFormOpen=false;
   S.auditoriaItems=[];
   S._ofFotoB64=null; S._ofFormOpen=false;
   $('app').classList.add('hidden');
@@ -2969,7 +3009,7 @@ window.addEventListener('offline',()=>{
 });
 window.addEventListener('online',()=>{
   const b=$('offline-banner'); if(b) b.style.display='none';
-  if(S.usuario) carregarDados();
+  if(S.usuario) atualizarAgora(true);
 });
 document.addEventListener('DOMContentLoaded',()=>{
   $('ln-pass').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});

@@ -178,7 +178,7 @@
   function topo() {
     var lista = document.getElementById('lista');
     var velho = document.getElementById('mnm-topo');
-    if (!ligado() || !emChamados() || !lista) { if (velho) velho.remove(); return; }
+    if (!ligado() || !emChamados() || !lista || (window._mnNaoLeu && window._mnNaoLeu())) { if (velho) velho.remove(); return; }
     var h = topoHtml(contas());
     if (velho && velho.parentNode === lista) { if (velho.outerHTML !== h) velho.outerHTML = h; }
     else { if (velho) velho.remove(); if (h) lista.insertAdjacentHTML('afterbegin', h); }

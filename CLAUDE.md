@@ -2842,3 +2842,14 @@ Sem internet, a leitura falhava calada e a tela dizia "nenhuma entrega", "nenhum
   `falhou()` e `pronta()`. A chave leva aba + filtros. supabase-js **não lança erro** de rede: sempre ler `error`, e `_fetchTodasPaginas` só avisa pelo `status`.
 - `carregarItensPedido` devolve false e mantém o que estava (`_pid`). Confirmar fornecedor para se não conseguiu ler o pedido ou quem já foi confirmado.
 Teste: `e2e_atualizar_lojas_pedidos.js`.
+
+## ↻ Atualizar do RH, da Manutenção e do Caixa: não leu não é zero (desde 02/01/2027)
+
+Sem internet, o RH mostrava R$ 0,00 e "sem dados", e caixa já conferido voltava em branco (finalizar gravava por cima). Mesmo `gn-leitura.js`.
+- **RH**: aba que lê o banco entra em `RH_LEITURA` (quem lê, quem desenha, `par` = escolha da pessoa, `dados` = o que a leitura troca em `S`). Falhou: `S` volta
+  inteiro e o aviso fica (`_rhAviso`). Recarregar é sempre `renderContent()`, nunca `carregarX(); renderX()`. Resposta do supabase-js passa por `_lido(r)`.
+  Finalizar conferência relê o banco: outra pessoa conferiu antes = não grava.
+- **Manutenção**: o 🔄 (`atualizarAgora`) relê também Visitas e Auditoria. Registro oficial ou lista de excluídos que falha = a carga inteira falha.
+- **Caixa**: `S._naoLidos` = cancelamentos, transferências ou pratos refeitos que não vieram; o caixa abre, avisa e tenta sozinho. Enquanto isso não assina "dia sem…",
+  não fecha nem manda relatório (`_cxLeuTudo`). Reabrir caixa sem ler a conferência do RH não passa (`_caixaJaConferido`).
+Teste: `e2e_atualizar_rh_manut_caixa.js`.
