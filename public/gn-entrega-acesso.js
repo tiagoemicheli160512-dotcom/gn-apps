@@ -167,6 +167,7 @@
       '<div style="background:rgba(0,0,0,.22);border-radius:12px;padding:11px 13px;margin-top:12px">' + linhas + '</div>' +
       '<div style="font-size:12px;line-height:1.5;margin-top:10px;opacity:.9">⚠️ Marcar "não chegou" no que chegou não resolve: a mercadoria fica fora do estoque, a nota cobra depois e o Painel mostra a loja que marca "não chegou" fora do normal.</div>' +
       '<button id="gn-entrega-abrir" style="width:100%;margin-top:14px;background:#fff;color:#7c2d12;border:none;border-radius:12px;padding:13px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit">🚚 Confirmar no app Lojas</button>' +
+      (window.gnTravaVideoHtml ? window.gnTravaVideoHtml('entrega') : '') +
       '<button id="gn-entrega-rever" style="width:100%;margin-top:8px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:12px;padding:11px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">Já confirmei — verificar de novo</button>' +
       window.gnTravaSairHtml() +
       '<div style="font-size:11px;opacity:.75;margin-top:12px;line-height:1.5">Supervisão e Master não são bloqueados.</div>' +

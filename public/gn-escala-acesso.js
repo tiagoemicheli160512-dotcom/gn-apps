@@ -613,6 +613,7 @@
                 'padding:12px;font-size:13px;font-weight:800;color:#06240f;cursor:pointer;font-family:inherit">' +
                 (res.equipe ? '📅 Corrigir a escala agora (aba Dados)' : '📅 Marcar a folga agora (aba Dados)') + '</button>'
             : '') +
+          (res.motivo === 'sem_folga' && window.gnTravaVideoHtml ? window.gnTravaVideoHtml('escala', 'margin-top:0') : '') +
           '<button id="gn-eb-abrir" style="width:100%;background:#facc15;border:none;border-radius:11px;' +
             'padding:12px;font-size:13px;font-weight:800;color:#1a1d23;cursor:pointer;font-family:inherit">' +
             '🔑 Liberar com senha de supervisão</button>' +

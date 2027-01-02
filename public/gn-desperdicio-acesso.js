@@ -177,7 +177,7 @@
         (atrasado
           ? 'Passou do prazo (02h) sem a informação do desperdício. O acesso aos apps fica fechado até a gerência informar — se não teve nada, é só tocar em <b>Não teve</b>.'
           : 'A gerência informa todo dia se teve desperdício no rodízio (a partir das 22h) e no buffet de feijoada (sexta e sábado, a partir das 18h). Prazo: <b>até 02h</b>.') +
-      '</div>' + linhas +
+      '</div>' + linhas + (window.gnTravaVideoHtml ? window.gnTravaVideoHtml('desperdicio', 'margin:0 0 8px') : '') +
       (atrasado
         ? '<button id="gn-desp-lib" style="' + CSS_BTN + ';background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#e8eaed;margin-top:4px">🔑 Liberar com senha de supervisão</button>'
         : '<button id="gn-desp-depois" style="' + CSS_BTN + ';background:none;color:rgba(232,234,237,.55);margin-top:2px">Lembrar daqui a ' + ADIA_MIN + ' min</button>'));

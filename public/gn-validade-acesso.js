@@ -246,6 +246,7 @@
         '<button id="gn-val-ir" style="width:100%;margin-top:14px;background:#fff;color:#7f1d1d;border:none;' +
           'border-radius:12px;padding:13px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit">' +
           '📋 Abrir o Check-list e corrigir</button>' +
+        (window.gnTravaVideoHtml ? window.gnTravaVideoHtml('validade') : '') +
         '<button id="gn-val-revalidar" style="width:100%;margin-top:8px;background:transparent;color:#fff;' +
           'border:1px solid rgba(255,255,255,.5);border-radius:12px;padding:11px;font-size:13px;font-weight:700;' +
           'cursor:pointer;font-family:inherit">Já corrigi — verificar de novo</button>' +

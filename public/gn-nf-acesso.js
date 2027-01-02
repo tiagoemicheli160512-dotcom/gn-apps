@@ -339,6 +339,7 @@
         (notas.length ? (pend.length ? '; ' : ' — ') + 'cada nota abaixo libera quando o número dela aparecer nas Entradas (o mesmo número digitado na Entrega)' : '') + '.</div>' +
       linhas + linhasNotas +
       '<button id="gn-nf-lancar" style="width:100%;margin-top:14px;background:#fff;color:#7f1d1d;border:none;border-radius:12px;padding:13px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit">🧾 Lançar as notas no app Lojas</button>' +
+      (window.gnTravaVideoHtml ? window.gnTravaVideoHtml('nota_fiscal') : '') +
       '<button id="gn-nf-rever" style="width:100%;margin-top:8px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:12px;padding:11px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">Já lancei — verificar de novo</button>' +
       window.gnTravaSairHtml() +
       '<div style="font-size:11px;opacity:.75;margin-top:12px;line-height:1.5">Supervisão e Master não são bloqueados.</div>' +

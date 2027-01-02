@@ -84,6 +84,48 @@
   };
   window.GN_TRAVAS_ROTULOS = ROTULOS;
 
+  /* ── "Como resolver" dentro da trava (02/01/2027, pedido do dono) ─────────────────────
+     "Quando aparecesse as abas das travas, mostrar o vídeo como a pessoa tem que fazer, o que ela
+      precisa fazer para poder destravar."
+     Tipo da trava → assuntos da Ajuda (gn-ajuda-conteudo.js), o principal primeiro; v: tem vídeo.
+     Toda tela de trava põe gnTravaVideoHtml(tipo). A folha (gn-trava-video.js) e o vídeo só baixam no
+     toque, e ela abre POR CIMA: fechar volta para a trava, que não muda em nada. Trava nova: uma linha aqui. */
+  var RESOLVER = {
+    nota_fiscal: { v: 1, a: ['lj-nota', 'lj-numero', 'lj-sem-nota'] }, entrega: { v: 1, a: ['lj-entrega', 'lj-sem-nota'] },
+    barris_contagem: { v: 1, a: ['lj-barris'] }, emprestimo: { a: ['lj-emprestimo'] },
+    validade: { v: 1, a: ['chk-vencido'] }, carnes: { v: 1, a: ['chk-carnes'] }, vendidos: { v: 1, a: ['chk-vendidos'] },
+    abertura: { v: 1, a: ['chk-rotina'] }, operacional: { v: 1, a: ['chk-rotina'] },
+    escala: { v: 1, a: ['chk-escala'] }, escala_chk: { a: ['chk-escala-ontem', 'chk-escala'] }, folgas: { v: 1, a: ['chk-folgas'] },
+    banda: { a: ['chk-banda'] }, banco_horas: { a: ['chk-banco'] }, salario: { a: ['chk-salario'] }, cadastro: { a: ['chk-cadastro'] },
+    utensilios: { a: ['chk-contar-pecas', 'chk-utensilios'] }, desperdicio: { a: ['chk-desperdicio'] },
+    semlanc: { v: 1, a: ['in-semana', 'chk-utensilios'] }, caixa: { v: 1, a: ['caixa-fechar', 'caixa-lancar'] }, avaliacoes: { v: 1, a: ['av-equipe'] },
+  };
+  window.GN_TRAVAS_RESOLVER = RESOLVER;
+  window.gnTravaVideoHtml = function (tipo, estilo) {
+    var r = RESOLVER[tipo]; if (!r) return '';
+    return '<button type="button" class="gn-trava-video-bt" data-tipo="' + tipo + '" onclick="event.stopPropagation();window.gnTravaVideo(\'' + tipo + '\',this)" style="display:block;width:100%;box-sizing:border-box;' +
+      'margin-top:8px;background:#FFF0D6;color:#7A3E00;border:1px solid #F0C27A;border-radius:12px;padding:12px;min-height:46px;font-size:14px;font-weight:800;line-height:1.25;text-align:center;cursor:pointer;font-family:inherit;' + (estilo || '') + '">' +
+      (r.v ? '▶ Ver o vídeo: como fazer' : '📖 Ver o passo a passo: como fazer') + '</button>';
+  };
+  var _pedidos = {};
+  function _script(src, pronto) {       // falhou: some da lista, para o próximo toque tentar de novo
+    return _pedidos[src] || (_pedidos[src] = new Promise(function (ok, erro) {
+      if (pronto()) return ok();
+      var s = document.createElement('script'); s.src = src;
+      s.onload = function () { if (pronto()) ok(); else s.onerror(); };
+      s.onerror = function () { delete _pedidos[src]; s.remove(); erro(new Error(src)); };
+      document.head.appendChild(s);
+    }));
+  }
+  window.gnTravaVideo = function (tipo, bt) {
+    var r = RESOLVER[tipo], txt = bt && bt.innerHTML; if (!r) return Promise.resolve(false);
+    if (bt) { bt.disabled = true; bt.textContent = 'Abrindo…'; }
+    var volta = function () { if (bt) { bt.disabled = false; bt.innerHTML = txt; } };
+    return Promise.all([_script('gn-ajuda-conteudo.js', function () { return !!window.gnAjuda; }), _script('gn-trava-video.js', function () { return !!window.gnTravaVideoAbrir; })])
+      .then(function () { volta(); return window.gnTravaVideoAbrir(r.a); })
+      .catch(function () { volta(); if (bt) bt.textContent = 'Sem internet agora. Toque para tentar de novo'; if (bt) setTimeout(volta, 4000); return false; });
+  };
+
   /* ── Mestre: ver em que a loja está travada, sem travar nada (10/12/2026) ──────────────
      "No bloqueios dos app, eu como mestre não vejo ao entrar na loja. É possível aparecer só
       pra senha mestra ao entrar na loja, em que eles estão travadas naquele momento. Sem
